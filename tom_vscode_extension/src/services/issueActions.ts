@@ -16,7 +16,8 @@
  *   when needed, starts an emergency release of the owning product with the candidate in its change set (yours alone:
  *   refused for any other actor); {@link callOffEmergency} — the candidate back to the candidates group;
  *   {@link openInReleasePlanning} — the candidate in RELEASE PLANNING; {@link analyseIssue} — the issue-evaluation
- *   process queued on the issue item itself, `issue-input` = `item`.
+ *   process queued on the issue item itself, `issue-input` = `item`; {@link reviseIssueCandidate} — an issue item's
+ *   candidate revised (category, root cause, product), filed when missing, or withdrawn (a duplicate).
  * - **VERIFICATION:** {@link verifyIssue} — `issuekit :verify`; when issuekit cannot link the issue's tests (a language
  *   it does not scan), it says so and the user confirms from their own check (`:status <id> verifying --by user`).
  * - **The closing steps** ({@link closingSteps}), in the release run, per change item that came from an issue, once the
@@ -37,9 +38,11 @@
  */
 
 import {
-    addRequestText, ensureChangeSetGroup, moveBackToCandidates, moveToChangeSet, parseRelease,
-    type CandidateCategory, type CandidatePorts,
+    CANDIDATE_FLOW, addRequestText, ensureChangeSetGroup, moveBackToCandidates, moveToChangeSet, parseRelease, setCandidateFlow,
+    setCandidateVariables, type CandidateCategory, type CandidatePorts,
 } from './releaseCandidates';
+import { entryOf } from '../utils/processItem';
+import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 import { isEndStatus, type FlowFacet } from '../utils/processFlowFacet';
 import { AWAITING_CONFIRMATION_LABEL, type IssueRow } from '../utils/issueItems';
 import type { QueuedProcess } from '../utils/processItem';
@@ -237,11 +240,12 @@ export type CandidateResult = { ok: true; candidate: string; duplicate: boolean 
  * File the candidate of the issue `issueId` in the candidates group of `product` (the issue's text, the proposed
  * category and root cause, its source and the correlation ids) and record it on the item. A candidate or change item
  * with the same cause (`duplicateOf`, or one already filed for the same issue or report) is linked instead.
- * `reference` (a regression, a reporter's Not fixed) files a new one whatever exists, naming that change item.
+ * `reference` (a regression, a reporter's Not fixed) files a new one whatever exists, naming that change item; `title`
+ * replaces the candidate's title (and so its id).
  */
 export async function fileIssueCandidate(
     ports: IssueActionPorts,
-    input: { quest: string; product: string; issue: string; reference?: { changeItem: string; why: string } } & CandidateProposal,
+    input: { quest: string; product: string; issue: string; reference?: { changeItem: string; why: string }; title?: string } & CandidateProposal,
 ): Promise<CandidateResult> {
     const wrong = checkProposal(input);
     if (wrong) { return wrong; }
@@ -265,7 +269,7 @@ export async function fileIssueCandidate(
     const filed = addRequestText(ports.candidates, {
         product: `${input.product}@${input.quest}`,
         requester: { quest: input.quest },
-        title: input.reference ? `${row.id} again: ${row.title}` : `${row.id}: ${row.title}`,
+        title: input.title ?? (input.reference ? `${row.id} again: ${row.title}` : `${row.id}: ${row.title}`),
         text: candidateText(input.quest, row, input.reference ? `It references the change item ${input.reference.changeItem}: ${input.reference.why}` : undefined),
         category,
         ...(input.rootCause ? { rootCause: input.rootCause } : {}),
@@ -751,6 +755,89 @@ export async function onConfirmationDue(ports: IssueActionPorts, quest: string, 
     if (!issue) { return refuse('noIssue', `The confirmation todo ${quest}/${todo.id} names no issue (internal_correlation_id).`); }
     const r = await recordConfirmation(ports, { quest, issue, answer: 'silent' });
     return isRefusal(r) ? r : { ok: true, issue };
+}
+
+export interface ReviseCandidateInput {
+    quest: string;
+    issue: string;
+    /** F, D or B. */
+    category?: string;
+    /** F1–F5, for F only; "" clears it. */
+    rootCause?: string;
+    /** The owning product: another product of the quest moves the issue item and its candidate there. */
+    product?: string;
+    /** Withdraw the issue's own candidate (the issue is a duplicate of another). */
+    withdraw?: boolean;
+}
+
+export type ReviseCandidateResult =
+    | { ok: true; issue: string; action: 'revised' | 'filed' | 'moved' | 'withdrawn' | 'unchanged'; candidate?: string; product?: string; withdrawn?: string }
+    | Refusal;
+
+/**
+ * The evaluation of an accepted issue item revises its candidate (the design issue_evaluation, IP-12):
+ * - **revise** — `category` (F, D, B) and `rootCause` (F1–F5, for F) written into the candidate flow's data;
+ * - **file** — an item without a candidate (an internal issue, a report accepted without one) gets one;
+ * - **product** — another product of the quest: the item moves to that product's issue file (`issuekit :move-issue`),
+ *   its candidate is withdrawn and a new one is filed in that product's candidates group;
+ * - **withdraw** — the issue's own candidate withdrawn (the issue is a duplicate of another).
+ * A new candidate is recorded on the item with `issuekit :link`. A candidate a release has taken (a change item) is
+ * refused, nothing changed.
+ */
+export async function reviseIssueCandidate(ports: IssueActionPorts, input: ReviseCandidateInput): Promise<ReviseCandidateResult> {
+    const row = issueOf(ports, input.quest, input.issue);
+    if (isRefusal(row)) { return row; }
+    if (row.archived) { return refuse('archived', `${row.id} is archived: reopen it before its candidate is revised.`); }
+    const r = ports.candidates.resolver();
+    const slash = row.candidate ? row.candidate.indexOf('/') : -1;
+    const current = row.candidate && slash > 0 ? r.find(row.candidate.slice(0, slash), row.candidate.slice(slash + 1)) : undefined;
+    if (row.changeItems.length || str(current?.entry.change_item)) {
+        const taken = str(current?.entry.change_item) ?? row.changeItems[row.changeItems.length - 1];
+        return refuse('taken', `The candidate of ${row.id} is the change item ${taken} already: a release took it, so release planning changes it now. Nothing was changed.`);
+    }
+    const flow = current ? entryOf(current.entry.processes as TodoProcessEntry[] | undefined, CANDIDATE_FLOW, row.product) : undefined;
+    const live = !!current && current.sibling === 'live' && !!flow && flow.status !== 'withdrawn' && flow.status !== 'refused';
+    if (input.withdraw) {
+        if (!live) { return { ok: true, issue: row.id, action: 'unchanged' }; }
+        const w = setCandidateFlow(ports.candidates, { product: `${row.product}@${input.quest}`, todo: row.candidate!, status: 'withdrawn', by: 'tool', note: `${row.id} is a duplicate: its own candidate is withdrawn.` });
+        return isRefusal(w) ? w : { ok: true, issue: row.id, action: 'withdrawn', withdrawn: row.candidate };
+    }
+    const category = input.category ?? flow?.variables?.category ?? 'F';
+    const rootCause = input.rootCause !== undefined ? input.rootCause : (category === 'F' ? flow?.variables?.rootCause : undefined);
+    const wrong = checkProposal({ category, ...(rootCause ? { rootCause } : {}) });
+    if (wrong) { return wrong; }
+    const products = ports.candidates.productsOf(input.quest);
+    if (input.product !== undefined && !products.includes(input.product)) {
+        return refuse('unknownProduct', `Quest ${input.quest} has no product "${input.product}" (${products.join(', ') || 'none'}).`);
+    }
+    const product = input.product ?? row.product ?? (products.length === 1 ? products[0] : undefined);
+    if (!product) { return refuse('productNeeded', `${row.id} belongs to no product: name the owning product (${products.join(', ') || 'the quest has none'}).`); }
+    const proposal = { category, ...(rootCause ? { rootCause } : {}) };
+    // Another product: the item moves, the old candidate is withdrawn, a new one is filed there.
+    if (row.product && product !== row.product) {
+        // Why: the row may be re-read after the move and name the new product; the old candidate is the old one's.
+        const oldProduct = row.product;
+        const moved = await runIssuekit(ports, [':move-issue', row.id, '--product', product]);
+        if (isRefusal(moved)) { return moved; }
+        let withdrawn: string | undefined;
+        if (live) {
+            const w = setCandidateFlow(ports.candidates, { product: `${oldProduct}@${input.quest}`, todo: row.candidate!, status: 'withdrawn', by: 'tool', note: `${row.id} moved to the product ${product}: its candidate there replaces this one.` });
+            if (isRefusal(w)) { return w; }
+            withdrawn = row.candidate;
+        }
+        // Its own title (and so its own id): the withdrawn candidate of the old product keeps the plain one.
+        const filed = await fileIssueCandidate(ports, { quest: input.quest, product, issue: row.id, title: `${row.id} in ${product}: ${row.title}`, ...proposal });
+        return isRefusal(filed) ? filed : { ok: true, issue: row.id, action: 'moved', product, candidate: filed.candidate, ...(withdrawn ? { withdrawn } : {}) };
+    }
+    if (!live) {
+        const filed = await fileIssueCandidate(ports, { quest: input.quest, product, issue: row.id, ...proposal });
+        return isRefusal(filed) ? filed : { ok: true, issue: row.id, action: 'filed', product, candidate: filed.candidate };
+    }
+    const before = JSON.stringify(flow!.variables ?? {});
+    setCandidateVariables(ports.candidates, current!, row.product!, { category, rootCause: rootCause || undefined });
+    const after = ports.candidates.resolver().find(current!.quest, String(current!.entry.id));
+    const changed = JSON.stringify(entryOf(after?.entry.processes as TodoProcessEntry[] | undefined, CANDIDATE_FLOW, row.product)?.variables ?? {}) !== before;
+    return { ok: true, issue: row.id, action: changed ? 'revised' : 'unchanged', product, candidate: row.candidate };
 }
 
 /**

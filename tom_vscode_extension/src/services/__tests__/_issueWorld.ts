@@ -133,6 +133,12 @@ export function issueWorld(): IssueWorld {
             if (cmd === ':reject') { return { ok: true, output: `Rejected ${first}` }; }
             const row = w.issues.find((r) => r.id === first);
             if (!row) { return { ok: false, output: `Unknown issue ${first}` }; }
+            if (cmd === ':move-issue') {
+                const product = opt(args, '--product')!;
+                row.product = product;
+                row.file = `issues.${product}.uam.todo.yaml`;
+                return { ok: true, output: `Moved ${first} to ${row.file}` };
+            }
             if (cmd === ':link') {
                 const cand = opt(args, '--candidate');
                 const ci = opt(args, '--change-item');

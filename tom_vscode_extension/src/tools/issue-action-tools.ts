@@ -5,6 +5,8 @@
  * - **tomAi_acceptIssue** — Accept as INCOMING ISSUES does it: the issue item through `issuekit :accept`, its candidate
  *   in the owning product's candidates group, recorded with `issuekit :link`. An agent names the product when the
  *   repository holds several (no picker is shown to it).
+ * - **tomAi_reviseIssueCandidate** — an accepted issue item's candidate revised (category, root cause, owning product),
+ *   filed when it has none, or withdrawn when the issue is a duplicate; a candidate a release has taken is refused.
  * - **tomAi_issueClosingSteps** — the closing steps of a release, per change item from an issue, once its delivery
  *   record says the change item is delivered; the fix's confirmation is asked of the user (human-only).
  * - **tomAi_issueConfirmation** — the reporter's answer: confirmed, notFixed (with the reporter quoted), or silent once
@@ -15,7 +17,7 @@
 
 import { SharedToolDefinition } from './shared-tool-registry';
 import { WsPaths } from '../utils/workspacePaths';
-import { acceptReport, closingSteps, recordConfirmation, type ConfirmationAnswer, type IssueActionPorts } from '../services/issueActions';
+import { acceptReport, closingSteps, recordConfirmation, reviseIssueCandidate, type ConfirmationAnswer, type IssueActionPorts } from '../services/issueActions';
 
 /** The quest a call names, else the window's. */
 function questOf(quest: string | undefined): string {
@@ -45,6 +47,28 @@ export async function acceptIssueImpl(ports: IssueActionPorts, input: AcceptIssu
         ...(input.category ? { category: input.category } : {}),
         ...(input.rootCause ? { rootCause: input.rootCause } : {}),
         ...(input.duplicateOf ? { duplicateOf: input.duplicateOf } : {}),
+    }), null, 2);
+}
+
+export interface ReviseIssueCandidateToolInput {
+    quest?: string;
+    issue: string;
+    category?: string;
+    rootCause?: string;
+    product?: string;
+    withdraw?: boolean;
+}
+
+export async function reviseIssueCandidateImpl(ports: IssueActionPorts, input: ReviseIssueCandidateToolInput): Promise<string> {
+    if (typeof input?.issue !== 'string' || !input.issue) { return JSON.stringify({ ok: false, error: '`issue` is required (the issue id)' }); }
+    const quest = questOf(input.quest);
+    if (!quest) { return JSON.stringify({ ok: false, code: 'noQuest', error: 'No quest: name `quest`.' }); }
+    return JSON.stringify(await reviseIssueCandidate(ports, {
+        quest, issue: input.issue,
+        ...(input.category !== undefined ? { category: input.category } : {}),
+        ...(input.rootCause !== undefined ? { rootCause: input.rootCause } : {}),
+        ...(input.product !== undefined ? { product: input.product } : {}),
+        ...(input.withdraw === true ? { withdraw: true } : {}),
     }), null, 2);
 }
 
@@ -99,6 +123,34 @@ export const ACCEPT_ISSUE_TOOL: SharedToolDefinition<AcceptIssueToolInput> = {
         },
     },
     execute: async (input) => acceptIssueImpl(live(), input),
+};
+
+export const REVISE_ISSUE_CANDIDATE_TOOL: SharedToolDefinition<ReviseIssueCandidateToolInput> = {
+    name: 'tomAi_reviseIssueCandidate',
+    displayName: 'Revise Issue Candidate',
+    description:
+        'Revise an accepted issue item\'s candidate (the issue evaluation\'s *Revise the candidate*, *Duplicate of …*): `category` F / D / B and ' +
+        '`rootCause` F1–F5 (F only; "" clears it) written into the candidate flow\'s data; an item without a candidate (an internal issue, a report ' +
+        'accepted without one) gets one filed through the candidates write path and recorded with `issuekit :link`; `product` another product of the ' +
+        'quest moves the item there (`issuekit :move-issue`), withdraws its candidate and files a new one in that product\'s candidates group; ' +
+        '`withdraw: true` withdraws the issue\'s own candidate (it is a duplicate). Refused, nothing changed: a candidate a release has taken ' +
+        '(`taken`: a change item), `invalidCategory`, `rootCauseWithoutF`, `invalidRootCause`, `unknownProduct`, `productNeeded`, `archived`, ' +
+        '`unknownIssue`. Answers `{ok, issue, action (revised, filed, moved, withdrawn, unchanged), candidate?, product?, withdrawn?}`.',
+    tags: ['issues', 'tom-ai-chat'],
+    readOnly: false,
+    inputSchema: {
+        type: 'object',
+        required: ['issue'],
+        properties: {
+            quest: { type: 'string', description: 'The issue\'s quest. Default: this window\'s.' },
+            issue: { type: 'string', description: 'The issue id, e.g. `TC-alfkqd`.' },
+            category: { type: 'string', enum: ['F', 'D', 'B'], description: 'F defect, D fix or minimal change, B added behaviour.' },
+            rootCause: { type: 'string', enum: ['', 'F1', 'F2', 'F3', 'F4', 'F5'], description: 'For F: the root cause; "" clears it.' },
+            product: { type: 'string', description: 'The owning product (a product id of the quest).' },
+            withdraw: { type: 'boolean', description: 'Withdraw the issue\'s own candidate (a duplicate). Default false.' },
+        },
+    },
+    execute: async (input) => reviseIssueCandidateImpl(live(), input),
 };
 
 export const ISSUE_CLOSING_STEPS_TOOL: SharedToolDefinition<IssueClosingStepsToolInput> = {

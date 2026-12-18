@@ -22,13 +22,16 @@
  *   IA-14 a regression: reopening an issue a change item took files a new candidate referencing it
  *   IA-15 ACCEPTED ISSUES' Analyse: the process queued into `planning` on the issue item itself (no evaluation todo),
  *         `issue-input` = `item`; several processes asked, none refused; an archived or ended issue refused
+ *   IA-16 reviseIssueCandidate: category and root cause revised in the candidate's data; a missing candidate filed and
+ *         linked; another product moves the item, withdraws the old candidate and files one there; withdraw; a taken
+ *         candidate (a change item) and wrong proposals refused, nothing changed
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    acceptReport, analyseIssue, analyseReport, callOffEmergency, canAnalyse, changeItemNumber, closingSteps, confirmationTodoOf, issueIdFromOutput,
+    acceptReport, analyseIssue, analyseReport, reviseIssueCandidate, callOffEmergency, canAnalyse, changeItemNumber, closingSteps, confirmationTodoOf, issueIdFromOutput,
     issueMoves, moveArgs, moveIssue, newIssue, onConfirmationDue, openInReleasePlanning, recordConfirmation, rejectReport,
     startEmergencyRelease, verifyIssue,
 } from '../issueActions';
@@ -418,5 +421,55 @@ describe('the issue buttons (11_cex2)', () => {
         assert.equal(codeOf(await analyseIssue(w.ports, { quest: 'uam', issue: a.issue })), 'archived');
         assert.equal(codeOf(await analyseIssue(w.ports, { quest: 'uam', issue: 'UAM-nothing' })), 'unknownIssue');
         assert.equal(w.queued.length, 2);
+    });
+
+    test('IA-16: reviseIssueCandidate', async () => {
+        const w = issueWorld();
+        const a = await acceptReport(w.ports, { quest: 'uam', report: 'o/uam#17', category: 'F', rootCause: 'F3' });
+        assert.ok(a.ok);
+        const dataOf = (ref: string, product = 'tom_uam'): Record<string, string> | undefined => flowOf(candidateRecord(w, ref), 'candidate', product)?.variables;
+        // Revise: D drops the root cause (F only).
+        assert.deepEqual(await reviseIssueCandidate(w.ports, { quest: 'uam', issue: a.issue, category: 'D' }), { ok: true, issue: a.issue, action: 'revised', product: 'tom_uam', candidate: a.candidate });
+        assert.deepEqual([dataOf(a.candidate!)!.category, dataOf(a.candidate!)!.rootCause], ['D', undefined]);
+        assert.equal((await reviseIssueCandidate(w.ports, { quest: 'uam', issue: a.issue, category: 'D' }) as { action: string }).action, 'unchanged');
+        const revised = await reviseIssueCandidate(w.ports, { quest: 'uam', issue: a.issue, category: 'F', rootCause: 'F2' });
+        assert.ok(revised.ok);
+        assert.deepEqual([dataOf(a.candidate!)!.category, dataOf(a.candidate!)!.rootCause], ['F', 'F2']);
+        // Wrong proposals refused, nothing changed.
+        const calls = w.calls.length;
+        assert.equal(codeOf(await reviseIssueCandidate(w.ports, { quest: 'uam', issue: a.issue, category: 'A' })), 'invalidCategory');
+        assert.equal(codeOf(await reviseIssueCandidate(w.ports, { quest: 'uam', issue: a.issue, category: 'B', rootCause: 'F1' })), 'rootCauseWithoutF');
+        assert.equal(codeOf(await reviseIssueCandidate(w.ports, { quest: 'uam', issue: a.issue, product: 'tom_core' })), 'unknownProduct');
+        assert.equal(w.calls.length, calls);
+        assert.deepEqual([dataOf(a.candidate!)!.category, dataOf(a.candidate!)!.rootCause], ['F', 'F2']);
+        // Another product: the item moves, the old candidate is withdrawn, a new one filed there and linked.
+        const moved = await reviseIssueCandidate(w.ports, { quest: 'uam', issue: a.issue, product: 'tom_uam_web' });
+        assert.ok(moved.ok, JSON.stringify(moved));
+        assert.deepEqual([moved.action, moved.product, moved.withdrawn], ['moved', 'tom_uam_web', a.candidate]);
+        assert.deepEqual(w.calls.find((c) => c[0] === ':move-issue'), [':move-issue', a.issue, '--product', 'tom_uam_web']);
+        assert.equal(flowOf(candidateRecord(w, a.candidate!), 'candidate', 'tom_uam')!.status, 'withdrawn');
+        assert.ok((groupOf(w.cw, 'uam', 'tom_uam_web').comprised_of as string[]).includes(moved.candidate!.split('/')[1]));
+        assert.deepEqual([dataOf(moved.candidate!, 'tom_uam_web')!.category, dataOf(moved.candidate!, 'tom_uam_web')!.rootCause], ['F', 'F2'], 'its category and root cause go with it');
+        assert.equal(issueRow(w, a.issue).candidate, moved.candidate);
+        // Withdraw (a duplicate), then nothing left to withdraw.
+        const wd = await reviseIssueCandidate(w.ports, { quest: 'uam', issue: a.issue, withdraw: true });
+        assert.deepEqual(wd, { ok: true, issue: a.issue, action: 'withdrawn', withdrawn: moved.candidate });
+        assert.equal(flowOf(candidateRecord(w, moved.candidate!), 'candidate', 'tom_uam_web')!.status, 'withdrawn');
+        assert.equal((await reviseIssueCandidate(w.ports, { quest: 'uam', issue: a.issue, withdraw: true }) as { action: string }).action, 'unchanged');
+        // An item without a candidate gets one, linked.
+        w.issues.push({ id: 'UAM-alqzzb', title: 'Internal, no candidate', product: 'tom_uam', status: 'new', severity: 'normal', archived: false, file: 'issues.tom_uam.uam.todo.yaml', changeItems: [], tests: [] });
+        const filed = await reviseIssueCandidate(w.ports, { quest: 'uam', issue: 'UAM-alqzzb', category: 'B' });
+        assert.ok(filed.ok);
+        assert.equal(filed.action, 'filed');
+        assert.equal(issueRow(w, 'UAM-alqzzb').candidate, filed.candidate);
+        assert.equal(dataOf(filed.candidate!)!.category, 'B');
+        // A candidate a release has taken: refused, nothing changed.
+        issueRow(w, 'UAM-alqzzb').changeItems = ['tom_uam@1.0.1#CI-5'];
+        const before = JSON.stringify(dataOf(filed.candidate!));
+        const taken = await reviseIssueCandidate(w.ports, { quest: 'uam', issue: 'UAM-alqzzb', category: 'D' });
+        assert.equal(codeOf(taken), 'taken');
+        assert.match((taken as { error: string }).error, /change item tom_uam@1\.0\.1#CI-5/);
+        assert.equal(JSON.stringify(dataOf(filed.candidate!)), before);
+        assert.equal(codeOf(await reviseIssueCandidate(w.ports, { quest: 'uam', issue: 'UAM-nothing', category: 'D' })), 'unknownIssue');
     });
 });

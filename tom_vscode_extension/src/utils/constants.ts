@@ -252,6 +252,7 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_addIssueComment',
     'tomAi_setIssueStatus',
     'tomAi_acceptIssue',
+    'tomAi_reviseIssueCandidate',
     'tomAi_issueClosingSteps',
     'tomAi_issueConfirmation',
     'tomAi_toggleIssueLabel',

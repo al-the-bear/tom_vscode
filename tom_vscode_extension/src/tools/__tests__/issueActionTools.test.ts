@@ -7,6 +7,7 @@
  *         several; the input checked
  *   IAT-2 tomAi_issueClosingSteps: the steps per delivered change item; a release without a delivery record refused
  *   IAT-3 tomAi_issueConfirmation: confirmed closes; silent refused before the due date; the input checked
+ *   IAT-5 tomAi_reviseIssueCandidate: revised through the tool; a taken candidate refused; the input checked
  *   IAT-4 tomAi_setFlowStatus refuses an issue item and the flow `issue` (issuekit moves it); the process item of an
  *         issue-evaluation process (category issue-acceptance, input issue) is not refused
  */
@@ -17,7 +18,7 @@ import assert from 'node:assert/strict';
 import { installVscodeStub } from './_vscode-stub.js';
 installVscodeStub({ workspaceFolders: [] });
 
-import { acceptIssueImpl, issueClosingStepsImpl, issueConfirmationImpl } from '../issue-action-tools';
+import { acceptIssueImpl, issueClosingStepsImpl, issueConfirmationImpl, reviseIssueCandidateImpl } from '../issue-action-tools';
 import { issueRow, issueWorld } from '../../services/__tests__/_issueWorld';
 import { setFlowStatus, type TodoFlowPorts } from '../../services/todoFlowService';
 import { processItemRefusal } from '../../utils/processItem';
@@ -89,5 +90,17 @@ describe('the issue tools (11_cex2)', () => {
         const def = { id: 'issue_evaluation', name: 'Issue evaluation', categories: ['issue-acceptance'], input: { kind: 'issue' } } as unknown as ProcessDefinition;
         assert.equal(processItemRefusal({ run: 'planning', process: { id: 'issue_evaluation', todo: 'isseval_x', input: { kind: 'issue', issue: 'o/r#1' } }, def, todo: { id: 'isseval_x', status: 'not-started' } }), undefined);
         assert.match(String(processItemRefusal({ run: 'default', process: { id: 'issue_evaluation', todo: 'isseval_x' }, def, todo: { id: 'isseval_x', status: 'not-started' } })), /runs no process/);
+    });
+
+    test('IAT-5: tomAi_reviseIssueCandidate', async () => {
+        const w = issueWorld();
+        delete w.ports.ask;
+        const a = JSON.parse(await acceptIssueImpl(w.ports, { quest: 'uam', report: 'o/uam#17' }));
+        const out = JSON.parse(await withTiming('tomAi_reviseIssueCandidate:typical', () => reviseIssueCandidateImpl(w.ports, { quest: 'uam', issue: a.issue, category: 'F', rootCause: 'F4' })));
+        assert.deepEqual([out.ok, out.action, out.candidate], [true, 'revised', a.candidate]);
+        issueRow(w, a.issue).changeItems = ['tom_uam@1.0.1#CI-2'];
+        const taken = JSON.parse(await reviseIssueCandidateImpl(w.ports, { quest: 'uam', issue: a.issue, withdraw: true }));
+        assert.deepEqual([taken.ok, taken.code], [false, 'taken']);
+        assert.equal(JSON.parse(await reviseIssueCandidateImpl(w.ports, { quest: 'uam', issue: '' })).ok, false);
     });
 });
