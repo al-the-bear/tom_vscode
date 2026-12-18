@@ -13,8 +13,9 @@
  *         `spec`, the form from the provider's kind, the change items qualified), as release change marks — the
  *         section's heading change id names the change item; then filed at once for that entry
  *   RDT-4 …outside a release in work (planned): written plain, no change item needed
- *   RDT-5 refused with nothing written: neededBy.release (the model has no such key), an unknown provider (the
- *         providers listed), no change item in a release in work, an unknown change item, a malformed phase
+ *   RDT-4b neededBy.release: a later release of the product written into the entry and read back by the runtime
+ *         (`neededByRelease`); a release of another product, an earlier one or a malformed one refused
+ *   RDT-5 refused with nothing written: an unknown provider (the providers listed), no change item in a release in work, an unknown change item, a malformed phase
  *   RDT-6 the tools registered, categorised, available, documented
  */
 
@@ -27,6 +28,8 @@ import { installVscodeStub } from './_vscode-stub.js';
 installVscodeStub();
 
 import { argOf, argsOf, releaseFixture } from './_releaseFixture.js';
+import { loadDocument } from '../spec-tool-common.js';
+import { specReleaseOfPrm } from 'tom_som_typescript_runtime';
 import { withTiming } from './_timing.js';
 import { fakesWithQuests, fullPlan } from '../../services/__tests__/_depApplyFakes.js';
 import {
@@ -186,11 +189,35 @@ describe('the dependency tools', () => {
         assert.doesNotMatch(text, /DEPCH dependencyChanges:\n {6}changes:/, 'written plain: no heading change id');
     });
 
+    test('RDT-4b: neededBy.release, a later release that needs the entry', async () => {
+        const d = deps(depRunner().answer);
+        const r = JSON.parse(await addDependencyChangeImpl(d, input({ release: 'app@1.3.0', changeItems: [], provider: 'PRV-PROV-1', form: 'change', neededBy: { features: ['FPE-ITEM-1'], release: 'app@1.4.0' } }) as never)) as Json;
+        // Written; its filing is the fixture's stubbed plan's, which files only the entries it was made for.
+        assert.equal(r.written, true, JSON.stringify(r).slice(0, 600));
+        const text = prmOf('1.3.0');
+        const entry = text.slice(text.indexOf(`id: ${r.entry}`));
+        assert.ok(entry.includes('release: app@1.4.0'), 'the key in the entry');
+        // The bundled runtime reads it back (dependency-change 1.3).
+        const loaded = loadDocument(d, path.join(fx.folder('1.3.0'), 'app.prm.tomspecs.yaml'));
+        const release = specReleaseOfPrm(d.service.model, loaded.document)!;
+        assert.equal(release.dependencyChangesError ?? null, null);
+        const dep = release.dependencyChanges.find((x) => x.id === r.entry)!;
+        assert.equal(dep.neededByRelease, 'app@1.4.0');
+        const run = async (release: string): Promise<Json> => JSON.parse(await addDependencyChangeImpl(d, input({ release: 'app@1.3.0', changeItems: [], provider: 'PRV-PROV-1', form: 'change', neededBy: { features: ['FPE-ITEM-1'], release } }) as never)) as Json;
+        const before = prmOf('1.3.0');
+        for (const [value, why] of [['core@1.4.0', /names a release of core, not of app/], ['1.3.0', /a release after 1\.3\.0/], ['1.2.9', /a release after 1\.3\.0/], ['next', /<version> or app@<version>/]] as const) {
+            const refused = await run(value);
+            assert.equal(refused.code, 'usageError', value);
+            assert.match(String(refused.error), why);
+        }
+        assert.equal(prmOf('1.3.0'), before, 'nothing written by a refusal');
+        assert.equal((await run('1.4.0')).written, true, 'a bare version names the product\'s own release (written; the fixture\'s plan files only its own entries)');
+    });
+
     test('RDT-5: refusals', async () => {
         const before = prmOf('1.2.0');
         const d = deps(depRunner().answer);
         const run = async (extra: Json): Promise<Json> => JSON.parse(await addDependencyChangeImpl(d, input(extra) as never)) as Json;
-        assert.equal((await run({ neededBy: { release: 'app@1.3.0', features: ['FPE-ITEM-1'] } })).code, 'neededByReleaseUnsupported');
         const unknown = await run({ provider: 'Nobody' });
         assert.equal(unknown.code, 'unknownProvider');
         assert.deepEqual(unknown.providers, ['PRV-PROV-1 (Tom Core)']);

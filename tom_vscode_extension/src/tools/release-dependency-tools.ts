@@ -257,6 +257,7 @@ export function dependencyEntry(input: AddDependencyChangeInput, id: string, pro
         ...(nb.stages?.length ? { stages: nb.stages } : {}),
         ...(nb.byContract ? { byContract: nb.byContract } : {}),
         ...(nb.byImplementation ? { byImplementation: nb.byImplementation } : {}),
+        ...(nb.release?.trim() ? { release: nb.release.trim() } : {}),
     };
     return {
         id,
@@ -302,6 +303,28 @@ function addInputProblem(input: AddDependencyChangeInput): string | undefined {
     return undefined;
 }
 
+/** `a` compared with `b`, both `<major>.<minor>.<patch>`: negative, zero or positive. */
+function compareVersions(a: string, b: string): number {
+    const pa = a.split('.').map(Number);
+    const pb = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) { if (pa[i] !== pb[i]) { return pa[i] - pb[i]; } }
+    return 0;
+}
+
+/**
+ * Why `neededBy.release` cannot be written into `<product>@<version>`'s PRM, or undefined: it names a later release of
+ * the same product, `<version>` or `<product>@<version>` (tom_specs_release_cycles.md §RCY-TIM-NXT). Another product's
+ * release is a finding the release checks report, so it is not written.
+ */
+export function neededByReleaseProblem(value: string | undefined, product: string, version: string): string | undefined {
+    if (value === undefined) { return undefined; }
+    const m = /^(?:([a-z][a-z0-9_]*)@)?(\d+\.\d+\.\d+)$/.exec(value.trim());
+    if (!m) { return `\`neededBy.release\` is a later release of ${product}: <version> or ${product}@<version>, not "${value}".`; }
+    if (m[1] && m[1] !== product) { return `\`neededBy.release\` names a release of ${m[1]}, not of ${product}: an entry is moved only to a later release of its own product.`; }
+    if (compareVersions(m[2], version) <= 0) { return `\`neededBy.release\` is a release after ${version}, not ${m[2]}.`; }
+    return undefined;
+}
+
 /** The provider named by id or name; a refusal naming the providers there are. */
 function findProvider(release: SpecRelease, name: string): SpecRelease['providers'][number] {
     const wanted = name.trim();
@@ -317,13 +340,10 @@ export async function addDependencyChangeImpl(deps: DependencyToolDeps, input: A
     try {
         const problem = addInputProblem(input ?? ({} as AddDependencyChangeInput));
         if (problem) { throw new ReleaseInputError('usageError', problem); }
-        if (input.neededBy.release !== undefined) {
-            // The model's dependency change (schema 1.2) has no `neededBy.release` yet: the entry could not be written.
-            throw new ReleaseInputError('neededByReleaseUnsupported',
-                '`neededBy.release` is not in the model\'s dependency change (dependency-change schema 1.2: neededBy holds changeItems, features, stages, byContract, byImplementation). A next release\'s entry cannot be written until the model carries it.');
-        }
         const r = resolveRelease(deps, String(input.release ?? ''));
         refuseClosed(r);
+        const laterRelease = neededByReleaseProblem(input.neededBy.release, r.product, r.version);
+        if (laterRelease) { throw new ReleaseInputError('usageError', laterRelease); }
         const loaded = loadDocument(deps, r.prm);
         if (loaded.readOnlyReason) { throw new ReleaseInputError('readOnly', loaded.readOnlyReason); }
         if (input.expectedRevision !== undefined && input.expectedRevision !== loaded.revision) {
@@ -438,10 +458,9 @@ export const ADD_DEPENDENCY_CHANGE_TOOL: SharedToolDefinition<AddDependencyChang
     description:
         'Write one dependency change into a release\'s `PRM` (`DEPCH`) with the next `DEP-<n>`, then file it at once (tomAi_fileDependencyChanges). '
         + '`provider` a provider of the `PRM` (`PRV-PROV-<n>` or its name); `form` (change, candidate, negotiation, fork, product) defaults from its kind; '
-        + '`interface` the document path in our specification; `neededBy` {changeItems, features, stages, byContract, byImplementation} (phases phase1…8); '
+        + '`interface` the document path in our specification; `neededBy` {changeItems, features, stages, byContract, byImplementation} (phases phase1…8), `release` (a later release of the product that needs the entry: the dependency check leaves it out of this release\'s gate); '
         + '`todo` {title, description, priority, due}. In a release in work the write is release change marks attributed to `changeItems` '
-        + '(default: chat variable `active-change-items`; none: `noActiveChangeItem`). `neededBy.release` is refused (`neededByReleaseUnsupported`): the '
-        + 'model has no such key yet. Refused: `unknownProvider`, `unknownChangeItem`, `releaseClosed`, `revisionConflict`, `embeddedParse`. Answers '
+        + '(default: chat variable `active-change-items`; none: `noActiveChangeItem`). `neededBy.release` must be a later release of the same product. Refused: `unknownProvider`, `unknownChangeItem`, `releaseClosed`, `revisionConflict`, `embeddedParse`. Answers '
         + '`{ok, entry, form, written, revision, changeMarks?, filed}`.',
     tags: ['release', 'tomspecs', 'tom-ai-chat'],
     readOnly: false,
@@ -462,7 +481,7 @@ export const ADD_DEPENDENCY_CHANGE_TOOL: SharedToolDefinition<AddDependencyChang
                     stages: { type: 'array', items: { type: 'string' }, description: 'The Blueprint\'s stages, `STAGE-…`.' },
                     byContract: { type: 'string', description: 'The phase of ours before which the interface is agreed, phase1…8.' },
                     byImplementation: { type: 'string', description: 'The phase of ours before which it is in production at the provider, phase1…8.' },
-                    release: { type: 'string', description: 'A next release that needs it: refused until the model carries it (`neededByReleaseUnsupported`).' },
+                    release: { type: 'string', description: 'A later release of the same product that needs it, `<version>` or `<product>@<version>`: the dependency check leaves the entry out of this release\'s gate, and the next release\'s folder makes it its own.' },
                 },
             },
             changeItems: CHANGE_ITEMS_PARAM,
