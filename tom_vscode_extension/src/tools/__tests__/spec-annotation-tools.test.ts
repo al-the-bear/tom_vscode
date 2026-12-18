@@ -518,7 +518,7 @@ describe('TomSpecs annotation tools', () => {
         const before = read(file);
         const r = JSON.parse(await withTiming('tomAi_specExtractAnswers:typical', () => specExtractAnswersImpl(deps, { file })));
         assert.equal(r.ok, true, JSON.stringify(r));
-        assert.deepEqual(r.counts, { answered: 1, open: 0, comments: 2, marks: 2 });
+        assert.deepEqual(r.counts, { answered: 1, open: 0, comments: 2, marks: 2, threads: 0 });
         const label = answersLabel(file);
         assert.deepEqual(r.documents.map((d: Json) => [d.label, d.root]), [[label, 'SBP']]);
         assert.deepEqual(r.findings, []);
@@ -538,7 +538,23 @@ describe('TomSpecs annotation tools', () => {
         assert.match(withMarks.markdown, /^### Open questions$/m);
 
         const elsewhere = await run(specExtractAnswersImpl, { file, path: 'SBP/introductionAndScope' });
-        assert.deepEqual(elsewhere.counts, { answered: 0, open: 0, comments: 0, marks: 0 });
+        assert.deepEqual(elsewhere.counts, { answered: 0, open: 0, comments: 0, marks: 0, threads: 0 });
+
+        const threaded = `t${++counter}.tomspecs.yaml`;
+        fs.writeFileSync(path.join(ws, threaded), MERIDIAN_YAML);
+        const setThread = await run(specSetContentImpl, {
+            file: threaded, path: VALUE,
+            text: 'Orders ship in {== two days ==}{>> Business days? <<}{@alice 2026-12-14T10:00+01:00}{>> Yes. <<}{@bob 2026-12-14T11:00+01:00} from {~~ Hamburg ~> Bremen ~~}.',
+        });
+        assert.equal(setThread.ok, true, JSON.stringify(setThread));
+        const threads = await run(specExtractAnswersImpl, { file: threaded });
+        assert.equal(threads.counts.threads, 1, 'threads are listed by default');
+        assert.match(threads.markdown, /^### Comment threads$/m);
+        assert.match(threads.markdown, /^- \*\*Passage:\*\* two days$/m);
+        assert.match(threads.markdown, /^ {2}- \*\*alice, 2026-12-14T10:00\+01:00:\*\* Business days\?\n {2}- \*\*bob, 2026-12-14T11:00\+01:00:\*\* Yes\.$/m);
+        assert.doesNotMatch(threads.markdown, /Bremen/, 'the change marks stay with includeMarks');
+        const noThreads = await run(specExtractAnswersImpl, { file: threaded, includeCommentThreads: false });
+        assert.doesNotMatch(noThreads.markdown, /Comment threads/);
         assert.equal((await run(specExtractAnswersImpl, { file, path: 'SBP/nope' })).code, 'unresolvedPath');
 
         const cla = `cla${++counter}.tomspecs.yaml`;

@@ -46,6 +46,8 @@ export interface SpecExtractAnswersInput {
     includeOpen?: boolean;
     /** Also list the inline marks. */
     includeMarks?: boolean;
+    /** List the inline comment threads, each as one entry (default true). */
+    includeCommentThreads?: boolean;
     /** The file's title (default `Answers`). */
     title?: string;
 }
@@ -154,6 +156,7 @@ function buildAnswers(deps: SpecToolDeps, input: SpecExtractAnswersInput): Answe
     const markdown = renderAnswers(extracts, new SpecAnswerRenderOptions({
         includeOpen: input.includeOpen === true,
         includeMarks: input.includeMarks === true,
+        includeCommentThreads: input.includeCommentThreads !== false,
         ...(input.title ? { title: input.title } : {}),
     }));
     return { extracts, documents, counts: total.toJson(), findings, markdown: withIndividualAnswers(markdown, documents) };
@@ -260,6 +263,7 @@ const INPUT_PROPS = {
     path: { type: 'string', description: `Only the subtree at this document path. ${PATH_PARAM_HINT}` },
     includeOpen: { type: 'boolean', description: 'Also list the questions still open. Default false.' },
     includeMarks: { type: 'boolean', description: 'Also list the inline marks. Default false.' },
+    includeCommentThreads: { type: 'boolean', description: 'List the inline comment threads (SOM §11.9.3), each as one entry under `### Comment threads`: its passage, then each comment with its author and time; the change marks stay with `includeMarks`. Default true.' },
     title: { type: 'string', description: 'The file\'s title. Default `Answers`.' },
 };
 
@@ -267,7 +271,7 @@ export const SPEC_EXTRACT_ANSWERS_TOOL: SharedToolDefinition<SpecExtractAnswersI
     name: 'tomAi_specExtractAnswers',
     displayName: 'Spec: Extract Answers',
     description:
-        'A review round\'s answers (SOM §11.9.7) as the text of a step folder\'s `answers.md`, written nowhere: per document the answered questions (the team answer) and the comments with their section-id chain and line, and the members\' individual answers (§11.9.8, `individualAnswers` per document) (`includeOpen`, `includeMarks` add more); `files` takes several documents in order. Answers `{counts, documents, findings, markdown}`; `findings` (annotations the runtime cannot read) make it `complete: false`. tomAi_specWriteAnswers writes the file.' + FIRST_LOOK,
+        'A review round\'s answers (SOM §11.9.7) as the text of a step folder\'s `answers.md`, written nowhere: per document the answered questions (the team answer) and the comments with their section-id chain and line, and the members\' individual answers (§11.9.8, `individualAnswers` per document), and each inline comment thread as one entry (`includeCommentThreads`, default true) (`includeOpen`, `includeMarks` add more); `files` takes several documents in order. Answers `{counts, documents, findings, markdown}`; `findings` (annotations the runtime cannot read) make it `complete: false`. tomAi_specWriteAnswers writes the file.' + FIRST_LOOK,
     tags: ['tomspecs', 'som', 'docspecs', 'tom-ai-chat'],
     readOnly: true,
     inputSchema: { type: 'object', properties: INPUT_PROPS },
@@ -278,7 +282,7 @@ export const SPEC_WRITE_ANSWERS_TOOL: SharedToolDefinition<SpecWriteAnswersInput
     name: 'tomAi_specWriteAnswers',
     displayName: 'Spec: Write Answers',
     description:
-        'Write a review round\'s answers (SOM §11.9.7) to `output` as the step folder\'s `answers.md`: per document the answered questions and the comments (`includeOpen`, `includeMarks` add more); `files` takes several documents in order. An existing file with other text is refused (`exists`) unless `overwrite: true`; unreadable annotations are refused (`annotationsMalformed`). The annotations stay in the documents. Read it first with tomAi_specExtractAnswers.' + FIRST_LOOK,
+        'Write a review round\'s answers (SOM §11.9.7) to `output` as the step folder\'s `answers.md`: per document the answered questions, the comments and each inline comment thread as one entry (`includeCommentThreads`, default true) (`includeOpen`, `includeMarks` add more); `files` takes several documents in order. An existing file with other text is refused (`exists`) unless `overwrite: true`; unreadable annotations are refused (`annotationsMalformed`). The annotations stay in the documents. Read it first with tomAi_specExtractAnswers.' + FIRST_LOOK,
     tags: ['tomspecs', 'som', 'docspecs', 'edit', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: true,

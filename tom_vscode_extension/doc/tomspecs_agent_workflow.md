@@ -124,8 +124,9 @@ boolean) reads as its old value until the change is accepted; a value its type
 cannot read is refused (`wrongValue`).
 
 **Collect a round's answers.** `tomAi_specExtractAnswers` returns the
-`answers.md` of a round — answered questions and comments, per document, with
-their sections and lines (`includeOpen`, `includeMarks` add the rest) — and
+`answers.md` of a round — answered questions, comments and each inline
+comment thread as one entry, per document, with their sections and lines
+(`includeOpen`, `includeMarks` add the rest) — and
 writes nothing; `tomAi_specWriteAnswers` writes it into the step folder
 (`output`). The annotations stay in the document. At the end of a round,
 `tomAi_specRemoveAllAnnotations` accepts every mark, applies every conflict's
