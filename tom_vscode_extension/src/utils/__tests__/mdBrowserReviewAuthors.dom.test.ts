@@ -16,6 +16,11 @@
  *   RA-7 change times (SOM §11.9.10) are not authors: a comment header's `(agent_x, 2026-11-07T14:05+01:00)`
  *        and `(2026-11-07T14:05+01:00)`, a token's `{@alice 2026-11-07T14:05+01:00}` and `{@2026-11-07T14:05+01:00}`
  *        give the authors without the time (none for the time alone); the agent flag holds
+ *   RA-8 the check-here comment mark `{>> check here: <why> <<}` (SOM §11.9.3), in a value and at the start of a
+ *        comment block, is drawn as the eye badge followed by its why; "Marked: check here" steps through the marks
+ *        and the older flags alike; a plain comment mark gets no badge
+ *   RA-9 `{name}` placeholders in prose are text: `{name}`, `[a label]{name}`, `{user_id}` and `[x]{key=v}` render
+ *        as written, no reading-notation span; a span `[x]{.provenance}` still is one
  */
 
 import test, { describe } from 'node:test';
@@ -204,5 +209,47 @@ describe('Markdown Browser: review authors, check-here, long comments', () => {
         assert.deepEqual(changes.map((c) => c.dataset.authors ?? ''), ['alice', '', '']);
         const notes = $(window, '.mdb-rm[data-kind="note"]');
         assert.deepEqual(notes.map((n) => [n.dataset.authors ?? '', n.dataset.agent ?? '']), [['agent_spec_author', '1']]);
+    });
+
+    test('RA-8: the check-here comment mark', () => {
+        const { window } = setup();
+        show(window, [
+            '# Review',
+            '',
+            'Keep the data for 30 days.{>> check here: the retention conflicts with §4 <<}{@agent_spec_author}',
+            '',
+            '> ⬆️ **C-1** (agent_spec_author): {>> Check here: the archive is undecided <<} see §5.',
+            '',
+            'An older flag. ___check here___',
+            '',
+            'A plain note.{>> just a note <<}',
+        ].join('\n'));
+        const marks = $(window, '.mdb-check-here');
+        assert.equal(marks.length, 3, 'two comment marks and the older flag');
+        const inValue = window.document.querySelector('.mdb-cm-check-here');
+        assert.match(inValue.textContent, /check here\s*the retention conflicts with §4/);
+        assert.doesNotMatch(inValue.textContent, /check here:/, 'the prefix is the badge');
+        assert.equal($(window, '.mdb-cm-check-here').length, 2);
+        assert.equal(inValue.closest('.mdb-rm').dataset.authors, 'agent_spec_author', 'still a comment mark with its author');
+        const plain = $(window, '.mdb-rm[data-kind="note"]').find((n) => /just a note/.test(n.textContent));
+        assert.equal(plain.querySelector('.mdb-check-here'), null, 'a plain comment gets no badge');
+        pickKinds(window, ['marked']);
+        assert.equal(count(window), '–/3');
+    });
+
+    test('RA-9: {name} placeholders are text', () => {
+        const { window } = setup();
+        show(window, [
+            '# Placeholders',
+            '',
+            'The template writes {name} and {user_id} into [a label]{name}, and [x]{key=v} stays too.',
+            '',
+            'A span [taken from the brief]{.provenance} is one.',
+        ].join('\n'));
+        const body = window.document.querySelector('.markdown-body');
+        const first = body.querySelectorAll('p')[0];
+        assert.equal(first.textContent, 'The template writes {name} and {user_id} into [a label]{name}, and [x]{key=v} stays too.');
+        assert.equal(first.querySelector('.mdb-rs'), null, 'no reading-notation span in the placeholders\' paragraph');
+        assert.ok(body.querySelectorAll('p')[1].querySelector('.mdb-rs'), 'a real span is still one');
     });
 });

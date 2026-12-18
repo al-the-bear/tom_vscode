@@ -840,7 +840,7 @@ const AT_PARAM = {
 export const SPEC_INSERT_COMMENT_TOOL = editTool<SpecInsertCommentInput>(
     { name: 'tomAi_specInsertComment', displayName: 'Spec: Insert Comment' },
     'Insert a reviewer comment `> ⬆️ **C-<n>** (author, time): text` after a paragraph; its id `id` or the next free one (answered). '
-    + 'Signed `agent_<role>` by default; `___check here___` + why flags what needs the reviewer. ' + PARAGRAPHS + NOTATION + PATHS_FIRST + RESULT_NOTE,
+    + 'Signed `agent_<role>` by default; `{>> check here: <why> <<}` flags what needs the reviewer. ' + PARAGRAPHS + NOTATION + PATHS_FIRST + RESULT_NOTE,
     {
         ...EDIT_PARAMS, ...TARGET_PARAMS,
         afterParagraph: { type: 'number', description: 'The paragraph (0-based) the comment follows; -1 for the start of the value.' },

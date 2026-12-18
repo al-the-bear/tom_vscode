@@ -1,5 +1,5 @@
 // @ts-nocheck
-/* global marked, mermaid, Highlight, mdbRejectedOpens, mdbRejectedChoices, mdbResolveRejected, mdbSplitForLexing, mdbCriticMark, mdbEditInlineComment, mdbChangeWithComment, mdbQuestionAt, mdbOptionAnswer, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, MDB_ANSWER_MARKER, mdbFindAnswerMarker, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbAnswerMarkers, mdbAnswerAt, mdbWriteAnswer, mdbProposedAnswerAt, mdbProposalEdit, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, mdbAttribution, mdbChangeItems, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentBody, MDB_CHECK_HERE, MDB_LONG_COMMENT, tomMdOverlayShow, MDB_CHANGE_TIME, mdbIndividualAnswers, mdbMostChosen, mdbOpenSummary, mdbConflictAt, mdbConflictEdit, mdbConflictChosenText, mdbMemberColor, MDB_CONFLICT_HEAD, MDB_CHANGE_TIMES, mdbChangeTimeLabel, mdbLatestChangeTime, mdbCommentHeader, mdbReviewTime, mdbChangedQuestions, MDB_READING_KINDS, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode, mdbOwnToken, mdbLocateSelection, mdbSelectionMark, mdbTrackedEdit, mdbRowAnchorId, mdbSectionCopies, mdbCopyAt, mdbSectionEnd, mdbHeadingWithAnchor */
+/* global marked, mermaid, Highlight, mdbRejectedOpens, mdbRejectedChoices, mdbResolveRejected, mdbSplitForLexing, mdbCriticMark, mdbEditInlineComment, mdbChangeWithComment, mdbQuestionAt, mdbOptionAnswer, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, MDB_ANSWER_MARKER, mdbFindAnswerMarker, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbAnswerMarkers, mdbAnswerAt, mdbWriteAnswer, mdbProposedAnswerAt, mdbProposalEdit, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, mdbAttribution, mdbChangeItems, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentBody, MDB_CHECK_HERE, MDB_LONG_COMMENT, tomMdOverlayShow, MDB_CHANGE_TIME, mdbIndividualAnswers, mdbMostChosen, mdbOpenSummary, mdbConflictAt, mdbConflictEdit, mdbConflictChosenText, mdbMemberColor, MDB_CONFLICT_HEAD, MDB_CHANGE_TIMES, mdbChangeTimeLabel, mdbLatestChangeTime, mdbCommentHeader, mdbReviewTime, mdbChangedQuestions, MDB_READING_KINDS, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode, mdbOwnToken, mdbLocateSelection, mdbSelectionMark, mdbTrackedEdit, mdbRowAnchorId, mdbSectionCopies, mdbCopyAt, mdbSectionEnd, mdbHeadingWithAnchor, MDB_CHECK_HERE_COMMENT */
 // Markdown Browser client — extracted verbatim from the inline <script> of
 // buildHtml() in src/handlers/markdownBrowser-handler.ts (Phase B.21 webview
 // restructuring). Predates strict checkJs (large verbatim extraction).
@@ -825,7 +825,10 @@
                     // the attached comment's when the change carries one.
                     var after = mdbAttribution(src.slice(raw.length));
                     var token = { type: 'reviewMark', raw: raw + (after ? after.raw : ''), markRaw: m.raw, kind: m.kind, comment: m.comment || '', authors: [], votes: [] };
-                    token.textTokens = this.lexer.inlineTokens(m.text);
+                    // The check-here comment mark (`{>> check here: <why> <<}`): its why, drawn after the badge.
+                    var checkHere = m.kind === 'comment' && !m.quote ? MDB_CHECK_HERE_COMMENT.exec(m.text) : null;
+                    if (checkHere) { token.checkHere = true; }
+                    token.textTokens = this.lexer.inlineTokens(checkHere ? m.text.slice(checkHere[0].length) : m.text);
                     if (m.kind === 'substitution') { token.oldTokens = this.lexer.inlineTokens(m.oldText); }
                     if (m.quote) { token.quote = m.quote; }
                     if (withComment && withComment.comment) {
@@ -872,8 +875,8 @@
                         + '<span class="mdb-rm-actions">' + buttons + '</span>' + attached + ownToken + '</span>';
                 },
             }, {
-                // `___check here___`: what especially needs the reviewer's eye, as a badge
-                // (marked would make it bold italic text); the arrows step through them.
+                // The older flag `___check here___`: drawn as the check-here comment mark's badge
+                // (marked would make it bold italic text); the arrows step through both.
                 name: 'checkHere',
                 level: 'inline',
                 start: function(src) { var i = src.search(/___\s*check here\s*___/i); return i < 0 ? undefined : i; },
@@ -978,6 +981,11 @@
                             // change it was about as a label, then the comment.
                             return '<span class="mdb-cm mdb-cm-comment mdb-cm-change-comment" title="Comment on a change">' + icon('comment', 'Comment on a change')
                                 + '<span class="mdb-cm-quote">' + quoteLabel(token.quote) + '</span>' + inner + '</span>';
+                        }
+                        if (token.checkHere) {
+                            // What especially needs the reviewer's eye: the badge the arrows step through, then the why.
+                            return '<span class="mdb-cm mdb-cm-comment mdb-cm-check-here" title="Comment: check here">'
+                                + '<span class="mdb-check-here" title="Marked: check here">' + icon('eye', 'Check here') + 'check here</span> ' + inner + '</span>';
                         }
                         return '<span class="mdb-cm mdb-cm-comment" title="Comment">' + icon('comment', 'Comment') + inner + '</span>';
                     default:

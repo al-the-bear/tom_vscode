@@ -88,9 +88,10 @@ Markdown by hand: the runtime keeps every byte outside the annotation as it was.
    Browser shows the times as small labels and its navigation can step through
    what changed since a chosen time — a reviewer's way to see what a round
    added.
-   A comment that especially needs the reviewer starts with `___check here___`
-   and says why; the MD Browser steps through those markers and through agent
-   comments first.
+   What especially needs the reviewer is flagged with the review comment mark
+   `{>> check here: <why> <<}` (SOM §11.9.3), in the value or at the start of a
+   comment; the MD Browser draws it with an eye badge and steps through those
+   marks and through agent comments first.
 3. **Answer and ask.** `tomAi_specSetAnswer` writes an answer (`(b) because …`).
    `tomAi_specInsertQuestion` asks a new question — directly after a comment
    (`afterComment: "C-12"`) to ask about it, or after a paragraph — with options

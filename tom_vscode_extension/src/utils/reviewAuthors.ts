@@ -9,12 +9,20 @@
  * author simple. A hand-written `agent:<role>` is still recognised as an
  * agent's.
  *
- * The marker `___check here___` flags a section or comment that especially
- * needs the reviewer's eye; an agent that sets it says why in the comment.
+ * The review comment mark `{>> check here: <why> <<}` (SOM §11.9.3) flags what
+ * especially needs the reviewer's eye, with the reason; the MD Browser draws it
+ * with the eye badge. The older flag `___check here___` (bold italics, which
+ * the canonical value Markdown refuses) is still drawn the same way.
  */
 
-/** The marker of an especially important section or comment. */
-export const CHECK_HERE_MARKER = '___check here___';
+/** The text a check-here comment mark starts with. */
+export const CHECK_HERE_MARKER = 'check here:';
+
+/** The check-here comment mark for `why`: `{>> check here: <why> <<}` (a `<<}` inside the why is broken up). */
+export function checkHereMark(why: string): string {
+    const text = String(why ?? '').replace(/\s+/g, ' ').trim().replace(/<<\}/g, '<< }');
+    return `{>> ${CHECK_HERE_MARKER}${text ? ` ${text}` : ''} <<}`;
+}
 
 /** The author id an agent working in `role` signs with: `agent_<role>`, the role lower-cased to `[a-z0-9_]`. */
 export function agentAuthorId(role: string | undefined): string {

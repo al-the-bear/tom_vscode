@@ -6,7 +6,7 @@
 // before main.js; the declarations below are globals main.js calls. The question
 // and answer parser is media/shared/mdQuestions.js, loaded before this file and
 // shared with the extension host (src/utils/mdQuestions.ts).
-/* exported mdbCriticMark, mdbEditInlineComment, mdbChangeQuote, mdbChangeWithComment, mdbQuoteMatches, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, mdbSplitForLexing, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, MDB_LONG_COMMENT, MDB_CHECK_HERE, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentHeader, mdbCommentBody, mdbAttribution, mdbChangeItems, MDB_CHANGE_TIME, MDB_CHANGE_TIMES, mdbLatestChangeTime, mdbChangeTimeLabel, MDB_READING_KINDS, mdbReadingFence, mdbReadingDivEnd, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode, mdbHeadingLevel, mdbLinkedEntries, mdbSectionEnd, mdbSectionCopies, mdbCopyAt, mdbHeadingWithAnchor */
+/* exported mdbCriticMark, mdbEditInlineComment, mdbChangeQuote, mdbChangeWithComment, mdbQuoteMatches, mdbCountLabel, mdbIsCommentLine, mdbCommentAt, mdbNextCommentId, mdbInRanges, mdbWriteComment, mdbSplitForLexing, mdbSectionRefs, mdbResolveSectionRef, mdbSectionAnchorIndex, mdbMdPaths, mdbIsMdLink, mdbBlocks, mdbFoldHidden, mdbFoldAncestors, mdbFoldLevelGroups, mdbIndentDepths, mdbGroups, mdbNavPick, mdbRevealDelta, MDB_LONG_COMMENT, MDB_CHECK_HERE, mdbIsAgentAuthor, mdbCommentAuthor, mdbCommentHeader, mdbCommentBody, mdbAttribution, mdbChangeItems, MDB_CHANGE_TIME, MDB_CHANGE_TIMES, mdbLatestChangeTime, mdbChangeTimeLabel, MDB_READING_KINDS, mdbReadingFence, mdbReadingDivEnd, mdbReadingDivToken, mdbReadingBlockStart, mdbReadingSpan, mdbCitation, mdbReadingKey, mdbReadingMode, mdbHeadingLevel, mdbLinkedEntries, mdbSectionEnd, mdbSectionCopies, mdbCopyAt, mdbHeadingWithAnchor, MDB_CHECK_HERE_COMMENT */
 //
 // The browser renders the backend's transformed text. Without the CR/LF
 // conversion that transform keeps every line where it is (it only rewrites
@@ -786,15 +786,19 @@ function mdbRevealDelta(contextTop, keepBottom, viewHeight, pad) {
 
 // ---- Who wrote a review annotation; the check-here marker ----
 // An agent signs as `agent_<role>` (src/utils/reviewAuthors.ts; `agent:<role>`
-// written by hand counts too). `___check here___` flags what especially needs
-// the reviewer's eye. A comment longer than MDB_LONG_COMMENT characters gets
+// written by hand counts too). The review comment mark `{>> check here: <why> <<}`
+// flags what especially needs the reviewer's eye (SOM §11.9.3); the older flag
+// `___check here___` is still drawn the same way. A comment longer than MDB_LONG_COMMENT characters gets
 // the buttons that show it in an overlay or the markdown preview editor.
 
 /** How long a comment is before it gets the overlay / preview buttons. */
 var MDB_LONG_COMMENT = 200;
 
-/** The check-here marker at the start of a string (any case, inner spaces free). */
+/** The older check-here flag at the start of a string (any case, inner spaces free). */
 var MDB_CHECK_HERE = /^___\s*check here\s*___/i;
+
+/** The check-here comment mark's text: `check here:` (any case) and the why after it. */
+var MDB_CHECK_HERE_COMMENT = /^\s*check here\s*:\s*/i;
 
 /**
  * @param {string} author
