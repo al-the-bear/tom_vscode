@@ -1,5 +1,5 @@
 /**
- * The issue views of @TOM TODO (collab_execution 11_cex1; the design `_ai/quests/build_tom/issues_in_quests.md` § 9),
+ * The issue views (collab_execution 11_cex1; the design `_ai/quests/build_tom/issues_in_quests.md` § 9),
  * each a webview on the issue panel engine (`media/issueViews/`, `media/shared/issueEngine.js`), for the window's quest:
  *
  * - **INCOMING ISSUES** (`tomAi.incomingIssues`): the open reports of the quest's incoming repositories not yet taken
@@ -7,8 +7,8 @@
  * - **ACCEPTED ISSUES** (`tomAi.acceptedIssues`): the quest's issue items from its issue files, the archive on request.
  * - **ISSUE VERIFICATION** (`tomAi.issueVerification`): the items' test entries with their states from issuekit.
  *
- * The view ids are stable: @TOM RELEASE (ISSUE VERIFICATION) and @TOM PRODUCT (the other two) take the views over with
- * these ids (10_rcy6, 10_rcy7). The views refresh on changes of the quest's issue files and on ↻ (which also clears the
+ * INCOMING ISSUES and ACCEPTED ISSUES sit in @TOM TODO, ISSUE VERIFICATION in @TOM RELEASE (moved there by 10_rcy6 with
+ * its id). The view ids are stable: @TOM PRODUCT takes the other two over with these ids (10_rcy7). The views refresh on changes of the quest's issue files and on ↻ (which also clears the
  * cache of the repositories read).
  *
  * The buttons (11_cex2; handlers/issueButtons.ts, services/issueActions.ts) change issues through issuekit only:
@@ -185,7 +185,7 @@ async function openIssueItem(ports: IssueViewsPorts, quest: string, file: string
     await vscode.window.showTextDocument(doc, { selection: new vscode.Range(at, at) });
 }
 
-/** Register the three issue views (in @TOM TODO; their ids are kept wherever they move). */
+/** Register the three issue views (ISSUE VERIFICATION in @TOM RELEASE, the others in @TOM TODO; their ids are kept wherever they move). */
 export function registerIssueViews(context: vscode.ExtensionContext, ports: IssueViewsPorts = liveIssueViewsPorts()): vscode.Disposable[] {
     return (Object.keys(ISSUE_VIEW_IDS) as IssueViewMode[]).map((mode) =>
         registerGatedWebviewViewProvider(ISSUE_VIEW_IDS[mode], new IssueViewProvider(context.extensionUri, mode, ports), { webviewOptions: { retainContextWhenHidden: true } }));

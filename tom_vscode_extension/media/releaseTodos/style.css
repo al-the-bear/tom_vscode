@@ -28,3 +28,6 @@ button.link { background: none; color: var(--vscode-textLink-foreground); paddin
 .actions { margin-left: auto; display: flex; gap: 2px; }
 .node.folded > .children { display: none; }
 .node.done.hideDone { display: none; }
+
+/* The node / item / provider the side bar opened the page at (10_rcy6). */
+.focused { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }

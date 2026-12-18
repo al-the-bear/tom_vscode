@@ -1,5 +1,5 @@
 /**
- * The activity-bar containers (package.json contributes.viewsContainers / views; release_cycles 01b_rcy2).
+ * The activity-bar containers (package.json contributes.viewsContainers / views; release_cycles 01b_rcy2, 10_rcy6).
  *
  *   SB-1 nine containers, in this order, each with its icon on disk: @TOM (the quest: PROCESS, QUEST TODOS, SESSIONS,
  *        SESSION TODOS, RUNS), @TOM WS (the workspace: VS CODE NOTES, WORKSPACE NOTES, WORKSPACE TODOS, QUEST NOTES),
@@ -55,9 +55,13 @@ describe('activity-bar containers', () => {
         assert.deepEqual(views('tomAi-management-sidebar'), [['tomAi.questManagement', 'QUEST MANAGEMENT'], ['tomAi.productManagement', 'PRODUCT MANAGEMENT'], ['tomAi.workspaces', 'WORKSPACES']]);
         assert.deepEqual(views('tomAi-quest-sidebar'), [['tomAi.defaultResources', 'DEFAULT RESOURCES']]);
         assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS'], ['tomAi.productTodos', 'PRODUCT TODOS'],
-            ['tomAi.incomingIssues', 'INCOMING ISSUES'], ['tomAi.acceptedIssues', 'ACCEPTED ISSUES'], ['tomAi.issueVerification', 'ISSUE VERIFICATION']], 'the issue views (11_cex1), later moved by id');
+            ['tomAi.incomingIssues', 'INCOMING ISSUES'], ['tomAi.acceptedIssues', 'ACCEPTED ISSUES']], 'the issue views (11_cex1); ISSUE VERIFICATION moved to @TOM RELEASE (10_rcy6)');
         assert.deepEqual(views('tomAi-product-sidebar'), [['tomAi.productTodosProduct', 'PRODUCT TODOS'], ['tomAi.incomingRequests', 'INCOMING REQUESTS']], '@TOM PRODUCT: PRODUCT TODOS first, then INCOMING REQUESTS');
-        assert.deepEqual(views('tomAi-release-sidebar'), [['tomAi.releases', 'RELEASES']], '@TOM RELEASE: RELEASES first (10_rcy3)');
+        // @TOM RELEASE: RELEASES first (10_rcy3), then the selected release's views and ISSUE VERIFICATION, moved here with its id (10_rcy6).
+        assert.deepEqual(views('tomAi-release-sidebar'), [['tomAi.releases', 'RELEASES'], ['tomAi.release', 'RELEASE'], ['tomAi.releaseChangeSet', 'CHANGE SET'],
+            ['tomAi.releaseDependencies', 'DEPENDENCIES'], ['tomAi.releaseTodosView', 'RELEASE TODOS'], ['tomAi.issueVerification', 'ISSUE VERIFICATION']]);
+        const everyId = (Object.values(pkg.contributes.views) as Array<Array<{ id: string }>>).flat().map((v) => v.id);
+        assert.equal(everyId.filter((id) => id === 'tomAi.issueVerification').length, 1, 'ISSUE VERIFICATION once, under its own id');
         // @TOM COLLAB: AGENT COLLABORATION first, then RESOURCE LEASES, BRANCHES, BRANCH LOG; RELEASES is @TOM RELEASE's, never here.
         assert.deepEqual(views('tomAi-collab-sidebar'), [['tomAi.agentCollaboration', 'AGENT COLLABORATION'], ['tomAi.resourceLeases', 'RESOURCE LEASES'], ['tomAi.branches', 'BRANCHES'], ['tomAi.branchLog', 'BRANCH LOG']]);
         assert.ok(!views('tomAi-collab-sidebar').some(([id]) => id === 'tomAi.releases'));

@@ -53,3 +53,6 @@ tr.resource.overlap td.res { color: var(--vscode-errorForeground); }
 .activity-entry { font-size: 11px; margin: 1px 0; }
 #activity .filters select { margin-right: 4px; }
 .res { font-family: var(--vscode-editor-font-family); font-size: 10px; word-break: break-all; }
+
+/* The node / item / provider the side bar opened the page at (10_rcy6). */
+.focused { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }

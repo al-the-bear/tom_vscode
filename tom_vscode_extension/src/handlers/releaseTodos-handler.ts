@@ -81,7 +81,7 @@ export interface TodosDeps {
     showTodo(quest: string, id: string): Promise<void>;
 }
 
-interface OpenPage { ref: string; quest: string; panel: TodosPanel; input?: TodosInput }
+interface OpenPage { ref: string; quest: string; panel: TodosPanel; input?: TodosInput; /** The node to show next, once (`node` of the command, 10_rcy6). */ focus?: string }
 
 /** Why a tool's answer is a refusal, or undefined when it wrote. */
 export function refusalOf(text: string): string | undefined {
@@ -99,13 +99,14 @@ export class ReleaseTodosPages {
 
     get count(): number { return this.pages.size; }
 
-    open(ref: string, quest: string): void {
+    /** Open the page of `ref` in `quest`, at the node `node` (its key) when given. */
+    open(ref: string, quest: string, node?: string): void {
         void this.deps.selectRelease(ref, quest);
         const key = `${quest}/${ref}`;
         const known = this.pages.get(key);
-        if (known) { known.panel.reveal(); this.update(known); return; }
+        if (known) { known.focus = node; known.panel.reveal(); this.update(known); return; }
         const panel = this.deps.createPanel(`Release Todos ${ref}`);
-        const p: OpenPage = { ref, quest, panel };
+        const p: OpenPage = { ref, quest, panel, ...(node ? { focus: node } : {}) };
         this.pages.set(key, p);
         panel.webview.onDidReceiveMessage((msg) => { void this.handle(p, msg); });
         panel.onDidDispose(() => { this.pages.delete(key); });
@@ -123,7 +124,9 @@ export class ReleaseTodosPages {
             return;
         }
         p.input = input;
-        void p.panel.webview.postMessage({ type: 'tree', header: input.header, tree: treeForPage(input.tree), ...(refused ? { refused } : {}) });
+        const focus = p.focus;
+        p.focus = undefined;
+        void p.panel.webview.postMessage({ type: 'tree', header: input.header, tree: treeForPage(input.tree), ...(refused ? { refused } : {}), ...(focus ? { focus } : {}) });
     }
 
     /** Plan an edit, ask what it needs, run its tool calls in order; a refusal shown on its node. */
@@ -336,7 +339,8 @@ export function registerReleaseTodos(context: vscode.ExtensionContext): void {
     if (watcher) { context.subscriptions.push(watcher.onDidChange(() => pages?.refreshAll())); }
     context.subscriptions.push(vscode.commands.registerCommand(RELEASE_TODOS_COMMAND, async (arg?: unknown) => {
         const target = await releaseOf(arg);
-        if (target) { pages!.open(target.ref, target.quest); }
+        const node = arg && typeof arg === 'object' && typeof (arg as { node?: unknown }).node === 'string' ? (arg as { node: string }).node : undefined;
+        if (target) { pages!.open(target.ref, target.quest, node); }
     }));
 }
 

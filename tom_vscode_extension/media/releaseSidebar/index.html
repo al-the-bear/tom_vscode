@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<!--
+  The @TOM RELEASE views below RELEASES — src/handlers/releaseSidebarViews-handler.ts: RELEASE, CHANGE SET,
+  DEPENDENCIES and RELEASE TODOS, one page each (`mode` in the init data), for the window's selected release. The host
+  posts { type: 'state', state } (utils/releaseSidebarModel.ts); main.js draws it and posts the clicks. Every
+  interaction is wired with addEventListener (the loader's nonce-only CSP).
+-->
+<link rel="stylesheet" href="{{baseUri}}/style.css">
+</head>
+<body>
+<div id="root"><div class="muted">Loading…</div></div>
+<script src="{{baseUri}}/main.js"></script>
+</body>
+</html>

@@ -851,13 +851,6 @@
           "name": "ACCEPTED ISSUES",
           "icon": "$(issues)",
           "visibility": "collapsed"
-        },
-        {
-          "type": "webview",
-          "id": "tomAi.issueVerification",
-          "name": "ISSUE VERIFICATION",
-          "icon": "$(beaker)",
-          "visibility": "collapsed"
         }
       ],
       "tomAi-info-sidebar": [
@@ -921,6 +914,39 @@
           "id": "tomAi.releases",
           "name": "RELEASES",
           "icon": "$(tag)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.release",
+          "name": "RELEASE",
+          "icon": "$(milestone)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.releaseChangeSet",
+          "name": "CHANGE SET",
+          "icon": "$(checklist)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.releaseDependencies",
+          "name": "DEPENDENCIES",
+          "icon": "$(references)",
+          "visibility": "collapsed"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.releaseTodosView",
+          "name": "RELEASE TODOS",
+          "icon": "$(list-tree)",
+          "visibility": "collapsed"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.issueVerification",
+          "name": "ISSUE VERIFICATION",
+          "icon": "$(beaker)",
+          "visibility": "collapsed"
         }
       ],
       "tomAi-collab-sidebar": [

@@ -112,7 +112,7 @@ export function answerLine(text: string): { ok: boolean; text: string } {
     } catch { return { ok: false, text } ; }
 }
 
-interface OpenPage { ref: string; quest: string; panel: ExplorerPanel; page?: ExplorerPage; input?: ExplorerInput }
+interface OpenPage { ref: string; quest: string; panel: ExplorerPanel; page?: ExplorerPage; input?: ExplorerInput; /** What to scroll to next, once: `item:<id>` or `provider:<id>` (10_rcy6). */ focus?: string }
 
 /** The open pages, one per release. */
 export class ReleaseExplorerPages {
@@ -123,13 +123,13 @@ export class ReleaseExplorerPages {
     /** How many pages are open (tests). */
     get count(): number { return this.pages.size; }
 
-    /** Open the page of `ref` in `quest` (another one's brought forward). */
-    open(ref: string, quest: string, preserveFocus = false): void {
+    /** Open the page of `ref` in `quest` (another one's brought forward), scrolled to `focus` (`item:<id>`, `provider:<id>`) when given. */
+    open(ref: string, quest: string, preserveFocus = false, focus?: string): void {
         const key = `${quest}/${ref}`;
         const known = this.pages.get(key);
-        if (known) { known.panel.reveal(); void this.update(known); return; }
+        if (known) { known.focus = focus; known.panel.reveal(); void this.update(known); return; }
         const panel = this.deps.createPanel(`Release ${ref}`, preserveFocus);
-        const p: OpenPage = { ref, quest, panel };
+        const p: OpenPage = { ref, quest, panel, ...(focus ? { focus } : {}) };
         this.pages.set(key, p);
         panel.webview.onDidReceiveMessage((msg) => { void this.handle(p, msg); });
         panel.onDidDispose(() => { this.pages.delete(key); });
@@ -149,7 +149,9 @@ export class ReleaseExplorerPages {
         }
         p.input = input;
         p.page = buildExplorerPage(input);
-        void p.panel.webview.postMessage({ type: 'page', page: p.page });
+        const focus = p.focus;
+        p.focus = undefined;
+        void p.panel.webview.postMessage({ type: 'page', page: p.page, ...(focus ? { focus } : {}) });
     }
 
     /** A message of a page (see the module comment). */
@@ -236,7 +238,7 @@ function traceText(text: string): string {
 // ---------------------------------------------------------------------------
 
 /** Every `*.md` below `folder` (three levels) whose name names a gate step: `<phase>/<step>` → file. */
-function gateReports(folder: string | undefined, steps: string[]): Record<string, string> {
+export function gateReports(folder: string | undefined, steps: string[]): Record<string, string> {
     const out: Record<string, string> = {};
     if (!folder) { return out; }
     const files: string[] = [];
@@ -362,7 +364,7 @@ export function registerReleaseExplorer(context: vscode.ExtensionContext): void 
     const watcher = releaseViewWatcher();
     if (watcher) { context.subscriptions.push(watcher.onDidChange(() => pages?.refreshAll())); }
     context.subscriptions.push(vscode.commands.registerCommand(RELEASE_EXPLORER_COMMAND, async (arg?: unknown) => {
-        const o = arg && typeof arg === 'object' ? arg as { release?: unknown; quest?: unknown; preserveFocus?: unknown } : undefined;
+        const o = arg && typeof arg === 'object' ? arg as { release?: unknown; quest?: unknown; preserveFocus?: unknown; focus?: unknown } : undefined;
         let ref = typeof arg === 'string' ? arg : typeof o?.release === 'string' ? o.release : undefined;
         let quest = typeof o?.quest === 'string' ? o.quest : undefined;
         if (!ref) {
@@ -376,7 +378,7 @@ export function registerReleaseExplorer(context: vscode.ExtensionContext): void 
             const sel = windowSelection()?.getSelection();
             quest = sel?.product?.product === ref.split('@')[0] ? sel.product.quest : WsPaths.getWorkspaceQuestId() ?? '';
         }
-        pages!.open(ref, quest, o?.preserveFocus === true);
+        pages!.open(ref, quest, o?.preserveFocus === true, typeof o?.focus === 'string' ? o.focus : undefined);
     }));
 }
 

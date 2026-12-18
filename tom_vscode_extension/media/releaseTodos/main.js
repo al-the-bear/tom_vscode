@@ -152,12 +152,31 @@
     });
     root.addEventListener('dragend', function () { drag = null; });
 
+    // The node the side bar's RELEASE TODOS opened the page at (10_rcy6): its ancestors unfolded, its row marked and scrolled to.
+    function unfoldTo(key) {
+        var path = [];
+        (function walk(n, trail) {
+            if (!n) { return false; }
+            if (n.key === key) { path = trail; return true; }
+            return (n.children || []).some(function (c) { return walk(c, trail.concat([n.key])); });
+        })(state.tree && state.tree.root, []);
+        path.forEach(function (k) { folded[k] = false; });
+    }
+    function focusOn(key) {
+        var rows = Array.prototype.filter.call(root.querySelectorAll('.row[data-key]'), function (el) { return el.dataset.key === key; });
+        if (!rows.length) { return; }
+        rows[0].classList.add('focused');
+        if (rows[0].scrollIntoView) { rows[0].scrollIntoView({ block: 'center' }); }
+    }
+
     window.addEventListener('message', function (e) {
         var msg = e.data || {};
         if (msg.type === 'tree') {
             state = { header: msg.header, tree: msg.tree, refused: msg.refused || null };
             selected = {};
+            if (msg.focus) { unfoldTo(msg.focus); }
             render();
+            if (msg.focus) { focusOn(msg.focus); }
         } else if (msg.type === 'empty') {
             state = null;
             root.innerHTML = '<div class="muted">' + esc(msg.text) + '</div>';

@@ -11,7 +11,8 @@
  *   IVH-3 the unowned repositories (no quest takes them in, open reports); the Issue flow snapshot: the first call reads
  *         in the background and says it is reading, then the data; finding the unowned keeps the intake
  *   IVH-4 the lookup: issuekit runs as the build-tool lookup finds it, `missing` without one, the output of a failure
- *   IVH-5 the three view ids are stable: ISSUE_VIEW_IDS, package.json's @TOM TODO views, the registration
+ *   IVH-5 the three view ids are stable: ISSUE_VIEW_IDS, package.json's views (INCOMING and ACCEPTED in @TOM TODO, ISSUE
+ *         VERIFICATION in @TOM RELEASE since 10_rcy6), the registration
  *   IVH-6 the @WS panels: several repositories in one message, loaded in batches with a cache (Refresh clears it); a
  *         repository that cannot be read is greyed (`reposGreyed`) and the others are posted
  *   IVH-7 INCOMING with forwarded reports: a report forwarded to another quest leaves its quest; one forwarded here
@@ -142,9 +143,9 @@ describe('the issue views\' host (11_cex1)', () => {
     test('IVH-5: the three view ids are stable', () => {
         assert.deepEqual(ISSUE_VIEW_IDS, { incoming: 'tomAi.incomingIssues', accepted: 'tomAi.acceptedIssues', verification: 'tomAi.issueVerification' });
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
-        const todoViews = (pkg.contributes.views['tomAi-todo-sidebar'] as Json[]).map((v) => [v.id, v.name, v.type]);
-        for (const [id, name] of [['tomAi.incomingIssues', 'INCOMING ISSUES'], ['tomAi.acceptedIssues', 'ACCEPTED ISSUES'], ['tomAi.issueVerification', 'ISSUE VERIFICATION']]) {
-            assert.ok(todoViews.some((v) => v[0] === id && v[1] === name && v[2] === 'webview'), `${id} in @TOM TODO`);
+        const viewsOf = (container: string): string[][] => (pkg.contributes.views[container] as Json[]).map((v) => [v.id, v.name, v.type]);
+        for (const [id, name, container] of [['tomAi.incomingIssues', 'INCOMING ISSUES', 'tomAi-todo-sidebar'], ['tomAi.acceptedIssues', 'ACCEPTED ISSUES', 'tomAi-todo-sidebar'], ['tomAi.issueVerification', 'ISSUE VERIFICATION', 'tomAi-release-sidebar']]) {
+            assert.ok(viewsOf(container).some((v) => v[0] === id && v[1] === name && v[2] === 'webview'), `${id} in ${container}`);
         }
         const sidebar = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'sidebarNotes-handler.ts'), 'utf8');
         assert.match(sidebar, /\.\.\.registerIssueViews\(context\)/);

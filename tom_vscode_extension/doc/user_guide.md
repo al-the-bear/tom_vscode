@@ -771,7 +771,13 @@ The side bars, each with its own Activity Bar icon:
 - **@TOM MANAGEMENT** — Quest Management, Product Management, Workspaces (`@T: Focus @TOM MANAGEMENT Sidebar`);
 - **@TOM TODO** — Todo (across quests), Quest Todos (the window quest's, as in @TOM, with its own filter, sort, scope and scroll) and Product Todos (the selected product's);
 - **@TOM PRODUCT** — Product Todos (the selected product's todos, as in @TOM TODO);
-- **@TOM RELEASE** — Releases: every quest's products with their releases in work, planned and released, each with its light; a click selects the release for the window, shown on the status bar as `$(package) <product> · <version>`.
+- **@TOM RELEASE** — Releases: every quest's products with their releases in work, planned and released, each with its light; a click selects the release for the window, shown on the status bar as `$(package) <product> · <version>`. Below it four views show the selected release:
+  - **Release**: its header (product, version, kind, line, base, the light), the path as a step bar with the position, the gates passed and pending, and *Open explorer*, *Open PRM*, *Open folder*, *Open release todos*, *Open release process*;
+  - **Change Set**: one row per change item with its category, status and trace strip (specified, CodeSpecs, test, implemented, verified, from the last trace with its time); a click opens the Release Explorer at the item;
+  - **Dependencies**: per provider (`<product>@<quest>`, its kind) the dependency changes with their status, needed by contract and implementation, the provider's release and *at risk*, and the last double check's findings; a click opens the Release Explorer at the provider;
+  - **Release Todos**: the release todo's phases with their groups, each with status and light, the todos counted; a click, and *Edit…*, open the Release Todos page at that node.
+
+  With no release selected they say so and list the releases in work of the selected product to pick one; a release not on this machine, or one whose release document cannot be read, shows the mark and the reason. Last comes **Issue Verification** (below).
 
 **A product's todos.** A product's todos stay in its quest's todo files, told apart by their `product`; a todo without it is a todo of the quest itself. The todo panels' scope controls carry a **quest/product picker** when the quest shown has products: *The quest* (every todo of the quest and of its products, each product's todo with its product as a badge), *Quest only* (the todos without a product) or one product (its todos). With several quests shown a **Products** button asks for the quest, then the choice. **Product Todos** shows the todos of the window's selected product and follows the selection (`@T: Select Product`); without one it says *No product selected* with *Select product…*. `@T: Show Product Todos` (and PRODUCT MANAGEMENT's *Todos*) selects a product and shows its todos. The move button offers **Move to product…** (a product of the todo's quest: its `product` is set, the todo stays in its file) and **Move to quest (no product)** (its `product` removed); with a group todo among the moved todos you are asked once whether its members come along. A release todo's tree, a candidates group and a change item of a release in work keep their product.
 
@@ -918,7 +924,7 @@ The **@TOM TODO** sidebar (its own Activity Bar icon; `@T: Focus @TOM TODO`) hol
 
 #### The issue views
 
-@TOM TODO also holds the quest's issue views. Every change of an issue goes through issuekit, which mirrors it to the GitHub report (the design `_ai/quests/build_tom/issues_in_quests.md`).
+@TOM TODO also holds the quest's issue views (Issue Verification sits in @TOM RELEASE). Every change of an issue goes through issuekit, which mirrors it to the GitHub report (the design `_ai/quests/build_tom/issues_in_quests.md`).
 
 - **INCOMING ISSUES** lists the open reports of the quest's incoming repositories not yet taken in:
   - **Accept** creates the issue item and files its candidate in the owning product's candidates group;

@@ -1,6 +1,6 @@
 // @ts-nocheck
 /*
- * The issue views of @TOM TODO (src/handlers/issueViews-handler.ts), one page per view, `__INIT__.mode`:
+ * The issue views (src/handlers/issueViews-handler.ts; ISSUE VERIFICATION in @TOM RELEASE, the others in @TOM TODO), one page per view, `__INIT__.mode`:
  *   incoming      INCOMING ISSUES — the open reports of this quest's incoming repositories not yet taken in: report,
  *                 title, author, the panel's status, `awaiting-confirmation`; facets status and repository (a
  *                 repository that could not be read is greyed); a click opens the report.

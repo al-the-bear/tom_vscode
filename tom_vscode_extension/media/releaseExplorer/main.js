@@ -94,7 +94,7 @@
         var html = '<section id="dependencies"><h2>Dependencies ' + btn('sync', 'Sync') + '</h2>';
         if (!d.providers.length) { html += '<div class="muted">No providers.</div>'; }
         d.providers.forEach(function (p) {
-            html += '<h3>' + esc(p.name) + ' <span class="chip">' + esc(p.kind || 'kind ?') + '</span></h3>';
+            html += '<h3 class="provider" data-provider="' + esc(p.id) + '">' + esc(p.name) + ' <span class="chip">' + esc(p.kind || 'kind ?') + '</span></h3>';
             if (!p.changes.length) { html += '<div class="muted">No dependency changes.</div>'; return; }
             html += '<table><tr><th>Change</th><th>Form</th><th>Status</th><th>State</th><th>By contract</th><th>By implementation</th><th>Provider release</th><th>Available</th><th>Needed by</th></tr>';
             p.changes.forEach(function (c) {
@@ -282,6 +282,18 @@
         window.mermaid.render('releaseGraph' + Date.now(), pre.textContent).then(function (r) { var box = pre.parentNode; if (box) { box.innerHTML = r.svg; } }).catch(function () { /* the source stays */ });
     }
 
+    // Scrolled to and marked: `item:<id>` (a change item's row) or `provider:<id>` (a provider's heading), from the side bar (10_rcy6).
+    function focusOn(target) {
+        var m = /^(item|provider):(.+)$/.exec(String(target));
+        if (!m) { return; }
+        var attr = m[1] === 'item' ? 'item' : 'provider';
+        var hits = Array.prototype.filter.call(root.querySelectorAll('[data-' + attr + ']'), function (el) { return el.dataset[attr] === m[2]; });
+        if (!hits.length) { return; }
+        Array.prototype.forEach.call(root.querySelectorAll('.focused'), function (el) { el.classList.remove('focused'); });
+        hits[0].classList.add('focused');
+        if (hits[0].scrollIntoView) { hits[0].scrollIntoView({ block: 'center' }); }
+    }
+
     root.addEventListener('click', function (e) {
         var b = e.target.closest ? e.target.closest('button') : null;
         if (b) {
@@ -315,7 +327,7 @@
 
     window.addEventListener('message', function (e) {
         var msg = e.data || {};
-        if (msg.type === 'page') { page = msg.page; render(); }
+        if (msg.type === 'page') { page = msg.page; render(); if (msg.focus) { focusOn(msg.focus); } }
         else if (msg.type === 'answer') { answer = { action: msg.action, ok: msg.ok, text: msg.text }; render(); }
         else if (msg.type === 'trace') { traces[msg.item] = msg.text; render(); }
         else if (msg.type === 'empty') { page = null; root.innerHTML = '<div class="muted">' + esc(msg.text) + '</div>'; }
