@@ -468,12 +468,13 @@ export function moveArgs(id: string, to: string, o: { fix?: string; of?: string;
 
 /**
  * Move the issue to `to` through its issuekit command (asking the fix for `resolved`, the duplicated issue for
- * `duplicate`). A reopened issue that a change item had taken gets its regression candidate.
+ * `duplicate`). A reopened issue that a change item had taken gets its regression candidate; when that is refused, the
+ * move stands and `regressionCandidateError` says why.
  */
 export async function moveIssue(
     ports: IssueActionPorts,
     input: { quest: string; issue: string; to: string; fix?: string; of?: string; note?: string },
-): Promise<{ ok: true; issue: string; to: string; regressionCandidate?: string } | Refusal> {
+): Promise<{ ok: true; issue: string; to: string; regressionCandidate?: string; regressionCandidateError?: string } | Refusal> {
     const row = issueOf(ports, input.quest, input.issue);
     if (isRefusal(row)) { return row; }
     if (input.to === 'resolved' && !str(input.fix)) { return refuse('missingFix', 'Name the fix: it is quoted in the closing comment.'); }
@@ -481,8 +482,9 @@ export async function moveIssue(
     const run = await runIssuekit(ports, moveArgs(row.id, input.to, input));
     if (isRefusal(run)) { return run; }
     if (input.to === 'new' && row.changeItems.length && row.product) {
+        // The move is done either way; a refused candidate is named, so the user files it by hand.
         const reg = await fileRegressionCandidate(ports, { quest: input.quest, issue: row.id });
-        return { ok: true, issue: row.id, to: input.to, ...(reg.ok ? { regressionCandidate: reg.candidate } : {}) };
+        return { ok: true, issue: row.id, to: input.to, ...(reg.ok ? { regressionCandidate: reg.candidate } : { regressionCandidateError: `${reg.code}: ${reg.error}` }) };
     }
     return { ok: true, issue: row.id, to: input.to };
 }

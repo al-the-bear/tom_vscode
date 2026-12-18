@@ -27,6 +27,8 @@
  *         candidate (a change item) and wrong proposals refused, nothing changed
  *   IA-17 forwardReport: `issuekit :forward` to the quest named or picked (the other quests offered); again changes
  *         nothing; an unknown quest, the same quest, nobody to ask, a cancelled pick and an accepted report refused
+ *   IA-18 a reopen whose regression candidate is refused: the move is done, the answer names why the candidate was not
+ *         filed (`regressionCandidateError`), and the button's line says so
  */
 
 import test, { describe } from 'node:test';
@@ -39,6 +41,7 @@ import {
 } from '../issueActions';
 import { candidatesFile, groupOf, todoOf, flowOf, type Rec } from './_candidatesWorld';
 import { ISSUE_FACET, issueRow, issueWorld, type IssueWorld } from './_issueWorld';
+import { runIssueButton } from '../../handlers/issueButtons';
 import { sendTodoReminders, type DueReminderPort, type ReminderTodo } from '../todoDueReminders';
 
 const codeOf = (r: { ok: boolean; code?: string }): string | undefined => (r.ok ? undefined : r.code);
@@ -502,5 +505,23 @@ describe('the issue buttons (11_cex2)', () => {
         assert.equal(codeOf(await forwardReport(w.ports, { quest: 'uam', report: 'o/uam#17', to: 'core' })), 'issuekit', 'issuekit refuses an accepted report');
         delete w.ports.ask;
         assert.equal(codeOf(await forwardReport(w.ports, { quest: 'uam', report: 'o/uam#18' })), 'questNeeded');
+    });
+
+    test('IA-18: a reopen whose regression candidate is refused', async () => {
+        const w = issueWorld();
+        const id = await taken(w, 'o/uam#17', 'closed');
+        // The regression candidate's id is taken already: the candidates write path refuses it.
+        const row = issueRow(w, id);
+        const clash = `req_alon-${`${id} again: ${row.title}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)}`;
+        w.cw.files.uam['todos.uam.todo.yaml'].push({ id: clash, title: 'In the way', status: 'not-started', description: 'x' });
+        const r = await moveIssue(w.ports, { quest: 'uam', issue: id, to: 'new' });
+        assert.ok(r.ok, JSON.stringify(r));
+        assert.equal(issueRow(w, id).status, 'new', 'the reopen is done');
+        assert.equal(r.regressionCandidate, undefined);
+        assert.match(String(r.regressionCandidateError), /idRefused|already/, 'why the regression candidate was not filed');
+        issueRow(w, id).status = 'closed';
+        const line = await runIssueButton({ ports: w.ports, input: async () => undefined }, 'uam', { type: 'move', id, to: 'new' });
+        assert.equal(line.ok, true);
+        assert.match(line.text, new RegExp(`${id} moved to new; the regression candidate was not filed: `));
     });
 });

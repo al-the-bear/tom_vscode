@@ -103,7 +103,9 @@ export async function runIssueButton(deps: IssueButtonDeps, quest: string, msg: 
             if (to === 'resolved') { fix = await deps.input(`The fix of ${id} (quoted in the closing comment)`); if (!fix?.trim()) { return cancelled; } }
             if (to === 'duplicate') { of = await deps.input(`The issue ${id} duplicates (its id)`); if (!of?.trim()) { return cancelled; } }
             const r = await moveIssue(ports, { quest, issue: id, to, ...(fix ? { fix } : {}), ...(of ? { of } : {}) });
-            return said(r, r.ok ? `${id} moved to ${to}${r.regressionCandidate ? `; regression candidate ${r.regressionCandidate}` : ''}.` : '');
+            return said(r, r.ok
+                ? `${id} moved to ${to}${r.regressionCandidate ? `; regression candidate ${r.regressionCandidate}` : ''}${r.regressionCandidateError ? `; the regression candidate was not filed: ${r.regressionCandidateError}` : ''}.`
+                : '');
         }
         case 'newIssue': {
             const title = await deps.input('The new issue\'s title');
