@@ -122,7 +122,8 @@ Options (bash / PowerShell):
   for this host, puts them into the binaries layer (step 5) and stops — no
   npm, no TypeScript, no VSIX, nothing installed;
 - `--no-layer` / `-NoLayer` (or `TOM_NO_LAYER=1`): leaves the binaries layer
-  alone (step 5 skipped).
+  alone (step 5 skipped: stale build tools are still rebuilt into it in
+  step 2, but not committed).
 
 It runs end to end:
 
@@ -135,7 +136,25 @@ It runs end to end:
    from ai_build's current state (`npm run som:pack`), installs npm deps, checks
    that the installed model is the one just packed (`npm run som:check` — the
    install stops if npm kept a stale copy), compiles the TypeScript.
-2. `dart pub get` for the generator and the bridge.
+2. Rebuilds the stale tom build tools in the binaries layer
+   (`scripts/stale-build-tools.cjs`): for `buildkit`, `d4rtgen`,
+   `reflectiongenerator`, `testkit` and `issuekit`, the build commit of this
+   host's layer binary (its `--version`, `<version>+<build>.<commit>`) against
+   the package that declares it under `compiler: executables:` in its
+   `buildkit.yaml`. A tool is stale when its binary is missing, its build
+   commit is not in the history of the package repository's `HEAD`, or a
+   commit touching the package's `lib/`, `bin/` or `pubspec.yaml` came after
+   it (the versioner's own stamp, `*.versioner.dart`, does not count). A stale
+   tool is rebuilt in its package with `buildkit :versioner :compiler` into the
+   layer; `buildkit` itself, which is not compiled by buildkit, with its
+   versioner and `dart compile exe`, swapped in beside the running one (first,
+   so the others are built by the current one). Each package's new
+   `version.versioner.dart` is committed in its repository by path (held and
+   named when it had changes before the build). A summary names each tool:
+   current, rebuilt (old → new version) or failed with the tail of its build
+   output; a failed build stops the install, like a failed `tom_bs` build.
+   `npm run tools:check` reports the same and rebuilds nothing. Then
+   `dart pub get` for the generator and the bridge.
 3. Regenerates the d4rt bridges for `tom_vscode_bridge`.
 4. `dart compile exe bin/tom_bs.dart` straight into the extension's local
    `bin/<platform>/` — it never relies on `$TOM_BINARY_PATH` or needs any tool
@@ -147,7 +166,9 @@ It runs end to end:
    their build stamps (`tom_bs.build.json`: the versioner stamp, build time,
    host and a hash of the bridge sources it was built from;
    `tomspecs.build.json` and `md_export.build.json`: the source hash), commits exactly
-   those files there and pushes (`scripts/binaries-layer.cjs publish`). The
+   those files there — and the build tools rebuilt in step 2, each with its
+   `<tool>.buildkit.json` and its project's step record — and pushes
+   (`scripts/binaries-layer.cjs publish`). The
    layer so always holds the latest build of each platform's host, which
    multi-platform VSIXes take (below). A push the remote refuses (the layer is
    behind it) leaves the commit local and the install goes on; nothing pulls
@@ -155,10 +176,11 @@ It runs end to end:
 6. Bundles the tom build tools for this host from the binaries layer
    (`scripts/binaries-layer.cjs tools`): `buildkit` (builds, the versioner as
    `buildkit :versioner`, the project list as `buildkit :projects`), `d4rtgen`,
-   `reflectiongenerator` and `testkit` (which the TomSpecs process records its
-   test runs with), each with a `<tool>.bundle.json` stamp (size, sha256, the
-   layer commit; not packaged). They are built by their own repositories, so
-   every VSIX takes them from the layer; without a layer the VSIX goes without
+   `reflectiongenerator`, `testkit` (which the TomSpecs process records its
+   test runs with) and `issuekit`, each with a `<tool>.bundle.json` stamp (size, sha256, the
+   layer commit; not packaged). They are built by their own repositories (step
+   2 rebuilds the stale ones on this host), so every VSIX takes them from the
+   layer; without a layer the VSIX goes without
    them, with a warning. The extension looks for each tool in the configured
    places, the workspace's layer, `$TOM_BINARY_PATH` and PATH first, and uses
    its bundled copy only when none has it, so a tom repository works with the

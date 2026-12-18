@@ -1398,6 +1398,7 @@
     "check:bridges": "node scripts/check-bridge-fresh.cjs",
     "check:bridge-lock": "node scripts/bridge-lock-preflight.cjs --warn",
     "check:tom-bs": "node scripts/check-tom-bs-provenance.cjs",
+    "tools:check": "node scripts/stale-build-tools.cjs --check",
     "providers:manifest": "node scripts/build-provider-manifest.cjs",
     "providers:check": "node scripts/build-provider-manifest.cjs --check",
     "binaries:report": "node scripts/binaries-layer.cjs report",

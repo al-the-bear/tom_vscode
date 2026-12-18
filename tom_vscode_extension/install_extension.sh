@@ -250,6 +250,7 @@ elif [ "$FROM_SOURCE" = "1" ] && [ "$NO_DART" = "1" ]; then
     # Without Dart there is nothing to compile tom_bs with: this VSIX carries no
     # bridge for the host, and the extension runs without DartScript.
     echo "📦 No Dart: no tom_bs is built for this host (DartScript will not be available)."
+    echo "📦 No Dart ($TOM_NO_DART_REASON): the build tools' staleness check is skipped."
 elif [ "$FROM_SOURCE" = "1" ]; then
     if ! command -v dart &> /dev/null; then
         echo "❌ Error: Dart SDK not found — cannot compile the bridge from source"
@@ -257,6 +258,19 @@ elif [ "$FROM_SOURCE" = "1" ]; then
     fi
     GEN_DIR="$WORKSPACE_ROOT/tom_ai/d4rt/tom_d4rt_generator"
     GEN_PKG_CONFIG="$GEN_DIR/.dart_tool/package_config.json"
+
+    # 0) The tom build tools in the binaries layer (buildkit, d4rtgen,
+    #    reflectiongenerator, testkit, issuekit): each one whose build commit
+    #    lags behind its package's source is rebuilt there, each package's
+    #    versioner stamp committed by path; the rebuilt ones are named for the
+    #    layer commit below (scripts/stale-build-tools.cjs). A failed build
+    #    stops the install, as a failed tom_bs build does.
+    echo "📦 Checking the tom build tools in the binaries layer..."
+    TOOLS_PLAT="$(node -e 'process.stdout.write(process.platform + "-" + process.arch)')"
+    ( cd "$SCRIPT_DIR" && node scripts/stale-build-tools.cjs --record "$BIN_STAGE/$TOOLS_PLAT/build-tools.rebuilt.json" ) || {
+        echo "❌ Error: rebuilding a stale build tool failed (see above)"
+        exit 1
+    }
 
     # Map the running host to VS Code's platform-vs naming.
     case "$(uname -s)" in
@@ -430,6 +444,8 @@ if [ "$FROM_SOURCE" = "1" ] && [ "$NO_DART" != "1" ] && [ "$NO_LAYER" != "1" ]; 
         exit 1
     fi
 fi
+# The rebuilt build tools' record is publish's input only (consumed there; left by --no-layer).
+rm -f "$BIN_STAGE"/*/build-tools.rebuilt.json
 # Every binary is in place: bin.staging/ becomes bin/.
 rm -rf "$SCRIPT_DIR/bin"
 mv "$BIN_STAGE" "$SCRIPT_DIR/bin"

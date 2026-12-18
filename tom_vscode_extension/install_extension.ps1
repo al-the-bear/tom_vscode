@@ -356,11 +356,26 @@ if ($Result -match "^[Yy]") {
         # carries no bridge for the host, and the extension runs without
         # DartScript.
         Write-Host "No Dart: no tom_bs is built for this host (DartScript will not be available)."
+        Write-Host "No Dart ($env:TOM_NO_DART_REASON): the build tools' staleness check is skipped."
     } elseif ($FromSource) {
         if (-not (Get-Command dart -ErrorAction SilentlyContinue)) {
             Write-Error "Dart SDK not found - cannot compile the bridge from source"
             exit 1
         }
+        # 0) The tom build tools in the binaries layer (buildkit, d4rtgen,
+        #    reflectiongenerator, testkit, issuekit): each one whose build
+        #    commit lags behind its package's source is rebuilt there, each
+        #    package's versioner stamp committed by path; the rebuilt ones are
+        #    named for the layer commit below (scripts/stale-build-tools.cjs).
+        #    A failed build stops the install, as a failed tom_bs build does.
+        Write-Host "Checking the tom build tools in the binaries layer..."
+        $ToolsPlat = "$(Invoke-Native { node -p 'process.platform' })-$(Invoke-Native { node -p 'process.arch' })"
+        Push-Location $ExtensionDir
+        Invoke-Native { node scripts/stale-build-tools.cjs --record (Join-Path $ExtBinDir "$ToolsPlat/build-tools.rebuilt.json") }
+        $ToolsStatus = $LASTEXITCODE
+        Pop-Location
+        if ($ToolsStatus -ne 0) { Write-Error "Rebuilding a stale build tool failed (see above)"; exit 1 }
+
         $GenDir = Join-Path $WorkspaceRoot 'tom_ai/d4rt/tom_d4rt_generator'
         $GenPkgConfig = Join-Path $GenDir '.dart_tool/package_config.json'
         $GenEntrypoint = Join-Path $GenDir 'bin/d4rtgen.dart'
@@ -562,6 +577,8 @@ if ($Result -match "^[Yy]") {
         }
         Write-Host ""
     }
+    # The rebuilt build tools' record is publish's input only (consumed there; left by -NoLayer).
+    Get-ChildItem -Path $ExtBinDir -Filter 'build-tools.rebuilt.json' -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
     # Every binary is in place: bin.staging\ becomes bin\.
     if (Test-Path $FinalBinDir) { Remove-Item -Recurse -Force $FinalBinDir }
     Move-Item -Path $ExtBinDir -Destination $FinalBinDir

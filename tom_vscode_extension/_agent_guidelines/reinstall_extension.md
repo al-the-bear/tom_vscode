@@ -115,6 +115,36 @@ repository; an export of it (`git archive HEAD` into a folder passed as
 come from there while the extension's tests read `tom_ai/ai_build`'s working
 tree. The stamps are not packaged.
 
+**Stale build tools are rebuilt.** A from-source build (`compile_and_install.*`)
+runs `scripts/stale-build-tools.cjs` before it builds `tom_bs`. For each
+build tool the VSIX bundles (`BUILD_TOOLS` of `scripts/binaries-layer.cjs`:
+`buildkit`, `d4rtgen`, `reflectiongenerator`, `testkit`, `issuekit`) it reads
+the build commit from this host's layer binary (`--version`,
+`<version>+<build>.<commit>`) and finds the package that builds it from every
+`buildkit.yaml` under `tom_ai/` (`compiler: executables:`, no hard-coded map).
+The tool is stale when the binary is missing, its build commit is not an
+ancestor of that package repository's `HEAD`, or a commit touching the
+package's `lib/`, `bin/` or `pubspec.yaml` came after it — the versioner's
+stamp (`lib/**/*.versioner.dart`, committed after each build) left out. A
+stale tool is rebuilt in its package with `buildkit --scan . --not-recursive
+:versioner :compiler` (`:pubget` first without a `package_config.json`),
+`TOM_BINARY_PATH` set to the layer. `buildkit` goes first; its package opts
+out of being compiled by buildkit (`skip-compile-with-buildkit`), so it gets
+the versioner from its source and `dart compile exe` to `buildkit.new`, the
+running one set aside as `buildkit.old` (ignored by `tom_binaries`). Each
+package's regenerated `version.versioner.dart` is committed in its repository
+by path; one that had changes before the build is held and named. A rebuild
+counts as failed when the build exits non-zero or the binary's `--version` does
+not change; the summary names each tool (current, rebuilt old → new, failed
+with the output's tail) and a failure stops the install. The rebuilt tools are
+written to `bin.staging/<platform>/build-tools.rebuilt.json`, which `publish`
+consumes: it commits each binary, its `<tool>.buildkit.json` and its project's
+step record (`.buildkit/steps/<project>.json`) with `tom_bs` and the CLIs.
+`--no-layer` still rebuilds into the layer and commits nothing there; the
+record is removed before `bin.staging/` becomes `bin/`. Without Dart the
+check is skipped with one line. `npm run tools:check` reports without
+rebuilding. Tests: `staleBuildTools.test.ts` (ST-1 – ST-5).
+
 **A failed binary step keeps `bin/`.** `build-validate-codespecs.cjs`
 compiles all three CLIs into `out/codespecs-build/<platform>/` and copies
 them with their stamps into `bin/<platform>/` only when every one built; a

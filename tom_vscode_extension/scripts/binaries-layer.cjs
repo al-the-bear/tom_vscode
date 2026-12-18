@@ -31,7 +31,11 @@
  *   build): copy this host's bin/<platform>/tom_bs[.exe] and
  *   each clitool binary with its <name>.build.json into the layer,
  *   write tom_bs.build.json (the versioner stamp tom_bs prints on start, with
- *   the build time and host), commit exactly those files and push. A push the
+ *   the build time and host), commit exactly those files — and the build
+ *   tools stale-build-tools.cjs rebuilt into the layer this install (named by
+ *   bin/<platform>/build-tools.rebuilt.json, which publish consumes): each
+ *   binary with its <name>.buildkit.json and its project's step record
+ *   (.buildkit/steps/<project>.json) — and push. A push the
  *   remote refuses (the layer is behind it) leaves the commit local, says so
  *   and exits 3: the install goes on, and nothing pulls the layer on its own.
  *   --no-push commits only.
@@ -47,8 +51,10 @@
  *   a `<name>.bundle.json` stamp: the file, its size and sha256, and the layer
  *   commit that last changed it (.vscodeignore keeps the stamps out of the
  *   VSIX). They are built by their own repositories (tom_build_kit,
- *   tom_d4rt_generator, tom_reflection_generator, tom_test_kit, tom_issue_kit), not here, so
- *   every VSIX — from source or from the layer — takes them from the layer.
+ *   tom_d4rt_generator, tom_reflection_generator, tom_test_kit, tom_issue_kit), not here
+ *   (a from-source install rebuilds the stale ones into the layer first:
+ *   stale-build-tools.cjs), so every VSIX — from source or from the layer —
+ *   takes them from the layer.
  *   The same way it copies the external tools (EXTERNAL_TOOLS: typst, the PDF
  *   engine md_export runs), which nobody here builds: `typst` puts them into
  *   the layer.
@@ -131,6 +137,8 @@ const TYPST_ASSETS = {
 };
 /** An external tool's source record beside it in the layer. */
 function sourceStampName(name) { return `${name}.source.json`; }
+/** The build tools stale-build-tools.cjs rebuilt into the layer this install, in bin/<platform>/: publish commits their files. */
+const REBUILT_TOOLS_RECORD = 'build-tools.rebuilt.json';
 /** A bundled build tool's stamp file. */
 function toolStampName(name) { return `${name}.bundle.json`; }
 const CLITOOL_STAMPS = CLITOOL_BINARIES.map((name) => codespecsStamp.stampName(name));
@@ -218,7 +226,8 @@ function publish({ push = true } = {}) {
     const dstDir = path.join(layerDir(), platform);
     const present = [exe(platform, 'tom_bs'), ...CLITOOL_BINARIES.map((b) => exe(platform, b)), ...CLITOOL_STAMPS, ...OPTIONAL_BINARIES.map((b) => exe(platform, b)), MD_EXPORT_STAMP]
         .filter((f) => fs.existsSync(path.join(srcDir, f)));
-    if (!present.some((f) => !f.endsWith('.json'))) {
+    const rebuiltTools = readRebuiltTools(path.join(srcDir, REBUILT_TOOLS_RECORD), platform);
+    if (!present.some((f) => !f.endsWith('.json')) && rebuiltTools.length === 0) {
         console.log(`ℹ No binaries in bin/${platform}/ to put into the binaries layer.`);
         return 0;
     }
@@ -278,7 +287,7 @@ function publish({ push = true } = {}) {
     }
     // Against the real folder: git names the repository by its real path (a
     // symlinked parent would otherwise put the files "outside" it).
-    const added = written.map(toRel);
+    const added = [...written.map(toRel), ...rebuiltToolFiles(dstDir, platform, rebuiltTools).map(toRelOfLayer(repo))];
     const rel = [...added, ...removed.map(toRel)];
     try {
         git(['add', '--', ...added], repo);
@@ -299,6 +308,7 @@ function publish({ push = true } = {}) {
             const ms = readJson(path.join(dstDir, MD_EXPORT_STAMP));
             parts.push(`md_export${ms && ms.version ? ` ${ms.version}` : ''}${ms && ms.sourceHash ? ` (source ${String(ms.sourceHash).slice(0, 8)})` : ''}`);
         }
+        for (const t of rebuiltTools) { parts.push(`${t.name} ${t.version || '?'} (rebuilt)`); }
         const retiredNames = RETIRED_BINARIES.filter((name) => removed.includes(exe(platform, name)));
         if (retiredNames.length) { parts.push(`removed ${retiredNames.join(', ')}`); }
         const message = `${parts.join(', ')} for ${platform}`;
@@ -318,6 +328,34 @@ function publish({ push = true } = {}) {
         console.warn(`⚠️  The binaries layer commit stays local: the push was refused (${why}). Push it after the next reconcile (/tom_push_binaries).`);
         return 3;
     }
+}
+
+/** The tools the record names (stale-build-tools.cjs --record) for `platform`; the record is consumed. */
+function readRebuiltTools(file, platform) {
+    const record = readJson(file);
+    fs.rmSync(file, { force: true });
+    if (!record || record.platform !== platform || !Array.isArray(record.tools)) { return []; }
+    return record.tools.filter((t) => t && BUILD_TOOLS.includes(t.name));
+}
+
+/**
+ * A rebuilt tool's files in the layer (absolute): the binary, its `<name>.buildkit.json` and its project's step
+ * record (`.buildkit/steps/<project>.json`, in the platform folder or the layer's), those that exist.
+ */
+function rebuiltToolFiles(dstDir, platform, tools) {
+    const files = [];
+    for (const t of tools) {
+        const steps = t.project ? [path.join(dstDir, '.buildkit', 'steps', `${t.project}.json`), path.join(path.dirname(dstDir), '.buildkit', 'steps', `${t.project}.json`)] : [];
+        for (const f of [path.join(dstDir, exe(platform, t.name)), path.join(dstDir, `${t.name}.buildkit.json`), ...steps]) {
+            if (fs.existsSync(f)) { files.push(f); }
+        }
+    }
+    return files;
+}
+
+/** An absolute layer path relative to the repository `repo`, through the real path (see publish). */
+function toRelOfLayer(repo) {
+    return (abs) => path.relative(repo, path.join(fs.realpathSync(path.dirname(abs)), path.basename(abs))).split(path.sep).join('/');
 }
 
 function readJson(file) {
@@ -724,7 +762,7 @@ function typst(version, {
     }
 }
 
-module.exports = { DEFAULT_PLATFORMS, BUILD_TOOLS, EXTERNAL_TOOLS, OPTIONAL_BINARIES, TYPST_ASSETS, MD_EXPORT_STAMP, typst, RETIRED_BINARIES, retiredFiles: codespecsStamp.retiredFiles, toolStampName, toolStamp, tools, layerDir, hostPlatform, bridgeSourceHash, tomBsStamp, publish, bundle, describePlatform, report, unpushed, sync, requireBinaries };
+module.exports = { DEFAULT_PLATFORMS, BUILD_TOOLS, REBUILT_TOOLS_RECORD, exe, EXTERNAL_TOOLS, OPTIONAL_BINARIES, TYPST_ASSETS, MD_EXPORT_STAMP, typst, RETIRED_BINARIES, retiredFiles: codespecsStamp.retiredFiles, toolStampName, toolStamp, tools, layerDir, hostPlatform, bridgeSourceHash, tomBsStamp, publish, bundle, describePlatform, report, unpushed, sync, requireBinaries };
 
 if (require.main === module) {
     const [cmd, ...argv] = process.argv.slice(2);
