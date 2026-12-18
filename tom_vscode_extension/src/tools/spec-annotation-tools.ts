@@ -26,7 +26,11 @@
  */
 
 import {
+    K_SPEC_HEADLINE_FIELD,
+    NotationFindingCode,
     SpecDocument,
+    applyInlineMarksText,
+    scanNotation,
     SpecMarkDecision,
     SpecNodeKind,
     SpecQuestionDraft,
@@ -247,11 +251,15 @@ function resolveParagraph(notes: SpecReviewAnnotations, target: ValueTarget, anc
     return matches[0].index;
 }
 
-/** The value an annotation goes into must exist: a content / scalar leaf, or a field of a form. */
+/**
+ * The value an annotation goes into must exist: a content / scalar leaf, a field of a form, or the text a node holds
+ * itself (a narrative section, whose text the document keeps at the section's own path).
+ */
 function requireValue(ctx: EditContext, target: ValueTarget): void {
     const res = ctx.inspector.resolve(target.path);
     if (target.field === undefined || target.field === null || target.field === '') {
-        requireKind(res, target.path, VALUE_LEAVES, 'a content value (name a form with `field` for a form field)');
+        if (OWN_TEXT_KINDS.includes(res.kind) && ctx.loaded.document.content(target.path) !== null) { return; }
+        requireKind(res, target.path, VALUE_LEAVES, 'a content value (name a form with `field` for a form field, or a section that holds text of its own)');
         return;
     }
     requireKind(res, target.path, [SpecNodeKind.FORM], 'a form');
@@ -260,6 +268,9 @@ function requireValue(ctx: EditContext, target: ValueTarget): void {
         throw new SpecEditRefusal('unknownField', `'${target.field}' is not a field of the form at ${target.path}.`, { fields });
     }
 }
+
+/** The nodes whose own text a document may hold at their path: a narrative section's (no content child of its own). */
+const OWN_TEXT_KINDS: readonly string[] = [SpecNodeKind.SECTION, SpecNodeKind.COMPLEX, SpecNodeKind.LIST_ITEM_COMPLEX, SpecNodeKind.ROOT];
 
 /** Where the annotation with this id is (a comment's qualified id matches too); null when it is not there. */
 function locate(notes: SpecReviewAnnotations, id: string): SpecReviewAnnotation | null {
@@ -716,13 +727,106 @@ function opRemoveAllAnnotations(_deps: SpecToolDeps, ctx: EditContext, _input: O
  * that already holds marks is compared from its original, so editing a passage
  * again updates its mark. The caller has turned the value into the text its
  * type reads (a typed value reads as its old value until accepted; a headline is
- * `K_SPEC_HEADLINE_FIELD`). Answers whether the marks reproduce both versions
- * exactly (false when a difference sits in fenced code or the text holds mark
- * delimiters — the new value is then written unmarked).
+ * `K_SPEC_HEADLINE_FIELD`).
+ *
+ * A marked write is marked throughout, or refused: a change the runtime cannot
+ * mark exactly (a difference in fenced code, text holding mark delimiters) would
+ * reach the value unmarked, so it is refused (`markInexact`) and nothing is
+ * written. A mark must stay outside the reading notation (SOM §14): when the
+ * runtime's word-level marks cross the boundary of a citation, span or div
+ * (`markAcrossNotation`), the changed lines are marked whole instead; when that
+ * does not round-trip either, the write is refused (`markAcrossNotation`).
  */
 export function writeMarked(ctx: EditContext, path: string, field: string | null, text: string, author: string | null = null, at: string | null = null): { exact: boolean } {
+    const doc = ctx.loaded.document;
+    const before = valueAt(doc, path, field);
     const change = notesOf(ctx).setMarked({ path, field, text, ...(author ? { author } : {}), ...atOf({ at: at ?? undefined }) });
-    return { exact: change.exact };
+    const where = `${path}${field && field !== K_SPEC_HEADLINE_FIELD ? ` / ${field}` : field === K_SPEC_HEADLINE_FIELD ? ' (headline)' : ''}`;
+    if (!change.exact) {
+        throw new SpecEditRefusal('markInexact',
+            `The change at ${where} cannot be written as inline marks throughout (a difference inside fenced code, or text holding mark delimiters): part of it would reach the value unmarked. Nothing was written. Change the passage outside the code, or write it plain (\`marked: false\`) and say so in a comment.`,
+            { path, ...(field ? { field } : {}) });
+    }
+    const written = valueAt(doc, path, field);
+    if (notationCrossings(written) <= notationCrossings(before)) { return { exact: true }; }
+    // The word-level marks cross the reading notation: mark the changed lines whole, when the value held no marks before.
+    const whole = applyInlineMarksText(before, { accept: true }) === before ? wholeLineMarks(written) : null;
+    if (whole === null || notationCrossings(whole) > notationCrossings(before)) {
+        throw new SpecEditRefusal('markAcrossNotation',
+            `The change at ${where} would put an inline mark across the boundary of a citation, span or div of the reading notation (SOM §14), and the changed lines cannot be marked whole instead. Nothing was written. Change the whole notation element (e.g. the citation \`(-> FR-64)\` with its text), or split the edit.`,
+            { path, ...(field ? { field } : {}) });
+    }
+    setValueAt(doc, path, field, whole);
+    return { exact: true };
+}
+
+/** The text at `path` / `field` ('' when none): content, a form field, or a headline. */
+function valueAt(doc: SpecDocument, path: string, field: string | null): string {
+    return (field === K_SPEC_HEADLINE_FIELD ? doc.headline(path) : field === null ? doc.content(path) : doc.formField(path, field)) ?? '';
+}
+
+function setValueAt(doc: SpecDocument, path: string, field: string | null, value: string): void {
+    if (field === K_SPEC_HEADLINE_FIELD) { doc.setHeadline(path, value); } else if (field === null) { doc.setContent(path, value); } else { doc.setFormField(path, field, value); }
+}
+
+/** How many inline marks of `text` cross the boundary of a reading-notation element. */
+export function notationCrossings(text: string): number {
+    return scanNotation(text, { tomSpecs: true }).findings.filter((f) => f.code === NotationFindingCode.MARK_ACROSS_NOTATION).length;
+}
+
+/** What leads a line and stays outside a whole-line mark: indentation, block-quote and list markers. */
+const LINE_LEAD = /^(?:[ \t]*(?:>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+))*[ \t]*/;
+
+/** The fresh attribution token after the first change mark of `marked` (`{@agent_x 2026-…}`), or ''. */
+const ATTRIBUTION = /(?:\+\+\}|--\}|~~\})(\{@[^}]*\})/;
+
+/**
+ * `marked` (a value with change marks, none before) re-marked with whole lines: the lines that differ between its
+ * rejected and accepted text become one substitution each `{~~ old line ~> new line ~~}` when both sides have as many
+ * lines, else `{-- old line --}` / `{++ new line ++}` (blank lines and indentation outside the marks, as the runtime's
+ * whole-line marks are; list and block-quote markers too); each mark is followed by the attribution token the runtime gave its marks.
+ * Null when that does not reproduce both texts exactly.
+ */
+export function wholeLineMarks(marked: string): string | null {
+    const oldText = applyInlineMarksText(marked, { accept: false });
+    const newText = applyInlineMarksText(marked, { accept: true });
+    const token = ATTRIBUTION.exec(marked)?.[1] ?? '';
+    const ol = oldText.split('\n');
+    const nl = newText.split('\n');
+    let p = 0;
+    while (p < ol.length && p < nl.length && ol[p] === nl[p]) { p++; }
+    let q = 0;
+    while (q < ol.length - p && q < nl.length - p && ol[ol.length - 1 - q] === nl[nl.length - 1 - q]) { q++; }
+    const mark = (line: string, d: string): string | null => {
+        const lead = LINE_LEAD.exec(line)![0];
+        const body = line.slice(lead.length);
+        if (body.trim() === '') { return null; }
+        return `${lead}{${d} ${body.trimEnd()} ${d}}${token}`;
+    };
+    const oldLines = ol.slice(p, ol.length - q);
+    const newLines = nl.slice(p, nl.length - q);
+    let changed: string[];
+    if (oldLines.length === newLines.length) {
+        // As many lines on both sides: each changed line one substitution, so the value keeps its lines.
+        changed = oldLines.map((o, i) => {
+            const n = newLines[i];
+            if (o === n) { return n; }
+            const lead = LINE_LEAD.exec(n)![0];
+            const ob = o.slice(lead.length);
+            const nb = n.slice(lead.length);
+            if (!o.startsWith(lead) || ob.trim() === '' || nb.trim() === '') { return null; }
+            return `${lead}{~~ ${ob.trimEnd()} ~> ${nb.trimEnd()} ~~}${token}`;
+        }).filter((l): l is string => l !== null);
+        if (changed.length !== newLines.length) { changed = []; }
+    } else { changed = []; }
+    if (changed.length === 0) {
+        const del = oldLines.map((l) => mark(l, '--')).filter((l): l is string => l !== null);
+        const ins = newLines.map((l) => mark(l, '++')).filter((l): l is string => l !== null);
+        changed = [...del, ...ins];
+    }
+    const out = [...nl.slice(0, p), ...changed, ...nl.slice(nl.length - q)].join('\n');
+    const roundTrips = applyInlineMarksText(out, { accept: true }) === newText && applyInlineMarksText(out, { accept: false }) === oldText;
+    return roundTrips ? out : null;
 }
 
 /** The annotation tools write no specification text through the editor: no change item needed in a release (spec-release-marks.ts). */
@@ -798,7 +902,7 @@ const ANCHOR_PARAMS = {
     afterTextContains: { type: 'string', description: 'Instead of `afterParagraph`: the paragraph that contains this text.' },
 };
 const TARGET_PARAMS = {
-    path: { type: 'string', description: `The value: a content path (\`…/content\`), or a form with \`field\`. ${PATH_PARAM_HINT}` },
+    path: { type: 'string', description: `The value: a content path (\`…/content\`), a form with \`field\`, or a narrative section's own text (the section's path). ${PATH_PARAM_HINT}` },
     field: { type: 'string', description: 'The form field whose value holds the annotation; omit for content.' },
 };
 const QUESTION_SCHEMA = {

@@ -50,7 +50,8 @@
  *   SA-20 an agent signs what it writes: insertComment and commentChange without `author` (single tools and
  *         batch ops) are signed with the deps' agentAuthor (`agent_<role>`); a given author is kept; without
  *         agentAuthor they stay unsigned (SA-2); editing a signed change comment keeps its author
- *   SA-21 the user's review member id is the default author of answers and marked changes
+ *   SA-21 the user's review member id is the default author of answers; a marked change is the agent's
+ *         (`agent_<role>`, the deps' agentAuthor), also with a member id set; a given author is kept, '' none
  *   SA-22 a given change time (`at`, SOM §11.9.10): insertComment, insertQuestion, setAnswer, editComment,
  *         commentChange, editMarkComment and a marked setContent record it (single tools and batch ops); the
  *         listing answers a question's header time as `changedAt` beside `answerChangedAt`; a malformed time is
@@ -62,6 +63,15 @@
  *         with `marked`
  *   SA-24 tomAi_specRemoveAllAnnotations on Tom UAM's XDS as it stood with 35 marked headlines
  *         (tom_uam 22fb102) leaves no mark, in a headline or anywhere else
+ *   SA-25 a marked write is marked throughout or refused (tomuamgthree1): a difference inside fenced code is refused
+ *         (`markInexact`), nothing written, in a batch the whole batch; setContent, setFormField and a batch sign
+ *         `agent_<role>` by default
+ *   SA-26 marks stay outside the reading notation: a change of the id in a citation `(-> FR-64)` that word marks
+ *         would cross is marked as a whole-line substitution (list markers outside), validates without
+ *         `markAcrossNotation`, accepts to the new text and rejects to the old
+ *   SA-27 a narrative section's own text (DRM `FEPR > FESTMA > matrixNarrative`): tomAi_specGetSection shows it as
+ *         the section's value; insertQuestion and insertComment write into it by the section's path; a form is
+ *         still named with `field`
  */
 
 import test, { before, describe } from 'node:test';
@@ -91,7 +101,9 @@ import {
     specInsertQuestionImpl,
     specResolveAnnotationImpl,
     specSetAnswerImpl,
+    notationCrossings,
 } from '../spec-annotation-tools.js';
+import { applyInlineMarksText } from 'tom_som_typescript_runtime';
 import { specRenderImpl } from '../spec-validate-tools.js';
 import { specCommentChangeImpl, specEditMarkCommentImpl, specRemoveAllAnnotationsImpl } from '../spec-annotation-tools.js';
 import { SPEC_ANSWERS_TOOLS, answersLabel, specExtractAnswersImpl, specWriteAnswersImpl } from '../spec-answers-tools.js';
@@ -779,15 +791,19 @@ describe('TomSpecs annotation tools', () => {
         assert.equal(team.author, undefined, '"" writes the team answer');
         assert.match(timed(file), /\*\*Answer( \(<time>\))?:\*\* \(b\) settled/);
         assert.equal(JSON.parse(await specSetAnswerImpl(deps, { file: await annotated(), questionId: 'BQ-01', answer: '(b)' })).author, undefined, 'no member id: the team answer, as before');
-        // A marked change carries the member's attribution token.
+        // A marked change is the agent's: signed agent_<role> also when a member id is set.
+        const agentAndMember: SpecToolDeps = { ...mine, agentAuthor: () => 'agent_spec_author' };
         const marked = `m${++counter}.tomspecs.yaml`;
         fs.writeFileSync(path.join(ws, marked), MERIDIAN_YAML);
         assert.equal((await run(specSetContentImpl, { file: marked, path: VALUE, text: 'Orders are kept two years.' })).ok, true);
-        const m = JSON.parse(await specSetContentImpl(mine, { file: marked, path: VALUE, text: 'Orders are kept three years.', marked: true }));
+        const m = JSON.parse(await specSetContentImpl(agentAndMember, { file: marked, path: VALUE, text: 'Orders are kept three years.', marked: true }));
         assert.equal(m.ok, true, JSON.stringify(m));
-        assert.match(m.value, /\{~~\s*two\s*~>\s*three\s*~~\}\{@alexis[^}]*\}/);
-        const anon = JSON.parse(await specSetContentImpl(mine, { file: marked, path: VALUE, text: 'Orders are kept four years.', marked: true, author: '' }));
-        assert.doesNotMatch(anon.value, /\{@alexis/, '"" attributes the change to nobody');
+        assert.match(m.value, /\{~~\s*two\s*~>\s*three\s*~~\}\{@agent_spec_author[^}]*\}/);
+        assert.doesNotMatch(m.value, /\{@alexis/, 'not the user\'s member id');
+        const given = JSON.parse(await specSetContentImpl(agentAndMember, { file: marked, path: VALUE, text: 'Orders are kept four years.', marked: true, author: 'alexis' }));
+        assert.match(given.value, /\{@alexis[^}]*\}/, 'a given author: what the user said, in their name');
+        const anon = JSON.parse(await specSetContentImpl(agentAndMember, { file: marked, path: VALUE, text: 'Orders are kept five years.', marked: true, author: '' }));
+        assert.doesNotMatch(anon.value, /\{@(alexis|agent_spec_author)/, '"" attributes the change to nobody');
     });
 
     test('SA-22: a given change time', async () => {
@@ -835,5 +851,79 @@ describe('TomSpecs annotation tools', () => {
         const m = await run(specSetContentImpl, { file: marked, path: VALUE, text: 'Kept three years.', marked: true, author: 'carol', at: T1 });
         assert.equal(m.ok, true, JSON.stringify(m));
         assert.match(m.value, new RegExp(`\\{@carol ${T1.replace('+', '\\+')}\\}`));
+    });
+
+    test('SA-25: a marked write is marked throughout or refused; the agent signs it', async () => {
+        const agent: SpecToolDeps = { ...deps, memberAuthor: () => 'alexis', agentAuthor: () => 'agent_spec_author' };
+        const FR1 = 'SBP/introductionAndScope/requirements/functionalRequirements/FRE-REQU-LST-1';
+        const file = `m${++counter}.tomspecs.yaml`;
+        fs.writeFileSync(path.join(ws, file), MERIDIAN_YAML);
+        const code = (v: string): string => ['Before the code.', '', '```text', `limit = ${v}`, '```', '', 'After the code.'].join('\n');
+        assert.equal((await run(specSetContentImpl, { file, path: VALUE, text: code('10') })).ok, true);
+        const before = read(file);
+        const inCode = JSON.parse(await specSetContentImpl(agent, { file, path: VALUE, text: code('20'), marked: true }));
+        assert.equal(inCode.code, 'markInexact', JSON.stringify(inCode));
+        assert.match(inCode.error, /Nothing was written/);
+        assert.equal(read(file), before, 'refused: nothing written');
+        // In a batch the whole batch is refused, the entry before it included.
+        const batch = JSON.parse(await specApplyEditsImpl(agent, { file, edits: [
+            { op: 'setFormField', path: `${FR1}/FRED`, field: 'description', value: 'The system must archive orders.', marked: true },
+            { op: 'setContent', path: VALUE, text: code('30'), marked: true },
+        ] }));
+        assert.equal(batch.code, 'markInexact', JSON.stringify(batch));
+        assert.equal(read(file), before);
+        // The batch signs as the single tools do: agent_<role>, not the member id.
+        const signed = JSON.parse(await specApplyEditsImpl(agent, { file, edits: [
+            { op: 'setFormField', path: `${FR1}/FRED`, field: 'description', value: 'The system must archive orders.', marked: true },
+        ] }));
+        assert.equal(signed.ok, true, JSON.stringify(signed));
+        assert.match(read(file), /\{@agent_spec_author [^}]*\}/);
+        assert.doesNotMatch(read(file), /\{@alexis/);
+        const field = JSON.parse(await specSetFormFieldImpl(agent, { file, path: `${FR1}/FRED`, field: 'description', value: 'The system must delete orders.', marked: true }));
+        assert.match(field.value, /\{@agent_spec_author [^}]*\}/);
+    });
+
+    test('SA-26: marks stay outside the reading notation', async () => {
+        const agent: SpecToolDeps = { ...deps, agentAuthor: () => 'agent_spec_author' };
+        const file = `m${++counter}.tomspecs.yaml`;
+        fs.writeFileSync(path.join(ws, file), MERIDIAN_YAML);
+        const old = ['Error handling:', '', '- Rows are kept (-> FR-64) for audits.', '- Other rows go.'].join('\n');
+        const neu = old.replace('FR-64', 'FR-65');
+        assert.equal((await run(specSetContentImpl, { file, path: VALUE, text: old })).ok, true);
+        const r = JSON.parse(await specSetContentImpl(agent, { file, path: VALUE, text: neu, marked: true }));
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.match(r.value, /^- \{~~ Rows are kept \(-> FR-64\) for audits\. ~> Rows are kept \(-> FR-65\) for audits\. ~~\}\{@agent_spec_author [^}]*\}$/m,
+            'the changed line one substitution, the list marker outside');
+        assert.ok(!r.validation.introduced.some((e: Json) => e.code === 'markAcrossNotation'), JSON.stringify(r.validation.introduced));
+        assert.equal(notationCrossings(r.value), 0);
+        assert.equal(applyInlineMarksText(r.value, { accept: true }), neu);
+        assert.equal(applyInlineMarksText(r.value, { accept: false }), old);
+        // A change outside a citation keeps its word marks.
+        const words = JSON.parse(await specSetContentImpl(agent, { file: (fs.writeFileSync(path.join(ws, `w${counter}.tomspecs.yaml`), MERIDIAN_YAML), `w${counter}.tomspecs.yaml`), path: VALUE, text: 'Orders are kept three years.', marked: true }));
+        assert.equal(words.ok, true);
+    });
+
+    test('SA-27: a narrative section\'s own text takes questions and comments', async () => {
+        const file = `drm${++counter}.tomspecs.yaml`;
+        const NARRATIVE = 'DRM/featurePrioritization/featureStageMatrix/matrixNarrative';
+        fs.writeFileSync(path.join(ws, file), [
+            'version: 2', 'document:', '  DRM D11DeliveryRoadmap:', '    FEPR featurePrioritization:', '      FESTMA featureStageMatrix:',
+            '        matrixNarrative:', '          content: |2-', '            **Feature–stage matrix.** The stage of each feature stands in its entry.', '',
+            '            29 features are mapped to the stages.', '',
+        ].join('\n'));
+        const view = await run(specGetSectionImpl, { file, path: NARRATIVE });
+        assert.equal(view.ok, true, JSON.stringify(view));
+        assert.match(view.section.value, /^\*\*Feature–stage matrix\.\*\*/, 'the section\'s own text, shown as its value');
+        const q = await run(specInsertQuestionImpl, { file, path: NARRATIVE, afterTextStart: '29 features', question: { id: 'DQ-901', topic: 'matrix', text: 'Keep the table?', options: ['yes', 'no'] } });
+        assert.equal(q.ok, true, JSON.stringify(q));
+        assert.match(read(file), /> \*\*❓ DQ-901[^\n]*— matrix:\*\* Keep the table\?/);
+        const c = await run(specInsertCommentImpl, { file, path: NARRATIVE, afterParagraph: 0, text: 'Is the entry the place?' });
+        assert.equal(c.ok, true, JSON.stringify(c));
+        const notes = await run(specAnnotationsImpl, { file, path: NARRATIVE });
+        assert.deepEqual([notes.questions.length, notes.comments.length], [1, 1]);
+        // A form is still named with `field`; a section without text of its own is refused as before.
+        const wrong = await run(specInsertQuestionImpl, { file, path: 'DRM/featurePrioritization/featureStageMatrix', afterParagraph: 0, question: { id: 'DQ-902', topic: 't', text: 'x?' } });
+        assert.equal(wrong.code, 'wrongKind');
+        assert.match(wrong.error, /a section that holds text of its own/);
     });
 });

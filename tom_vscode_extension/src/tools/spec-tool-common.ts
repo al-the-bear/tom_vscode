@@ -57,13 +57,23 @@ export interface SpecToolDeps {
 }
 
 /**
- * The author of an answer or a marked change: the call's `author` (`''`
- * writes none — a team answer, an unattributed mark), else the user's review
- * member id when set, else none.
+ * The author of an answer: the call's `author` (`''` writes none — a team
+ * answer), else the user's review member id when set, else none.
  */
 export function memberAuthorFor(deps: Pick<SpecToolDeps, 'memberAuthor'>, author: string | null | undefined): string | null {
     if (typeof author === 'string') { return author.trim() || null; }
     return deps.memberAuthor?.() || null;
+}
+
+/**
+ * The author of a marked change an agent writes: the call's `author` (`''`
+ * writes none — an unattributed mark; the user's member id when the agent
+ * writes down what the user said), else `agent_<role>` — an agent's proposal
+ * is signed as the agent's, as its comments are.
+ */
+export function agentAuthorFor(deps: Pick<SpecToolDeps, 'agentAuthor'>, author: string | null | undefined): string | null {
+    if (typeof author === 'string') { return author.trim() || null; }
+    return deps.agentAuthor?.() || null;
 }
 
 export const json = (value: unknown): string => JSON.stringify(value);

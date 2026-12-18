@@ -84,7 +84,7 @@ export interface SpecOutline {
 }
 
 export interface SpecSectionView extends SpecNodeSummary {
-    /** Value leaves (content, scalar, enum, scalar list item): the value itself. */
+    /** Value leaves (content, scalar, enum, scalar list item): the value itself; a narrative section: the text it holds at its own path. */
     value?: string | number | boolean | null;
     /** Form nodes: the typed fields. */
     fields?: SpecFormFieldView[];
@@ -294,6 +294,9 @@ export class SomSpecInspector {
             view.items = doc.listItems(path).map((item) => this.summary(item));
             return view;
         }
+        // A narrative section holds its text at its own path (no content child): shown as its value.
+        const own = doc.content(path);
+        if (own !== null) { view.value = own; }
         const values: Record<string, string> = {};
         const forms: NonNullable<SpecSectionView['forms']> = {};
         const children: NonNullable<SpecSectionView['children']> = [];

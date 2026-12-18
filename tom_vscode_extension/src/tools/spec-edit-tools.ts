@@ -49,7 +49,7 @@ import { K_SPEC_HEADLINE_FIELD, somFormatDouble, somIsTypedField, somScalarBase,
 import type { SomValue } from 'tom_som_typescript_runtime';
 
 import { SharedToolDefinition } from './shared-tool-registry';
-import { PATH_PARAM_HINT, SpecToolDeps, documentHeader, json, liveDeps, memberAuthorFor, resolveInput, FIRST_LOOK } from './spec-tool-common';
+import { PATH_PARAM_HINT, SpecToolDeps, agentAuthorFor, documentHeader, json, liveDeps, resolveInput, FIRST_LOOK } from './spec-tool-common';
 import {
     BatchEditFailure,
     EDIT_PARAMS,
@@ -87,7 +87,7 @@ export interface SpecSetContentInput extends SpecEditOptions {
     text: SomValue;
     /** Write the new text as a marked change against the value there now. */
     marked?: boolean;
-    /** With `marked`: the review member id the change is attributed to (`{@author}`); default the user's member id; '' none. */
+    /** With `marked`: the review member id the change is attributed to (`{@author}`); default `agent_<role>`; '' none. */
     author?: string;
     /** With `marked`: the change time to record (SOM §11.9.10); default now. */
     at?: string;
@@ -98,7 +98,7 @@ export interface SpecSetFormFieldInput extends SpecEditOptions {
     value: SomValue;
     /** Write the new text as a marked change against the field's value now (String fields only). */
     marked?: boolean;
-    /** With `marked`: the review member id the change is attributed to; default the user's member id; '' none. */
+    /** With `marked`: the review member id the change is attributed to; default `agent_<role>`; '' none. */
     author?: string;
     /** With `marked`: the change time to record (SOM §11.9.10); default now. */
     at?: string;
@@ -108,7 +108,7 @@ export interface SpecSetHeadlineInput extends SpecEditOptions {
     headline: string | null;
     /** Write the new headline as a marked change against the headline there now. */
     marked?: boolean;
-    /** With `marked`: the review member id the change is attributed to (`{@author}`); default the user's member id; '' none. */
+    /** With `marked`: the review member id the change is attributed to (`{@author}`); default `agent_<role>`; '' none. */
     author?: string;
     /** With `marked`: the change time to record (SOM §11.9.10); default now. */
     at?: string;
@@ -234,7 +234,7 @@ function opSetContent(deps: SpecToolDeps, ctx: EditContext, input: OpInput<SpecS
         const f = res.field;
         const type = res.kind === SpecNodeKind.CONTENT ? null : (f ? (f.enumType ?? f.type ?? f.elementType ?? null) : null);
         const text = markedText(input.text, type, f && res.kind !== SpecNodeKind.CONTENT ? f.enumValues : [], `'${input.path}'`);
-        const { exact } = writeMarked(ctx, input.path, null, text, memberAuthorFor(deps, input.author), input.at ?? null);
+        const { exact } = writeMarked(ctx, input.path, null, text, agentAuthorFor(deps, input.author), input.at ?? null);
         return { touched: input.path, result: { path: input.path, value: ctx.loaded.document.content(input.path) ?? null, marked: true, exact } };
     }
     const text = input.text === '' ? null : input.text;
@@ -257,7 +257,7 @@ function opSetFormField(deps: SpecToolDeps, ctx: EditContext, input: OpInput<Spe
             });
         }
         const text = markedText(input.value, spec.type, spec.enumValues, `Field '${input.field}' of ${input.path}`);
-        const { exact } = writeMarked(ctx, input.path, input.field, text, memberAuthorFor(deps, input.author), input.at ?? null);
+        const { exact } = writeMarked(ctx, input.path, input.field, text, agentAuthorFor(deps, input.author), input.at ?? null);
         return { touched: input.path, result: { path: input.path, field: input.field, value: ctx.loaded.document.formField(input.path, input.field) ?? null, marked: true, exact } };
     }
     setFormField(ctx, input.path, input.field, input.value === '' ? null : input.value);
@@ -288,7 +288,7 @@ function opSetHeadline(deps: SpecToolDeps, ctx: EditContext, input: OpInput<Spec
     if (input.marked === true) {
         // A headline takes inline marks under the runtime's reserved field (SOM §11.9.3): one line, never a block.
         const text = headlineValue(input.headline) ?? '';
-        const { exact } = writeMarked(ctx, input.path, K_SPEC_HEADLINE_FIELD, text, memberAuthorFor(deps, input.author), input.at ?? null);
+        const { exact } = writeMarked(ctx, input.path, K_SPEC_HEADLINE_FIELD, text, agentAuthorFor(deps, input.author), input.at ?? null);
         return { touched: input.path, result: { path: input.path, headline: ctx.loaded.document.headline(input.path) ?? null, marked: true, exact } };
     }
     ctx.editor.setHeadline(input.path, headlineValue(input.headline));
@@ -469,10 +469,10 @@ export async function specClearSectionImpl(deps: SpecToolDeps, input: SpecClearS
 // ---------------------------------------------------------------------------
 
 const MARKED_NOTE =
-    ' `marked: true` writes the new value as a change the reviewer accepts or rejects (inline marks, SOM §11.9.3): text, or a typed value (an enum name, a number, a boolean), which reads as its old value until the change is accepted; `exact: false` when part of it could not be marked.';
+    ' `marked: true` writes the new value as a change the reviewer accepts or rejects (inline marks, SOM §11.9.3): text, or a typed value (an enum name, a number, a boolean), which reads as its old value until accepted; refused if it cannot be marked throughout (`markInexact`, `markAcrossNotation`).';
 const MARKED_PARAM = { type: 'boolean', description: 'Write the new text as a marked change against the value there now. Default false.' };
 const MARK_AT_PARAM = { type: 'string', description: 'With `marked`: the change time to record in the attribution token, `2026-11-07T14:05+01:00` (§11.9.10). Default now.' };
-const MARK_AUTHOR_PARAM = { type: 'string', description: 'With `marked`: the review member id the change is attributed to, written as `{@author}` (§11.9.8). Default: the user\'s member id when set (Configuration editor, Team review); "" attributes it to nobody.' };
+const MARK_AUTHOR_PARAM = { type: 'string', description: 'With `marked`: the review member id the change is attributed to, written as `{@author}` (§11.9.8). Default `agent_<role>` (the role you work in: your proposal is yours); give the user\'s member id only to write down what the user said; "" attributes it to nobody.' };
 
 /** The text write tools' parameters and note: in a release in work they write release change marks (spec-release-marks.ts). */
 const TEXT_PARAMS = { ...EDIT_PARAMS, changeItems: CHANGE_ITEMS_PARAM };
@@ -508,7 +508,7 @@ export const SPEC_SET_CONTENT_TOOL = editTool<SpecSetContentInput>(
 
 export const SPEC_SET_FORM_FIELD_TOOL = editTool<SpecSetFormFieldInput>(
     { name: 'tomAi_specSetFormField', displayName: 'Spec: Set Form Field' },
-    'Set one field of a form, typed by its declaration (`int`, `double`, `bool`, an enum one of its names; a string must read back as the type). A wrong value answers `wrongValue` with the field\'s type and domain; an unknown field the form\'s fields. null or "" clears it. Editor counterpart: doc_set_form_field.' + MARKED_NOTE + TEXT_NOTE,
+    'Set one field of a form, typed by its declaration (`int`, `double`, `bool`, an enum one of its names; a string must read back as its type). A wrong value answers `wrongValue` with the field\'s type and domain; an unknown field the form\'s fields. null or "" clears it. Editor: doc_set_form_field.' + MARKED_NOTE + TEXT_NOTE,
     {
         ...TEXT_PARAMS,
         path: { type: 'string', description: `The form's path. ${PATH_PARAM_HINT}` },
