@@ -302,6 +302,7 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_specPrefill',
     'tomAi_specDeriveFields',
     'tomAi_specRenameId',
+    'tomAi_specNormalize',
     // TomSpecs change mode: the impact walk
     'tomAi_specImpactWalk',
     // TomSpecs releases (the bundled tomspecs release commands)

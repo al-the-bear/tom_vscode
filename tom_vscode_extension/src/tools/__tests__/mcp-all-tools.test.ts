@@ -471,6 +471,7 @@ function inputs(): Record<string, Input> {
         tomAi_specPrefill: { files: [SPEC], root: 'RSP', target: 'specs/meridian.rsp.tomspecs.yaml', dryRun: true },
         tomAi_specDeriveFields: { file: SPEC, dryRun: true },
         tomAi_specRenameId: { files: [SPEC], from: 'NO-SUCH-ID', to: 'NO-SUCH-ID-2', dryRun: true },
+        tomAi_specNormalize: { files: [SPEC], dryRun: true },
         // The release tools: the sandbox quest records no product, so each answers its refusal before running.
         tomAi_createReleaseFolder: { version: '1.0.0', kind: 'initial', dryRun: true },
         tomAi_specRoundEnd: { release: '1.1.0', fromCommit: 'HEAD', dryRun: true },

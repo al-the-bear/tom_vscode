@@ -49,6 +49,7 @@ const WRITERS = [
     'tomAi_specInsertQuestion',
     'tomAi_specMergeReviews',
     'tomAi_specMoveListItem',
+    'tomAi_specNormalize',
     'tomAi_specPrefill',
     'tomAi_specQuestionRegister',
     'tomAi_specRemoveAllAnnotations',
@@ -82,7 +83,7 @@ const COUNTERPARTS: Array<[string, string[]]> = [
 
 describe('the spec tools as a set', () => {
     test('STS-1: registered, selectable, grouped in the pickers', () => {
-        assert.equal(specTools.length, 76);
+        assert.equal(specTools.length, 77);
         const categories = ['TomSpecs', 'TomSpecs (edit)', 'DocSpecs', 'CodeSpecs'];
         for (const t of specTools) {
             assert.ok((AVAILABLE_LLM_TOOLS as readonly string[]).includes(t.name), `${t.name} is not selectable`);
@@ -124,7 +125,7 @@ describe('the spec tools as a set', () => {
             // The process checks' writes rewrite files whole, through the check: no batch counterpart.
             'tomAi_specImportAnswers', 'tomAi_specQuestionRegister', 'tomAi_specFillFrem',
             // The document-set operations write whole documents through the bundled tomspecs, staged.
-            'tomAi_specBackfill', 'tomAi_specPrefill', 'tomAi_specDeriveFields', 'tomAi_specRenameId',
+            'tomAi_specBackfill', 'tomAi_specPrefill', 'tomAi_specDeriveFields', 'tomAi_specRenameId', 'tomAi_specNormalize',
             // A release command writes the release's documents whole through the bundled tomspecs.
             'tomAi_specRoundEnd'].includes(t.name));
         assert.equal(singleEdits.length, 20);

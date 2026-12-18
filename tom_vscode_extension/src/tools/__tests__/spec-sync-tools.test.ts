@@ -21,11 +21,20 @@
  *   SY-8 the real binary on one shipped document: the link check of one document, every root not started
  *
  * The writes (tomAi_specBackfill, tomAi_specPrefill, tomAi_specDeriveFields, tomAi_specRenameId): SW-1 … SW-7 below.
+ *
+ * tomAi_specNormalize over the real `:spec-normalize` (SPSYTO-11): a fixture document with a lead-in and a code span
+ * with spaces; the dry run answers the report and the worklist and writes nothing (the worklist file neither); the
+ * write normalizes the document, keeps its own rendition, writes the worklist; a dirty document refuses it.
+ *
+ * The MD Browser's paragraph edits compared in canonical form (SPSYTO-12, the real `:spec-import-answers` and
+ * `:spec-derive-fields` behind *Edit with the holder*): a paragraph whose Markdown form only changed (`_x_`, a bare
+ * URL, a loose table, `[ID](#…)`) is no edit and writes nothing; a typed `[ID]` is kept as written.
  */
 
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { execFileSync } from 'child_process';
 import test, { after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -43,7 +52,7 @@ import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
 import { CATEGORY_MAP } from '../../utils/toolCategories.js';
 import {
     SPEC_SYNC_TOOLS, currentStepFolder, prefillTargetName, relinkStepCopy, specBackfillImpl, specDeriveFieldsImpl, specPrefillImpl, specRenameIdImpl,
-    specEditWithHolderImpl, specSyncReportImpl, type SpecSyncDeps, type SpecSyncRunner,
+    specEditWithHolderImpl, specNormalizeImpl, specSyncReportImpl, type SpecSyncDeps, type SpecSyncRunner,
 } from '../spec-sync-tools.js';
 import { ALL_SHARED_TOOLS, READ_ONLY_TOOLS } from '../tool-executors.js';
 
@@ -561,7 +570,7 @@ describe('TomSpecs document-set writes', () => {
     });
 
     test('SPSYTO-7: registration and documentation', () => {
-        const writers = ['tomAi_specBackfill', 'tomAi_specPrefill', 'tomAi_specDeriveFields', 'tomAi_specRenameId'];
+        const writers = ['tomAi_specBackfill', 'tomAi_specPrefill', 'tomAi_specDeriveFields', 'tomAi_specRenameId', 'tomAi_specNormalize'];
         assert.deepEqual(SPEC_SYNC_TOOLS.map((t) => t.name), ['tomAi_specSyncReport', ...writers]);
         const doc = fs.readFileSync(path.join(EXT, 'doc', 'llm_tools.md'), 'utf8');
         for (const name of writers) {
@@ -587,6 +596,77 @@ describe('TomSpecs document-set writes', () => {
         assert.ok(answer.changes.length <= 3);
         if (answer.changeCount > 0) { assert.match(answer.diff, /^--- |^\+\+\+ |@@/m, 'the diff of the changes'); }
         assert.equal(fs.readFileSync(file, 'utf8'), before, 'a dry run writes nothing');
+    });
+
+    test('SPSYTO-11: normalize — the real :spec-normalize, its report and worklist', { skip: !fs.existsSync(BINARY) ? `no tomspecs at ${BINARY}` : false }, async () => {
+        const text = 'version: 2\ndocument:\n  SBP D00SolutionBlueprint:\n    content: "The Blueprint.\\n\\n**Lonely bold**\\n\\nText with ` spaced code ` here.\\n"\n';
+        const file = put('normalize/app.sbp.tomspecs.yaml', text);
+        const real: SpecSyncRunner = (command, args) => runDartBinary('tomspecs', [SPEC_COMMANDS[command], ...args], { timeoutMs: SPEC_CHECKS_TIMEOUT_MS });
+        const { deps: d } = recordingDeps(real);
+        const worklist = 'normalize/worklist.md';
+        // The dry run: the report and the worklist, nothing written.
+        const dry = await withTiming('tomAi_specNormalize:typical', () => parse(specNormalizeImpl(d, { files: ['normalize/app.sbp.tomspecs.yaml'], dryRun: true, worklist })));
+        assert.equal(dry.ok, true, JSON.stringify(dry).slice(0, 400));
+        assert.deepEqual([dry.written, dry.dryRun, dry.changeCount, dry.counts.leadIn, dry.worklistCount], [false, true, 1, 1, 1]);
+        const doc = dry.documents[0];
+        assert.equal(doc.file, 'normalize/app.sbp.tomspecs.yaml');
+        assert.deepEqual(doc.changes[0].cases, ['leadIn']);
+        assert.equal(doc.changes[0].path, 'SBP/content');
+        assert.match(doc.changes[0].after, /\*\*Lonely bold\.\*\* Text with/);
+        assert.equal(doc.worklist[0].kind, 'codeSpanSpaces');
+        assert.match(dry.worklistMarkdown, /^# Normalization worklist/);
+        assert.match(dry.worklistMarkdown, /## normalize\/app\.sbp\.tomspecs\.yaml/, 'the document named by its workspace path, not its copy');
+        assert.match(dry.diff, /Lonely bold\./);
+        assert.equal(fs.readFileSync(file, 'utf8'), text, 'a dry run writes nothing');
+        assert.equal(fs.existsSync(path.join(ws, worklist)), false, 'nor the worklist');
+        // A document dirty in an editor refuses the write.
+        dirty.add(file);
+        try {
+            const refused = await parse(specNormalizeImpl(d, { files: [file], worklist }));
+            assert.equal(refused.code, 'dirtyInEditor');
+        } finally { dirty.delete(file); }
+        assert.equal(fs.readFileSync(file, 'utf8'), text);
+        // The write: the document, its rendition and the worklist.
+        const done = await parse(specNormalizeImpl(d, { files: [file], worklist }));
+        assert.equal(done.ok, true, JSON.stringify(done).slice(0, 400));
+        assert.equal(done.written, true);
+        assert.match(fs.readFileSync(file, 'utf8'), /\*\*Lonely bold\.\*\* Text with ` spaced code ` here\./);
+        assert.equal(done.documents[0].rendition, 'normalize/app.sbp.tomspecs.md');
+        assert.equal(done.worklistFile, worklist);
+        assert.match(fs.readFileSync(path.join(ws, worklist), 'utf8'), /codeSpanSpaces/);
+        // Once normalized there is nothing left to change.
+        const again = await parse(specNormalizeImpl(d, { files: [file], dryRun: true }));
+        assert.equal(again.changeCount, 0);
+    });
+
+    test('SPSYTO-12: a reformatted paragraph is no edit; a typed [ID] is kept', { skip: !fs.existsSync(BINARY) ? `no tomspecs at ${BINARY}` : false }, async () => {
+        const text = 'version: 2\ndocument:\n  SBP D00SolutionBlueprint:\n    content: |2-\n'
+            + '      The Blueprint has *two* parts, see [FRE-REQU-LST-1] and <https://example.com>.\n\n'
+            + '      | a | b |\n      | --- | --- |\n      | 1 | 2 |\n';
+        const file = put('canonical/app.sbp.tomspecs.yaml', text);
+        const md = path.join(ws, 'canonical', 'app.sbp.tomspecs.md');
+        execFileSync(BINARY, [':spec-render', file, md], { stdio: 'ignore' });
+        const rendition = fs.readFileSync(md, 'utf8');
+        assert.match(rendition, /The Blueprint has \*two\* parts/);
+        const real: SpecSyncRunner = (command, args) => runDartBinary('tomspecs', [SPEC_COMMANDS[command], ...args], { timeoutMs: SPEC_CHECKS_TIMEOUT_MS });
+        const { deps: d } = recordingDeps(real);
+        // Only the Markdown form changed: underscores for emphasis, a bare URL, a table without its spaces, a link to the id.
+        const reformatted = rendition
+            .replace('*two*', '_two_')
+            .replace('<https://example.com>', 'https://example.com')
+            .replace('| a | b |', '|a|b|').replace('| --- | --- |', '|---|---|').replace('| 1 | 2 |', '|1|2|')
+            .replace(/\[FRE-REQU-LST-1\](\(#[^)]*\))?/, '[FRE-REQU-LST-1](#FRE-REQU-LST-1)');
+        assert.notEqual(reformatted, rendition);
+        const same = await parse(specEditWithHolderImpl(d, { file, editedRendition: reformatted }));
+        assert.equal(same.ok, true, JSON.stringify(same).slice(0, 400));
+        assert.equal(same.written, false, 'a reformatted paragraph is no edit');
+        assert.equal(fs.readFileSync(file, 'utf8'), text, 'the YAML is unchanged');
+        // A typed [ID] is a real edit, kept as it was typed.
+        const typed = rendition.replace(' and <https://example.com>', ' and [TERQ-TECH-LST-2] and <https://example.com>');
+        const edited = await parse(specEditWithHolderImpl(d, { file, editedRendition: typed }));
+        assert.equal(edited.ok, true, JSON.stringify(edited).slice(0, 400));
+        assert.equal(edited.written, true);
+        assert.match(fs.readFileSync(file, 'utf8'), /see \[FRE-REQU-LST-1\] and \[TERQ-TECH-LST-2\] and <https:\/\/example\.com>\./);
     });
 
     test('SPSYTO-9: edit with the holder — imported, derived, written once', async () => {

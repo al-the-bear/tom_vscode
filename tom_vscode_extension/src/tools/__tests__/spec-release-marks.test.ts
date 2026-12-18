@@ -18,6 +18,8 @@
  *              plain, as before; a released release refuses the write (`releasedFolder`)
  *   RELMARKW-7 the document-set writes pass the bundled tomspecs `--prm` and `--change-items` in a release in work,
  *              and refuse without change items; outside a release they pass neither
+ *   RELMARKW-8 normalize is no edit: in a release in work it passes neither `--prm` nor `--change-items` and needs no
+ *              change item
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- form segments and keys are section ids */
@@ -38,7 +40,7 @@ import {
     specSetContentImpl, specSetFormFieldImpl, specSetHeadlineImpl, specSetItemSectionIdImpl, specSetUnitsImpl,
 } from '../spec-edit-tools.js';
 import { specInsertCommentImpl } from '../spec-annotation-tools.js';
-import { specDeriveFieldsImpl, type SpecSyncDeps } from '../spec-sync-tools.js';
+import { specDeriveFieldsImpl, specNormalizeImpl, type SpecSyncDeps } from '../spec-sync-tools.js';
 import { SpecReviewAnnotations } from 'tom_som_typescript_runtime';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
@@ -218,5 +220,19 @@ describe('release change marks in the write tools', () => {
         } finally { active = 'CHI-ITEM-1'; }
         await specDeriveFieldsImpl(setDeps, { file: doc(), dryRun: true });
         assert.equal(calls.at(-1)!.includes('--prm'), false, 'outside a release: plain');
+    });
+
+    test('RELMARKW-8: normalize writes no change marks', async () => {
+        const calls: string[][] = [];
+        const setDeps: SpecSyncDeps = { ...deps, runSync: async (_command, args) => { calls.push(args); return { exitCode: 0, stdout: '{"documents":[]}\n', stderr: '' }; } };
+        active = undefined;
+        try {
+            const r = JSON.parse(await specNormalizeImpl(setDeps, { files: [doc(IN_WORK)], dryRun: true }));
+            assert.equal(r.ok, true, JSON.stringify(r));
+            assert.equal(r.changeMarks, undefined);
+            const args = calls.at(-1)!;
+            assert.equal(args.includes('--prm'), false);
+            assert.equal(args.includes('--change-items'), false);
+        } finally { active = 'CHI-ITEM-1'; }
     });
 });

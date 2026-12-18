@@ -9,6 +9,7 @@
  *   - tomAi_specPrefill      — a Phase 3 document started from the Blueprint (creates or fills it)
  *   - tomAi_specDeriveFields — the derived places of one document, as review marks or plain
  *   - tomAi_specRenameId     — a section id renamed in every document of the set
+ *   - tomAi_specNormalize    — every value written in its canonical Markdown form, with the worklist of what is left
  *
  * The writes are staged (part-tools section 4): the command runs on the copies
  * (`--stage-folder` a scratch folder); each changed document's new stage —
@@ -443,6 +444,8 @@ interface SyncWritePlan {
     create?: { abs: string; name: string };
     /** The answer from the command's JSON and what was written. */
     answer: (result: Record<string, unknown>, written: Array<{ file?: string; revision?: string; rendition?: string }>, limit: number) => Record<string, unknown>;
+    /** The write is no edit (normalize): no release change marks, also in a release in work. */
+    unmarked?: boolean;
     /**
      * A step on the copies before the command runs (the holder edit imports the edited rendition into the YAML
      * copy): it changes the copies only, so its result reaches the documents of record with the command's, in the
@@ -505,7 +508,7 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
         }
         // 4. In a release in work the command marks its changes with the change items (the set lies in one documents/).
         const inRelease = [plan.create?.abs, ...plan.files].find((f): f is string => !!f && !!releaseFolderOf(f));
-        const marking = inRelease ? releaseMarking(deps, inRelease, { changeItems: input.changeItems, marked: input.marked }) : null;
+        const marking = inRelease && !plan.unmarked ? releaseMarking(deps, inRelease, { changeItems: input.changeItems, marked: input.marked }) : null;
         // 5. Run on the copies (a document prefill creates is written into the scratch folder's `new/`).
         if (plan.prepare) { await plan.prepare(staged, dir, marking); }
         if (plan.create) { fs.mkdirSync(path.join(dir, 'new'), { recursive: true }); }
@@ -765,6 +768,90 @@ export function specDeriveFieldsImpl(deps: SpecSyncDeps, input: SpecDeriveFields
     })();
 }
 
+// ----- tomAi_specNormalize ----------------------------------------------------
+
+export interface SpecNormalizeInput { files: string[]; dryRun?: boolean; worklist?: string; expectedRevisions?: Record<string, string>; limit?: number }
+
+/** The worklist file the command writes into the scratch folder. */
+const NORMALIZE_WORKLIST = 'worklist.md';
+
+/**
+ * Every value of the documents in its canonical Markdown form (`tomspecs :spec-normalize`, SOM §11.3): run on the
+ * copies through the staged write, without change marks (a normalization is no edit, also in a release in work),
+ * refused when a document is dirty in an editor. Answers per document what changed (per case, counts and places)
+ * and what the normalizer leaves (the worklist, also as Markdown; written to `worklist` unless `dryRun`).
+ */
+export function specNormalizeImpl(deps: SpecSyncDeps, input: SpecNormalizeInput): Promise<string> {
+    return (async () => {
+        try {
+            if (!Array.isArray(input.files) || input.files.length === 0) { throw new SyncInputError('usageError', '`files` names the documents to normalize.'); }
+            const files = input.files.map((f) => resolveInput(deps, f));
+            const worklistAbs = input.worklist ? resolveInput(deps, input.worklist) : undefined;
+            if (worklistAbs && !worklistAbs.endsWith('.md')) { throw new SyncInputError('usageError', '`worklist` names a Markdown file (`*.md`).'); }
+            if (worklistAbs && fs.existsSync(worklistAbs) && deps.store.isDirty(worklistAbs)) {
+                throw new SyncInputError('dirtyInEditor', `${toWorkspacePath(deps, worklistAbs)} has unsaved changes in an editor. Save or revert it there first.`, { files: [toWorkspacePath(deps, worklistAbs)] });
+            }
+            let scratch = '';
+            let copies: Array<Staged & { name: string }> = [];
+            return await runSyncWrite(deps, { files, expectedRevisions: input.expectedRevisions, dryRun: input.dryRun, limit: input.limit }, {
+                command: 'normalize',
+                files,
+                stages: true,
+                refuseDirtyReads: true,
+                unmarked: true,
+                args: (staged, dir) => {
+                    scratch = dir;
+                    copies = staged;
+                    return [...staged.map((c) => c.copy), '--worklist', path.join(dir, NORMALIZE_WORKLIST)];
+                },
+                answer: (r, written, limit) => {
+                    const fileOf = (v: unknown): string => {
+                        const hit = copies.find((c) => c.copy === String(v) || c.name === path.basename(String(v)));
+                        return hit ? toWorkspacePath(deps, hit.abs) : String(v);
+                    };
+                    const revisionOf = new Map(written.map((w) => [w.file, w]));
+                    const counts: Record<string, number> = {};
+                    const documents = asList(r.documents).map((d) => {
+                        const file = fileOf(d.file);
+                        const own = pairsToObjectOrSelf(d.counts);
+                        for (const [k, n] of Object.entries(own)) { counts[k] = (counts[k] ?? 0) + Number(n ?? 0); }
+                        const w = revisionOf.get(file);
+                        return {
+                            file,
+                            ...(w?.revision ? { revision: w.revision } : {}),
+                            ...(w?.rendition ? { rendition: w.rendition } : {}),
+                            counts: own,
+                            ...page(asList(d.changes), limit, 'changes'),
+                            ...page(asList(d.provenance), limit, 'provenance'),
+                            ...page(asList(d.worklist).map((x) => ({ ...x })), limit, 'worklist'),
+                        };
+                    });
+                    const mdFile = path.join(scratch, NORMALIZE_WORKLIST);
+                    let markdown = fs.existsSync(mdFile) ? fs.readFileSync(mdFile, 'utf8') : '';
+                    for (const c of copies) { markdown = markdown.split(c.copy).join(toWorkspacePath(deps, c.abs)); }
+                    let worklistFile: string | undefined;
+                    if (worklistAbs && input.dryRun !== true && markdown) {
+                        writeAtomic(worklistAbs, markdown);
+                        worklistFile = toWorkspacePath(deps, worklistAbs);
+                    }
+                    return {
+                        documents,
+                        changeCount: asList(r.documents).reduce((n, d) => n + asList(d.changes).length, 0),
+                        counts,
+                        worklistCount: asList(r.documents).reduce((n, d) => n + asList(d.worklist).length, 0),
+                        worklistMarkdown: markdown,
+                        ...(worklistFile ? { worklistFile } : {}),
+                    };
+                },
+            });
+        } catch (e) { return syncWriteFailure(e); }
+    })();
+}
+
+/** An object as it is, or the command's ordered pairs as one. */
+const pairsToObjectOrSelf = (v: unknown): Record<string, unknown> =>
+    (Array.isArray(v) ? pairsToObject(v) : (v && typeof v === 'object' ? v as Record<string, unknown> : {}));
+
 // ----- Edit with the holder (the MD Browser's section copies) ------------------
 
 export interface SpecEditWithHolderInput {
@@ -990,6 +1077,30 @@ export const SPEC_DERIVE_FIELDS_TOOL: SharedToolDefinition<SpecDeriveFieldsInput
     execute: async (input) => specDeriveFieldsImpl(liveDeps(), input),
 };
 
+export const SPEC_NORMALIZE_TOOL: SharedToolDefinition<SpecNormalizeInput> = {
+    name: 'tomAi_specNormalize',
+    displayName: 'TomSpecs: Normalize',
+    description:
+        'Write every value of the documents in its canonical Markdown form (tomspecs :spec-normalize, SOM §11.3; the one-time pass): the review flag `___check here___` as its comment mark, tables, emphasis, references, lead-ins, placeholders, URLs, spacing. No change marks: a normalization is no edit, also in a release in work. Answers `{ok, written, documents: [{file, revision, counts, changes: [{path, field, cases, before, after}], provenance, worklist: [{kind, path, field, line, text}]}], changeCount, counts, worklistCount, worklistMarkdown, worklistFile, diff}`: the worklist is what the normalizer leaves for you (boldLine, codeSpanSpaces, html, underscoreRun), written to `worklist` unless `dryRun`.'
+        + ' Staged in `ztmp/`, written through the store; `dryRun` answers the diff and writes nothing. Refused: `dirtyInEditor` (a document or the worklist), `revisionConflict`, `readOnly`, `modelTooNew`.'
+        + SET_REFUSALS + FIRST_LOOK,
+    tags: TAGS,
+    readOnly: false,
+    requiresApproval: true,
+    inputSchema: {
+        type: 'object',
+        properties: {
+            files: { type: 'array', items: { type: 'string' }, description: 'The documents (`*.tomspecs.yaml`), workspace-relative or absolute.' },
+            dryRun: { type: 'boolean', description: 'Answer the changes, the worklist and the diff, write nothing (not the worklist either). Default false.' },
+            worklist: { type: 'string', description: 'A Markdown file to write the worklist to (what the normalizer leaves).' },
+            expectedRevisions: EXPECTED_REVISIONS,
+            limit: WRITE_PARAMS.limit,
+        },
+        required: ['files'],
+    },
+    execute: async (input) => specNormalizeImpl(liveDeps(), input),
+};
+
 export const SPEC_RENAME_ID_TOOL: SharedToolDefinition<SpecRenameIdInput> = {
     name: 'tomAi_specRenameId',
     displayName: 'TomSpecs: Rename Id',
@@ -1020,4 +1131,5 @@ export const SPEC_SYNC_TOOLS: SharedToolDefinition<any>[] = [
     SPEC_PREFILL_TOOL,
     SPEC_DERIVE_FIELDS_TOOL,
     SPEC_RENAME_ID_TOOL,
+    SPEC_NORMALIZE_TOOL,
 ];

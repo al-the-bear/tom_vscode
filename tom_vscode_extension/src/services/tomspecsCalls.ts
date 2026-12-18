@@ -52,6 +52,8 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'prefill': ':spec-prefill',
     'derive-fields': ':spec-derive-fields',
     'rename-id': ':spec-rename-id',
+    // The one-time pass to canonical value Markdown (spec_normalize.dart): `--worklist <file.md>` what it leaves.
+    'normalize': ':spec-normalize',
     // The release commands (spec_release_cli.dart): `--json` prints one JSON object (a refusal `{"refused": …}`).
     'release-create': ':spec-release-create',
     'round-end': ':spec-round-end',

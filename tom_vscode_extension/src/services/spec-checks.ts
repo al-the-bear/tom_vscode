@@ -267,7 +267,7 @@ export function importWentThrough(report: SpecCheckReport): boolean {
 // ---------------------------------------------------------------------------
 
 /** The document-set commands (`tomspecs :spec-<command> … --json`, spec_sync_cli.dart in tom_specs_clitool). */
-export type SpecSyncCommand = 'sync-report' | 'backfill' | 'prefill' | 'derive-fields' | 'rename-id';
+export type SpecSyncCommand = 'sync-report' | 'backfill' | 'prefill' | 'derive-fields' | 'rename-id' | 'normalize';
 
 /** Run a document-set command: `tomspecs :spec-<command> <args>` (the caller adds `--json`). */
 export function runSpecSync(command: SpecSyncCommand, args: string[], options: { extensionRoot?: string } = {}): Promise<BinaryRun> {

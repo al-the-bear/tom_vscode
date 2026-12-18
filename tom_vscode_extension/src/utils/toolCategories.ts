@@ -345,6 +345,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_specPrefill',
         'tomAi_specDeriveFields',
         'tomAi_specRenameId',
+        'tomAi_specNormalize',
         'tomAi_specRoundEnd',
         'tomAi_specAddNode',
         'tomAi_specApplyEdits',
