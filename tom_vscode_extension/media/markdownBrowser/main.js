@@ -32,7 +32,7 @@
     /** The protocol version this page speaks. */
     var MDB_PROTOCOL_VERSION = 1;
     /** What a host may declare it answers. */
-    var MDB_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange'];
+    var MDB_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange', 'sectionHistory'];
     /** The capability each page → host message belongs to (one not listed goes to every host). */
     var MDB_MESSAGE_CAPABILITY = {
         applyEdit: 'editing', editState: 'editing', editHolder: 'editing',
@@ -43,6 +43,7 @@
         navigateLink: 'navigation', goBack: 'navigation', goForward: 'navigation', readingPosition: 'navigation', revealTodo: 'navigation',
         mdBrowserGetGroups: 'navigation', mdBrowserGetFiles: 'navigation', mdBrowserLoadFile: 'navigation', mdBrowserBrowseFile: 'navigation',
         readableExport: 'readableExchange', readableImport: 'readableExchange', readableImportApply: 'readableExchange',
+        sectionHistory: 'sectionHistory',
     };
     var mdbInit = window.__INIT__ || {};
     var mdbDeclared = mdbInit.protocolVersion === undefined ? MDB_CAPABILITIES
@@ -509,6 +510,40 @@
             });
         }
 
+        // ---- The change-ids badge of a release document's heading (release_cycles 10_rcy11) ----
+        // `changes="CI-3,CI-7"` of a heading in a document of a release folder: `CI-3 CI-7` beside the id badge; a
+        // click asks the host for the section's history (`sectionHistory`: the document, the id chain, the ids).
+        var releaseDocument = false;
+        function changeIdsBadge(changes, fullId) {
+            var ids = changes.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+            var badge = document.createElement('button');
+            badge.type = 'button';
+            badge.className = 'mdb-change-ids';
+            badge.title = 'Changed by ' + ids.join(', ') + ' — click: the history of this section through the release';
+            badge.textContent = ids.join(' ');
+            badge.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                vscode.postMessage({ type: 'sectionHistory', filePath: currentFilePath, idChain: fullId, changes: ids });
+            });
+            return badge;
+        }
+
+        /** A short notice of the section history (10_rcy11), shown for a few seconds at the top of the panel. */
+        function showSectionHistoryNotice(text) {
+            var box = document.getElementById('mdbSectionHistoryNotice');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'mdbSectionHistoryNotice';
+                box.className = 'mdb-section-history-notice';
+                document.body.appendChild(box);
+            }
+            box.textContent = text;
+            box.hidden = false;
+            clearTimeout(showSectionHistoryNotice.timer);
+            showSectionHistoryNotice.timer = setTimeout(function () { box.hidden = true; }, 6000);
+        }
+
         // ---- Heading Enhancement ----
         // The backend rewrote each heading into a capped (<=h6) markdown heading
         // carrying an invisible `.md-heading-meta` marker (data-level, data-fullid)
@@ -544,11 +579,17 @@
                     var changes = meta.getAttribute('data-changes') || '';
                     if (changes) {
                         heading.dataset.changes = changes;
-                        var label = document.createElement('span');
-                        label.className = 'mdb-heading-changes';
-                        label.title = 'Changed by the change items ' + changes.split(',').join(', ');
-                        label.textContent = changes.split(',').join(', ');
-                        heading.appendChild(label);
+                        if (releaseDocument && fullId && mdbCan('sectionHistory')) {
+                            // A document of a release folder (10_rcy11): the change ids as a badge opening the
+                            // section's history through the release (the host's `sectionHistory`).
+                            heading.appendChild(changeIdsBadge(changes, fullId));
+                        } else {
+                            var label = document.createElement('span');
+                            label.className = 'mdb-heading-changes';
+                            label.title = 'Changed by the change items ' + changes.split(',').join(', ');
+                            label.textContent = changes.split(',').join(', ');
+                            heading.appendChild(label);
+                        }
                     }
                 }
                 if (meta.parentNode) meta.parentNode.removeChild(meta);
@@ -4716,6 +4757,8 @@
         }
 
         function handleContent(msg) {
+            // A document of a release folder shows its headings' change ids as the section-history badge.
+            releaseDocument = msg.releaseDocument === true;
             var forced = forceRender;
             forceRender = false;
             // The host answered a change with the new content.
@@ -4919,6 +4962,9 @@
                     roundMembers = Array.isArray(msg.members) ? msg.members : [];
                     setTeam();
                 }
+            } else if (msg.type === 'sectionHistoryAnswer') {
+                // The section history could not be written (no round report yet, no release): a short notice.
+                showSectionHistoryNotice(String(msg.text || ''));
             } else if (msg.type === 'readableImportPreview') {
                 endBusy();
                 showImportPreview(msg);

@@ -86,6 +86,8 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'root-migrate': ':spec-root-migrate',
     // The impact walk of a release's documents as JSON (`--documents <folder> --json --out <file>`).
     'impact-walk': ':spec-impact-walk',
+    // One section's history through a release from its round reports (10_rcy11).
+    'section-history': ':spec-section-history',
 };
 
 /** The IR subcommands → tomspecs commands. */

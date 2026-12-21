@@ -32,7 +32,7 @@ const CHECKS: Array<[string, string]> = [
     ['sync-check', ':spec-sync-check'], ['sync-agree', ':spec-sync-agree'], ['consolidate', ':spec-consolidate'], ['major-baseline', ':spec-major-baseline'],
     ['trace', ':spec-trace'], ['release-notes', ':spec-release-notes'], ['release-view', ':spec-release-view'], ['derivation-check', ':spec-derivation-check'],
     ['suite-check', ':spec-suite-check'], ['red-green', ':spec-red-green'], ['root-migrate', ':spec-root-migrate'],
-    ['impact-walk', ':spec-impact-walk'],
+    ['impact-walk', ':spec-impact-walk'], ['section-history', ':spec-section-history'],
 ];
 const SUBS: Array<[string, string]> = [['from-codespecs', ':ir-from-codespecs'], ['map', ':ir-map'], ['emit', ':ir-emit'], ['export', ':ir-export']];
 

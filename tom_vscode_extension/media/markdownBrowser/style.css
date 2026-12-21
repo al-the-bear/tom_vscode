@@ -529,6 +529,28 @@ body.mdb-busy, body.mdb-busy * { cursor: wait !important; }
     user-select: none;
 }
 .markdown-body .mdb-heading-changes { margin-left: 8px; opacity: 0.8; }
+/* The change ids of a release document's heading (10_rcy11): a badge opening the section's history. */
+.markdown-body .mdb-change-ids {
+    font-family: var(--vscode-editor-font-family);
+    font-size: 0.75em;
+    font-weight: normal;
+    color: var(--vscode-charts-purple, #b180d7);
+    background: transparent;
+    border: 1px solid color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 50%, transparent);
+    border-radius: 3px;
+    padding: 0 4px;
+    margin-left: 8px;
+    vertical-align: middle;
+    cursor: pointer;
+}
+body.mdb-no-sectionHistory .mdb-change-ids, body.mdb-no-sectionHistory .mdb-section-history-notice { display: none; }
+.mdb-section-history-notice {
+    position: fixed; top: 44px; right: 16px; z-index: 50; max-width: 420px;
+    padding: 6px 10px; border-radius: 4px; font-size: 0.9em;
+    background: var(--vscode-editorWidget-background); color: var(--vscode-editorWidget-foreground);
+    border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
+}
+.markdown-body .mdb-change-ids:hover { background: color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 15%, transparent); }
 
 /* ---- Embedded YAML sections: todo cards, a header naming the media type and schema, Show YAML ---- */
 .markdown-body .mdb-embedded { margin: 8px 0 12px; }

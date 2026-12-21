@@ -209,6 +209,50 @@ function renderHeadingLine(h: ParsedHeading, fullId: string): string {
     return `${hashes} ${body}`.replace(/[ \t]+$/, '');
 }
 
+/** A heading of a Markdown text with its dotted full id, as {@link transformMarkdown} computes it. */
+export interface HeadingFullId {
+    /** The heading's line, 1-based. */
+    line: number;
+    fullId: string;
+    changes?: string[];
+}
+
+/**
+ * Every heading outside fenced code with its line (1-based) and dotted full id — the chain the MD Browser shows and
+ * posts (`data-fullid`), so a host can find the heading a page names (release_cycles 10_rcy11).
+ */
+export function headingFullIds(text: string): HeadingFullId[] {
+    const out: HeadingFullId[] = [];
+    walkHeadings(text.split('\n'), (h, fullId, index) => { out.push({ line: index + 1, fullId, ...(h.changes ? { changes: h.changes } : {}) }); });
+    return out;
+}
+
+/** Walk `lines`, calling `onHeading` for each heading outside fenced code with its full id; answers nothing. */
+function walkHeadings(lines: readonly string[], onHeading: (h: ParsedHeading, fullId: string, index: number) => void, onLine?: (line: string) => void): void {
+    // Ancestor stack (one entry per open heading level) used to build full ids.
+    const stack: Array<{ level: number; id: string }> = [];
+    let fence: string | null = null;
+    lines.forEach((line, index) => {
+        const fm = FENCE_RE.exec(line);
+        if (fm) {
+            const marker = fm[1][0];
+            if (fence === null) { fence = marker; onLine?.(line); return; }
+            if (fence === marker) { fence = null; onLine?.(line); return; }
+            // A different fence char while already fenced: still inside the block.
+        }
+        if (fence === null) {
+            const h = parseHeadingLine(line);
+            if (h) {
+                while (stack.length && stack[stack.length - 1].level >= h.level) { stack.pop(); }
+                stack.push({ level: h.level, id: h.id });
+                onHeading(h, stack.filter((s) => s.id).map((s) => s.id).join('.'), index);
+                return;
+            }
+        }
+        onLine?.(line);
+    });
+}
+
 /**
  * Transform raw markdown for the MD Browser: optionally convert line breaks,
  * then rewrite every heading (outside fenced code) into a marked-friendly line
@@ -216,36 +260,7 @@ function renderHeadingLine(h: ParsedHeading, fullId: string): string {
  */
 export function transformMarkdown(raw: string, opts: TransformOptions = {}): string {
     const text = opts.convertLineBreaks ? convertLineBreaks(raw) : raw;
-    const lines = text.split('\n');
     const out: string[] = [];
-    // Ancestor stack (one entry per open heading level) used to build full ids.
-    const stack: Array<{ level: number; id: string }> = [];
-    let fence: string | null = null;
-
-    for (const line of lines) {
-        const fm = FENCE_RE.exec(line);
-        if (fm) {
-            const marker = fm[1][0];
-            if (fence === null) { fence = marker; out.push(line); continue; }
-            if (fence === marker) { fence = null; out.push(line); continue; }
-            // A different fence char while already fenced: still inside the block.
-        }
-
-        if (fence === null) {
-            const h = parseHeadingLine(line);
-            if (h) {
-                while (stack.length && stack[stack.length - 1].level >= h.level) {
-                    stack.pop();
-                }
-                stack.push({ level: h.level, id: h.id });
-                const fullId = stack.filter(s => s.id).map(s => s.id).join('.');
-                out.push(renderHeadingLine(h, fullId));
-                continue;
-            }
-        }
-
-        out.push(line);
-    }
-
+    walkHeadings(text.split('\n'), (h, fullId) => { out.push(renderHeadingLine(h, fullId)); }, (line) => { out.push(line); });
     return out.join('\n');
 }

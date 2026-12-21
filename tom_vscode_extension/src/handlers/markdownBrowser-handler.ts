@@ -25,7 +25,7 @@ import * as vscode from 'vscode';
 import type { SomCommentContext } from '../services/som-review-comments';
 import { SomCommentsWorkerClient } from '../services/som-review-comments-client';
 import { decideAllChanges, decideAuthorChanges, decideChangesInRelease, releaseLineEdit, reviewMarkEdit, type ReleaseWriterFor } from '../services/review-marks';
-import { releaseTextWriterFor } from '../tools/spec-release-marks.js';
+import { releaseFolderOf, releaseTextWriterFor } from '../tools/spec-release-marks.js';
 import { roundTeamFor } from '../services/review-team';
 
 import * as fs from 'fs';
@@ -601,6 +601,8 @@ class MdBrowserPanel {
                 anchor,
                 // The fragment-by-id step (reading_view, 05b_rdv1): a section id this file carries is revealed by id.
                 anchorById: anchor ? markdownHasSectionId(raw, safeDecodeAnchor(anchor)) : false,
+                // A document of a release folder: its headings' change ids open the section history (10_rcy11).
+                releaseDocument: !!releaseFolderOf(absPath),
                 // Where the reader was when they left this document (back / forward).
                 position,
                 // The author of review comments written in the browser: the user's review member id
@@ -804,6 +806,30 @@ class MdBrowserPanel {
 
     // ---- Message handler ---------------------------------------------------
 
+    /**
+     * `sectionHistory` {filePath, idChain, changes}: the release of the shown document (its folder's `PRM`) and the
+     * heading's id chain to tomAi_sectionHistory; its file opens in a new MD Browser panel, a refusal (no round report
+     * yet, no release folder) is answered in this panel (`sectionHistoryAnswer`).
+     */
+    private async _openSectionHistory(msg: { filePath?: unknown; idChain?: unknown }): Promise<void> {
+        const current = this._history.current;
+        const filePath = current?.filePath;
+        if (!filePath || (typeof msg.filePath === 'string' && msg.filePath && path.resolve(msg.filePath) !== path.resolve(filePath))) { return; }
+        const { SECTION_HISTORY_TOOL, sectionHistoryRequestOf } = await import('../tools/section-history-tools.js');
+        const { releaseOfDocument } = await import('../tools/spec-release-marks.js');
+        const deps = liveSpecDeps();
+        // The YAML of record when the shown file is its rendition.
+        const asked = sectionHistoryRequestOf(filePath, msg.idChain, (f) => {
+            const yaml = f.endsWith('.tomspecs.md') ? f.replace(/\.md$/, '.yaml') : f;
+            const r = releaseOfDocument(deps, yaml);
+            return r ? { product: r.release.release.product, version: r.version, kind: r.release.release.kind } : null;
+        });
+        if ('text' in asked) { void this._panel.webview.postMessage({ type: 'sectionHistoryAnswer', text: asked.text }); return; }
+        const answer = JSON.parse(String(await SECTION_HISTORY_TOOL.execute(asked))) as { ok?: boolean; absolutePath?: string; error?: string };
+        if (answer.ok && answer.absolutePath) { openMarkdownBrowser(this._context, answer.absolutePath); return; }
+        void this._panel.webview.postMessage({ type: 'sectionHistoryAnswer', text: answer.error ?? 'The section history could not be written.' });
+    }
+
     private async _handleMessage(msg: any): Promise<void> {
         try {
             if (MD_BROWSER_DEBUG) debugLog(`[MdBrowser] handleMessage type=${msg?.type}`, 'INFO', 'mdBrowser');
@@ -832,6 +858,10 @@ class MdBrowserPanel {
                 case 'revealTodo':
                     // A todo id link (vscimpb207): the todo in the @TOM TODO panel.
                     handleRevealTodoMessage(msg);
+                    break;
+                case 'sectionHistory':
+                    // A release document's heading badge (10_rcy11): the section's history through the release.
+                    await this._openSectionHistory(msg);
                     break;
                 case 'editState':
                     // The webview's open in-place editors: text not yet saved.

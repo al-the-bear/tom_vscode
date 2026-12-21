@@ -103,6 +103,8 @@ export interface MdBrowserTestHostOptions {
      * message after the content, as the extension's host does. Default: none sent.
      */
     embeddedSections?: readonly Record<string, unknown>[];
+    /** The document is one of a release folder (`mdContent.releaseDocument`): its change ids are the section-history badge. Default false. */
+    releaseDocument?: boolean;
 }
 
 /** The host script: the host object, the message log, the answer to `webviewReady`. Runs before the page's scripts. */
@@ -162,6 +164,7 @@ export function buildMdBrowserTestHostHtml(options: MdBrowserTestHostOptions): s
         liveMode: false,
         crlf: false,
         lineMap: null,
+        ...(options.releaseDocument ? { releaseDocument: true } : {}),
     };
     const after = options.embeddedSections
         ? [{ type: 'embeddedSections', filePath: documentPath, contentLength: String(content.content).length, sections: options.embeddedSections }]

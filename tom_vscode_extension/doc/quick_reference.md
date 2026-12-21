@@ -341,9 +341,15 @@ Below RELEASES, the selected release (no selection: the releases in work of the 
 | `tomAi_releaseNotes` / `tomAi_releaseView` | A release's notes or view in a `ztmp/` folder, opened in the MD Browser |
 | `tomAi_defectCheck` / `tomAi_defectRedGreen` | The derivation and suite checks; a category F item's red-green evidence |
 | `tomAi_migrateSpecRoot` | A spec root moved into `releases/1.0.0/`, its process todo made the release todo, its lane renamed |
+| `tomAi_sectionHistory` | One section's history through a release (its base with every change marked, then round by round), cached in `releases/<version>/.section-history/` |
 
   Each check keeps its last result in the release folder's `results/`; a writing call
   outside a process step asks you first.
+
+  **The change-ids badge** in the MD Browser: a heading of a document in a release folder (`releases/<version>/documents/`)
+  whose id comment lists change ids (`changes="CI-3,CI-7"`) shows them as a badge (`CI-3 CI-7`) beside its id;
+  a click opens the section's history (`tomAi_sectionHistory`) in a new MD Browser panel, or says why there is none
+  (no round report yet). Outside a release folder the ids stay a quiet label; an initial development writes none.
 
 - **The quest overview** opens in the MD Browser the first time a quest's
   window opens on a machine (globalState `tomAi.questOverview.shown`).
