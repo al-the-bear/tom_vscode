@@ -26,11 +26,11 @@ import {
     type CandidatesInput, type ProductSidebarMode, type SidebarProductRecord,
 } from '../utils/productSidebarModel';
 import type { ProductView } from '../utils/releaseView';
+import { RELEASE_LINES_COMMAND } from './releaseLines-handler';
 
-export { PRODUCT_SIDEBAR_VIEW_IDS };
+export { PRODUCT_SIDEBAR_VIEW_IDS, RELEASE_LINES_COMMAND };
 
 export const START_RELEASE_COMMAND = 'tomAi.startRelease';
-export const RELEASE_LINES_COMMAND = 'tomAi.showReleaseLines';
 const RELEASE_PLANNING_COMMAND = 'tomAi.showReleasePlanning';
 const PRODUCT_MANAGEMENT_COMMAND = 'tomAi.showProductManagement';
 const RELEASE_SIDEBAR_FOCUS = 'workbench.view.extension.tomAi-release-sidebar';

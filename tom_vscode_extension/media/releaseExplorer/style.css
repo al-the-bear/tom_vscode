@@ -56,3 +56,4 @@ tr.resource.overlap td.res { color: var(--vscode-errorForeground); }
 
 /* The node / item / provider the side bar opened the page at (10_rcy6). */
 .focused { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
+#line .strip-bar { margin-bottom: 4px; }

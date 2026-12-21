@@ -696,6 +696,12 @@
         "icon": "$(type-hierarchy)"
       },
       {
+        "command": "tomAi.showReleaseLines",
+        "title": "@T: Release Lines",
+        "category": "@Tom",
+        "icon": "$(git-branch)"
+      },
+      {
         "command": "tomAi.showReleaseTodos",
         "title": "@T: Release Todos",
         "category": "@Tom",
@@ -1300,6 +1306,11 @@
           "command": "tomAi.releases.releasePlanning",
           "when": "view == tomAi.releases && viewItem == tomRelease.product",
           "group": "1_release@1"
+        },
+        {
+          "command": "tomAi.showReleaseLines",
+          "when": "view == tomAi.releases && viewItem == tomRelease.product",
+          "group": "1_release@2"
         },
         {
           "command": "tomAi.releases.openExplorer",

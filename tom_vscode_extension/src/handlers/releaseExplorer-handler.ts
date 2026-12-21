@@ -19,7 +19,9 @@
  *     lane in the Prompt Queue editor); *Edit* before it is queued and *Replan* after (the RELEASE TODOS editor, whose
  *     edits go through tomAi_updateReleaseTodo and the todo tools) — the board itself is read-only;
  *   - defects: *Run red-green* (tomAi_defectRedGreen {item}); owed: *Take in* (tomAi_takeIn) and *Replay*
- *     (tomAi_replay); change reports opened in the MD Browser.
+ *     (tomAi_replay); change reports opened in the MD Browser;
+ *   - line: the line strip (this release's line and its neighbours, the take-ins and replays it gives or receives)
+ *     with *Release lines*, the product's RELEASE LINES page (`tomAi.showReleaseLines`, 10_rcy9).
  *
  * A release of another quest: the tools resolve releases in the window's quest, so a button needing them offers to
  * open that quest's window first (handlers/releasesTree-handler.ts `offerQuestWindow`).
@@ -71,6 +73,8 @@ export interface ExplorerDeps {
     openReport(file: string): Promise<void>;
     /** The RELEASE TODOS editor of the release (10_rcy5). */
     openTodos(ref: string, quest: string): Promise<void>;
+    /** The product's RELEASE LINES page (10_rcy9), `<product>@<quest>`. */
+    openLines?(product: string): Promise<void>;
     proceedAnyway(id: string): boolean;
     /** The release's lane in the Prompt Queue editor (10_cex4). */
     openReleaseRun?(lane: string): Promise<void>;
@@ -203,6 +207,9 @@ export class ReleaseExplorerPages {
             case 'openLeases':
                 await this.deps.openLeases?.();
                 return;
+            case 'openLines':
+                if (p.page?.strip) { await this.deps.openLines?.(p.page.strip.product); }
+                return;
         }
         const call = toolCallOf(p.ref, msg);
         if (!call) { return; }
@@ -292,7 +299,16 @@ export async function liveExplorerInput(ref: string, quest: string): Promise<Exp
         roundReports: rounds, releaseReports, holds, windowQuest: WsPaths.getWorkspaceQuestId() ?? '',
         placements: livePlacements(release.quest),
         extras: await (require('./releaseLive') as typeof import('./releaseLive')).liveExplorerExtras(release),
+        ...linesOf(product.ref),
     };
+}
+
+/** The product's release lines for the line strip (10_rcy9); none when they cannot be read. */
+function linesOf(product: string): { lines?: import('../utils/releaseLines').ReleaseLines } {
+    try {
+        const lines = (require('./releaseLines-handler') as typeof import('./releaseLines-handler')).liveReleaseLines(product);
+        return 'error' in lines ? {} : { lines };
+    } catch { return {}; }
 }
 
 /** The owning quest's partner placements (config/partner-placements.<quest>.yaml); none when unreadable. */
@@ -343,6 +359,7 @@ export function registerReleaseExplorer(context: vscode.ExtensionContext): void 
             await OPEN_IN_MD_BROWSER_TOOL.execute({ filePath: file });
         },
         openTodos: async (ref, quest) => { await vscode.commands.executeCommand('tomAi.showReleaseTodos', { release: ref, quest }); },
+        openLines: async (product) => { await vscode.commands.executeCommand('tomAi.showReleaseLines', { product }); },
         openReleaseRun: async (lane) => { await vscode.commands.executeCommand('tomAi.editor.promptQueue', { run: lane }); },
         confirm: async (text, action) => (await vscode.window.showWarningMessage(text, { modal: true }, action)) === action,
         proceedAnywayLeases: (id) => {

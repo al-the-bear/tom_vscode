@@ -8,7 +8,8 @@
 //   { type: 'proceedAnyway', id }, { type: 'redGreen', item }, { type: 'takeIn', from }, { type: 'replay', from };
 //   the release todo's actions: { type: 'queuePhase', id }, { type: 'pause' }, { type: 'resume' }, { type: 'abort' },
 //   { type: 'openReleaseRun' }, { type: 'editTodos' } (before it is queued), { type: 'replan' } (after);
-//   Needs attention (10_cex6): { type: 'retryItem' | 'cancelGroup' | 'proceedLeases' | 'openAsk', id }, { type: 'openLeases' }.
+//   Needs attention (10_cex6): { type: 'retryItem' | 'cancelGroup' | 'proceedLeases' | 'openAsk', id }, { type: 'openLeases' };
+//   the line strip (10_rcy9, drawn by media/shared/releaseLinesDraw.js): { type: 'openLines' }.
 // It never writes and never runs a check itself: each button is a message the host turns into a tool call.
 (function () {
     var vscode = acquireVsCodeApi();
@@ -259,9 +260,32 @@
         if (page.defects) { html += defects(page.defects); }
         if (page.owed) { html += owed(page.owed); }
         html += reports(page.reports) + activitySection(page.activity);
-        html += '<section id="line"><h2>Line</h2><div class="muted">line ' + esc(page.line) + ' — the lines strip comes with the release lines page.</div></section>';
+        html += lineSection(page);
         root.innerHTML = html;
         drawGraph();
+        drawStrip(page);
+    }
+
+    // The line strip (10_rcy9): this release's line and neighbours, drawn by the shared release lines drawing.
+    function lineSection(p) {
+        var html = '<section id="line"><h2>Line</h2>';
+        if (!p.strip) { return html + '<div class="muted">line ' + esc(p.line) + '</div></section>'; }
+        return html + '<div class="strip-bar">line ' + esc(p.strip.line) + ' <button class="openLines">Release lines</button></div><div class="strip"></div></section>';
+    }
+    function drawStrip(p) {
+        var box = document.querySelector('#line .strip');
+        if (!box || !p.strip || !window.tomReleaseLines) { return; }
+        var s = p.strip;
+        var lanes = [{ line: s.line, kind: 'production', points: s.points.slice() }];
+        s.others.forEach(function (o) {
+            var lane = lanes.filter(function (l) { return l.line === o.line; })[0];
+            if (lane) { lane.points.push(o); } else { lanes.push({ line: o.line, kind: 'other', points: [o] }); }
+        });
+        var dates = [];
+        lanes.forEach(function (l) { l.points.forEach(function (pt) { if (pt.date) { dates.push(pt.date); } if (pt.start) { dates.push(pt.start); dates.push(s.now); } }); });
+        dates.sort();
+        var range = { from: dates[0] || s.now, to: dates[dates.length - 1] || s.now };
+        window.tomReleaseLines.draw(box, { lanes: lanes, arrows: s.arrows, now: s.now, range: range }, { width: 600, compact: true, highlight: s.release });
     }
 
     // Mermaid draws the graph when the host gave its script (window.__INIT__.mermaidUri); else its source stays.
@@ -305,7 +329,7 @@
                 if (kind) { vscode.postMessage(d.id ? { type: kind, id: d.id } : { type: kind }); }
                 return;
             }
-            var simple = ['openRun', 'openPrm', 'openFolder', 'refresh', 'sync', 'openTodos', 'editTodos', 'replan', 'pause', 'resume', 'abort', 'openReleaseRun'];
+            var simple = ['openRun', 'openPrm', 'openFolder', 'refresh', 'sync', 'openTodos', 'editTodos', 'replan', 'pause', 'resume', 'abort', 'openReleaseRun', 'openLines'];
             for (var i = 0; i < simple.length; i++) { if (b.classList.contains(simple[i])) { vscode.postMessage({ type: simple[i] }); return; } }
             if (b.classList.contains('checkSync')) { vscode.postMessage({ type: 'checkSync', point: d.point }); return; }
             if (b.classList.contains('proceedAnyway')) { vscode.postMessage({ type: 'proceedAnyway', id: d.id }); return; }

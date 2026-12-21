@@ -1,0 +1,21 @@
+product: app
+major: 1
+releases: [1.0.0, 1.1.0]
+leftOut: []
+features: []
+requirements: []
+stages:
+  - id: STAGE-STAG-1
+    deliveredBy: 1.0.0
+    deliveredIn: [1.0.0]
+    switchedOffIn: []
+    planned: true
+  - id: STAGE-STAG-2
+    deliveredBy: null
+    deliveredIn: []
+    switchedOffIn: []
+    planned: true
+items: []
+notDelivered: {items: [], switchedOff: [], stages: [STAGE-STAG-2]}
+openDependencyChanges: []
+findings: []

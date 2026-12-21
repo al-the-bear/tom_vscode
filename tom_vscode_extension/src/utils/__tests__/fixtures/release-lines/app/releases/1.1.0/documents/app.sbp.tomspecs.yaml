@@ -1,0 +1,56 @@
+# TomSpecs document (*.tomspecs.yaml). Hierarchical format v2.
+version: 2
+modelVersion: "1.24"
+document:
+  SBP D00SolutionBlueprint:
+    DTRO deliveryTransitionAndRollout:
+      SSPL systemStagePlan:
+        STAGE-STAG-LST stages:
+          STAGE-STAG-1:
+            headline: |2-
+              Foundation
+            content:
+              stageNumber: |2-
+                1
+            STSC scope:
+              includedFeatures: |2-
+                FPE-ITEM-1
+          STAGE-STAG-2:
+            headline: |2-
+              Exports
+            content:
+              stageNumber: |2-
+                2
+            STSC scope:
+              includedFeatures: |2-
+                FPE-ITEM-2, FPE-ITEM-3, FPE-ITEM-5
+          STAGE-STAG-3:
+            headline: |2-
+              Imports
+            content:
+              stageNumber: |2-
+                3
+            STSC scope:
+              includedFeatures: |2-
+                FPE-ITEM-4
+        FEPR featurePrioritization:
+          FEPRRE featurePriorityRegister:
+            FPE-ITEM-LST items:
+              FPE-ITEM-1:
+                headline: |2-
+                  Tenant export
+                content:
+                  priorityRank: |2-
+                    1
+                FS status:
+                  prioritizationStatus: |2-
+                    Prioritized
+              FPE-ITEM-6:
+                headline: |2-
+                  Archive
+                content:
+                  priorityRank: |2-
+                    6
+                FS status:
+                  prioritizationStatus: |2-
+                    Deferred

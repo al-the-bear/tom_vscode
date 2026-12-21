@@ -117,7 +117,7 @@ describe('the RELEASES tree controller (10_rcy3)', () => {
         const on = (ctx: string): string[] => menu.filter((m) => m.when.includes(`viewItem == ${ctx}`) || (m.when.includes('viewItem =~') && new RegExp(m.when.split('viewItem =~ /')[1].split('/')[0]).test(ctx))).map((m) => m.command);
         assert.deepEqual([...new Set(on(RELEASE_TREE_CONTEXT.release))], [RELEASES_COMMANDS.openPrm, RELEASES_COMMANDS.openProcess, RELEASES_COMMANDS.openFolder, RELEASES_COMMANDS.openExplorer, RELEASES_COMMANDS.openTodos]);
         assert.deepEqual([...new Set(on(RELEASE_TREE_CONTEXT.releaseRemote))], [RELEASES_COMMANDS.openProcess, RELEASES_COMMANDS.openExplorer, RELEASES_COMMANDS.openTodos]);
-        assert.deepEqual([...new Set(on(RELEASE_TREE_CONTEXT.product))], [RELEASES_COMMANDS.releasePlanning]);
+        assert.deepEqual([...new Set(on(RELEASE_TREE_CONTEXT.product))], [RELEASES_COMMANDS.releasePlanning, 'tomAi.showReleaseLines'], 'a product: Release planning, Release lines (10_rcy9)');
         assert.deepEqual([...new Set(on(RELEASE_TREE_CONTEXT.notMigrated))], [RELEASES_COMMANDS.migrate]);
     });
 });

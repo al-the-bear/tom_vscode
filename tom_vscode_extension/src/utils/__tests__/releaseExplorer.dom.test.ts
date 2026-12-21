@@ -18,6 +18,8 @@
  *         setting and next heartbeat; Needs attention with its actions; a member's card (progress, mode, review,
  *         repositories) opening to its todos with resources and claim; where each quest stands and what ends a
  *         column; the dependency graph's edges and Mermaid source; resources with an overlap; activity with filters
+ *   RED-7 the line strip (release_cycles 10_rcy9): this release's line and its neighbours drawn by the shared release
+ *         lines drawing, the release marked, its take-in from the other line; *Release lines* posts openLines
  */
 
 import test, { describe } from 'node:test';
@@ -29,6 +31,8 @@ import { JSDOM } from 'jsdom';
 import { buildExplorerPage } from '../releaseExplorerModel';
 import { fullRelease, input, model, product } from './_releaseViewStub';
 import { extrasInput } from './_releaseExplorerExtrasFixture';
+import { buildReleaseLines } from '../releaseLines';
+import { LINES_NOW, linesScenario } from './_releaseLinesFixture';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const asset = (file: string): string => readFileSync(join(ROOT, 'media', 'releaseExplorer', file), 'utf-8');
@@ -42,6 +46,7 @@ function setup(): { w: Win; posted: Array<Record<string, unknown>> } {
     const w = dom.window as Win;
     const posted: Array<Record<string, unknown>> = [];
     w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))) });
+    w.eval(readFileSync(join(ROOT, 'media', 'shared', 'releaseLinesDraw.js'), 'utf-8'));
     w.eval(asset('main.js'));
     return { w, posted };
 }
@@ -207,5 +212,20 @@ describe('RELEASE EXPLORER page', () => {
         // Without the extras the sections are left out.
         send(w, { type: 'page', page: buildExplorerPage(input()) });
         for (const id of ['attention', 'graph', 'resources', 'activity']) { assert.equal(q(w, `#${id}`), null, id); }
+    });
+
+    test('RED-7: the line strip', () => {
+        const { w, posted } = setup();
+        const lines = buildReleaseLines(linesScenario(), 'app@q', { now: LINES_NOW })!;
+        send(w, { type: 'page', page: buildExplorerPage(input(linesScenario().products[0].inWork[0], { lines })) });
+        assert.match(text(q(w, '#line .strip-bar')), /line 1\.x/);
+        assert.deepEqual(all(w, '#line g.point').map((g: Win) => g.dataset.ref), ['app@1.1.0', 'app@1.2.0', 'app@1.3.0', 'app@1.0.1']);
+        assert.ok(q(w, '#line g.point[data-ref="app@1.2.0"]').classList.contains('current'));
+        assert.ok(q(w, '#line g.point[data-ref="app@1.2.0"] rect.bar'), 'in work: a bar');
+        assert.deepEqual(all(w, '#line path.arrow').map((p: Win) => p.getAttribute('class')), ['arrow kind-takeIn']);
+        q(w, '#line button.openLines').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        assert.deepEqual(posted.at(-1), { type: 'openLines' });
+        send(w, { type: 'page', page: buildExplorerPage(input()) });
+        assert.equal(q(w, '#line svg'), null, 'no lines: the line only');
     });
 });

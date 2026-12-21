@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<!--
+  The RELEASE LINES page — src/handlers/releaseLines-handler.ts: one product's releases on their lines, the take-ins
+  and replays between them and the Blueprint's stage plan (utils/releaseLines.ts). The host posts { type: 'lines',
+  lines }, { type: 'answer', action, ok, text } or { type: 'empty', text }; main.js draws it with the shared drawing
+  (media/shared/releaseLinesDraw.js) and posts the clicks. Every interaction is wired with addEventListener (the
+  loader's nonce-only CSP).
+-->
+<link rel="stylesheet" href="{{sharedUri}}/releaseLinesDraw.css">
+<link rel="stylesheet" href="{{baseUri}}/style.css">
+</head>
+<body>
+<div id="root"><div class="muted">Loading…</div></div>
+<script src="{{sharedUri}}/releaseLinesDraw.js"></script>
+<script src="{{baseUri}}/main.js"></script>
+</body>
+</html>

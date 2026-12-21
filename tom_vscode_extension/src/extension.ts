@@ -13,6 +13,7 @@ import { startReleaseViewWatcher } from './services/releaseViewWatcher';
 import { registerReleasesTree } from './handlers/releasesTree-handler';
 import { registerReleaseExplorer } from './handlers/releaseExplorer-handler';
 import { registerReleaseMap } from './handlers/releaseMap-handler';
+import { registerReleaseLines } from './handlers/releaseLines-handler';
 import { registerReleaseTodos } from './handlers/releaseTodos-handler';
 import { registerAgentCollaboration } from './handlers/agentCollaboration-handler';
 import { registerResourceLeases } from './handlers/resourceLeases-handler';
@@ -736,6 +737,7 @@ export async function activate(context: vscode.ExtensionContext) {
     registerReleaseExplorer(context);
     // WORKSPACE RELEASE MAP: one page per window, the cross-quest picture of the releases in work (10_rcy8).
     registerReleaseMap(context);
+    registerReleaseLines(context);
     // RELEASE TODOS: a page per release that shows and edits its todos as one tree (10_rcy5).
     registerReleaseTodos(context);
     // @TOM COLLAB: AGENT COLLABORATION, the agent groups with their supervisors, collaborators and exchanges (10_cex1).

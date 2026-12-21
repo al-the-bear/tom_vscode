@@ -2,7 +2,8 @@
  * The RELEASE EXPLORER page's model (release_cycles 10_rcy4): one release of the release view
  * (utils/releaseView.ts) laid out in the page's sections — header with the path as a step bar, change set with each
  * item's trace strip and level mark, dependencies per provider, synchronization points, the release todos board
- * (quests × phases), defects, take-ins and replays owed, change reports, the line strip placeholder.
+ * (quests × phases), defects, take-ins and replays owed, change reports, the line strip (utils/releaseLines.ts
+ * `lineStripOf`: this release's line and its neighbours).
  *
  * A release whose `PRM` cannot be read has the header only (the error light, the findings); a release not on this
  * machine has the sections built from the todo files and the run state, and names the missing repository.
@@ -17,6 +18,7 @@ import {
     type MemberDetail, type ResourceRow, type ResourceUse, type Standing,
 } from './releaseExplorerExtras';
 import { resourcesOverlap } from './leaseTable';
+import { lineStripOf, type LineStrip, type ReleaseLines } from './releaseLines';
 import type { ReleaseTodoView } from './releaseTodoView';
 import { releasePhaseNumber } from './releaseWatch';
 import type { ProductView, ReleaseCheckResult, ReleaseLight, ReleaseModel } from './releaseView';
@@ -40,6 +42,8 @@ export interface ExplorerInput {
     placements?: ReadonlyArray<{ member: string; partner: string; release: string; state: string }>;
     /** What the FEATURE EXPLORER's sections need (10_cex6, utils/releaseExplorerExtras.ts); absent: those sections are left out. */
     extras?: ExplorerExtrasInput;
+    /** The product's release lines (10_rcy9): the line strip; absent, the section names the line only. */
+    lines?: ReleaseLines;
 }
 
 /** The inputs of the sections taken over from the plan's FEATURE EXPLORER (10_cex6). */
@@ -133,6 +137,8 @@ export interface ExplorerPage {
     owed?: Array<{ id: string; from: string; date: string; takeIn: boolean }>;
     reports: { rounds: Array<{ round: string; file: string }>; release: string[] };
     line: string;
+    /** The line strip (10_rcy9), when the product's lines are known. */
+    strip?: LineStrip;
 }
 
 const s = (v: unknown): string => (typeof v === 'string' ? v : v === null || v === undefined ? '' : String(v));
@@ -272,6 +278,8 @@ export function buildExplorerPage(input: ExplorerInput): ExplorerPage {
         ref: r.ref, quest: r.quest, otherQuest: r.quest !== input.windowQuest, header, board,
         reports: { rounds: input.roundReports, release: input.releaseReports }, line: s(rel.line) || '—',
     };
+    const strip = input.lines ? lineStripOf(input.lines, r.ref) : undefined;
+    if (strip) { page.strip = strip; }
     if (input.extras) { addExtras(page, r, input.extras, input.windowQuest); }
     if (!prm) { return page; }
 

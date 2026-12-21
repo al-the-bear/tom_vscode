@@ -1,0 +1,21 @@
+/* The release lines drawing (media/shared/releaseLinesDraw.js): the RELEASE LINES page and the explorer's line strip. */
+svg.release-lines text { fill: var(--vscode-foreground); font-size: 11px; }
+svg.release-lines .lane-axis { stroke: var(--vscode-widget-border, rgba(128, 128, 128, 0.4)); stroke-width: 1; }
+svg.release-lines .lane.kind-production .lane-axis { stroke-width: 2; }
+svg.release-lines .lane-label { font-weight: 600; }
+svg.release-lines .point { cursor: pointer; }
+svg.release-lines .point .dot { stroke: var(--vscode-charts-blue, #3794ff); stroke-width: 2; }
+svg.release-lines .point.released .dot { fill: var(--vscode-charts-blue, #3794ff); }
+svg.release-lines .point.planned .dot { fill: var(--vscode-editor-background, #1e1e1e); stroke-dasharray: 3 2; }
+svg.release-lines .point.current .dot, svg.release-lines .point.current .bar { stroke: var(--vscode-focusBorder, #007fd4); stroke-width: 3; }
+svg.release-lines .bar { fill: var(--vscode-charts-green, #89d185); opacity: 0.85; }
+svg.release-lines .bar.light-needsYou { fill: var(--vscode-charts-orange, #d18616); }
+svg.release-lines .bar.light-error { fill: var(--vscode-errorForeground, #f14c4c); }
+svg.release-lines .bar.light-waiting { fill: var(--vscode-charts-yellow, #cca700); }
+svg.release-lines .bar.light-idle { fill: var(--vscode-disabledForeground, #888); }
+svg.release-lines .arrow { fill: none; stroke-width: 1.5; stroke: var(--vscode-charts-purple, #b180d7); }
+svg.release-lines .arrow.kind-replay { stroke: var(--vscode-charts-blue, #3794ff); }
+svg.release-lines .arrow.kind-owed { stroke-dasharray: 4 3; }
+svg.release-lines .arrowhead { fill: var(--vscode-foreground); }
+svg.release-lines .stage.planned text { opacity: 0.75; font-style: italic; }
+svg.release-lines .stage.delivered text { fill: var(--vscode-charts-green, #89d185); }

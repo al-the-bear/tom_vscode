@@ -1,0 +1,10 @@
+/* The RELEASE LINES page (src/handlers/releaseLines-handler.ts); the drawing's own rules: media/shared/releaseLinesDraw.css. */
+body { padding: 8px 12px; color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
+.muted { opacity: 0.7; }
+.bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }
+button { background: var(--vscode-button-secondaryBackground, var(--vscode-button-background)); color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground)); border: none; padding: 2px 8px; cursor: pointer; }
+.canvas { overflow: auto; border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3)); }
+.answer.fail { color: var(--vscode-errorForeground, #f14c4c); }
+.legend span { margin-right: 10px; }
+h3 { margin: 12px 0 4px; font-size: 1em; }
+ul.later { margin: 0; padding-left: 18px; }
