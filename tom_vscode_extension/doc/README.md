@@ -6,6 +6,7 @@ User-facing documentation for the `tom_vscode_extension` plugin. Implementation 
 
 - [user_guide.md](user_guide.md) — end-to-end feature usage guide.
 - [quick_reference.md](quick_reference.md) — compact command and shortcut reference.
+- [issues_and_releases_overview.md](issues_and_releases_overview.md) — an issue's way to a verified fix through a release (candidate, change item, specification, red-green evidence, delivery, close), by hand and with processes, and the emergency release.
 - [releases_and_collaboration.md](releases_and_collaboration.md) — products, runs, processes on todos, release todos, candidates, issues, leases, branches, messages, reviews and deputies: each mechanism by hand and with a process.
 
 ## Subsystem deep-dives

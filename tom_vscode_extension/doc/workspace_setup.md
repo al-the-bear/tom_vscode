@@ -217,7 +217,17 @@ issue_intake:
   exclude: [al-the-bear/tom_basics]
 ```
 
-A repository is an incoming repository of one quest at most: one that two quests take in is refused for both, and a repository with open reports that no quest takes in is *unowned*. The Status Page's **Issue flow** section shows every quest's incoming repositories, the refused and the unowned ones and the global test repository (`issuekit:` in `buildkit_master.yaml`). @TOM TODO shows the window quest's INCOMING ISSUES, ACCEPTED ISSUES and ISSUE VERIFICATION.
+A repository is an incoming repository of one quest at most: one that two quests take in is refused for both, and a repository with open reports that no quest takes in is *unowned*. The Status Page's **Issue flow** section shows every quest's incoming repositories, the refused and the unowned ones and the global test repository (`issuekit:` in `buildkit_master.yaml`). INCOMING ISSUES and ACCEPTED ISSUES are in @TOM PRODUCT, ISSUE VERIFICATION in @TOM RELEASE, for the window's selected product ([the issue flow](releases_and_collaboration.md#13-the-issue-flow-into-candidates)).
+
+### Products, releases and collaboration
+
+What a workspace needs for the release and collaboration work ([releases_and_collaboration.md](releases_and_collaboration.md)):
+
+- **Products:** a quest that delivers software names its products in its `quest.yaml` (`products`: id, name, folder, projects); PRODUCT MANAGEMENT in @TOM MANAGEMENT writes them. A product's folder holds its `releases/<version>/` folders; `tomspecs` (bundled with the extension) creates them.
+- **The standard runs and the quest keeper:** a quest's window creates the runs `planning`, `quest-keeper` and `quest-master` when one is missing. `@T: Create New Quest` writes the quest keeper's heartbeat (12:30 and 21:00); an existing quest's window writes it once at start.
+- **Resource leases:** the lease tables live on each repository's remote as the git ref `refs/tom-leases/table`, written with `--force-with-lease`. Every machine that claims needs push access to the remotes of the repositories it works in. A remote that refuses the ref is remembered, and its resources are *not coordinated*; the resource log names it. The switch is `leases.enabled` ([llm_configuration.md, *Resource leases*](llm_configuration.md#resource-leases-leases)).
+- **Release branches:** in a release-branch revisioning mode the worktrees are created beside the main clones (`<clone>@release-<version>`). The workspace folder's `.vscode/settings.json` keeps them out of search, file watching and Dart analysis.
+- **What the template brings:** the roles (among them `quest_keeper`, `quest_master`, `release_master`, `quality_assurance`, `code_reviewer`), the processes (the `tom_specs` process, the chain processes `release_todo_*`, `group_*`, `todo_*`, `prompt_qa`, `issue_evaluation`, the standard runs' processes, the design processes) and the aspects (`commit`, `group_start`, `group_end`, the extension-set `branches`, `agent_role`, `leases`), all in `_ai/`.
 
 ### Quest Workspace
 

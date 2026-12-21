@@ -52,6 +52,20 @@ other prompt they resolve to an empty string.
   `process-input-issue` say what is worked on, append its record (`${todo-yaml}`, `${todogroup-yaml}`,
   `${issue-yaml}`) and end with `${userMessage}`; a process names one in `input.template`.
 
+## Chat variables of releases and collaboration
+
+Set by the extension while a prompt runs; each reads as `${<name>}` like every chat variable ([releases_and_collaboration.md](releases_and_collaboration.md)).
+
+| Chat variable | Set while |
+| --- | --- |
+| `revisioning-mode`, `revisioning-mode-source` | every prompt: the unit's revisioning mode and the level it comes from (usable in a step's `when:`) |
+| `branchWorktrees` | a prompt that runs on branches: JSON, repository → worktree path |
+| `release`, `releaseTodoId` | a group walk inside a release todo, and a release's manual lane: `<product>@<version>` and `<quest>/<id>` |
+| `release-version`, `release-folder`, `release-kind`, `release-line` | the `tom_specs` process on a release todo: its run variables |
+| `message-exchange-id`, `message-kind`, `message-from`, `message-group`, `message-data` | a message item from another agent: the exchange, its kind, sender, group and data (JSON) |
+| `agent-group` | a run with a home agent group of its own (set on the lane) |
+| `process`, `phase`, `step`, `substep` and their iterations and descriptions, `process-subject` | a prompt of a process on a todo: its position |
+
 ## Response values
 
 A queue item's answer text can carry response values in one of these shapes:

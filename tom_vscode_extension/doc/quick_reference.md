@@ -473,6 +473,29 @@ Browser). The toolbar, the same on every tab:
 | Show source | Toggle: the plain text (Documents: the text to edit), kept per tab |
 | Open in editor | Opens it in a text editor |
 
+## Releases and collaboration: by hand and with a process
+
+The buttons and commands per mode; the mechanisms themselves: [releases_and_collaboration.md](releases_and_collaboration.md).
+
+| Mechanism | By hand | With a process |
+| --- | --- | --- |
+| Products and the selection | PRODUCT MANAGEMENT (*New product…*, *Edit*, *Projects…*); `@T: Select Product`, `@T: Select Release` | `tom_specs` on the product's release todo; `tomAi_listProducts` |
+| A process on a todo | *Start process…* in the todo panel; **Proceed**, *Decide…*, *Skip*, *Back*, *Leave out* in the PROCESS view | **+ Process** in a run's toolbar, or the work type: a process item; **Abort** in the PROCESS view |
+| The work type | the work-type line (run or quest, then the value); the process picker when queuing | a process runs each queued todo, prompt or chat prompt of the lane; the chat panel's **Now** toggle |
+| Starting a release | *Start release…* (RELEASES, PRODUCT, PRODUCT MANAGEMENT, RELEASE PLANNING), `@T: Start Release…`; *Start emergency release* (issue views) | `tomAi_startRelease` (an agent's call asks you outside `planning`) |
+| A release phase todo | **Queue** with *none (manual)*: group walks, Notifies, Waits, phase holds | **Queue** with a release-todo process: one process item with phase holds |
+| A held phase or lease | **Proceed anyway** on the item | the loop waits; the release master hears it |
+| A failed release item | **Retry**, **Cancel group**, **Abort release todo** | `tomAi_releaseTodoAction` |
+| Partners | *send to* a quest in the queuing dialog | `tomAi_placePartnerMember`, the partner's `tomAi_acceptPartnerMember` |
+| Candidates and requests | INCOMING REQUESTS (*Accept*, *Refuse*); RELEASE PLANNING (drag, *Confirm*, *New planned release*) | the `planning` step; `tomAi_planChangeSet` proposes, you confirm |
+| Issues | INCOMING ISSUES (*Accept*, *Reject*, *Forward to quest…*); ACCEPTED ISSUES (*Confirmed*, *Not fixed*); ISSUE VERIFICATION (*Verify*) | *Analyse and decide*: `issue_evaluation` in `planning`; `tomAi_issueClosingSteps` in the release's lane |
+| Branches | BRANCHES, BRANCH LOG; `tomAi_mergeBranch` at the release step | the release-branch chain processes |
+| Leases | RESOURCE LEASES (free a stale lease) | claimed per member by the loop; `tomAi_claimLeases` |
+| Messages | AGENT COLLABORATION; queue a prompt into a supervisor's lane | message items in the between-prompts slot |
+| Reviews | the review todo in a group walk; *Another round*, *Stop the group*, *Accept as it is* | the loop walks the review todo |
+| Deputies | answer the ask; the **Deputy** button on the work-type line | the judge, the coordinator or the quest keeper answers after your time |
+| The quest keeper | ♥ *Heartbeat now*; 🔔 what-changed prompts; *Inform now* in SESSIONS | the `quest-keeper` process in its hidden lane |
+
 ## Prompt Queue
 
 **Runs and lanes:** every run is its own lane. Every quest has the standard runs `default`, `planning`, `quest-keeper` and `quest-master` (the last three hidden, created by the quest's window); a release's lane is `rel-<product>-<x>_<y>_<z>`, made only by the release start. The editor's second header ends with two buttons: **Hidden runs** (eye: the tabs of hidden runs) and **Release lanes** (rocket: the release lanes' tabs, grouped by product). A hidden run that needs you keeps its tab. The PROCESS view's Runs header has the same two buttons: hidden runs and release lanes are left out of its run list and todo picker until they are pressed (the window's run, the shown todo and a todo that needs you stay). In @TOM › RUNS the eye on a run hides or shows it, hidden runs are behind *Show n hidden runs*, release lanes are grouped by product and never hidden.

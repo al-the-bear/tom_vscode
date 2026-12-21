@@ -16,6 +16,12 @@ buttons, and the Logs section. The Local LLM leaf calls the
 public `callLocalLlmOnce` entry point on `LocalLlmManager`, the
 single-round HTTP primitive.
 
+The queue's part in releases and collaboration — runs as lanes, process items, the
+manual and the process way of a release phase todo, leases, branches, messages,
+reviews — is told for users, each mechanism by hand and with a process, in
+[releases_and_collaboration.md](releases_and_collaboration.md); this document holds
+the queue's mechanics (§ 4.22 to § 4.32).
+
 ## 1. Goal
 
 The prompt queue routes every prompt through the **Anthropic** handler, which itself forks into four concrete API calls based on the Anthropic profile's selected configuration:

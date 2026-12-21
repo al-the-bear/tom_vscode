@@ -150,6 +150,16 @@ The 30 that write are served only to an authenticated client (or with `allowWrit
 
 The Markdown question tools for documents in the review syntax that are not TomSpecs specs ([llm_tools.md §4.24a](llm_tools.md#424a-questions-in-plain-markdown)) split the same way: `tomAi_mdQuestions` reads and is on the floor; `tomAi_mdSetAnswer`, `tomAi_mdProposeAnswer` and `tomAi_mdInsertQuestion` write.
 
+### The release and collaboration tools
+
+The tools of products, releases, processes on todos and collaboration ([releases_and_collaboration.md](releases_and_collaboration.md)) split by the same flag. On the floor, the 18 that only read:
+
+- **Products and releases:** `tomAi_listProducts`, `tomAi_getDefaultResources`, `tomAi_listReleases`, `tomAi_getReleaseState`, `tomAi_getReleaseMap`, `tomAi_listIncomingRequests`, `tomAi_planReleaseCandidates`, `tomAi_checkDependencies` (it writes only its own result file), `tomAi_sectionHistory`.
+- **Processes and settings:** `tomAi_getTodoProcesses`, `tomAi_getWorkType`, `tomAi_getRevisioningMode`.
+- **Collaboration:** `tomAi_listBranches`, `tomAi_listLeases`, `tomAi_getCollaborators`, `tomAi_getInbox`, `tomAi_getReviewContext`, `tomAi_listNotifications`.
+
+Served only with write access: the product writers (`tomAi_createProduct`, `tomAi_updateProduct`, `tomAi_moveProduct`, `tomAi_moveToProduct`, `tomAi_setDefaultResources`); the release start and release todo tools (`tomAi_startRelease`, `tomAi_createReleaseTodo`, `tomAi_updateReleaseTodo`, `tomAi_queueReleaseTodo`, `tomAi_releaseTodoAction`, `tomAi_pickProcess`, `tomAi_placePartnerMember`, `tomAi_acceptPartnerMember`); planning (`tomAi_proposeChangeItem`, `tomAi_decideCandidate`, `tomAi_planChangeSet`, `tomAi_syncSpecTodos`); issues (`tomAi_acceptIssue`, `tomAi_issueClosingSteps`, `tomAi_issueConfirmation`); processes and settings (`tomAi_startProcess`, `tomAi_setFlowStatus`, `tomAi_setWorkType`, `tomAi_setRevisioningMode`, `tomAi_decideGate`, `tomAi_chooseSubprocess`); branches and leases (`tomAi_createBranch`, `tomAi_mergeBranch`, `tomAi_removeBranch`, `tomAi_claimLeases`, `tomAi_releaseLeases`, `tomAi_claimReleaseLease`); messages (`tomAi_sendToAgent`, `tomAi_answerAgent`, `tomAi_closeExchange`, `tomAi_answerForUser`, `tomAi_claimSupervisorRole`, `tomAi_releaseSupervisorRole`, `tomAi_notify`); reviews (`tomAi_recordReview`, `tomAi_resolveReviewLimit`). Several of them answer only inside a queue item or a window (the lease tools need the item the turn runs in, the agent tools a caller run): an MCP client outside the extension's turns gets their refusals.
+
 ### Resources and prompts: the CodeSpecs guides
 
 Beside its tools the server serves the CodeSpecs workflow guides, packaged in

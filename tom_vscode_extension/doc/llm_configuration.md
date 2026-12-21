@@ -996,6 +996,8 @@ activation (`migrateQuestExtensionConfig`). Every reader of the configuration
 sees the merged section. A Status Page save writes the root's file, so a key the
 quest layer sets keeps the quest's value until it is changed in the quest file.
 
+The settings from here to *The work type* switch the release and collaboration mechanisms; how they work together, by hand and with a process, is [releases_and_collaboration.md](releases_and_collaboration.md).
+
 ### The quest keeper's informed session (not configured here)
 
 The informed session `default@quest-keeper` is compacted by its own rule, not by the `compaction` section: after each what-changed prompt and each heartbeat the quest keeper writes the quest's state as a summary, the session's conversation starts again, and a re-seed prompt carries the read-in summary and the last three summaries into it. Its read-in reads the quest's default resources (`defaultResources` in `config/extension_config.<quest>.yaml`, in the resource notation; @TOM QUEST › DEFAULT RESOURCES, `tomAi_getDefaultResources` / `tomAi_setDefaultResources`): the `README.md` and `doc/*.md` of each folder they name that is cloned on this machine. The session's prompts run with the quest's queue default profile. The mechanism: `llm_tools.md` § 4.20, *The informed session*.
@@ -1071,11 +1073,11 @@ Whether the queue claims a todo's resources before its work is sent, so two runs
   5. off.
 - **What the switch changes** depends on the item's effective revisioning mode:
 
-  | Mode | Switch on | Switch off |
-  | --- | --- | --- |
-  | `main` | claimed before the work is sent | only checked: the item waits while another run holds one |
-  | `releasebranch-strict` | claimed | claimed |
-  | `releasebranch-free` | nothing for the work (the merge claims its own) | nothing |
+| Mode | Switch on | Switch off |
+| --- | --- | --- |
+| `main` | claimed before the work is sent | only checked: the item waits while another run holds one |
+| `releasebranch-strict` | claimed | claimed |
+| `releasebranch-free` | nothing for the work (the merge claims its own) | nothing |
 
 - **What a todo needs:** a todo of a release (the release todo, its release phase todos and their members) blocks only its product's projects: the repositories holding them (`git://` resources, so a project in two products makes their releases' todos wait for each other), plus its own packages and `resources`; a product without `projects` takes the quest's `defaultResources` instead, and the queue says so once per release. Any other todo: the folders of the packages in its `scope.projects` and its `resources`; a todo naming neither takes its group's, else the quest's `defaultResources`. `resources: []` on a todo without packages claims nothing. A package the project listing does not know is shown on the item and not claimed.
 - **The release lease** `named://release/<product>@<line>` (`<line>` is `<major>.x`) keeps one release of a product line in work at a time, in the table of the root's repository. The release start claims it after creating the release todo and undoes the start when it is held; `tomAi_claimReleaseLease` claims or gives it back for the calling item's release todo. Its holder is the release's lane `rel-<product>-<major>_<minor>_<patch>` and its release todo; it is renewed with the window's leases (a stale one still refuses until you free it) and released when the release's `tom_specs` process completes, the release is withdrawn, its process is reset or the release todo is deleted (looked at on every todo file change, with each renewal and at activation). An emergency release claims none. It does not depend on the switch.
