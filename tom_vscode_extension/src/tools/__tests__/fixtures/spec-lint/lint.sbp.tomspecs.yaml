@@ -1,0 +1,10 @@
+# TomSpecs document (*.tomspecs.yaml). Hierarchical format v2.
+version: 2
+modelVersion: "1.24"
+document:
+  SBP D00SolutionBlueprint:
+    INSC introductionAndScope:
+      content: |2-
+        The scope is described below.
+
+        ![](scope.png)

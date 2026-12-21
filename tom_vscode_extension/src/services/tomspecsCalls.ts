@@ -54,6 +54,8 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'rename-id': ':spec-rename-id',
     // The one-time pass to canonical value Markdown (spec_normalize.dart): `--worklist <file.md>` what it leaves.
     'normalize': ':spec-normalize',
+    // A document's Markdown values against the shared lint rules (spec_lint.dart; markdownlint-cli2 through npx).
+    'lint': ':spec-lint',
     // The release commands (spec_release_cli.dart): `--json` prints one JSON object (a refusal `{"refused": …}`).
     'release-create': ':spec-release-create',
     'round-end': ':spec-round-end',

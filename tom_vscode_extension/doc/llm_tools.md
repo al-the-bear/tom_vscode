@@ -1021,6 +1021,7 @@ did not decode back to the document: nothing is written).
 | `tomAi_specNormalize` | Every value of the documents in its canonical Markdown form (`:spec-normalize`, SOM §11.3; the one-time pass): per case what changed, and the worklist of what the normalizer leaves (`worklist` writes it as Markdown). No change marks, also in a release in work; refused when a document is dirty in an editor; `dryRun` writes nothing. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specPrefill` | A Phase 3 document started from the Blueprint (`:spec-prefill`): every pair it holds nothing of filled once, then its derived places; `root`, `target` (default under `specRoot`: `<project>.<abbreviation>.tomspecs.yaml`). Filled, never overwritten (`rootMismatch`, `exists`); `findings` are the agent's work list. Approval. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specRenameId` | A section id renamed in every document of the set at once (`:spec-rename-id`): the item's id and every link naming it; refused when `to` exists. Every changed document staged and written. Approval. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specLint` | A document's Markdown values against the shared lint rules (`:spec-lint`): each value in its canonical form linted by markdownlint-cli2 with the nearest `.markdownlint-cli2.yaml` (MD024, MD041 left out). Read-only. `files` or a `release`; per document the value count and the findings (path, field, line, column, rule, description), `limit` (200) per document; a document dirty in an editor is linted as its editor holds it (`readFromEditor`); `markdownlintMissing` when npx is missing. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specSyncReport` | The document-set validation (`:spec-sync-report`): pair by pair, the Blueprint against the Phase 3 documents, and each document's own findings (`validateDocument`, `validateLinks`). Read-only. `documents` with name, file, root, revision, model version and `dirty` (open with unsaved changes: reported, not refused); `countsByCode` / `countsByResolution` / `findingCount` cover the whole set; `codes`, `resolutions`, `includeInfo` filter the listed findings, `limit` (200) / `offset` page them; `output` writes the full report JSON (a gate's evidence). One document in `files`: its link check, every pair not started. | ✅ | ✅ | ⚪ | ✅ |
 
 ### 4.23c TomSpecs releases (`tomspecs :spec-release-create` …)
@@ -2555,6 +2556,21 @@ Set a section's generation units (SOM §11.2), the counterpart of tomAi_specSetC
 
 - `path`: A document path: the root section id, then field segments (a field's @SectionId, else its name) and list items `<LIST>-<n>`, e.g. `SBP/introductionAndScope/requirements/functionalRequirements/FRE-REQU-LST-1`. Take paths from tomAi_specOutline rather than composing them.
 - `units`: The generation-unit ids, e.g. `["meridian_codespec_server"]` or `"meridian_codespec_server,meridian_codespec_client"`; null, `""` or `[]` clears them.
+
+### `tomAi_specLint`
+
+A TomSpecs document's Markdown values against the shared Markdown lint rules, read-only: `tomspecs :spec-lint <documents> --config <.markdownlint-cli2.yaml> --json` (tom_specs_clitool, doc/process_checks.md § Linting a document's values). Each Markdown value (content, a section's body, a form's preamble, a `String` form field that is no code, URL, enum or reference field) is written in its canonical form to a file of its own, and markdownlint-cli2 lints them with the rules of the `.markdownlint-cli2.yaml` nearest above the first document, MD024 and MD041 left out (a rendition turns off MD024 only; a value starts with no heading). A finding is one the normalizer cannot fix, named by its place in the document.
+
+**Answer:** `{ok, clean, findingCount, config, documents: [{file, values, findingCount, findings: [{path, field, line, column, rule, description}], truncated?, readFromEditor?}]}`.
+
+- `path` is the document path the edit tools take (`field` the form field, else `null`); `line` and `column` are counted in the value.
+- `readFromEditor: true`: the document was open with unsaved changes and its editor's text was linted (staged into a scratch folder of `ztmp/`, held to the same configuration).
+- Refusals: `usageError` (no documents, both `files` and `release`, a file that is no `*.tomspecs.yaml`), `noLintConfig` (no shared configuration above the documents), `markdownlintMissing` (markdownlint-cli2 runs through `npx --yes markdownlint-cli2` in the login shell's environment: npx is not on that PATH, or the command does not run), `binaryMissing`, `binaryOutdated` (the bundled tomspecs predates `:spec-lint`), `timedOut`, and the release refusals of § 4.23c.
+
+**Arguments:**
+
+- `files`: the documents (`*.tomspecs.yaml`); or `release`: `<product>@<version>`, its own `documents/`. Exactly one of them.
+- `limit`: the most findings listed per document (default 200); `findingCount` is always complete and `truncated` marks a cut list.
 
 ### `tomAi_specSyncReport`
 

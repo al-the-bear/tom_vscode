@@ -330,6 +330,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_specAuthorizationCheck',
         'tomAi_specCoverage',
         'tomAi_specSyncReport',
+        'tomAi_specLint',
         'tomAi_specImpactWalk',
         'tomAi_specDiff',
         'tomAi_specTrace',

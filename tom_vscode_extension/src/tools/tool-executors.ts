@@ -1224,6 +1224,7 @@ import { CODESPECS_VALIDATE_TOOLS } from './codespecs-validate-tools';
 import { CODESPECS_MAP_TOOL } from './codespecs-map-tools';
 import { SPEC_CHECKS_TOOLS } from './spec-checks-tools';
 import { SPEC_SYNC_TOOLS } from './spec-sync-tools';
+import { SPEC_LINT_TOOLS } from './spec-lint-tools';
 import { SPEC_IMPACT_WALK_TOOL } from './spec-impact-tools';
 import { SPEC_RELEASE_TOOLS } from './spec-release-tools';
 import { REVISIONING_MODE_TOOLS } from './revisioning-mode-tools';
@@ -1355,6 +1356,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...REVISIONING_MODE_TOOLS,    // The revisioning mode (06_cex1): the quest's mode and a unit's, set after the user's confirmation
     ...SPEC_RELEASE_TOOLS,        // TomSpecs releases (bundled tomspecs :spec-release-create …): release folder, round end, diff, impact set, change report; releases by <product>@<version>
     ...SPEC_SYNC_TOOLS,           // TomSpecs document set (bundled tomspecs :spec-sync-report …): the set's validation; backfill, prefill, derive fields, rename id (approval, staged)
+    ...SPEC_LINT_TOOLS,           // TomSpecs values against the shared Markdown lint rules (bundled tomspecs :spec-lint; markdownlint-cli2 through npx), read-only
     ...CODESPECS_PLAN_TOOLS,      // CodeSpecs Stage C: the csopen / csproj / csgen todo tree (approval)
     ...CODESPECS_WORKFLOW_TOOLS,  // CodeSpecs: where a document is in Phase 4; the workflow guides and runbooks
     ...SESSION_TOOLS,             // Named Agent SDK sessions: list and create (queue items name theirs with `session`)
