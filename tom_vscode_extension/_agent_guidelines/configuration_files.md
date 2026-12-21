@@ -17,6 +17,28 @@ The files the extension reads its configuration from, where each lives, and whic
 
 Both `config/extension_config.*.yaml` files are owned by `src/managers/extensionConfigStore.ts` (section-scoped reads/writes preserve unknown sections; every write under the file's lock, re-read there, written atomically). The quest layer is written with `setQuestConfigKey` / `updateQuestConfigOverlay`. A single-purpose `telegram.{questId}.json` of an older build, and an older top-level `compaction` section, are migrated into them on first access (`migrateQuestExtensionConfig`; the compaction section into `config.compaction`). Telegram is read/written by every consumer via `src/handlers/telegram-config.ts`; the resolved `botToken` is never persisted (derived from `botTokenEnv` at load). One constraint: **one `getUpdates` consumer per bot token** — a second poller on the same token gets HTTP 409, so each quest needs its own bot.
 
-## 2. Changing the shape
+## 2. The release and collaboration keys
+
+Where each key of the release and collaboration mechanisms is written, at which levels, and the module that resolves it (the user-facing reference: `doc/llm_configuration.md`; how they work together: `doc/releases_and_collaboration.md`). "Queue settings" is `runs-by-quest.<quest>.<run>.<key>` in the queue folder's `queue-settings.yaml` (`utils/runQueueSettings.ts`); "quest `config:`" is the quest layer of `extension_config.<quest>.yaml`; "quest top level" a key of its own beside the sections (`managers/extensionConfigStore.ts`).
+
+| Key | Run (queue settings) | Quest | Workspace (`tom_vscode_extension.json`) | Resolved by |
+| --- | --- | --- | --- | --- |
+| `revisioning_mode` | — | top level | — | `utils/revisioningMode.ts`, `services/revisioningModeService.ts` (the unit's mode: release todo, group, todo, quest, `main`) |
+| work type | `work-type` `{todo, queuedPrompt, chatPrompt}` | section `workType` | — | `utils/workType.ts` (locked for release lanes) |
+| `defaultResources` | — | top level | — | `utils/defaultResources.ts` |
+| `deputy` `{who, afterMinutes}` | `deputy` | section `deputy` | `deputy` | `utils/deputySetting.ts`, `utils/processDeputy.ts` |
+| `review.setting` | `review` | `config:` | yes | `utils/reviewSetting.ts` (todo, group, release todo and a running process above the run) |
+| `leases.enabled` | `leases` (`on`, `off`, `inherit`) | `config:` | yes | `utils/leasePolicy.ts` |
+| `branches-auto-merge` | yes (default on) | — | — | `utils/runQueueSettings.ts` |
+| `hidden` | yes (the standard runs besides `default` hidden when unset) | — | — | `utils/runQueueSettings.ts` |
+| `collab.deputyPatienceMinutes`, `collab.reminderMinutes` | — | — | yes | `utils/processDeputy.ts`, the agent message delivery |
+| `releaseMaster.quietCheckMinutes` | — | `config:` | yes | `services/releaseWatch.ts` |
+| `questKeeperHeartbeat.prompt` | — | `config:` | yes | `services/questKeeperHeartbeat.ts` (the setup marker `questKeeperHeartbeatSetup` in the host file) |
+| `questKeeperNotifications` | — | `config:` | yes | `services/whatChanged.ts` |
+
+- **A running process** sets several of them at the run level while its item runs (`settings` of its definition: `review`, `leases`, `branches.autoMerge`, `whatChanged`, `releaseMaster.quietCheckMinutes`, `deputy: user`; `utils/processSettings.ts`, `services/processSettingsRuntime.ts`); a switch without a registered applier is inert.
+- **Outside the extension configuration:** a quest's `products` and `issue_intake` are in its `quest.yaml` (`utils/questProducts.ts`, `utils/issueIntake.ts`); the VS Code setting `tomAi.releases.statusBar` switches the releases-need-you status bar item.
+
+## 3. Changing the shape
 
 When changing the configuration shape, update **both** the schema and `sendToChatConfig.ts` in lockstep so the editor UI and the runtime types stay aligned.

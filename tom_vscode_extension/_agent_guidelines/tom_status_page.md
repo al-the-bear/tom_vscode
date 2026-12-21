@@ -45,7 +45,11 @@ The configuration editor (`tomAi.configurationEditor`, `handlers/configEditor-ha
 
 ## Agent collaboration has no switch here
 
-Agent groups, supervisors and exchanges (`tools/agent-collab-tools.ts`, `tools/agentCollabLive.ts`) need no switch on the page: a group exists once a run claims its supervision (`tomAi_claimSupervisorRole`, confirmed by the user) or a release creates its groups. There is **no master control**: no switch, no `master-control` run, no supervisor across quests; a question across quests goes quest master to quest master, then to the user. The supervisors' reminder interval is `collab.reminderMinutes` in the Configuration editor (*Agent collaboration*); each run's place among the agents is on its run card in @TOM › RUNS, and group, role and exchange events are *Agents* entries of @TOM INFO › NOTIFICATIONS.
+Agent groups, supervisors and exchanges (`tools/agent-collab-tools.ts`, `tools/agentCollabLive.ts`) need no switch on the page: a group exists once a run claims its supervision (`tomAi_claimSupervisorRole`, confirmed by the user) or a release creates its groups. There is no supervisor across quests: a question across quests goes quest master to quest master, then to the user. The supervisors' reminder interval is `collab.reminderMinutes` in the Configuration editor (*Agent collaboration*); each run's place among the agents is on its run card in @TOM › RUNS, and group, role and exchange events are *Agents* entries of @TOM INFO › NOTIFICATIONS.
+
+## The release and collaboration settings are in the Configuration editor
+
+The page shows no switch of these mechanisms; their workspace defaults are sections of the Configuration editor: *Resource leases* (`leases.enabled`), *Review* (`review.setting`), *Agent collaboration* (`collab`), *Deputy (asks of queued processes)* (`deputy`), *Release master* (`releaseMaster`), *Quest keeper heartbeat* and *Quest keeper notifications* (the what-changed triggers). The quest's revisioning mode and work type are the quest's own files (@TOM QUEST › DEFAULT RESOURCES, the work-type line); the run levels are the Prompt Queue editor's. The keys and their levels: `configuration_files.md` § 2.
 
 ## Embedded in `@WS`
 

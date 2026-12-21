@@ -10,11 +10,17 @@
  *   AU-4 an empty registry cannot be audited (exit 2)
  *   AU-5 loadRegisteredTools reads the compiled registry: exactly ALL_SHARED_TOOLS' names, each once, holding
  *        every name the grep finds except the excused ones; without a compiled extension it says to compile
+ *   AU-6 the documentation: with `documented` (the tools doc/llm_tools.md has a row or a section for), a registered
+ *        tool without one fails (`undocumented`), and so does a documented name that is not registered
+ *        (`staleDocumented`); without `documented` the check is left out
+ *   AU-7 extractDocumentedTools reads a tool's table row (`| \`tomAi_x\` |`) and its section (`### \`tomAi_x\``),
+ *        never a mention in a sentence; and the real llm_tools.md documents every registered tool
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- tool names (tomAi_…) and the script's exports are data here */
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
+import * as fs from 'fs';
 import * as path from 'path';
 
 import { installVscodeStub } from './_vscode-stub.js';
@@ -27,8 +33,12 @@ const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
 const audit = require(path.join(EXT_ROOT, 'scripts', 'audit-tool-coverage.cjs')) as {
     auditToolCoverage(input: {
         registered: string[]; defined: string[]; entries: Array<{ name: string; ms: number; ceilingMs: number; category?: string; note?: string }>;
-        ceilingMs?: number; knownUnregistered?: Record<string, string>;
-    }): { tools: string[]; missing: string[]; overCeiling: unknown[]; unregistered: string[]; staleExceptions: string[]; orphans: Array<{ name: string }>; exitCode: number; lines: string[] };
+        ceilingMs?: number; knownUnregistered?: Record<string, string>; documented?: string[];
+    }): {
+        tools: string[]; missing: string[]; overCeiling: unknown[]; unregistered: string[]; staleExceptions: string[]; orphans: Array<{ name: string }>;
+        undocumented: string[]; staleDocumented: string[]; exitCode: number; lines: string[];
+    };
+    extractDocumentedTools(markdown: string): string[];
     loadRegisteredTools(outDir?: string): string[];
     extractToolNames(srcDir: string): string[];
     KNOWN_UNREGISTERED: Record<string, string>;
@@ -84,5 +94,34 @@ describe('the tool-coverage audit', () => {
             'every grepped name is registered, except the excused');
         assert.equal(registered.length, new Set(registered).size, 'no tool is registered twice');
         assert.throws(() => audit.loadRegisteredTools(path.join(EXT_ROOT, 'no-such-out')), /npm run compile/);
+    });
+
+    test('AU-6: every registered tool is documented', () => {
+        const base = { registered: ['tomAi_a', 'tomAi_b'], defined: ['tomAi_a', 'tomAi_b'], entries: [row('tomAi_a:x'), row('tomAi_b:x')], knownUnregistered: {} };
+        const ok = audit.auditToolCoverage({ ...base, documented: ['tomAi_a', 'tomAi_b'] });
+        assert.deepEqual([ok.exitCode, ok.undocumented, ok.staleDocumented], [0, [], []]);
+        const gap = audit.auditToolCoverage({ ...base, documented: ['tomAi_a'] });
+        assert.deepEqual([gap.exitCode, gap.undocumented], [1, ['tomAi_b']], 'a registered tool without a row or section fails');
+        assert.ok(gap.lines.some((l) => /llm_tools\.md/.test(l)), 'the failure names the document');
+        const stale = audit.auditToolCoverage({ ...base, documented: ['tomAi_a', 'tomAi_b', 'tomAi_removed'] });
+        assert.deepEqual([stale.exitCode, stale.staleDocumented], [1, ['tomAi_removed']], 'a documented tool nobody registers fails');
+        const skipped = audit.auditToolCoverage(base);
+        assert.deepEqual([skipped.exitCode, skipped.undocumented, skipped.staleDocumented], [0, [], []], 'no `documented`: not checked');
+    });
+
+    test('AU-7: what counts as documented, and the real reference', () => {
+        const md = [
+            '| Tool | Purpose |', '| --- | --- |',
+            '| `tomAi_inTable` | reads |',
+            '### `tomAi_withSection`', '',
+            'A sentence naming `tomAi_onlyMentioned` is no documentation.',
+            '```', '| `tomAi_inFence` | example |', '```',
+        ].join('\n');
+        assert.deepEqual(audit.extractDocumentedTools(md), ['tomAi_inTable', 'tomAi_withSection']);
+        const doc = fs.readFileSync(path.join(EXT_ROOT, 'doc', 'llm_tools.md'), 'utf8');
+        const documented = new Set(audit.extractDocumentedTools(doc));
+        const registered = ALL_SHARED_TOOLS.map((t) => t.name);
+        assert.deepEqual(registered.filter((n) => !documented.has(n)).sort(), [], 'every registered tool has a row or a section in llm_tools.md');
+        assert.deepEqual([...documented].filter((n) => !registered.includes(n)).sort(), [], 'llm_tools.md documents no tool that is not registered');
     });
 });

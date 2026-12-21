@@ -335,7 +335,14 @@ BL-7).
    fails. A deliberate one is listed in `KNOWN_UNREGISTERED` in the script with
    its reason; an entry there that no longer applies (registered now, or gone)
    fails too.
-4. **Orphan entries** (informational only — does **not** fail the build) —
+4. **Documentation** — every registered tool has its documentation in
+   `doc/llm_tools.md`: a row of its family's tool table whose first cell is
+   its name (`` | `tomAi_xxx` | ``) or a section headed by it
+   (`` ### `tomAi_xxx` ``); a name only mentioned in a sentence, or inside
+   fenced code, does not count (`extractDocumentedTools`). A row or section
+   for a name that is not registered fails too: the reference documents no
+   tool that is gone.
+5. **Orphan entries** (informational only — does **not** fail the build) —
    timing rows for names that are not registered. Surfaced so the next test
    author can delete the report and re-run cleanly.
 
@@ -343,13 +350,14 @@ BL-7).
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Every registered tool covered, no entry over ceiling, nothing defined but unregistered. |
-| 1 | Coverage, ceiling or registration failure. |
+| 0 | Every registered tool covered and documented, no entry over ceiling, nothing defined but unregistered, nothing documented but unregistered. |
+| 1 | Coverage, ceiling, registration or documentation failure. |
 | 2 | Audit could not run (report missing, no compiled extension — run `npm run compile` — or an empty registry). |
 
 The audit logic is `auditToolCoverage(...)`, exported by the script and
-tested in `src/tools/__tests__/audit-tool-coverage.test.ts` (AU-1 – AU-5),
-including a factory-defined tool. `npm test` compiles and runs the tests
+tested in `src/tools/__tests__/audit-tool-coverage.test.ts` (AU-1 – AU-7),
+including a factory-defined tool and the documentation check against the real
+`llm_tools.md`. `npm test` compiles and runs the tests
 before it, so `out/` is current.
 
 ---
@@ -414,12 +422,14 @@ start of the answer). It runs in about two seconds.
    (`src/utils/constants.ts`) and to its picker category
    (`src/utils/toolCategories.ts`); `tool-registry-parity.test.ts` fails
    for a registered tool that is not selectable.
-5. **Verify** — `npm test` (it ends with `audit:tools`). It passes when:
+5. **Document** — a row in its family's table of `doc/llm_tools.md` (or a
+   `### \`tomAi_xxx\`` section for the long form); the audit fails without one.
+6. **Verify** — `npm test` (it ends with `audit:tools`). It passes when:
    - `test:tools` — your new test is green and the timing report regenerated,
      and `mcp-all-tools.test.ts` calls the new tool over MCP without a hang
      (give it an `inputs()` entry if it should do real work on the fixture);
-   - `audit:tools` — the covered count went up by one and no entry is over
-     the ceiling (`Tool timing coverage : N/N`).
+   - `audit:tools` — the covered count went up by one, no entry is over
+     the ceiling (`Tool timing coverage : N/N`) and the tool is documented.
 
 ---
 

@@ -15,6 +15,9 @@
  *     under a separate "typical" case that *is* under 5 s.
  *   - A `name: 'tomAi_…'` literal in src/tools/*.ts that is not registered
  *     fails: a tool nobody can call.
+ *   - Every registered tool has its documentation in doc/llm_tools.md: a row
+ *     of a tool table (`| \`tomAi_x\` |`) or a section (`### \`tomAi_x\``);
+ *     a tool documented there that is not registered fails too (stale).
  *
  * The inventory is the registry itself, read from the compiled extension
  * (`out/`) under the shared vscode test stub, as tool-registry-parity.test.ts
@@ -48,6 +51,9 @@ const REPORT_PATH = WORKSPACE_ROOT
 
 const DEFAULT_CEILING_MS = 5000;
 
+/** The tool reference every registered tool needs its row or section in. */
+const TOOL_REFERENCE_PATH = path.join(EXT_ROOT, 'doc', 'llm_tools.md');
+
 /**
  * Tools defined in src/tools/ that are deliberately not registered, each with
  * the reason. An entry here that IS registered (or no longer defined) fails,
@@ -73,7 +79,7 @@ const KNOWN_UNREGISTERED = {};
  * fails; a row for a name that is not registered is an orphan (information).
  * Answers the findings, the lines to print and the exit code.
  */
-function auditToolCoverage({ registered, defined, entries, ceilingMs = DEFAULT_CEILING_MS, knownUnregistered = KNOWN_UNREGISTERED }) {
+function auditToolCoverage({ registered, defined, entries, ceilingMs = DEFAULT_CEILING_MS, knownUnregistered = KNOWN_UNREGISTERED, documented }) {
     const tools = Array.from(new Set(registered)).sort();
     const toolSet = new Set(tools);
     const byTool = bucketByTool(entries);
@@ -83,6 +89,10 @@ function auditToolCoverage({ registered, defined, entries, ceilingMs = DEFAULT_C
     const unregistered = Array.from(definedSet).filter((name) => !toolSet.has(name) && !(name in knownUnregistered)).sort();
     const staleExceptions = Object.keys(knownUnregistered).filter((name) => toolSet.has(name) || !definedSet.has(name)).sort();
     const excused = Object.keys(knownUnregistered).filter((name) => !staleExceptions.includes(name)).sort();
+    // The documentation, when given: `undefined` leaves the check out.
+    const documentedSet = documented === undefined ? undefined : new Set(documented);
+    const undocumented = documentedSet === undefined ? [] : tools.filter((name) => !documentedSet.has(name));
+    const staleDocumented = documentedSet === undefined ? [] : Array.from(documentedSet).filter((name) => !toolSet.has(name)).sort();
     const orphans = [];
     for (const [name, es] of byTool.entries()) {
         if (!toolSet.has(name)) { for (const e of es) { orphans.push(e); } }
@@ -128,6 +138,18 @@ function auditToolCoverage({ registered, defined, entries, ceilingMs = DEFAULT_C
             '  Remove them from KNOWN_UNREGISTERED in scripts/audit-tool-coverage.cjs.');
         exitCode = exitCode || 1;
     }
+    if (undocumented.length > 0) {
+        out.push('', `✖ Registered but not documented in doc/llm_tools.md (${undocumented.length}):`,
+            ...undocumented.map((n) => `  - ${n}`), '',
+            "  Give each a row in its family's tool table, or a section headed by its name in backticks.");
+        exitCode = exitCode || 1;
+    }
+    if (staleDocumented.length > 0) {
+        out.push('', `✖ Documented in doc/llm_tools.md but not registered (${staleDocumented.length}):`,
+            ...staleDocumented.map((n) => `  - ${n}`), '',
+            '  Remove the row or section of a tool that is gone, or register it.');
+        exitCode = exitCode || 1;
+    }
     if (excused.length > 0) {
         out.push('', `ℹ Defined but deliberately not registered (${excused.length}):`,
             ...excused.map((n) => `  - ${n}: ${knownUnregistered[n]}`));
@@ -142,9 +164,11 @@ function auditToolCoverage({ registered, defined, entries, ceilingMs = DEFAULT_C
     }
     out.push('');
     out.push(exitCode === 0
-        ? '✓ All registered tools have timing entries and none exceed the 5 s ceiling.'
+        ? (documented === undefined
+            ? '✓ All registered tools have timing entries and none exceed the 5 s ceiling.'
+            : '✓ All registered tools have timing entries, none exceed the 5 s ceiling, and each is documented in doc/llm_tools.md.')
         : 'Audit failed. See `_copilot_guidelines/tool_testing.md` for the contract.');
-    return { tools, missing, overCeiling, unregistered, staleExceptions, orphans, exitCode, lines: out };
+    return { tools, missing, overCeiling, unregistered, staleExceptions, orphans, undocumented, staleDocumented, exitCode, lines: out };
 }
 
 /**
@@ -188,6 +212,7 @@ function main() {
         registered,
         defined: extractToolNames(SRC_TOOLS),
         entries: parseReport(fs.readFileSync(REPORT_PATH, 'utf-8')),
+        documented: extractDocumentedTools(fs.readFileSync(TOOL_REFERENCE_PATH, 'utf-8')),
     });
     result.lines.splice(2, 0, `Report               : ${path.relative(EXT_ROOT, REPORT_PATH)}`);
     for (const l of result.lines) { line(l); }
@@ -236,6 +261,24 @@ function extractToolNames(srcDir) {
         while ((m = NAME_RE.exec(content)) !== null) {
             names.add(m[1]);
         }
+    }
+    return Array.from(names).sort();
+}
+
+/**
+ * The tools a Markdown tool reference documents: a tool table's row whose
+ * first cell is the name (`| \`tomAi_x\` |`) and a section headed by it
+ * (`### \`tomAi_x\``). A name mentioned in a sentence is no documentation;
+ * fenced code is left out.
+ */
+function extractDocumentedTools(markdown) {
+    const names = new Set();
+    let fenced = false;
+    for (const raw of markdown.split(/\r?\n/)) {
+        if (/^\s*```/.test(raw)) { fenced = !fenced; continue; }
+        if (fenced) { continue; }
+        const m = /^\|\s*`(tomAi_[A-Za-z0-9_]+)`\s*\|/.exec(raw) || /^#{2,6}\s+`(tomAi_[A-Za-z0-9_]+)`/.exec(raw);
+        if (m) { names.add(m[1]); }
     }
     return Array.from(names).sort();
 }
@@ -300,6 +343,7 @@ function die(code, msg) {
 
 // ---------------------------------------------------------------------------
 
-module.exports = { auditToolCoverage, loadRegisteredTools, extractToolNames, parseReport, DEFAULT_CEILING_MS, KNOWN_UNREGISTERED };
+// eslint-disable-next-line @typescript-eslint/naming-convention -- the exported constants keep their constant names
+module.exports = { auditToolCoverage, loadRegisteredTools, extractToolNames, extractDocumentedTools, parseReport, DEFAULT_CEILING_MS, KNOWN_UNREGISTERED };
 
 if (require.main === module) { main(); }

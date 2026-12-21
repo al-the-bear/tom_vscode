@@ -36,7 +36,7 @@ staged → pending → sending → sent
 
 ### Pause / resume and error handling
 
-**Who switched it.** Every switch of a run's auto-send names its source (`setRunAutoSend(run, on, source)`, `setRunQueueSettings(run, patch, source)`): the Tom Prompt Queue log writes `Run <run>: autoSend=false (<source>)` — the Prompt Queue editor's button, Telegram, a control item (its id and lane, and who queued it), the release controls, the Status Page, the `_ai` format check, lane creation, the queue itself. Switching it off while an item of the run is sending also writes a USER NOTIFICATIONS entry *Run <run> paused: <source>*, saying the running item finishes and the next one waits; a switch made and undone within one call (`transient`, the release manual lane while it queues its lane) only logs.
+**Who switched it.** Every switch of a run's auto-send names its source (`setRunAutoSend(run, on, source)`, `setRunQueueSettings(run, patch, source)`): the Tom Prompt Queue log writes `Run <run>: autoSend=false (<source>)` — the Prompt Queue editor's button, Telegram, a control item (its id and lane, and who queued it), the release controls, the Status Page, the `_ai` format check, lane creation, the queue itself. Switching it off while an item of the run is sending also writes a USER NOTIFICATIONS entry *Run `<run>` paused: `<source>`*, saying the running item finishes and the next one waits; a switch made and undone within one call (`transient`, the release manual lane while it queues its lane) only logs.
 
 The queue preserves the in-flight cursor (`repeatIndex` per stage,
 `followUpIndex`) across pauses, errors, and window reloads, so it always
@@ -115,6 +115,7 @@ The queue editor webview (opened via "Open Queue Editor") provides:
 **Header row — the run's defaults.** A context bar showing the defaults the run's items take: Model (the Anthropic profile), Session and Template. Each value is a link that opens a VS Code picker; a change updates `queue-settings.yaml`.
 
 **Per-item rows.** Each item shows:
+
 - Status badge, prompt preview, repeat count, template name.
 - Its profile: a chip with the profile's name when it has one of its own, else an icon button naming the profile it runs with; a click opens the profile picker.
 - A **gear icon** (staged items) → VS Code QuickPick: profile (or "Inherit (queue default)") → configuration → session. Selecting "Inherit" clears the item's profile and configuration so it falls through to the run's default.
@@ -216,6 +217,15 @@ The heartbeat is a timed request kind of its own (`kind: heartbeat`, [questKeepe
 - **After it:** every session's live trail is trimmed back to its base (the trail keeps up to 40 extra blocks while the group is on).
 - **Setup:** written once per quest — by `@T: Create New Quest` into the new quest's store file, else by the window at start — with the marker `questKeeperHeartbeatSetup` in the quest's machine configuration; a group you deleted stays deleted.
 - **Heartbeat now:** the control item `heartbeat` and the ANTHROPIC/LLM panel's ♥ button, without the nothing-new skip.
+
+### The what-changed prompts
+
+Not a timed request but the quest keeper's other input, beside the heartbeat ([whatChanged.ts](../src/services/whatChanged.ts), live in [whatChangedLive.ts](../src/handlers/whatChangedLive.ts)): an event queues a **what-changed prompt**, an item of the informed session (`keeperKind: what-changed`) at the front of the hidden `quest-keeper` lane, asking for a one-line acknowledgement.
+
+- **Combined:** while one waits (pending, not yet sending) a new event is added to it instead of queuing another; the items based on the informed session wait for it, and a compaction follows it.
+- **The triggers** (`questKeeperNotifications`): `finishedTodo` (on), `finishedGroup` (off), `releasePhaseFinished` (on), `releaseTagged` (on), `merge` (off), `enabled` for all; a running process's `settings.whatChanged` overrides them for the events of its run. A todo of a process step's own walk (`processItem`) sends nothing alone: the walk's end sends one prompt listing them.
+- **Which quests:** a todo, a group and a release phase reach their own quest (another quest's through its inbox); a merge and a tag also every quest whose default resources name the repository.
+- **Not here:** flow-status changes and dependency events go to the release's `release_master` (the event routing), never to the quest keeper.
 
 ### The release's timer group and the release master's watch
 

@@ -2255,6 +2255,14 @@ Reads this machine's compact trail `_ai/quests/<quest>/history/trail.<host>.md`:
 
 Use the returned `requestId` (or the merged-list `index`) with `tomAi_getPromptPair` to fetch full bodies.
 
+### `tomAi_getPromptPair`
+
+The full prompt and answer bodies of one or more pairs `tomAi_listPromptPairs` lists, never cut, up to 50 per call. Read-only.
+
+**The selector**, exactly one shape: `requestId` (one pair), `requestIds` (several), or `index` (newest first, 0 the newest) with an optional `count` (default 1, at most 50).
+
+**Also:** `questId` (default the current quest), `subsystem` (as for `tomAi_listPromptPairs`: a name, a prefix such as `localllm-*`, or a family), `sessions` (the Anthropic sessions to look in, as for `tomAi_listPromptPairs`: default the session the call runs in, `"all"` every session of this machine's trail).
+
 ### `tomAi_readChatVariable`
 
 Read chat variables. **Built-in keys**: `quest` (active quest id), `role` (active role name), `activeProjects` (string[]), `todo` (selected todo id), `todoFile` (selected file name or `"all"`). **Process keys** (the active quest's process, kept per quest in the quest folder): `process`, `phase`, `step`, `substep`, `phase-iteration`, `step-iteration`, `substep-iteration` and the descriptions `process-description`, `phase-description`, `step-description`, `substep-description`, the prompts `phase-prompt`, `step-prompt`, `substep-prompt`, and `session` (the Agent SDK session the step runs in) — all `""` when no process is set; change them with `tomAi_setProcessState`. **Custom keys** are stored under the `custom.*` namespace; you can address them as `custom.myKey` or just `myKey` — both forms resolve to the same value. Omit `key` to return the full snapshot (`{quest, role, activeProjects, todo, todoFile, process: {...}, custom}`); pass `key` to get `{key, value, exists, isBuiltIn}` for one variable — `exists: false` distinguishes an unknown custom key from one with an empty value. **Persistence**: per workspace (one window per workspace), written to `_ai/chat_variables/<workspace>.<host>.chatvariable.yaml`; kept across a window reload, an extension install and a restart — a custom variable stays until it is written again or deleted. **Runs**: custom variables are a process run's parameters, so every run of the quest has its own set — the `default` run's in that file, another run's in `<workspace>.<host>.<run>.chatvariable.yaml` (deleted with the run). Reads and writes go to the active run: a queued Proceed's run while it is sent, else the window's run (the PROCESS view's run list); `run` names another (an unknown one is refused). The built-in keys are one per window.
