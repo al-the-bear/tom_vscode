@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500" viewBox="0 0 1000 500" font-family="Helvetica, Arial, sans-serif">
+  <desc>An issue reported in a repository belongs to the quest that takes that repository in: by default the repositories of its products' projects, changed with issue_intake; a repository belongs to at most one quest. INCOMING ISSUES shows the reports; accepting one (tomAi_acceptIssue) creates the issue item in the owning product's issue file and files a candidate of category F (defect, with a root cause F1 to F5), D (fix) or B (added behaviour) in the product's candidates group, or links it to a candidate with the same cause. Release planning takes the candidate into a release; an emergency can be started from the issue. A defect is closed through the specification: the requirement clarified, the regression test red on the base and green on the release (tomAi_defectRedGreen). When the release has delivered it, tomAi_issueClosingSteps verifies the fix, asks the user to confirm, and resolves and closes the issue; a report from outside gets a comment and waits for the reporter's confirmation for 14 days (tomAi_issueConfirmation).</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  REP["report in a repository"] --> OWN["the owning quest: issue_intake"]
+  OWN --> IN["INCOMING ISSUES: accept, duplicate, refuse"]
+  IN -- "tomAi_acceptIssue" --> CAN["candidate F, D or B in the product's candidates"]
+  CAN --> REL["a release's change set, or an emergency"]
+  REL --> RG["defect: clarified requirement, red-green evidence"]
+  RG --> CL["tomAi_issueClosingSteps: verify, the user confirms, resolve, close"]
+  CL --> RC["reporter: confirmed, not fixed, or silent after 14 days"]
+]]></tom:source>
+  </metadata>
+  <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+  <rect width="1000" height="500" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Issues owned by a quest</text>
+  <rect x="20" y="50" width="220" height="90" rx="10" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="32" y="70" font-size="13" fill="#333333" font-weight="bold">a report</text>
+  <text x="32" y="88" font-size="12" fill="#222">in a repository;</text>
+  <text x="32" y="104" font-size="12" fill="#222">issue_intake names</text>
+  <text x="32" y="120" font-size="12" fill="#222">the one owning quest</text>
+  <rect x="280" y="50" width="300" height="90" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="292" y="70" font-size="13" fill="#1d4f8f" font-weight="bold">INCOMING ISSUES</text>
+  <text x="292" y="88" font-size="12" fill="#222">accept (tomAi_acceptIssue), link a</text>
+  <text x="292" y="104" font-size="12" fill="#222">duplicate, or refuse; ACCEPTED</text>
+  <text x="292" y="120" font-size="12" fill="#222">ISSUES lists the issue items</text>
+  <rect x="620" y="50" width="360" height="90" rx="10" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="632" y="70" font-size="13" fill="#5a3590" font-weight="bold">a candidate</text>
+  <text x="632" y="88" font-size="12" fill="#222">category F (root cause F1 to F5),</text>
+  <text x="632" y="104" font-size="12" fill="#222">D or B, in the product's candidates</text>
+  <rect x="620" y="180" width="360" height="90" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="632" y="200" font-size="13" fill="#1e6b40" font-weight="bold">a release takes it</text>
+  <text x="632" y="218" font-size="12" fill="#222">into its change set (release planning),</text>
+  <text x="632" y="234" font-size="12" fill="#222">or an emergency started from the issue</text>
+  <rect x="280" y="180" width="300" height="90" rx="10" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="292" y="200" font-size="13" fill="#7a3d00" font-weight="bold">a defect, through the specification</text>
+  <text x="292" y="218" font-size="12" fill="#222">the requirement clarified; the regression</text>
+  <text x="292" y="234" font-size="12" fill="#222">test red on the base, green on the release</text>
+  <rect x="20" y="180" width="220" height="90" rx="10" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="32" y="200" font-size="13" fill="#7a5c00" font-weight="bold">closing steps</text>
+  <text x="32" y="218" font-size="12" fill="#222">issuekit :verify, the</text>
+  <text x="32" y="234" font-size="12" fill="#222">user confirms, resolve</text>
+  <text x="32" y="250" font-size="12" fill="#222">and close</text>
+  <rect x="20" y="310" width="960" height="100" rx="10" fill="#fbe9e7" stroke="#b03a2e" stroke-width="2"/>
+  <text x="32" y="330" font-size="13" fill="#8a2a20" font-weight="bold">A report from outside</text>
+  <text x="32" y="348" font-size="12" fill="#222">the fix is commented and labelled awaiting-confirmation; the reporter's confirmation todo is due in 14 days:</text>
+  <text x="32" y="364" font-size="12" fill="#222">confirmed closes the issue, not fixed reopens it with a new candidate (root cause F2), silent closes it as fixed</text>
+  <text x="32" y="380" font-size="12" fill="#666">tomAi_issueConfirmation records the answer; ISSUE VERIFICATION in @TOM RELEASE shows what waits</text>
+  <line x1="242" y1="95" x2="276" y2="95" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="582" y1="95" x2="616" y2="95" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="800" y1="142" x2="800" y2="176" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="616" y1="225" x2="584" y2="225" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="276" y1="225" x2="244" y2="225" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="130" y1="272" x2="130" y2="306" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+</svg>

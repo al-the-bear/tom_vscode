@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="460" viewBox="0 0 1000 460" font-family="Helvetica, Arial, sans-serif">
+  <desc>An agent sends a message with tomAi_sendToAgent: tell (no answer), ask (an answer expected) or wait (it waits for the answer). Delivery takes the first that fits: into the addressee's waiting turn; with urgent, into its running Agent SDK turn; a message item at the front of its lane; the quest's inbox when its window is closed. The addressee answers with tomAi_answerAgent; tomAi_closeExchange ends an exchange no longer needed; tomAi_getInbox lists the open ones. Runs belong to agent groups: a release's group &lt;product&gt;@&lt;version&gt; is supervised by its release_master, the default group by the quest master; a collaborator sends only to its supervisor, a supervisor to its collaborators, and a supervisor may answer a collaborator's ask for the user (tomAi_answerForUser), never a tool approval or a plan.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart TB
+  S["tomAi_sendToAgent: tell, ask, wait"] --> R1{"the addressee waits?"}
+  R1 -- yes --> W["its waiting turn gets the message"]
+  R1 -- no --> R2{"urgent and a running Agent SDK turn?"}
+  R2 -- yes --> U["pushed into the running turn"]
+  R2 -- no --> R3{"its window open?"}
+  R3 -- yes --> L["a message item at the front of its lane"]
+  R3 -- no --> I["the quest's inbox"]
+  W & U & L & I --> A["tomAi_answerAgent: the exchange is answered"]
+]]></tom:source>
+  </metadata>
+  <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+  <rect width="1000" height="460" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Messages between agents</text>
+  <rect x="20" y="50" width="300" height="70" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="32" y="70" font-size="13" fill="#1d4f8f" font-weight="bold">tomAi_sendToAgent</text>
+  <text x="32" y="88" font-size="12" fill="#222">tell, ask or wait; to the supervisor,</text>
+  <text x="32" y="104" font-size="12" fill="#222">or a supervisor to a collaborator</text>
+  <rect x="360" y="50" width="620" height="170" rx="10" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="372" y="70" font-size="13" fill="#7a5c00" font-weight="bold">Delivery: the first that fits</text>
+  <text x="372" y="88" font-size="12" fill="#222">1. the addressee waits: its waiting turn gets it</text>
+  <text x="372" y="104" font-size="12" fill="#222">2. urgent, and the addressee runs on the Agent SDK: into its running turn</text>
+  <text x="372" y="120" font-size="12" fill="#222">3. its window is open: a message item at the front of its lane</text>
+  <text x="372" y="136" font-size="12" fill="#222">4. its window is closed: the quest's inbox, delivered when it opens</text>
+  <text x="372" y="152" font-size="12" fill="#666">the open exchanges: tomAi_getInbox; tomAi_closeExchange ends one</text>
+  <rect x="20" y="160" width="300" height="60" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="32" y="180" font-size="13" fill="#1e6b40" font-weight="bold">tomAi_answerAgent</text>
+  <text x="32" y="198" font-size="12" fill="#222">answers the exchange</text>
+  <rect x="20" y="260" width="960" height="180" rx="10" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="32" y="280" font-size="13" fill="#5a3590" font-weight="bold">Agent groups and supervisors</text>
+  <text x="32" y="298" font-size="12" fill="#222">a run's home group: its agent-group variable, else its release's group &lt;product&gt;@&lt;version&gt;, else default;</text>
+  <text x="32" y="314" font-size="12" fill="#222">a release group is supervised by the release's release_master, the default group by the quest master;</text>
+  <text x="32" y="330" font-size="12" fill="#222">a collaborator sends only to its supervisor; there is no supervisor across quests;</text>
+  <text x="32" y="346" font-size="12" fill="#222">a supervisor may answer a collaborator's ask for the user (tomAi_answerForUser), never a tool approval or a plan;</text>
+  <text x="32" y="362" font-size="12" fill="#222">AGENT COLLABORATION shows the groups, their supervisors and collaborators, their exchanges</text>
+  <line x1="322" y1="85" x2="356" y2="85" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="356" y1="180" x2="322" y2="190" stroke="#555" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+  <text x="345" y="181" font-size="11" fill="#555">answer</text>
+</svg>

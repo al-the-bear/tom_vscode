@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500" viewBox="0 0 1000 500" font-family="Helvetica, Arial, sans-serif">
+  <desc>Every product has a candidates group. A candidate comes from one of four sources: an own todo of the product's quest, a request from another quest (a reference todo, or a request written as text), a feature of the specification not yet delivered (tomAi_syncSpecTodos files deferred features and the stages' features), or an issue accepted as a candidate. A request arrives proposed and waits in INCOMING REQUESTS; accepting it is open to agents, refusing it is always the user's. Release planning (tomAi_planChangeSet and the RELEASE PLANNING board) takes accepted candidates into the change set of a planned release (a change-set group) or, for a release in work, into its PRM as change items with the todo's change_item; the release kind decides which categories it takes. An agent's add is only proposed; you confirm it. tomAi_startRelease hands the planned change set to the new release.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  OWN["own todos"] --> CAN
+  REQ["requests from other quests"] --> CAN
+  SPEC["features of the specification"] --> CAN
+  ISS["accepted issues"] --> CAN
+  CAN["candidates group: proposed, accepted, refused, withdrawn"] --> PLAN["RELEASE PLANNING / tomAi_planChangeSet"]
+  PLAN --> CS["change-set group of a planned release"]
+  PLAN --> PRM["release in work: PRM change items CHI-ITEM-n"]
+  CS -- "tomAi_startRelease" --> PRM
+]]></tom:source>
+  </metadata>
+  <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+  <rect width="1000" height="500" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">From candidates to a change set</text>
+  <rect x="20" y="50" width="220" height="60" rx="10" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="32" y="70" font-size="13" fill="#333333" font-weight="bold">own todos</text>
+  <text x="32" y="88" font-size="12" fill="#222">accepted, category B</text>
+  <rect x="20" y="122" width="220" height="60" rx="10" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="32" y="142" font-size="13" fill="#7a3d00" font-weight="bold">requests</text>
+  <text x="32" y="160" font-size="12" fill="#222">other quests; proposed</text>
+  <rect x="20" y="194" width="220" height="60" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="32" y="214" font-size="13" fill="#1d4f8f" font-weight="bold">the specification</text>
+  <text x="32" y="232" font-size="12" fill="#222">tomAi_syncSpecTodos</text>
+  <rect x="20" y="266" width="220" height="60" rx="10" fill="#fbe9e7" stroke="#b03a2e" stroke-width="2"/>
+  <text x="32" y="286" font-size="13" fill="#8a2a20" font-weight="bold">accepted issues</text>
+  <text x="32" y="304" font-size="12" fill="#222">tomAi_acceptIssue</text>
+  <rect x="290" y="120" width="260" height="150" rx="10" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="302" y="140" font-size="13" fill="#5a3590" font-weight="bold">candidates group</text>
+  <text x="302" y="158" font-size="12" fill="#222">per product; the flow:</text>
+  <text x="302" y="174" font-size="12" fill="#222">proposed, accepted,</text>
+  <text x="302" y="190" font-size="12" fill="#222">refused, withdrawn;</text>
+  <text x="302" y="206" font-size="12" fill="#222">INCOMING REQUESTS</text>
+  <text x="302" y="222" font-size="12" fill="#222">decides the proposed</text>
+  <rect x="600" y="50" width="380" height="110" rx="10" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="612" y="70" font-size="13" fill="#7a5c00" font-weight="bold">RELEASE PLANNING</text>
+  <text x="612" y="88" font-size="12" fill="#222">a column per planned or in-work release;</text>
+  <text x="612" y="104" font-size="12" fill="#222">drag to take, back to take out; an agent's</text>
+  <text x="612" y="120" font-size="12" fill="#222">add is proposed, you confirm it</text>
+  <rect x="600" y="190" width="380" height="70" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="612" y="210" font-size="13" fill="#1d4f8f" font-weight="bold">planned release</text>
+  <text x="612" y="228" font-size="12" fill="#222">its change-set group (group_kind: change_set)</text>
+  <rect x="600" y="290" width="380" height="80" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="612" y="310" font-size="13" fill="#1e6b40" font-weight="bold">release in work</text>
+  <text x="612" y="328" font-size="12" fill="#222">PRM change items CHI-ITEM-&lt;n&gt;,</text>
+  <text x="612" y="344" font-size="12" fill="#222">each todo with its change_item</text>
+  <rect x="20" y="400" width="960" height="84" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="32" y="420" font-size="13" fill="#333333" font-weight="bold">Which categories a release kind takes</text>
+  <text x="32" y="438" font-size="12" fill="#222">emergency: D, F (urgent, confirmed) · patch: A (fix-sized, confirmed), D, F · minor: A, B, C (not blocked), D, F</text>
+  <text x="32" y="454" font-size="12" fill="#222">major: A to F · initial development: none (it specifies the whole system)</text>
+  <line x1="242" y1="80" x2="286" y2="150" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="242" y1="152" x2="286" y2="175" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="242" y1="224" x2="286" y2="210" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="242" y1="296" x2="286" y2="245" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="552" y1="160" x2="596" y2="110" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="790" y1="162" x2="790" y2="186" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="790" y1="262" x2="790" y2="286" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="796" y="270" font-size="11" fill="#555">start</text>
+</svg>

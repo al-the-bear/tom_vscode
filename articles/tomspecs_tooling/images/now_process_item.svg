@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="470" viewBox="0 0 1000 470" font-family="Helvetica, Arial, sans-serif">
+  <desc>A process item runs a process on a todo as one queue item. When its lane reaches it, it starts unless the run is busy with another process. Then for every step it sends the step's prompt with the step's role and session, waits for the answer, runs the between-prompts slot (the step's open child todos, message items at the front of the lane, an item placed next), re-reads the todo and the definition and advances. Holds stop it without holding a model turn: a todo blocked or decision-needed, a lease it waits for, a phase hold, a child's Wait, an item that needs attention. At a gate the user or a deputy decides. Its position stays in the todo's processes entry, marked queuedBy with the item; when the process completes the item ends.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+stateDiagram-v2
+  [*] --> queued
+  queued --> runBusy: the run has another process
+  runBusy --> queued
+  queued --> send: started
+  send --> answer: the step's prompt, role, session
+  answer --> slot: between prompts
+  slot --> advance: children, messages, next item done
+  advance --> send: next step
+  advance --> hold: blocked, decision, lease, phase hold, Wait
+  hold --> advance: free again
+  advance --> gate: end of a phase
+  gate --> advance: the user or a deputy decided
+  advance --> [*]: process completed
+]]></tom:source>
+  </metadata>
+  <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+  <rect width="1000" height="470" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">A process item: one queue item, the whole process</text>
+  <rect x="20" y="60" width="180" height="70" rx="10" fill="#f4f4f4" stroke="#777777" stroke-width="2"/>
+  <text x="32" y="80" font-size="13" fill="#333333" font-weight="bold">queued</text>
+  <text x="32" y="98" font-size="12" fill="#222">in the todo's lane</text>
+  <rect x="240" y="60" width="200" height="70" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="252" y="80" font-size="13" fill="#1d4f8f" font-weight="bold">send the prompt</text>
+  <text x="252" y="98" font-size="12" fill="#222">the step's role, session</text>
+  <rect x="480" y="60" width="220" height="70" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="492" y="80" font-size="13" fill="#1d4f8f" font-weight="bold">between prompts</text>
+  <text x="492" y="98" font-size="12" fill="#222">children, messages, next</text>
+  <rect x="740" y="60" width="240" height="70" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="752" y="80" font-size="13" fill="#1d4f8f" font-weight="bold">advance</text>
+  <text x="752" y="98" font-size="12" fill="#222">re-read todo and definition</text>
+  <rect x="20" y="200" width="300" height="110" rx="10" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="32" y="220" font-size="13" fill="#7a5c00" font-weight="bold">hold (no model turn held)</text>
+  <text x="32" y="238" font-size="12" fill="#222">a todo blocked or decision-needed,</text>
+  <text x="32" y="254" font-size="12" fill="#222">a lease to wait for, a phase hold,</text>
+  <text x="32" y="270" font-size="12" fill="#222">a child's Wait, needs attention</text>
+  <rect x="360" y="200" width="280" height="110" rx="10" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="372" y="220" font-size="13" fill="#7a3d00" font-weight="bold">gate</text>
+  <text x="372" y="238" font-size="12" fill="#222">the user decides, or a deputy</text>
+  <text x="372" y="254" font-size="12" fill="#222">for a gate decidedBy agent;</text>
+  <text x="372" y="270" font-size="12" fill="#222">recorded with who decided</text>
+  <rect x="680" y="200" width="300" height="110" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="692" y="220" font-size="13" fill="#1e6b40" font-weight="bold">completed</text>
+  <text x="692" y="238" font-size="12" fill="#222">the todo's processes entry</text>
+  <text x="692" y="254" font-size="12" fill="#222">completed; the item ends</text>
+  <rect x="20" y="350" width="960" height="100" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="32" y="370" font-size="13" fill="#333333" font-weight="bold">Where it stands</text>
+  <text x="32" y="388" font-size="12" fill="#222">the position is the todo's processes entry, marked queuedBy with the item: the PROCESS view shows it;</text>
+  <text x="32" y="404" font-size="12" fill="#222">the queue shows the process nested (steps, the todos they run, the prompts); an error is resent</text>
+  <text x="32" y="420" font-size="12" fill="#222">from the stage that failed; refused in the default lane</text>
+  <line x1="202" y1="95" x2="236" y2="95" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="442" y1="95" x2="476" y2="95" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="702" y1="95" x2="736" y2="95" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="860" y1="132" x2="860" y2="196" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="800" y1="132" x2="220" y2="196" stroke="#555" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+  <text x="516" y="160" font-size="11" fill="#555">hold</text>
+  <line x1="800" y1="132" x2="520" y2="196" stroke="#555" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+  <text x="666" y="160" font-size="11" fill="#555">gate</text>
+</svg>

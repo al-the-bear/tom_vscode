@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500" viewBox="0 0 1000 500" font-family="Helvetica, Arial, sans-serif">
+  <desc>Left: a group whose review setting is on gets a review todo before its merge todo, run as the role code_reviewer. tomAi_recordReview records a verdict against a checklist (completeness, correctness, analysis, tests, documentation, scope, commits) with blocking or advisory findings. Round 1 fails on any finding, later rounds only on a blocking one; a failed round files a rework todo per repository and the next review todo. After three failed rounds the user chooses: another round, stop the group, or accept as it is. Right: a decision a queued process needs (a gate decided by agent, repeat or go on, a user-mode decision step, a subprocess choice) goes to the user first, for a time the user sets, then to a deputy: the judge (role quality_assurance), the coordinator (the release's release_master or the quest master) or the quest keeper. A deputy without an answer after 30 minutes hands it back. Never handed over: a decision marked for the user, the queuing dialog, accepting work at the review limit.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart LR
+  subgraph REV["review rounds"]
+    G["group members done"] --> RT["review todo: code_reviewer"] --> V{"verdict"}
+    V -- passed --> M["merge todo"]
+    V -- failed --> RW["rework todo per repository"] --> RT
+    V -- "third failed round" --> U["the user: another round, stop, accept as it is"]
+  end
+  subgraph DEP["decisions"]
+    D["gate, repeat or go on, decision step, subprocess choice"] --> US["the user first"]
+    US -- "handed over or no answer" --> DP["deputy: judge, coordinator, quest keeper"]
+    DP -- "no answer in 30 min" --> US
+  end
+]]></tom:source>
+  </metadata>
+  <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+  <rect width="1000" height="500" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">Reviews and deputies</text>
+  <rect x="20" y="50" width="460" height="60" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="32" y="70" font-size="13" fill="#1d4f8f" font-weight="bold">group members done</text>
+  <text x="32" y="88" font-size="12" fill="#222">the review setting on: a review todo before the merge todo</text>
+  <rect x="20" y="126" width="460" height="74" rx="10" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="32" y="146" font-size="13" fill="#5a3590" font-weight="bold">review todo (code_reviewer)</text>
+  <text x="32" y="164" font-size="12" fill="#222">tomAi_getReviewContext reads the change;</text>
+  <text x="32" y="180" font-size="12" fill="#222">tomAi_recordReview: passed, failed, inconclusive</text>
+  <rect x="20" y="216" width="220" height="80" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="32" y="236" font-size="13" fill="#1e6b40" font-weight="bold">passed</text>
+  <text x="32" y="254" font-size="12" fill="#222">the merge todo runs</text>
+  <rect x="260" y="216" width="220" height="80" rx="10" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="272" y="236" font-size="13" fill="#7a3d00" font-weight="bold">failed</text>
+  <text x="272" y="254" font-size="12" fill="#222">a rework todo per</text>
+  <text x="272" y="270" font-size="12" fill="#222">repository, next round</text>
+  <rect x="20" y="312" width="460" height="80" rx="10" fill="#fbe9e7" stroke="#b03a2e" stroke-width="2"/>
+  <text x="32" y="332" font-size="13" fill="#8a2a20" font-weight="bold">after three failed rounds</text>
+  <text x="32" y="350" font-size="12" fill="#222">the user: another round, stop the group,</text>
+  <text x="32" y="366" font-size="12" fill="#222">or accept as it is (never a deputy)</text>
+  <rect x="520" y="50" width="460" height="74" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="532" y="70" font-size="13" fill="#1d4f8f" font-weight="bold">a decision a queued process needs</text>
+  <text x="532" y="88" font-size="12" fill="#222">a gate decided by agent, repeat or go on,</text>
+  <text x="532" y="104" font-size="12" fill="#222">a user-mode decision step, a subprocess choice</text>
+  <rect x="520" y="140" width="460" height="60" rx="10" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="532" y="160" font-size="13" fill="#7a5c00" font-weight="bold">the user first</text>
+  <text x="532" y="178" font-size="12" fill="#222">for the time the user sets (0 to 120 minutes)</text>
+  <rect x="520" y="216" width="460" height="104" rx="10" fill="#efe7f7" stroke="#7a4fb0" stroke-width="2"/>
+  <text x="532" y="236" font-size="13" fill="#5a3590" font-weight="bold">a deputy</text>
+  <text x="532" y="254" font-size="12" fill="#222">the judge (quality_assurance), the coordinator</text>
+  <text x="532" y="270" font-size="12" fill="#222">(release_master or quest master), the quest keeper;</text>
+  <text x="532" y="286" font-size="12" fill="#222">tomAi_decideGate, tomAi_chooseSubprocess;</text>
+  <text x="532" y="302" font-size="12" fill="#222">no answer in 30 min: back to the user</text>
+  <rect x="520" y="336" width="460" height="56" rx="10" fill="#fbe9e7" stroke="#b03a2e" stroke-width="2"/>
+  <text x="532" y="356" font-size="13" fill="#8a2a20" font-weight="bold">never handed over</text>
+  <text x="532" y="374" font-size="12" fill="#222">a decision marked for the user; the queuing dialog</text>
+  <rect x="20" y="412" width="960" height="70" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="32" y="432" font-size="13" fill="#333333" font-weight="bold">Recorded</text>
+  <text x="32" y="450" font-size="12" fill="#222">each decision with who made it and why: in the gate report, the Q&amp;A journal and USER NOTIFICATIONS;</text>
+  <text x="32" y="466" font-size="12" fill="#222">each review round in _ai/quests/&lt;quest&gt;/reviews/&lt;unit&gt;/review-&lt;round&gt;.md</text>
+  <line x1="250" y1="112" x2="250" y2="122" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="130" y1="202" x2="130" y2="212" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="370" y1="202" x2="370" y2="212" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="750" y1="126" x2="750" y2="136" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="750" y1="202" x2="750" y2="212" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+</svg>

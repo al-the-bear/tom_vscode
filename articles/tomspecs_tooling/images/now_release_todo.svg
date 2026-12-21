@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" font-family="Helvetica, Arial, sans-serif">
+  <desc>A release in work has a lane of its own, rel-&lt;product&gt;-&lt;x&gt;_&lt;y&gt;_&lt;z&gt;, in the quest that owns the product, and a release todo (group_kind release) on which the tom_specs process runs; the user moves it in the PROCESS view (Proceed, gates, decisions). The work is grouped in release phase todos, one per release phase of the process, each holding groups and todos of this quest and members placed with partner quests. tomAi_queueReleaseTodo queues a release phase todo after checking the release lease and asking the queuing dialog: the revisioning mode, the work type, the review setting and the members for partners. With a process it runs as one process item with phase holds; without one as group walks, each ending with a Notify. A member placed with a partner becomes a reference todo ({id, ref}) in the partner's todo file; the partner's quest master queues or holds it, and status, notes and process position are written to the owner's record. Events about the members go to the release's release_master.</desc>
+  <metadata>
+    <tom:source xmlns:tom="urn:tom:diagram" format="mermaid"><![CDATA[
+flowchart TB
+  subgraph REL["quest tom_uam: release 1.2.0"]
+    LANE["lane rel-tom_uam-1_2_0: release_master"]
+    RT["release todo: tom_specs runs on it, the user moves it"]
+    P3["release phase todo phase3"]
+    P6["release phase todo phase6"]
+    RT --> P3 & P6
+    P3 --> OWN["groups of tom_uam"]
+    P3 --> PTR["member placed with tom_core"]
+  end
+  PTR -. "reference todo {id, ref}" .-> CORE["tom_core: its quest master queues or holds it"]
+  CORE -. "status, notes, position written to the record; events" .-> LANE
+]]></tom:source>
+  </metadata>
+  <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+  <rect width="1000" height="560" fill="#ffffff"/>
+  <text x="500" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#222">A release: its lane, its release todo, its partners</text>
+  <rect x="20" y="50" width="620" height="300" rx="10" fill="#ffffff" stroke="#999999" stroke-width="2"/>
+  <text x="32" y="70" font-size="13" fill="#333333" font-weight="bold">Quest tom_uam: release 1.2.0</text>
+  <rect x="40" y="80" width="580" height="60" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="52" y="100" font-size="13" fill="#1e6b40" font-weight="bold">lane rel-tom_uam-1_2_0</text>
+  <text x="52" y="118" font-size="12" fill="#222">its release_master takes the release's messages and events</text>
+  <rect x="40" y="154" width="580" height="60" rx="10" fill="#e7f5ec" stroke="#2e8b57" stroke-width="2"/>
+  <text x="52" y="174" font-size="13" fill="#1e6b40" font-weight="bold">release todo (group_kind: release)</text>
+  <text x="52" y="192" font-size="12" fill="#222">tom_specs runs on it; the user moves it in the PROCESS view</text>
+  <rect x="40" y="228" width="280" height="104" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="52" y="248" font-size="13" fill="#1d4f8f" font-weight="bold">release phase todo</text>
+  <text x="52" y="266" font-size="12" fill="#222">phase6: groups of tom_uam</text>
+  <text x="52" y="282" font-size="12" fill="#666">one per release phase</text>
+  <text x="52" y="298" font-size="12" fill="#666">that needs work</text>
+  <rect x="340" y="228" width="280" height="104" rx="10" fill="#e8f0fb" stroke="#2f6db5" stroke-width="2"/>
+  <text x="352" y="248" font-size="13" fill="#1d4f8f" font-weight="bold">release phase todo</text>
+  <text x="352" y="266" font-size="12" fill="#222">phase3: groups of tom_uam,</text>
+  <text x="352" y="282" font-size="12" fill="#222">one member placed with</text>
+  <text x="352" y="298" font-size="12" fill="#222">tom_core</text>
+  <text x="352" y="314" font-size="12" fill="#666">queued with the dialog</text>
+  <rect x="680" y="50" width="300" height="180" rx="10" fill="#fdf0e1" stroke="#c06a12" stroke-width="2"/>
+  <text x="692" y="70" font-size="13" fill="#7a3d00" font-weight="bold">Quest tom_core</text>
+  <text x="692" y="88" font-size="12" fill="#222">a reference todo {id, ref}</text>
+  <text x="692" y="104" font-size="12" fill="#222">in its todo file;</text>
+  <text x="692" y="120" font-size="12" fill="#222">its quest master queues it</text>
+  <text x="692" y="136" font-size="12" fill="#222">in a lane, or holds it;</text>
+  <text x="692" y="152" font-size="12" fill="#222">the walk writes status, notes,</text>
+  <text x="692" y="168" font-size="12" fill="#222">position to the owner's record</text>
+  <rect x="20" y="380" width="960" height="160" rx="10" fill="#fdf6dc" stroke="#d9a400" stroke-width="2"/>
+  <text x="32" y="400" font-size="13" fill="#7a5c00" font-weight="bold">tomAi_queueReleaseTodo: queuing a release phase todo</text>
+  <text x="32" y="418" font-size="12" fill="#222">1. the release todo's plan is checked, and the release lease named://release/&lt;product&gt;@&lt;line&gt; must be held;</text>
+  <text x="32" y="434" font-size="12" fill="#222">2. the queuing dialog (the user's, no deputy): revisioning mode, work type, review setting, members for partners;</text>
+  <text x="32" y="450" font-size="12" fill="#222">3. the placements are written and each partner's quest master gets the request;</text>
+  <text x="32" y="466" font-size="12" fill="#222">4. with a process: one process item with phase holds; without: group walks, each ending with a Notify;</text>
+  <text x="32" y="482" font-size="12" fill="#666">the release todo's actions (pause, resume, retry, abort, withdraw): tomAi_releaseTodoAction</text>
+  <line x1="330" y1="142" x2="330" y2="150" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="180" y1="216" x2="180" y2="224" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="480" y1="216" x2="480" y2="224" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="622" y1="280" x2="676" y2="200" stroke="#555" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+  <line x1="676" y1="200" x2="624" y2="110" stroke="#555" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+  <text x="656" y="151" font-size="11" fill="#555">events</text>
+</svg>
