@@ -813,11 +813,13 @@ function main() {
     return 0;
 }
 
+/* eslint-disable @typescript-eslint/naming-convention -- the exported constants keep their constant names */
 module.exports = {
     partSources, findRoot, QUEST_USE_RULES, CONFIG_PATH, EXCLUDED_PATHS, ROOT_AGENTS_STUB, WORKSPACE_ROOT_TOKEN, TEMPLATE_VERSION,
     genericConfig, stripWorkspaceSpecific, dropLinksTo, rewriteLinks, rewriteImports, templateFileData, tokenizeRootImport, withRootIndexLink, TEMPLATE_INFO_PATH, TEMPLATE_TYPE,
     collectPart, checkTemplate, checkRuleBrackets, checkPrivateNames, unlinkUnpacked, privateNamesOf, SETUP_FILES, isAllowed, writeZip, buildTemplate, crc32,
 };
+/* eslint-enable @typescript-eslint/naming-convention */
 
 if (require.main === module) {
     process.exitCode = main();
