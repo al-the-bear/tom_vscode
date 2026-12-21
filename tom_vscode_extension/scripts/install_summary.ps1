@@ -150,7 +150,8 @@ function Get-TomReleasePrecheck([string]$Dir, [bool]$NoRelease) {
 }
 
 # Publish-TomRelease: run at its end; uploads the VSIX and writes
-# vscode_extension/vsix/README.md in tom_binaries, or says why not.
+# vscode_extension/vsix/README.md in tom_binaries, then publishes the MD Browser
+# page bundle (tom_binaries/md_browser), or says why not.
 function Publish-TomRelease([string]$Dir, [string]$Vsix, [string]$Script, [string]$Precheck, [bool]$NoRelease) {
     Write-Host ""
     Write-Host "-------- The VSIX as a download (GitHub Release of tom_binaries) --------"
@@ -163,6 +164,10 @@ function Publish-TomRelease([string]$Dir, [string]$Vsix, [string]$Script, [strin
     $ErrorActionPreference = "Continue"
     try {
         & node @releaseArgs
+        Write-Host ""
+        Write-Host "-------- The MD Browser page bundle (tom_binaries/md_browser) --------"
+        # Published with the release, skipped when it is (scripts/md-browser-bundle.cjs).
+        & node scripts/md-browser-bundle.cjs publish --precheck $Precheck
     } finally {
         $ErrorActionPreference = $saved
         Pop-Location

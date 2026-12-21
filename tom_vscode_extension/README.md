@@ -328,6 +328,15 @@ executable embeds the absolute path of the checkout it was compiled in (its
 entry-point URI), so the same sources built in another folder differ in those
 bytes; what a binary was built from is what its stamp says.
 
+With the VSIX release, every create script also publishes the MD Browser page
+as a bundle for other hosts into `tom_binaries/md_browser/`
+(`scripts/md-browser-bundle.cjs publish`; skipped with the release): the page,
+`media/shared/`, the vendored `marked`, `mermaid` and codicons, and a manifest
+with the bundle version, the protocol version and the source commit. Unlike
+the Dart binaries it is reproducible byte for byte
+(`node scripts/md-browser-bundle.cjs check`). How a host pulls and checks it:
+`_agent_guidelines/md_browser_bundle.md`.
+
 ### Provider SDKs
 
 The extension does not carry the model providers' SDKs (their licences do not

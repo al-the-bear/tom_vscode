@@ -30,6 +30,7 @@ Type: TypeScript extension
 - [bottom_panel_accordion.md](bottom_panel_accordion.md)
 - [tab_navigation.md](tab_navigation.md)
 - [media_webview_migration.md](media_webview_migration.md)
+- [md_browser_bundle.md](md_browser_bundle.md) — the MD Browser page as a bundle for other hosts in `tom_binaries/md_browser/`: its files and manifest, how a host pulls a copy, checks the version and fills the template, publishing it with the release
 - [reinstall_extension.md](reinstall_extension.md)
 - [restart_debugging_flow.backup.md](restart_debugging_flow.backup.md)
 - [test_ids.md](test_ids.md) — how a test id is formed: one prefix per test file, unique in the project, group ids

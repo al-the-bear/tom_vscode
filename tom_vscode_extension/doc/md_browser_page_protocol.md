@@ -138,3 +138,5 @@ A host that declares no capability answers `webviewReady` with one `mdContent` a
 ## 8. Conformance
 
 Every host runs the fixture set `conformance/md_browser/` (its `README.md` describes the case format): for every page → host message, the document, the message, the answers the host must post and the file it must leave. The runner is `src/utils/mdBrowserConformance.ts`; the extension's test `src/handlers/__tests__/mdBrowserConformance.test.ts` runs every case against the VS Code host and checks that every page → host message is sent and every host → page message is expected by a case. Webwork's host (`tom_md_browser`) runs the same fixtures.
+
+A host that is not the editor takes the page itself from the bundle in `tom_binaries/md_browser/` (the page, `media/shared/`, the vendored libraries, `protocol.json` and a manifest with the protocol version); `_agent_guidelines/md_browser_bundle.md` says how a host pulls a copy, checks its version and fills its template.

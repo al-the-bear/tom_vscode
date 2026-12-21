@@ -135,7 +135,8 @@ tom_release_precheck() {
 }
 
 # tom_release_publish <script dir> <vsix> <script name> <precheck line> <no-release 0|1>:
-# run at its end; uploads the VSIX and writes vscode_extension/vsix/README.md, or says why not.
+# run at its end; uploads the VSIX and writes vscode_extension/vsix/README.md, then publishes
+# the MD Browser page bundle (tom_binaries/md_browser), or says why not.
 # <vsix>: one file, or several, one per line (the per-platform VSIX, tom_platform_vsixes).
 tom_release_publish() {
     echo ""
@@ -147,4 +148,8 @@ tom_release_publish() {
     done <<< "$2"
     [ "$5" = "1" ] && args+=(--no-release)
     ( cd "$1" && node scripts/vsix-release.cjs "${args[@]}" ) || true
+    echo ""
+    echo "──────── The MD Browser page bundle (tom_binaries/md_browser) ────────"
+    # Published with the release, skipped when it is (scripts/md-browser-bundle.cjs).
+    ( cd "$1" && node scripts/md-browser-bundle.cjs publish --precheck "$4" ) || true
 }
