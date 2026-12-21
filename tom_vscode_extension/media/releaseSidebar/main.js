@@ -7,7 +7,7 @@
  *                 CodeSpecs, test, implemented, verified) with its time; a row opens the RELEASE EXPLORER at it.
  *   dependencies  DEPENDENCIES — per provider (`<product>@<quest>`, its kind) its dependency changes with status and
  *                 state, needed by contract / implementation against the provider's release, at risk; the last double
- *                 check's findings; a provider opens the RELEASE EXPLORER at it.
+ *                 check's findings and *Check dependencies* (tomAi_checkDependencies); a provider opens the RELEASE EXPLORER at it.
  *   todos         RELEASE TODOS — the release todo's phases with their groups, each with status and light, todos
  *                 counted; a node and Edit… open the RELEASE TODOS page at that node.
  * Without a selected release: what the state says and the releases in work to pick one.
@@ -108,6 +108,8 @@
                     + ' · provider release ' + esc(c.providerRelease || '—') + (c.atRisk ? ' <b>at risk</b>' : '') + '</div>';
             });
         });
+        // The dependency double check (tomAi_checkDependencies, 10_rcy12); its result is shown below once it ran.
+        html += '<div class="actions">' + btn('checkDependencies', 'Check dependencies') + '</div>';
         if (!d.findings.length) { html += '<div class="muted">No double check yet.</div>'; }
         d.findings.forEach(function (f) { html += '<div class="muted">' + esc(f.check) + ' at ' + esc(f.at) + ': ' + f.count + ' finding(s)</div>'; });
         return html;

@@ -64,12 +64,12 @@ function refuseClosed(r: ResolvedRelease): void {
 }
 
 /** The release's document of `kind` (`sbp`, `iis`) in its `documents/`, else undefined. */
-function releaseDocument(r: ResolvedRelease, kind: string): string | undefined {
+export function releaseDocument(r: ResolvedRelease, kind: string): string | undefined {
     return releaseDocuments(r).find((f) => path.basename(f).endsWith(`.${kind}.tomspecs.yaml`));
 }
 
 /** The product's other open `PRM`s (planned or in work), for `--prm-set`. */
-function openPrmSet(deps: SpecReleaseDeps, r: ResolvedRelease): string[] {
+export function openPrmSet(deps: SpecReleaseDeps, r: ResolvedRelease): string[] {
     let versions: string[] = [];
     try { versions = fs.readdirSync(r.releasesDir).filter((v) => v !== r.version); } catch { return []; }
     const out: string[] = [];

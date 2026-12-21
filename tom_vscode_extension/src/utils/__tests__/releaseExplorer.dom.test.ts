@@ -67,7 +67,7 @@ describe('RELEASE EXPLORER page', () => {
             ['phase2/deepening', 'step passed'], ['phase2/gate2', 'step passed gate'], ['phase3/review', 'step current'], ['phase3/gate3', 'step pending gate'],
         ]);
         assert.equal(q(w, '.step[data-step="phase2/gate2"] button.report').dataset.file, '/r/phase2/gate2.result.md', 'a passed gate linked to its report');
-        assert.deepEqual(all(w, '#header .actions button').map(text), ['Open run', 'Open PRM', 'Open folder', 'Refresh']);
+        assert.deepEqual(all(w, '#header .actions button').map(text), ['Open run', 'Open PRM', 'Open folder', 'Release notes', 'Release view', 'Refresh'], 'the release notes and view (10_rcy12)');
 
         const rows = all(w, '#changeSet tr.item');
         assert.deepEqual(rows.map((r: Win) => r.dataset.item), ['CHI-ITEM-1', 'CHI-ITEM-2']);
@@ -98,12 +98,12 @@ describe('RELEASE EXPLORER page', () => {
         early.releaseTodo!.process!.step = 'deepening';
         send(w, { type: 'page', page: buildExplorerPage(input(early)) });
         posted.length = 0;
-        for (const sel of ['button.openRun', 'button.openPrm', 'button.openFolder', 'button.refresh', 'button.sync', 'button.checkSync', 'button.proceedAnyway', 'button.redGreen', 'button.takeIn', 'button.replay', '#reports button.report', '.step button.report', 'button.openTodos']) {
+        for (const sel of ['button.openRun', 'button.openPrm', 'button.openFolder', 'button.refresh', 'button.releaseNotes', 'button.releaseView', 'button.sync', 'button.checkDeps', 'button.checkSync', 'button.proceedAnyway', 'button.redGreen', 'button.takeIn', 'button.replay', '#reports button.report', '.step button.report', 'button.openTodos']) {
             q(w, sel).click();
         }
         q(w, 'tr.item[data-item="CHI-ITEM-1"] td').click();
         assert.deepEqual(posted, [
-            { type: 'openRun' }, { type: 'openPrm' }, { type: 'openFolder' }, { type: 'refresh' }, { type: 'sync' },
+            { type: 'openRun' }, { type: 'openPrm' }, { type: 'openFolder' }, { type: 'refresh' }, { type: 'releaseNotes' }, { type: 'releaseView' }, { type: 'sync' }, { type: 'checkDeps' },
             { type: 'checkSync', point: 'SYNPOI-SYNC-1' }, { type: 'proceedAnyway', id: 'item7' }, { type: 'redGreen', item: 'CHI-ITEM-2' },
             { type: 'takeIn', from: 'app@1.3.1' }, { type: 'replay', from: 'app@1.3.1' },
             { type: 'openReport', file: '/r/phase3/round-1.change-report.md' }, { type: 'openReport', file: '/r/phase2/gate2.result.md' }, { type: 'openTodos' },

@@ -25,6 +25,7 @@ import {
 import type { PlanLookup, PlanRecord } from '../../utils/releaseTodoPlan';
 import type { PartnerPlacement } from '../../utils/releaseTodoMembers';
 import { createReleaseTodoImpl, getReleaseStateImpl, updateReleaseTodoImpl } from '../../tools/release-todo-tools';
+import type { ReleaseModel } from '../../utils/releaseView';
 import { withTiming } from '../../tools/__tests__/_timing.js';
 
 type Rec = Record<string, unknown> & { id: string };
@@ -220,5 +221,28 @@ describe('the release-todo tools', () => {
         assert.equal(JSON.parse(await updateReleaseTodoImpl(w.p, { release: REL }, UAM)).code, 'noChanges');
         const state = JSON.parse(await withTiming('tomAi_getReleaseState:typical', () => getReleaseStateImpl(w.p, { release: REL })));
         assert.equal(state.ok, true);
+    });
+
+    test('RTW-7: the release view\'s part of the state (10_rcy12)', async () => {
+        const w = withRelease();
+        const model = {
+            ref: REL, product: 'tom_uam', quest: 'uam', version: '1.2.0', status: 'inWork', prmStatus: 'inWork', light: 'needsYou', reasons: ['gate 3 waits'],
+            atRisk: false, atRiskReasons: [], marks: [], phaseTodos: [], results: [{ check: 'dep-check', file: '/r', at: '2026-12-15T09:00:00Z', result: {} }],
+            prm: { release: { kind: 'minor', line: '1.x', base: '1.1.0' }, changeItems: [{ id: 'CHI-ITEM-1' }], providers: [], dependencyChanges: [{ id: 'DEP-1' }], syncPoints: [], takenIn: [], owedReplays: [], replays: [], deliveryRecord: {}, defects: [] },
+        } as unknown as ReleaseModel;
+        const view = (ref: string): ReleaseModel | undefined => (ref === REL ? model : ref === 'tom_uam@1.3.0' ? { ...model, ref } : undefined);
+        const full = JSON.parse(await getReleaseStateImpl(w.p, { release: REL, detail: 'full' }, view));
+        assert.equal(full.ok, true);
+        assert.ok(full.releaseTodo, 'the release todo\'s part');
+        assert.deepEqual([full.release.light, full.release.prm.release.kind], ['needsYou', 'minor'], 'the whole model');
+        const summary = JSON.parse(await getReleaseStateImpl(w.p, { release: REL, detail: 'summary' }, view));
+        assert.deepEqual(summary.release.counts, { changeItems: 1, dependencyChanges: 1, syncPoints: 0, owedReplays: 0, defects: 0 });
+        assert.deepEqual([summary.release.kind, summary.release.prm, summary.release.results], ['minor', undefined, [{ check: 'dep-check', at: '2026-12-15T09:00:00Z' }]]);
+        assert.ok(summary.releaseTodo.phaseTodos.every((p: { members: unknown[] }) => p.members.length === 0), 'summary: member counts');
+        const noTodo = JSON.parse(await getReleaseStateImpl(w.p, { release: 'tom_uam@1.3.0' }, view));
+        assert.deepEqual([noTodo.ok, noTodo.releaseTodo, noTodo.release.ref], [true, null, 'tom_uam@1.3.0'], 'no release todo yet: the view\'s part alone');
+        assert.equal(JSON.parse(await getReleaseStateImpl(w.p, { release: 'tom_x@1.0.0' }, view)).code, 'noReleaseTodo');
+        const later = JSON.parse(await getReleaseStateImpl(w.p, { release: REL, since: '2099-01-01' }, view));
+        assert.equal(later.releaseTodo.nothingNew, true, '`since` still answers nothingNew');
     });
 });

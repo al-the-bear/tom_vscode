@@ -69,6 +69,8 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'replay': ':spec-replay',
     // A release's dependency update (spec_dep_update): file, back-sync, check, write; the plan the extension applies.
     'dep-update': ':spec-dep-update',
+    // The dependency double check, read-only (tomAi_checkDependencies, 10_rcy12).
+    'dep-check': ':spec-dep-check',
     // The candidates sync (spec_candidates_sync): the specification's open scope as a plan for the candidates group.
     'candidates-sync': ':spec-candidates-sync',
     // The release-wide commands (release-wide-tools.ts): shared sections, a major's consolidation and baseline,

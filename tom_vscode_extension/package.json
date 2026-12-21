@@ -702,6 +702,18 @@
         "icon": "$(git-branch)"
       },
       {
+        "command": "tomAi.startRelease",
+        "title": "@T: Start Release…",
+        "category": "@Tom",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "tomAi.releases.checkDependencies",
+        "title": "Check dependencies",
+        "category": "@Tom",
+        "icon": "$(checklist)"
+      },
+      {
         "command": "tomAi.showReleaseTodos",
         "title": "@T: Release Todos",
         "category": "@Tom",
@@ -1145,6 +1157,10 @@
           "when": "false"
         },
         {
+          "command": "tomAi.releases.checkDependencies",
+          "when": "false"
+        },
+        {
           "command": "tomAi.releases.openPrm",
           "when": "false"
         },
@@ -1311,6 +1327,16 @@
           "command": "tomAi.showReleaseLines",
           "when": "view == tomAi.releases && viewItem == tomRelease.product",
           "group": "1_release@2"
+        },
+        {
+          "command": "tomAi.startRelease",
+          "when": "view == tomAi.releases && viewItem == tomRelease.product",
+          "group": "1_release@0"
+        },
+        {
+          "command": "tomAi.releases.checkDependencies",
+          "when": "view == tomAi.releases && viewItem == tomRelease.release",
+          "group": "1_release@5"
         },
         {
           "command": "tomAi.releases.openExplorer",

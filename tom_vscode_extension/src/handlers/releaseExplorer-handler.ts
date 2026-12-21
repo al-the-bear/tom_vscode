@@ -11,7 +11,9 @@
  *
  *   - header: *Open run* (tomAi.openProcess on the release todo), *Open PRM*, *Open folder*, *Refresh*;
  *   - a change item's row: tomAi_specTrace {release, item}, its answer shown under the row;
- *   - dependencies: *Sync* (tomAi_syncDependencies); synchronization points: *Check* (tomAi_checkSyncPoints {point});
+ *   - header: *Release notes* and *Release view* (tomAi_releaseNotes / tomAi_releaseView, opened in the MD Browser);
+ *   - dependencies: *Sync* (tomAi_syncDependencies), *Check* (tomAi_checkDependencies, the double check); synchronization
+ *     points: *Check* (tomAi_checkSyncPoints {point});
  *   - release todos: *Open release todos* (the RELEASE TODOS editor), *Proceed anyway* on an item held at a phase
  *     hold (the queue's proceedAnywayPhaseHold); the release todo's actions (collab_execution 10_cex4): *Queue* on a
  *     release phase todo not yet queued (tomAi_queueReleaseTodo, whose checks refuse an inconsistent plan), *Pause*,
@@ -93,6 +95,9 @@ export function toolCallOf(ref: string, msg: ExplorerMessage): { tool: string; i
     switch (msg.type) {
         case 'trace': return msg.item ? { tool: 'tomAi_specTrace', input: { release: ref, item: msg.item }, action: `Trace ${msg.item}` } : undefined;
         case 'sync': return { tool: 'tomAi_syncDependencies', input: { release: ref }, action: 'Sync dependencies' };
+        case 'checkDeps': return { tool: 'tomAi_checkDependencies', input: { release: ref }, action: 'Check dependencies' };
+        case 'releaseNotes': return { tool: 'tomAi_releaseNotes', input: { release: ref }, action: 'Release notes' };
+        case 'releaseView': return { tool: 'tomAi_releaseView', input: { release: ref }, action: 'Release view' };
         case 'checkSync': return { tool: 'tomAi_checkSyncPoints', input: { release: ref, ...(msg.point ? { point: msg.point } : {}) }, action: `Check ${msg.point ?? 'the synchronization points'}` };
         case 'redGreen': return msg.item ? { tool: 'tomAi_defectRedGreen', input: { release: ref, item: msg.item }, action: `Red-green ${msg.item}` } : undefined;
         case 'takeIn': return msg.from ? { tool: 'tomAi_takeIn', input: { release: ref, from: msg.from }, action: `Take in ${msg.from}` } : undefined;

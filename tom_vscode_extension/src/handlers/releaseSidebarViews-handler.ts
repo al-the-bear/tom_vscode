@@ -28,6 +28,8 @@ import { buildSidebarState, RELEASE_SIDEBAR_VIEW_IDS, type ReleaseSidebarMode, t
 import type { ReleaseTodosTree } from '../utils/releaseTodosTree';
 import type { ReleaseModel, ReleaseViewAnswer, ReleaseViewOptions } from '../utils/releaseView';
 
+/** The release's dependency double check (handlers/releaseStart-handler.ts, 10_rcy12). */
+export const CHECK_DEPENDENCIES_COMMAND = 'tomAi.releases.checkDependencies';
 export { RELEASE_SIDEBAR_VIEW_IDS };
 
 export interface ReleaseSidebarDeps {
@@ -171,6 +173,10 @@ export class ReleaseSidebarView {
                 return;
             case 'openProcess':
                 if (r) { await this.deps.openProcess(r); }
+                return;
+            case 'checkDependencies':
+                // The dependency double check of the selected release (10_rcy12): its result lands in results/dep-check.json.
+                if (r) { await this.deps.execute(CHECK_DEPENDENCIES_COMMAND, r.ref); }
                 return;
         }
     }

@@ -151,7 +151,7 @@ async function liveChangeSet(quest: string, product: string, version: string, op
 }
 
 /** The picker the asks go through (`tomAi_askUserPicker`: logged to the Q&A journal, no timeout). */
-async function livePick(title: string, items: Array<{ id: string; label: string }>, many: boolean): Promise<string[]> {
+export async function livePick(title: string, items: Array<{ id: string; label: string }>, many: boolean): Promise<string[]> {
     const { ASK_USER_PICKER_TOOL } = require('./user-interaction-tools') as typeof import('./user-interaction-tools');
     const text = await ASK_USER_PICKER_TOOL.execute({ title, prompt: title, items: items.map((i) => ({ label: i.label, value: i.id })), canPickMany: many, matchOnDescription: false });
     try {

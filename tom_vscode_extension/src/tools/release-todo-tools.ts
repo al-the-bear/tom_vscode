@@ -8,6 +8,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import type { ReleaseModel } from '../utils/releaseView';
 import type { SharedToolDefinition } from './shared-tool-registry';
 import {
     createReleaseTodo, getReleaseState, updateReleaseTodo, type CreateReleaseTodoInput, type ReleaseStateInput, type ReleaseTodoChange,
@@ -104,8 +105,51 @@ export async function updateReleaseTodoImpl(ports: ReleaseTodoWriterPorts, input
     return JSON.stringify(await updateReleaseTodo(ports, { release: input.release ?? '', changes: input.changes ?? [], ...(input.reason ? { reason: input.reason } : {}) }, caller));
 }
 
-export async function getReleaseStateImpl(ports: ReleaseTodoWriterPorts, input: Partial<ReleaseStateInput>): Promise<string> {
-    return JSON.stringify(getReleaseState(ports, { ...input, release: input.release ?? '' }));
+/** tomAi_getReleaseState's arguments: `detail` `summary` / `full` (or false / true, as before). */
+export type ReleaseStateToolInput = Omit<Partial<ReleaseStateInput>, 'detail'> & { detail?: boolean | 'summary' | 'full' };
+
+/**
+ * The release state: the release todo's part (services/releaseTodoWriter.ts) and, with `view`, the rest of
+ * `buildReleaseView` for the release (10_rcy12) — in full, or as its summary (light, reasons, risk, marks, counts).
+ * A release with no release todo yet answers the release view's part alone (`releaseTodo: null`).
+ */
+export async function getReleaseStateImpl(ports: ReleaseTodoWriterPorts, input: ReleaseStateToolInput, view?: (release: string) => ReleaseModel | undefined): Promise<string> {
+    const full = !(input.detail === false || input.detail === 'summary');
+    const release = input.release ?? '';
+    const result = getReleaseState(ports, { ...input, release, detail: full });
+    const model = view?.(release.trim());
+    const part = model ? releasePart(model, full) : undefined;
+    if (!result.ok) {
+        return JSON.stringify(part && result.code === 'noReleaseTodo' ? { ok: true, releaseTodo: null, release: part } : result);
+    }
+    return JSON.stringify({ ...result, ...(part ? { release: part } : {}) });
+}
+
+/** The release view's part of the state: the model in full, or its summary. */
+function releasePart(r: ReleaseModel, full: boolean): Record<string, unknown> {
+    if (full) { return r as unknown as Record<string, unknown>; }
+    const p = r.prm;
+    return {
+        ref: r.ref, quest: r.quest, status: r.status, ...(r.prmStatus ? { prmStatus: r.prmStatus } : {}), light: r.light, reasons: r.reasons,
+        atRisk: r.atRisk, atRiskReasons: r.atRiskReasons, marks: r.marks,
+        ...(p ? { kind: p.release.kind, line: p.release.line, base: p.release.base, counts: {
+            changeItems: p.changeItems.length, dependencyChanges: p.dependencyChanges.length, syncPoints: p.syncPoints.length,
+            owedReplays: p.owedReplays.length, defects: p.defects.length,
+        } } : {}),
+        results: r.results.map((x) => ({ check: x.check, at: x.at })),
+    };
+}
+
+/** The release `ref`'s model from the live release view. */
+function liveReleaseModel(ref: string): ReleaseModel | undefined {
+    try {
+        const { liveReleaseViewSources } = require('./releaseViewLive') as typeof import('./releaseViewLive');
+        const { buildReleaseView } = require('../utils/releaseView') as typeof import('../utils/releaseView');
+        const sources = liveReleaseViewSources();
+        if (!sources) { return undefined; }
+        const answer = buildReleaseView(sources, { release: ref, releasedLimit: 'all' });
+        return answer.products.flatMap((p) => [...p.inWork, ...p.planned, ...p.released]).find((r) => r.ref === ref);
+    } catch { return undefined; }
 }
 
 export const CREATE_RELEASE_TODO_TOOL: SharedToolDefinition<Partial<CreateReleaseTodoInput>> = {
@@ -184,13 +228,15 @@ async function withManualLanesRebuilt(ports: ReleaseTodoWriterPorts, release: st
     }
 }
 
-export const GET_RELEASE_STATE_TOOL: SharedToolDefinition<Partial<ReleaseStateInput>> = {
+export const GET_RELEASE_STATE_TOOL: SharedToolDefinition<ReleaseStateToolInput> = {
     name: 'tomAi_getReleaseState',
     displayName: 'Get Release State',
     description:
         'The state of a release (`release`): its release todo with its release phase todos — each with its members, their states and quests, '
         + 'the way it runs and its run, the process item, the phase hold, hand changes — failures, overdue members, reviews, the release todo\'s '
-        + 'own process position and the plan\'s findings. `quest` narrows it to one quest\'s members; `detail: false` gives member counts; '
+        + 'own process position and the plan\'s findings — and `release`, the rest of the RELEASE EXPLORER\'s content (`buildReleaseView`: light, reasons, '
+        + 'risk, marks, the PRM\'s parts, the checks\' last results); a release without a release todo yet answers `release` alone (`releaseTodo: null`). '
+        + '`quest` narrows it to one quest\'s members; `detail: summary` gives member counts and the release\'s summary (`full`, the default, everything); '
         + '`since` (a date or date-time) adds `nothingNew`. Read-only.',
     tags: ['release', 'todos', 'quest', 'tom-ai-chat'],
     readOnly: true,
@@ -200,11 +246,11 @@ export const GET_RELEASE_STATE_TOOL: SharedToolDefinition<Partial<ReleaseStateIn
         properties: {
             release: { type: 'string', description: 'The release, `<product>@<major>.<minor>.<patch>`.' },
             quest: { type: 'string' },
-            detail: { type: 'boolean', description: 'Default true.' },
+            detail: { type: 'string', enum: ['summary', 'full'], description: 'Default `full`.' },
             since: { type: 'string', description: 'A date (YYYY-MM-DD) or date-time.' },
         },
     },
-    execute: async (input) => getReleaseStateImpl(liveReleaseTodoWriterPorts(), input ?? {}),
+    execute: async (input) => getReleaseStateImpl(liveReleaseTodoWriterPorts(), input ?? {}, liveReleaseModel),
 };
 
 export const RELEASE_TODO_TOOLS_LIST = [CREATE_RELEASE_TODO_TOOL, UPDATE_RELEASE_TODO_TOOL, GET_RELEASE_STATE_TOOL];

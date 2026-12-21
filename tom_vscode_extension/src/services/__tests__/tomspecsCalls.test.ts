@@ -28,7 +28,7 @@ const CHECKS: Array<[string, string]> = [
     ['sync-report', ':spec-sync-report'], ['backfill', ':spec-backfill'], ['prefill', ':spec-prefill'],
     ['derive-fields', ':spec-derive-fields'], ['rename-id', ':spec-rename-id'], ['normalize', ':spec-normalize'], ['lint', ':spec-lint'],
     ['release-create', ':spec-release-create'], ['round-end', ':spec-round-end'], ['diff', ':spec-diff'], ['impact-set', ':spec-impact-set'],
-    ['release-report', ':spec-release-report'], ['change-set', ':spec-change-set'], ['take-in', ':spec-take-in'], ['replay', ':spec-replay'], ['dep-update', ':spec-dep-update'], ['candidates-sync', ':spec-candidates-sync'],
+    ['release-report', ':spec-release-report'], ['change-set', ':spec-change-set'], ['take-in', ':spec-take-in'], ['replay', ':spec-replay'], ['dep-update', ':spec-dep-update'], ['dep-check', ':spec-dep-check'], ['candidates-sync', ':spec-candidates-sync'],
     ['sync-check', ':spec-sync-check'], ['sync-agree', ':spec-sync-agree'], ['consolidate', ':spec-consolidate'], ['major-baseline', ':spec-major-baseline'],
     ['trace', ':spec-trace'], ['release-notes', ':spec-release-notes'], ['release-view', ':spec-release-view'], ['derivation-check', ':spec-derivation-check'],
     ['suite-check', ':spec-suite-check'], ['red-green', ':spec-red-green'], ['root-migrate', ':spec-root-migrate'],

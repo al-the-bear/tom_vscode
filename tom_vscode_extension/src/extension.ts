@@ -12,6 +12,7 @@ import { registerWindowSelection } from './handlers/windowSelection-handler';
 import { startReleaseViewWatcher } from './services/releaseViewWatcher';
 import { registerReleasesTree } from './handlers/releasesTree-handler';
 import { registerReleaseStatusBar } from './handlers/releaseStatusBar';
+import { registerReleaseStart } from './handlers/releaseStart-handler';
 import { registerReleaseExplorer } from './handlers/releaseExplorer-handler';
 import { registerReleaseMap } from './handlers/releaseMap-handler';
 import { registerReleaseLines } from './handlers/releaseLines-handler';
@@ -735,6 +736,7 @@ export async function activate(context: vscode.ExtensionContext) {
     // The RELEASES tree of @TOM RELEASE and the selected product and release on the status bar (10_rcy3).
     registerReleasesTree(context);
     registerReleaseStatusBar(context);
+    registerReleaseStart(context);
     // RELEASE EXPLORER: a page per release (10_rcy4).
     registerReleaseExplorer(context);
     // WORKSPACE RELEASE MAP: one page per window, the cross-quest picture of the releases in work (10_rcy8).

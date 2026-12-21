@@ -4,7 +4,8 @@
 // button's tool answered) and { type: 'trace', item, text }. This script draws the sections and posts:
 //   { type: 'ready' } on load, { type: 'refresh' };
 //   { type: 'openRun' }, { type: 'openPrm' }, { type: 'openFolder' }, { type: 'openReport', file }, { type: 'openTodos' };
-//   { type: 'trace', item } (a change item's row), { type: 'sync' }, { type: 'checkSync', point };
+//   { type: 'trace', item } (a change item's row), { type: 'sync' }, { type: 'checkDeps' }, { type: 'checkSync', point };
+//   { type: 'releaseNotes' }, { type: 'releaseView' } (the header, 10_rcy12);
 //   { type: 'proceedAnyway', id }, { type: 'redGreen', item }, { type: 'takeIn', from }, { type: 'replay', from };
 //   the release todo's actions: { type: 'queuePhase', id }, { type: 'pause' }, { type: 'resume' }, { type: 'abort' },
 //   { type: 'openReleaseRun' }, { type: 'editTodos' } (before it is queued), { type: 'replan' } (after);
@@ -70,6 +71,8 @@
             + (h.buttons.openRun ? btn('openRun', 'Open run') : '')
             + (h.buttons.openPrm ? btn('openPrm', 'Open PRM') : '')
             + (h.buttons.openFolder ? btn('openFolder', 'Open folder') : '')
+            // The release's notes and view (tomAi_releaseNotes / tomAi_releaseView, 10_rcy12), opened in the MD Browser.
+            + (h.buttons.openPrm ? btn('releaseNotes', 'Release notes') + btn('releaseView', 'Release view') : '')
             + btn('refresh', 'Refresh') + '</div>';
         if (answer) { html += '<div class="answer' + (answer.ok ? '' : ' bad') + '">' + esc(answer.action) + ': ' + esc(answer.text) + '</div>'; }
         return html + '</section>';
@@ -92,7 +95,7 @@
     }
 
     function dependencies(d) {
-        var html = '<section id="dependencies"><h2>Dependencies ' + btn('sync', 'Sync') + '</h2>';
+        var html = '<section id="dependencies"><h2>Dependencies ' + btn('sync', 'Sync') + ' ' + btn('checkDeps', 'Check') + '</h2>';
         if (!d.providers.length) { html += '<div class="muted">No providers.</div>'; }
         d.providers.forEach(function (p) {
             html += '<h3 class="provider" data-provider="' + esc(p.id) + '">' + esc(p.name) + ' <span class="chip">' + esc(p.kind || 'kind ?') + '</span></h3>';
@@ -329,7 +332,7 @@
                 if (kind) { vscode.postMessage(d.id ? { type: kind, id: d.id } : { type: kind }); }
                 return;
             }
-            var simple = ['openRun', 'openPrm', 'openFolder', 'refresh', 'sync', 'openTodos', 'editTodos', 'replan', 'pause', 'resume', 'abort', 'openReleaseRun', 'openLines'];
+            var simple = ['openRun', 'openPrm', 'openFolder', 'refresh', 'sync', 'openTodos', 'editTodos', 'replan', 'pause', 'resume', 'abort', 'openReleaseRun', 'openLines', 'releaseNotes', 'releaseView', 'checkDeps'];
             for (var i = 0; i < simple.length; i++) { if (b.classList.contains(simple[i])) { vscode.postMessage({ type: simple[i] }); return; } }
             if (b.classList.contains('checkSync')) { vscode.postMessage({ type: 'checkSync', point: d.point }); return; }
             if (b.classList.contains('proceedAnyway')) { vscode.postMessage({ type: 'proceedAnyway', id: d.id }); return; }
