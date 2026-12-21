@@ -13,6 +13,11 @@
  * and when a queue item was held at that todo (`queueHolding`, kind
  * `decision-needed`, naming the todo) it offers to continue that run.
  *
+ * A release event (release_cycles 10_rcy10) names its release and links its
+ * RELEASE EXPLORER (`release`), as does an ask or decision of a release run;
+ * the dependency question of a release (`releaseDependencyGate`) is open until
+ * an ask of its run is answered after it.
+ *
  * A checkpoint of the queue (a `wait-user` control item, vscimpb188:
  * `queueHolding` of kind `checkpoint`) is open until its `checkpoint-passed`
  * arrives, and offers Continue (`continueCheckpoint`: its window and item).
@@ -219,7 +224,11 @@ export function userNotificationRows(events: readonly NotificationEvent[], dismi
         const u = e.user;
         const close = e.type === 'askOpened' && u?.key ? closes.get(`${e.windowId}|${u.key}`)
             : checkpointOf(e) ? passed.get(`${e.windowId}|${u?.queueItemId}`) : undefined;
-        const state: UserRowState = e.type !== 'askOpened' && !checkpointOf(e) ? 'notice' : close ? 'answered' : 'open';
+        // A dependency question of a release (10_rcy10): open until an ask of its run is answered after it.
+        const gateClose = e.type === 'releaseDependencyGate'
+            ? events.find((c) => c.type === 'askClosed' && c.run === e.run && Date.parse(c.at) >= Date.parse(e.at)) : undefined;
+        const state: UserRowState = e.type === 'releaseDependencyGate' ? (gateClose ? 'answered' : 'open')
+            : e.type !== 'askOpened' && !checkpointOf(e) ? 'notice' : close ? 'answered' : 'open';
         const who = e.who.kind === 'agent'
             ? [e.who.session && `session ${e.who.session}`, e.who.transport && `transport ${e.who.transport}`].filter(Boolean).join(', ')
             : e.who.kind === 'user' ? 'you' : (e.who.label ?? 'the extension');
@@ -231,6 +240,7 @@ export function userNotificationRows(events: readonly NotificationEvent[], dismi
             ...(who ? [`From: ${who}`] : []),
             ...(u?.queueItemId || e.who.queueItemId ? [`Queue item: ${u?.queueItemId ?? e.who.queueItemId}`] : []),
             ...(e.todo ? [`Todo: ${e.todo.quest}/${e.todo.id}`] : []),
+            ...(e.release ? [`Release: ${e.release}`] : []),
         ];
         rows.push({
             id: e.id,
@@ -244,6 +254,8 @@ export function userNotificationRows(events: readonly NotificationEvent[], dismi
             at: e.at,
             state,
             ...(close ? { closedAt: close.at, ...(close.user?.outcome ? { outcome: close.user.outcome } : {}) } : {}),
+            ...(gateClose ? { closedAt: gateClose.at, ...(gateClose.user?.outcome ? { outcome: gateClose.user.outcome } : {}) } : {}),
+            ...(e.release ? { release: { release: e.release, quest: e.releaseQuest ?? e.quest } } : {}),
             ...(u?.key ? { key: u.key } : {}),
             ...(checkpointOf(e) && close ? { outcome: 'continued' } : {}),
             ...(checkpointOf(e) && !close && u?.queueItemId ? { continueCheckpoint: { windowId: e.windowId, itemId: u.queueItemId } } : {}),

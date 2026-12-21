@@ -227,6 +227,6 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.deepEqual(posted.pop(), { type: 'openReleaseExplorer', release: 'app@1.5.0', quest: 'webwork' });
         const host = src('src', 'handlers', 'userNotifications-handler.ts');
         assert.match(host, /if \(msg\.type === 'openReleaseExplorer'\)[\s\S]{0,300}executeCommand\('tomAi\.showReleaseExplorer', \{ release: m\.release/);
-        assert.match(host, /const release = releaseOfRow\(r, releaseOf\);/);
+        assert.match(host, /const release = r\.release \?\? releaseOfRow\(r, releaseOf\);/, 'a row\'s own release first (10_rcy10), else the one its todo or text names');
     });
 });

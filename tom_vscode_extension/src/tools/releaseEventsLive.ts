@@ -85,7 +85,13 @@ export function installReleaseTaggedHook(log: (line: string) => void = () => und
         const now = readRelease(after)?.release;
         if (!now?.product || !now.version || !releasedByWrite(was ?? undefined, now.status ?? undefined)) { return; }
         void raiseReleaseTagged(liveReleaseEventPorts(), now.product, now.version)
-            .then((out) => { if (out.length) { log(`Release tagged ${now.product}@${now.version} (${path.basename(file)}): ${out.map((o) => `${o.release} ${o.action}${o.error ? ` (${o.error})` : ''}`).join('; ')}`); } })
+            .then((out) => {
+                // The releases that must take it in or owe its replay: USER NOTIFICATIONS (10_rcy10).
+                try {
+                    const { emitNotifications } = require('../services/notificationLog') as typeof import('../services/notificationLog');
+                    emitNotifications((require('../services/releaseNotifications') as typeof import('../services/releaseNotifications')).takeInOwedDrafts(`${now.product}@${now.version}`, out));
+                } catch { /* the log is not configured */ }
+                if (out.length) { log(`Release tagged ${now.product}@${now.version} (${path.basename(file)}): ${out.map((o) => `${o.release} ${o.action}${o.error ? ` (${o.error})` : ''}`).join('; ')}`); } })
             .catch((e) => log(`Release tagged ${now.product}@${now.version}: the event failed: ${(e as Error).message}`));
     });
 }

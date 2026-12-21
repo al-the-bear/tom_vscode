@@ -16,6 +16,8 @@ import * as path from 'path';
 
 import type { SharedToolDefinition } from './shared-tool-registry';
 import { resolveCandidateProduct } from '../services/releaseCandidates';
+import { emitNotifications, type NotificationDraft } from '../services/notificationLog';
+import { requestReceivedDraft } from '../services/releaseNotifications';
 import {
     decideCandidate, planChangeSet, planningRelease, planReleaseCandidates, proposeChangeItem, type ChangeSetOp, type ChangeSetRun, type DecideInput, type PlanChangeSetInput,
     type PlanningCaller, type PlanningPorts, type PrmState, type ProposeInput,
@@ -27,6 +29,8 @@ export interface PlanningToolDeps {
     caller(): PlanningCaller;
     /** Ask you to let a writing tool write (outside the planning run and a release run's planning step). */
     confirmWrite(summary: string): Promise<boolean>;
+    /** The release events for USER NOTIFICATIONS (10_rcy10); default: the notification log. */
+    notify?(drafts: NotificationDraft[]): void;
 }
 
 const json = (x: unknown): string => JSON.stringify(x);
@@ -50,7 +54,13 @@ export async function proposeChangeItemImpl(deps: PlanningToolDeps, input: Parti
     const what = input.todo ? `propose ${input.todo} to ${input.product}` : `propose "${input.title ?? ''}" to ${input.product}`;
     const no = await writeRefusal(deps, caller, what);
     if (no) { return no; }
-    return json(proposeChangeItem(deps.ports, { ...input, product: input.product ?? '' } as ProposeInput, caller));
+    const result = proposeChangeItem(deps.ports, { ...input, product: input.product ?? '' } as ProposeInput, caller);
+    // A request waiting in INCOMING REQUESTS: USER NOTIFICATIONS (10_rcy10).
+    if (result.ok) {
+        const draft = requestReceivedDraft(result, input, caller.quest);
+        if (draft) { (deps.notify ?? emitNotifications)([draft]); }
+    }
+    return json(result);
 }
 
 export async function decideCandidateImpl(deps: PlanningToolDeps, input: Partial<DecideInput>): Promise<string> {

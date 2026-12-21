@@ -14,6 +14,10 @@ import type { WatchDependency, WatchInput } from '../utils/releaseWatch';
 const DONE_STATES = new Set(['done', 'missing']);
 
 const queue = () => (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
+/** Release events into the notification log (USER NOTIFICATIONS); nothing when it is not configured. */
+function notify(drafts: Parameters<typeof import('../services/notificationLog').emitNotifications>[0]): void {
+    try { (require('../services/notificationLog') as typeof import('../services/notificationLog')).emitNotifications(drafts); } catch { /* the log is not configured */ }
+}
 const windowQuest = (): string => (require('../utils/workspacePaths') as typeof import('../utils/workspacePaths')).WsPaths.getWorkspaceQuestId() || '';
 
 /** The releases of this window's quest whose release todo still runs (its release lease's rule: tools/leasesLive.ts). */
@@ -127,6 +131,8 @@ export function liveReleaseWatchPorts(): ReleaseWatchPorts {
         sendEvent: (r, e) => {
             const { liveReleaseEvent } = require('./release-todo-control-tools') as typeof import('./release-todo-control-tools');
             liveReleaseEvent(r.quest, r.releaseTodo, e.text, { kind: e.kind, key: e.key, release: r.release });
+            // A dependency change not agreed: the question for the user in USER NOTIFICATIONS (10_rcy10).
+            if (e.kind === 'deadline-at-risk') { notify([(require('../services/releaseNotifications') as typeof import('../services/releaseNotifications')).dependencyGateDraft(r.release, r.quest, r.lane, e.key, e.text)]); }
         },
         queueCheck: async (r, text) => {
             const item = await queue().enqueue({
@@ -172,6 +178,9 @@ export function startReleaseWatch(log: (line: string) => void = () => undefined)
         try {
             const r = reconcileReleaseTimerGroups(store, ports.releases());
             for (const release of r.removed) { watch.forget(release); }
+            // A release run at its end (its release todo no longer active): USER NOTIFICATIONS (10_rcy10).
+            const { releaseDoneDraft } = require('../services/releaseNotifications') as typeof import('../services/releaseNotifications');
+            if (r.removed.length) { notify(r.removed.map((release) => releaseDoneDraft(release, windowQuest()))); }
             if (r.written.length || r.removed.length) { log(`Release timer groups: written ${r.written.join(', ') || '-'}; removed ${r.removed.join(', ') || '-'}`); }
         } catch (e) { log(`Release timer groups: not reconciled: ${(e as Error).message}`); }
     };

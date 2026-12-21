@@ -286,7 +286,7 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
             // `release`: the release a row is about, opened in the RELEASE EXPLORER (10_cex4).
             const releaseOf = liveRowReleaseLookup();
             void this.view.webview.postMessage({ type: 'state', rows: rowsWithAnswers(rows, thisWindowId()).map((r) => {
-                const release = releaseOfRow(r, releaseOf);
+                const release = r.release ?? releaseOfRow(r, releaseOf);
                 return { ...r, frontWindow: front(r.windowId, r.quest), ...(release ? { release } : {}) };
             }), open, thisWindow: thisWindowId(), frontable: frontableWindows(), qa: windowQaCounts() });
         } catch (error) {

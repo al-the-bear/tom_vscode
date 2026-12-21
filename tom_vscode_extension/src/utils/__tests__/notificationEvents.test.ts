@@ -130,7 +130,7 @@ describe('texts', () => {
 
     test('NE-8: a message the user wrote to a waiting turn (vscimpb173)', () => {
         assert.equal(NOTIFICATION_TYPES[NOTIFICATION_TYPES.indexOf('processSettings') + 1], 'message', 'a type of its own, after the others');
-        assert.equal(NOTIFICATION_TYPES[NOTIFICATION_TYPES.length - 1], 'agentCollab', 'the agents\' group, role and exchange events last (07_cex3)');
+        assert.equal(NOTIFICATION_TYPES[NOTIFICATION_TYPES.indexOf('releaseDependencyGate') - 1], 'agentCollab', 'the agents\' group, role and exchange events before the release events (07_cex3, 10_rcy10)');
         assert.deepEqual(NOTIFICATION_TYPE_INFO.message, { label: 'You wrote', icon: 'mail' });
         assert.ok(!USER_NOTIFICATION_TYPES.includes('message'), 'from the user, not directed at him: not in USER NOTIFICATIONS');
         const wrote = (sec: number, title: string): NotificationEvent => ev('message', sec, { who: { kind: 'user' }, run: 'r2', user: { kind: 'waitFor', title, details: ['To the waiting turn of queue item q1 (tomAi_waitFor)', title], queueItemId: 'q1' } });

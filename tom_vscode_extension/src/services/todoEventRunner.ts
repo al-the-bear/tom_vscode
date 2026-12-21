@@ -6,8 +6,10 @@
  * runs without VS Code in tests.
  */
 
-import { failedEventText, failedTransition, planTodoEvents, raisedEvents, releaseFollowEvents, type EventPlan, type EventTodo } from '../utils/todoEvents';
+import { describeTrigger, failedEventText, failedTransition, planTodoEvents, raisedEvents, releaseFollowEvents, type EventPlan, type EventTodo } from '../utils/todoEvents';
 import { routedEventText, type RouteTarget } from '../utils/releaseEventRouting';
+import { emitNotifications, type NotificationDraft } from './notificationLog';
+import { followEventDrafts } from './releaseNotifications';
 
 export interface TodoEventPorts {
     /** The run a write happens in (the walk's item, else the window's). */
@@ -24,6 +26,8 @@ export interface TodoEventPorts {
      */
     sendEvent(target: RouteTarget, text: string, data: Record<string, unknown>): void | Promise<void>;
     log(line: string): void;
+    /** The release events for USER NOTIFICATIONS (10_rcy10); default: the notification log. */
+    notify?(drafts: NotificationDraft[]): void;
 }
 
 let ports: TodoEventPorts | undefined;
@@ -52,7 +56,16 @@ export function raiseTodoEvents(quest: string, before: EventTodo, after: EventTo
         }
     }
     // The release's own events (09_cex2): only to a release's coordinator, never to the quest master of a todo of no release.
-    for (const e of releaseFollowEvents(quest, before, after)) {
+    const follow = releaseFollowEvents(quest, before, after);
+    if (follow.length) {
+        // USER NOTIFICATIONS: a provider's change of a dependency todo, a flow status a release follows (10_rcy10).
+        try {
+            const drafts = followEventDrafts(quest, { id: after.id, ...(after.title ? { title: after.title } : {}) },
+                follow.map((e) => ({ kind: e.kind, trigger: describeTrigger(e.trigger) })), p.route(quest, after.id));
+            if (drafts.length) { (p.notify ?? emitNotifications)(drafts); }
+        } catch (err) { p.log(`[events] the release notifications of ${quest}/${after.id} failed: ${(err as Error).message}`); }
+    }
+    for (const e of follow) {
         try {
             for (const t of p.route(quest, after.id).filter((x) => x.release)) {
                 const data = { todo: `${quest}/${after.id}`, event: e.kind, category: t.category, release: t.release };

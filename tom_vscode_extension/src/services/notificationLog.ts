@@ -24,6 +24,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import type { NotificationEvent, NotificationWho } from '../utils/notificationEvents';
+import { withRunRelease } from './releaseNotifications';
 
 export const NOTIFICATION_LOG_CAP = 1000;
 const DEFAULT_SLACK = 100;
@@ -66,15 +67,19 @@ export function emitNotifications(drafts: readonly NotificationDraft[]): void {
     try {
         const now = new Date();
         const who = context.who();
-        const events: NotificationEvent[] = drafts.map((d) => ({
-            ...d,
-            id: `${now.getTime().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-            at: now.toISOString(),
-            windowId: context!.windowId,
-            quest: context!.quest(),
-            run: d.run ?? context!.run(),
-            who: d.who ?? who,
-        }));
+        const events: NotificationEvent[] = drafts.map((d) => {
+            const run = d.run ?? context!.run();
+            // An ask or decision of a release run names its release (10_rcy10).
+            return {
+                ...withRunRelease(d, run),
+                id: `${now.getTime().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                at: now.toISOString(),
+                windowId: context!.windowId,
+                quest: context!.quest(),
+                run,
+                who: d.who ?? who,
+            };
+        });
         appendNotificationEvents(logFile, events);
     } catch (e) {
         console.warn('[notifications] event not written:', e);

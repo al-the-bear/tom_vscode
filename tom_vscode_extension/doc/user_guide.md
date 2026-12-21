@@ -2047,6 +2047,7 @@ Most of the extension's configuration is in its config file (`@T: Open Config Fi
 | `tomAi.todo.workspaceTodoFile`, `tomAi.todo.questTodoPattern` | The files of the WORKSPACE TODOS and QUEST TODOS views |
 | `tomAi.notes.questNotesPattern` | The default notes file of a quest (default `_ai/quests/${quest}/notes/quest-notes.md`; `${quest}` and `${workspaceFolder}` are replaced). The quest's other notes files are the `.md` files of the same folder |
 | `tomAi.guidelines.excludeGlobs` | Projects the Guidelines panel's Project list leaves out (default `tom/zom_*/**`) |
+| `tomAi.releases.statusBar` | The status bar item counting the releases of the workspace's quests that need you (`$(rocket) 2`, a click opens RELEASES; default on) |
 
 The trail is switched on and off on the Status Page (the config file's `trail.raw.enabled`), not by a VS Code setting.
 

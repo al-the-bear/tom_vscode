@@ -51,6 +51,11 @@ export function promoteMemoryButtonSetting(get: SettingLookup): boolean {
     return get('memory.promoteMemoryButton') === true;
 }
 
+/** `tomAi.releases.statusBar`: whether the status bar counts the releases that need you (default on). */
+export function releasesStatusBarSetting(get: SettingLookup): boolean {
+    return get('releases.statusBar') !== false;
+}
+
 /** The Guidelines panel's exclusions when `tomAi.guidelines.excludeGlobs` is unset. */
 export const GUIDELINES_EXCLUDE_DEFAULT = ['tom/zom_*/**'];
 

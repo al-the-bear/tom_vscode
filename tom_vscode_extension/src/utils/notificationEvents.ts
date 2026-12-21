@@ -11,7 +11,9 @@
  * with tomAi_answerUser (vscimpb171, opened in the Q&A page), suggested
  * subprocesses, a process decision waiting, a todo filed for the user
  * (decision-needed or a user action), the queue holding for the user, a todo
- * an agent suggested for a quest (sugtodos1, opened in the Q&A page). `message`
+ * an agent suggested for a quest (sugtodos1, opened in the Q&A page), and the
+ * release events (release_cycles 10_rcy10, {@link RELEASE_NOTIFICATION_TYPES}),
+ * each naming its release (`release`, `<product>@<version>`). `message`
  * (vscimpb173) is the other direction: the user wrote to a queue item's waiting
  * turn. Each
  * event records when, the window (quest), the run, who (an agent — transport,
@@ -29,17 +31,32 @@
 export type NotificationType =
     | 'itemQueued' | 'itemDeleted' | 'todoCreated' | 'todoUpdated' | 'todoChanged'
     | 'askOpened' | 'askClosed' | 'userNotified' | 'answer' | 'subprocessSuggested' | 'decisionWaiting' | 'userTodo' | 'queueHolding'
-    | 'todoSuggested' | 'attention' | 'processSettings' | 'message' | 'agentCollab';
+    | 'todoSuggested' | 'attention' | 'processSettings' | 'message' | 'agentCollab'
+    | 'releaseDependencyGate' | 'releaseProviderChanged' | 'releaseFlowChanged' | 'releaseTakeInOwed' | 'releaseRequestReceived' | 'releaseDone';
+
+/**
+ * The release events (release_cycles 10_rcy10), each carrying its release: a dependency not agreed waiting for the
+ * user's decision (open until answered), a provider changing a todo filed for a dependency (its status, a flow
+ * status, a member added), a flow status changed on a todo a release follows, a take-in or owed replay after another
+ * line's release was tagged, a request waiting in INCOMING REQUESTS, a release run at its end.
+ */
+export const RELEASE_NOTIFICATION_TYPES: readonly NotificationType[] = [
+    'releaseDependencyGate', 'releaseProviderChanged', 'releaseFlowChanged', 'releaseTakeInOwed', 'releaseRequestReceived', 'releaseDone',
+];
 
 /** Every type, in the order the view's toggles show them. */
 export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'itemQueued', 'itemDeleted', 'todoCreated', 'todoUpdated', 'todoChanged',
     'askOpened', 'askClosed', 'userNotified', 'answer', 'subprocessSuggested', 'decisionWaiting', 'userTodo', 'queueHolding',
     'todoSuggested', 'attention', 'processSettings', 'message', 'agentCollab',
+    ...RELEASE_NOTIFICATION_TYPES,
 ];
 
 /** The types directed at the user (USER NOTIFICATIONS shows them; `askClosed` marks its ask answered there). */
-export const USER_NOTIFICATION_TYPES: readonly NotificationType[] = ['askOpened', 'askClosed', 'userNotified', 'answer', 'subprocessSuggested', 'decisionWaiting', 'userTodo', 'queueHolding', 'todoSuggested', 'attention'];
+export const USER_NOTIFICATION_TYPES: readonly NotificationType[] = [
+    'askOpened', 'askClosed', 'userNotified', 'answer', 'subprocessSuggested', 'decisionWaiting', 'userTodo', 'queueHolding', 'todoSuggested', 'attention',
+    ...RELEASE_NOTIFICATION_TYPES,
+];
 
 /** A type's toggle label and codicon. */
 export const NOTIFICATION_TYPE_INFO: Readonly<Record<NotificationType, { label: string; icon: string }>> = {
@@ -65,6 +82,13 @@ export const NOTIFICATION_TYPE_INFO: Readonly<Record<NotificationType, { label: 
     message: { label: 'You wrote', icon: 'mail' },
     // Agent groups, supervisor roles and exchanges (07_cex3): `user.kind` group | role | exchange.
     agentCollab: { label: 'Agents', icon: 'organization' },
+    // The release events (10_rcy10): each names its release, a click opens its RELEASE EXPLORER.
+    releaseDependencyGate: { label: 'Dependency gate', icon: 'question' },
+    releaseProviderChanged: { label: 'Provider changed', icon: 'references' },
+    releaseFlowChanged: { label: 'Flow changed', icon: 'git-pull-request' },
+    releaseTakeInOwed: { label: 'Take-in owed', icon: 'git-merge' },
+    releaseRequestReceived: { label: 'Request', icon: 'inbox' },
+    releaseDone: { label: 'Release done', icon: 'rocket' },
 };
 
 /** What kind of thing waits for the user (an `askOpened` / `askClosed` event). */
@@ -146,6 +170,10 @@ export interface NotificationEvent {
     todo?: NotificationTodo;
     /** A user-directed event: what the user is asked or told. */
     user?: NotificationUser;
+    /** The release it is about (`<product>@<version>`): the release events, an ask or decision in a release run. */
+    release?: string;
+    /** The quest whose record owns that release, when it is not the window's. */
+    releaseQuest?: string;
 }
 
 /** Events merged for the view: one or more of one type, source and quest. */
@@ -258,6 +286,12 @@ const NOUN: Record<NotificationType, [string, string, string]> = {
     processSettings: ['setting change', 'setting changes', 'made to runs'],
     message: ['message', 'messages', 'written to waiting turns'],
     agentCollab: ['agent event', 'agent events', 'between runs'],
+    releaseDependencyGate: ['dependency question', 'dependency questions', 'waiting'],
+    releaseProviderChanged: ['provider change', 'provider changes', 'made'],
+    releaseFlowChanged: ['flow change', 'flow changes', 'made'],
+    releaseTakeInOwed: ['take-in', 'take-ins', 'owed'],
+    releaseRequestReceived: ['request', 'requests', 'received'],
+    releaseDone: ['release', 'releases', 'done'],
 };
 
 /** The verb of a user-directed event's line. */
@@ -273,6 +307,12 @@ const USER_VERB: Partial<Record<NotificationType, string>> = {
     todoSuggested: 'suggests a todo',
     attention: 'needs your attention',
     message: 'you wrote to a waiting turn',
+    releaseDependencyGate: 'dependency waits for your decision',
+    releaseProviderChanged: 'provider changed',
+    releaseFlowChanged: 'flow changed',
+    releaseTakeInOwed: 'take-in owed',
+    releaseRequestReceived: 'request received',
+    releaseDone: 'release done',
 };
 
 /** One event's short text. */
