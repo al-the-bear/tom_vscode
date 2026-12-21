@@ -149,6 +149,7 @@ describe('the workspace template in two parts', () => {
         ]);
         assert.deepEqual(names(r).filter((n) => n.startsWith('root/_ai/prompt')), [], 'no _ai/prompt: saved prompts are a quest\'s');
         assert.equal(text(r, 'root/AGENTS.md'), tpl.ROOT_AGENTS_STUB, 'the root\'s own AGENTS.md is replaced by the stub');
+        assert.match(tpl.ROOT_AGENTS_STUB, /when no `commit` guideline is in the prompt, commit and push at the end of every prompt/, 'the stub carries the commit fallback');
         assert.equal(text(r, 'workspace/CLAUDE.md'), '# CLAUDE\n\n@{{root}}/_agent_guidelines/workspace_agents.md\n@AGENTS.md\n');
         assert.equal(text(r, 'workspace/AGENTS.md'), '# Group rules\n\n');
         const index = text(r, 'workspace/_copilot_guidelines/index.md');

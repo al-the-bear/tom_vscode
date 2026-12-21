@@ -104,6 +104,13 @@ const ROOT_AGENTS_STUB = [
     '',
     'Write the rules of this root below: what holds for every workspace folder under it.',
     '',
+    '## How to commit and push',
+    '',
+    '*When* to commit is the aspect guideline `commit` in the prompt (`per-todo`, `per-group`, `none`);',
+    'when no `commit` guideline is in the prompt, commit and push at the end of every prompt. *How*:',
+    'commit your own changes by path (`git commit --only -- <paths>`, never `git add -A` or',
+    '`git commit -a`), each repository on its own, and push each.',
+    '',
 ].join('\n');
 
 /** The guidelines folder of `dir`: `_agent_guidelines` before `_copilot_guidelines`; undefined without one. */
