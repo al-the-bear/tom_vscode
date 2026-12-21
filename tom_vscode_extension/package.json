@@ -690,6 +690,12 @@
         "icon": "$(telescope)"
       },
       {
+        "command": "tomAi.showReleaseMap",
+        "title": "@T: Release Map",
+        "category": "@Tom",
+        "icon": "$(type-hierarchy)"
+      },
+      {
         "command": "tomAi.showReleaseTodos",
         "title": "@T: Release Todos",
         "category": "@Tom",
@@ -1241,6 +1247,11 @@
         {
           "command": "tomAi.sessions.removeUnused",
           "when": "view == tomAi.sessions",
+          "group": "navigation"
+        },
+        {
+          "command": "tomAi.showReleaseMap",
+          "when": "view == tomAi.releases",
           "group": "navigation"
         },
         {

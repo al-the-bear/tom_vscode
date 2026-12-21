@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<!--
+  The WORKSPACE RELEASE MAP — src/handlers/releaseMap-handler.ts: the releases in work of the workspace's quests and
+  the edges between them (utils/releaseMap.ts). The host posts { type: 'map', map, options, quests } or { type: 'empty',
+  text }; main.js draws it as columns in dependency order with the edges coloured by state and posts the clicks. Every
+  interaction is wired with addEventListener (the loader's nonce-only CSP).
+-->
+<link rel="stylesheet" href="{{baseUri}}/style.css">
+</head>
+<body>
+<div id="root"><div class="muted">Loading…</div></div>
+<script src="{{baseUri}}/main.js"></script>
+</body>
+</html>

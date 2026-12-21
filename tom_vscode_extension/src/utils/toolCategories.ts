@@ -57,6 +57,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_createReleaseTodo',
         'tomAi_updateReleaseTodo',
         'tomAi_getReleaseState',
+        'tomAi_getReleaseMap',
         'tomAi_proposeChangeItem',
         'tomAi_decideCandidate',
         'tomAi_planReleaseCandidates',

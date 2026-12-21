@@ -398,6 +398,7 @@ import { CHOOSE_SUBPROCESS_TOOL, DECIDE_GATE_TOOL } from './gate-judge-tools';
 import { REVIEW_TOOLS } from './review-tools';
 import { PARTNER_MEMBER_TOOLS } from './partner-member-tools';
 import { RELEASE_TODO_TOOLS_LIST } from './release-todo-tools';
+import { RELEASE_MAP_TOOLS } from './release-map-tools';
 import { RELEASE_PLANNING_TOOLS_LIST } from './release-planning-tools';
 import { RELEASE_TAKEIN_TOOLS_LIST } from './release-takein-tools';
 import { RELEASE_WIDE_TOOLS } from './release-wide-tools';
@@ -1286,6 +1287,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...REVIEW_TOOLS,            // getReviewContext, recordReview, resolveReviewLimit (07_cex10)
     ...PARTNER_MEMBER_TOOLS,    // placePartnerMember, acceptPartnerMember (02b_rcy7)
     ...RELEASE_TODO_TOOLS_LIST, // createReleaseTodo, updateReleaseTodo, getReleaseState (08_cex7)
+    ...RELEASE_MAP_TOOLS, // getReleaseMap: the WORKSPACE RELEASE MAP as data (10_rcy8)
     ...RELEASE_PLANNING_TOOLS_LIST, // proposeChangeItem, decideCandidate, planReleaseCandidates, planChangeSet (08a_rcy2), syncSpecTodos (09a_rcy2)
     ...RELEASE_TAKEIN_TOOLS_LIST, // takeIn, replay (08a_rcy6)
     ...RELEASE_DEPENDENCY_TOOLS,  // addDependencyChange, fileDependencyChanges, syncDependencies (09a_rcy1)

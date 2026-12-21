@@ -86,6 +86,7 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_createReleaseTodo',
     'tomAi_updateReleaseTodo',
     'tomAi_getReleaseState',
+    'tomAi_getReleaseMap',
     'tomAi_proposeChangeItem',
     'tomAi_decideCandidate',
     'tomAi_planReleaseCandidates',
