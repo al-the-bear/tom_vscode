@@ -141,6 +141,33 @@ export async function incomingState(ports: IssueViewsPorts, quest: string, loade
     return { quest, repos, rows, greyed, refused, statuses };
 }
 
+/**
+ * The product scope of INCOMING ISSUES and ACCEPTED ISSUES in @TOM PRODUCT (release_cycles 10_rcy7): the selected
+ * product's issues (an item's `product`, a report's repository holding a project of the product), every issue of the quest
+ * with *Whole quest*. A quest without products, or no product selected, shows the whole quest and says so.
+ */
+export interface IssueProductScope {
+    /** The quest's product ids. */
+    products: readonly string[];
+    /** The selected product (of this quest). */
+    selected?: string;
+    wholeQuest: boolean;
+}
+
+export interface ScopedIssueRows<T> {
+    rows: T[];
+    scope: { kind: 'product' | 'wholeQuest' | 'noProducts' | 'noSelection'; product?: string; wholeQuest: boolean; others: number };
+}
+
+export function scopeIssueRows<T>(rows: readonly T[], productsOf: (row: T) => readonly string[], scope: IssueProductScope): ScopedIssueRows<T> {
+    const all = (kind: ScopedIssueRows<T>['scope']['kind']): ScopedIssueRows<T> => ({ rows: [...rows], scope: { kind, ...(scope.selected ? { product: scope.selected } : {}), wholeQuest: scope.wholeQuest, others: 0 } });
+    if (!scope.products.length) { return all('noProducts'); }
+    if (!scope.selected || !scope.products.includes(scope.selected)) { return all('noSelection'); }
+    if (scope.wholeQuest) { return all('wholeQuest'); }
+    const kept = rows.filter((r) => productsOf(r).includes(scope.selected!));
+    return { rows: kept, scope: { kind: 'product', product: scope.selected, wholeQuest: false, others: rows.length - kept.length } };
+}
+
 /** ACCEPTED ISSUES of a quest. */
 export interface AcceptedState {
     quest: string;

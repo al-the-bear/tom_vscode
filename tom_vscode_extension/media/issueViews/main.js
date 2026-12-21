@@ -1,6 +1,6 @@
 // @ts-nocheck
 /*
- * The issue views (src/handlers/issueViews-handler.ts; ISSUE VERIFICATION in @TOM RELEASE, the others in @TOM TODO), one page per view, `__INIT__.mode`:
+ * The issue views (src/handlers/issueViews-handler.ts; ISSUE VERIFICATION in @TOM RELEASE, the others in @TOM PRODUCT), one page per view, `__INIT__.mode`:
  *   incoming      INCOMING ISSUES — the open reports of this quest's incoming repositories not yet taken in: report,
  *                 title, author, the panel's status, `awaiting-confirmation`; facets status and repository (a
  *                 repository that could not be read is greyed); a click opens the report.
@@ -9,7 +9,8 @@
  *                 archive too; a click on the id opens the item in its issue file.
  *   verification  ISSUE VERIFICATION — per issue its tests with their states as issuekit reports them; facets issue
  *                 status and test state.
- * Posts: ready, refresh, archived {on}, openExternal {url}, openItem {file, id}; the buttons (11_cex2): accept, reject, forward,
+ * INCOMING and ACCEPTED show the selected product's issues (`state.scope`, 10_rcy7); Whole quest shows every issue.
+ * Posts: ready, refresh, archived {on}, wholeQuest {on}, openExternal {url}, openItem {file, id}; the buttons (11_cex2): accept, reject, forward,
  * analyse, emergency {repo, number, title, url} on a report; move {id, to} (the status menu), analyse, emergency, planning,
  * confirmation {id, answer: confirmed | notFixed} on an issue; newIssue; verify {id}. A `result` message {ok, text} shows
  * as the note's last line.
@@ -65,7 +66,7 @@
                     + '</span></div>';
             },
             empty: '<div class="ie-empty">No open report waits in this quest\'s incoming repositories.</div>',
-            toolbarHtml: '<button class="ie-btn" data-act="refresh" title="Read the repositories again">↻</button>',
+            toolbarHtml: '<label class="meta" title="Every issue of the quest, not only the selected product\'s"><input type="checkbox" data-act="wholeQuest"> Whole quest</label><button class="ie-btn" data-act="refresh" title="Read the repositories again">↻</button>',
         },
         accepted: {
             facets: [{ key: 'status', label: 'Status', order: LIFECYCLE }, { key: 'product', label: 'Product' }, { key: 'severity', label: 'Severity', order: SEVERITY }],
@@ -86,7 +87,7 @@
                     + acceptedActions(r) + '</div>';
             },
             empty: '<div class="ie-empty">No issue item in this quest.</div>',
-            toolbarHtml: '<button class="ie-btn" data-btn="newIssue" title="An internal issue, created in the quest; it gets its candidate">+ New issue</button><label class="meta"><input type="checkbox" data-act="archived"> Archived</label><button class="ie-btn" data-act="refresh" title="Read the issue files again">↻</button>',
+            toolbarHtml: '<button class="ie-btn" data-btn="newIssue" title="An internal issue, created in the quest; it gets its candidate">+ New issue</button><label class="meta"><input type="checkbox" data-act="archived"> Archived</label><label class="meta" title="Every issue of the quest, not only the selected product\'s"><input type="checkbox" data-act="wholeQuest"> Whole quest</label><button class="ie-btn" data-act="refresh" title="Read the issue files again">↻</button>',
         },
         verification: {
             facets: [{ key: 'status', label: 'Issue status', order: LIFECYCLE }, { key: 'state', label: 'Test state', order: ['failing', 'not run', 'passing'] }],
@@ -157,12 +158,24 @@
             return;
         }
         var box = ev.target.closest('input[data-act="archived"]');
-        if (box) { vscode.postMessage({ type: 'archived', on: box.checked }); }
+        if (box) { vscode.postMessage({ type: 'archived', on: box.checked }); return; }
+        var whole = ev.target.closest('input[data-act="wholeQuest"]');
+        if (whole) { vscode.postMessage({ type: 'wholeQuest', on: whole.checked }); }
     });
+
+    // The product scope of INCOMING and ACCEPTED in @TOM PRODUCT (10_rcy7).
+    function scopeNote(sc) {
+        if (!sc) { return ''; }
+        if (sc.kind === 'noProducts') { return 'No products: every issue of the quest.'; }
+        if (sc.kind === 'noSelection') { return 'No product selected: every issue of the quest.'; }
+        if (sc.kind === 'wholeQuest') { return 'Whole quest: every issue, ' + esc(sc.product) + '\'s and the others.'; }
+        return 'The issues of ' + esc(sc.product) + (sc.others ? ' — ' + sc.others + ' more in the quest (Whole quest).' : '.');
+    }
 
     function noteHtml(s) {
         if (!s.quest) { return '<div class="note">No quest is open in this window.</div>'; }
         var parts = [];
+        if (s.scope) { parts.push(scopeNote(s.scope)); }
         if (mode === 'incoming') {
             parts.push(s.repos && s.repos.length ? 'Incoming repositories of ' + esc(s.quest) + ': ' + s.repos.map(esc).join(', ') + '.' : 'Quest ' + esc(s.quest) + ' takes in no repository (its products\' projects, issue_intake in its quest.yaml).');
             if (s.refused && s.refused.length) { parts.push('Refused — another quest takes them in too: ' + s.refused.map(esc).join(', ') + '.'); }
@@ -190,6 +203,12 @@
         engine.setRows(mode === 'verification' ? (state.groups || []) : (state.rows || []));
         var box = root.querySelector('input[data-act="archived"]');
         if (box) { box.checked = !!state.archived; }
+        var whole = root.querySelector('input[data-act="wholeQuest"]');
+        if (whole) {
+            whole.checked = !!(state.scope && state.scope.wholeQuest);
+            // Without products, or no product selected, the view shows the whole quest anyway.
+            whole.disabled = !state.scope || state.scope.kind === 'noProducts' || state.scope.kind === 'noSelection';
+        }
     });
 
     vscode.postMessage({ type: 'ready' });

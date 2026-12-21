@@ -7,8 +7,9 @@
  * - **ACCEPTED ISSUES** (`tomAi.acceptedIssues`): the quest's issue items from its issue files, the archive on request.
  * - **ISSUE VERIFICATION** (`tomAi.issueVerification`): the items' test entries with their states from issuekit.
  *
- * INCOMING ISSUES and ACCEPTED ISSUES sit in @TOM TODO, ISSUE VERIFICATION in @TOM RELEASE (moved there by 10_rcy6 with
- * its id). The view ids are stable: @TOM PRODUCT takes the other two over with these ids (10_rcy7). The views refresh on changes of the quest's issue files and on ↻ (which also clears the
+ * INCOMING ISSUES and ACCEPTED ISSUES sit in @TOM PRODUCT (10_rcy7) and show the window's selected product's issues — an
+ * item's `product`, a report whose repository holds a project of the product (`scopeIssueRows`) — or with *Whole quest*
+ * every issue of the quest; ISSUE VERIFICATION sits in @TOM RELEASE (10_rcy6). The ids stayed when they moved. The views refresh on changes of the quest's issue files and on ↻ (which also clears the
  * cache of the repositories read).
  *
  * The buttons (11_cex2; handlers/issueButtons.ts, services/issueActions.ts) change issues through issuekit only:
@@ -26,7 +27,9 @@ import { reportException } from './handler_shared.js';
 import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { WsPaths } from '../utils/workspacePaths';
-import { acceptedState, incomingState, issueReportsLoader, verificationState, type IssueViewsPorts } from '../services/issueViews';
+import { acceptedState, incomingState, intakeState, issueReportsLoader, productsForRepository, scopeIssueRows, verificationState, type IssueProductScope, type IssueViewsPorts } from '../services/issueViews';
+import { readQuestProducts } from '../utils/questProducts';
+import { windowSelection } from '../services/windowSelection';
 import { liveIssueViewsPorts } from '../tools/issueViewsLive';
 import { liveIssueActionPorts, liveIssueFacet } from '../tools/issueActionsLive';
 import { canAnalyse, confirmationTodoOf, issueMoves, type IssueActionPorts } from '../services/issueActions';
@@ -46,6 +49,8 @@ class IssueViewProvider implements vscode.WebviewViewProvider {
     private subscriptions: vscode.Disposable[] = [];
     private timer?: ReturnType<typeof setTimeout>;
     private archived = false;
+    /** INCOMING and ACCEPTED in @TOM PRODUCT (10_rcy7): every issue of the quest instead of the selected product's. */
+    private wholeQuest = false;
     /** The last Verify result per issue (ISSUE VERIFICATION's result line). */
     private readonly results: Record<string, string> = {};
 
@@ -76,6 +81,16 @@ class IssueViewProvider implements vscode.WebviewViewProvider {
             const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(questsRoot), '*/issues*.todo.yaml'));
             this.subscriptions.push(w, w.onDidChange(() => this.soon()), w.onDidCreate(() => this.soon()), w.onDidDelete(() => this.soon()));
         }
+        // The selected product narrows INCOMING and ACCEPTED (10_rcy7).
+        const selection = this.mode === 'verification' ? undefined : windowSelection();
+        if (selection) { this.subscriptions.push(selection.onDidChangeSelection(() => this.soon(0))); }
+    }
+
+    /** The product scope of the window's quest: its products, the selected one, Whole quest. */
+    private scope(quest: string): IssueProductScope {
+        const products = readQuestProducts(WsPaths.ai('quests') ?? '', quest).map((p) => p.id);
+        const sel = windowSelection()?.getSelection().product;
+        return { products, ...(sel && sel.quest === quest ? { selected: sel.product } : {}), wholeQuest: this.wholeQuest };
     }
 
     private soon(delay = 400): void {
@@ -99,27 +114,41 @@ class IssueViewProvider implements vscode.WebviewViewProvider {
                 const state = acceptedState(this.ports, quest, this.archived);
                 const facet = liveIssueFacet();
                 const actions = this.actions();
-                const rows = state.rows.map((r) => {
+                const scoped = scopeIssueRows(state.rows, (r) => (r.product ? [r.product] : []), this.scope(quest));
+                const rows = scoped.rows.map((r) => {
                     const todo = r.report && r.status === 'resolved' ? confirmationTodoOf(actions, quest, r.id) : undefined;
                     const awaiting = !!todo && todo.entry.status !== 'completed' && todo.entry.status !== 'cancelled';
                     return { ...r, moves: r.archived ? [] : issueMoves(facet, r.status), awaiting };
                 });
-                void view.webview.postMessage({ type: 'state', state: { ...state, rows, ...buttons } });
+                void view.webview.postMessage({ type: 'state', state: { ...state, rows, scope: scoped.scope, ...buttons } });
                 return;
             }
             if (this.mode === 'verification') {
                 void view.webview.postMessage({ type: 'state', state: { ...(await verificationState(this.ports, quest)), results: this.results } });
                 return;
             }
-            // INCOMING: each batch shown as it arrives, then the whole.
-            const rows: unknown[] = [];
+            // INCOMING: each batch shown as it arrives, then the whole; a report belongs to the products whose projects its
+            // repository holds.
+            const scope = this.scope(quest);
+            const repoProducts = new Map<string, readonly string[]>();
+            const productsOf = async (repo: string): Promise<readonly string[]> => {
+                if (!repoProducts.has(repo)) { repoProducts.set(repo, await productsForRepository(this.ports, quest, repo)); }
+                return repoProducts.get(repo)!;
+            };
+            if (scope.products.length) {
+                for (const repo of (await intakeState(this.ports)).intake.byQuest[quest] ?? []) { await productsOf(repo); }
+            }
+            const rows: Array<{ repo: string }> = [];
             const greyed: Array<{ key: string; error: string }> = [];
             const state = await incomingState(this.ports, quest, issueReportsLoader(this.ports), (part, partGreyed) => {
                 rows.push(...part);
                 greyed.push(...partGreyed);
-                void view.webview.postMessage({ type: 'state', state: { quest, rows, greyed, loading: true, ...buttons } });
+                const scoped = scopeIssueRows(rows, (r) => repoProducts.get(r.repo) ?? [], scope);
+                void view.webview.postMessage({ type: 'state', state: { quest, rows: scoped.rows, scope: scoped.scope, greyed, loading: true, ...buttons } });
             });
-            void view.webview.postMessage({ type: 'state', state: { ...state, ...buttons } });
+            for (const r of state.rows) { await productsOf(r.repo); }
+            const scoped = scopeIssueRows(state.rows, (r) => repoProducts.get(r.repo) ?? [], scope);
+            void view.webview.postMessage({ type: 'state', state: { ...state, rows: scoped.rows, scope: scoped.scope, ...buttons } });
         } catch (e) {
             reportException(`issueViews.${this.mode}`, e);
             void view.webview.postMessage({ type: 'state', state: { quest, rows: [], groups: [], issuekit: (e as Error).message } });
@@ -162,6 +191,10 @@ class IssueViewProvider implements vscode.WebviewViewProvider {
                     this.archived = msg.on === true;
                     await this.post();
                     return;
+                case 'wholeQuest':
+                    this.wholeQuest = msg.on === true;
+                    await this.post();
+                    return;
                 case 'openExternal':
                     if (msg.url && /^https:\/\//.test(msg.url)) { await vscode.env.openExternal(vscode.Uri.parse(msg.url)); }
                     return;
@@ -185,7 +218,7 @@ async function openIssueItem(ports: IssueViewsPorts, quest: string, file: string
     await vscode.window.showTextDocument(doc, { selection: new vscode.Range(at, at) });
 }
 
-/** Register the three issue views (ISSUE VERIFICATION in @TOM RELEASE, the others in @TOM TODO; their ids are kept wherever they move). */
+/** Register the three issue views (ISSUE VERIFICATION in @TOM RELEASE, the others in @TOM PRODUCT; their ids are kept wherever they move). */
 export function registerIssueViews(context: vscode.ExtensionContext, ports: IssueViewsPorts = liveIssueViewsPorts()): vscode.Disposable[] {
     return (Object.keys(ISSUE_VIEW_IDS) as IssueViewMode[]).map((mode) =>
         registerGatedWebviewViewProvider(ISSUE_VIEW_IDS[mode], new IssueViewProvider(context.extensionUri, mode, ports), { webviewOptions: { retainContextWhenHidden: true } }));

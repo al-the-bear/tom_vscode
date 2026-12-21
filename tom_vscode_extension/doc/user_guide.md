@@ -486,7 +486,7 @@ click; nothing runs by itself:
 
 ### INCOMING REQUESTS
 
-**INCOMING REQUESTS** is the second view of the **@TOM PRODUCT** side bar, after PRODUCT TODOS. It shows the window's selected product (`@T: Select Product`); without one it lists the quest's products to pick one (the pick selects it for the window), and a quest without products shows *no products*. It follows the selection and every todo file of the workspace, and carries a badge with the number of incoming requests.
+**INCOMING REQUESTS** is the fourth view of the **@TOM PRODUCT** side bar, after PRODUCT, PRODUCT TODOS and CANDIDATES. It shows the window's selected product (`@T: Select Product`); without one it lists the quest's products to pick one (the pick selects it for the window), and a quest without products shows *no products*. It follows the selection and every todo file of the workspace, and carries a badge with the number of incoming requests.
 
 - **Incoming:** what other quests propose to the product and is not decided yet (the candidate flow `proposed`), oldest first. A row shows the requesting quest and its release (`<product>@<version>`), the needed-by release and dates (by contract, by implementation), the category, an agent's recommendation when one is recorded, and the body (an interface extract through its readable rendition). **Accept** (the candidate waits in the candidates group), **Refuse** (asks the reason, written to the notes; a refusal is always yours), **Open in release planning** (accepts, then opens RELEASE PLANNING on the product with the candidate selected, ready to drag into a release), **Show** (the todo in @TOM TODO).
 - **Sent:** the requests this quest made elsewhere — its own todos another quest's candidates group points to, and its pointers to candidates filed in other quests — with the provider (`<product>@<quest>`), the candidate status (proposed, accepted, refused, withdrawn) and, once taken, the change item. By default the requests of the selected product (a todo carrying it, or a request naming its release); **Whole quest** lists them all. **Withdraw** withdraws a request that is not taken yet; once it is taken (it carries a change item) it sends a message to the provider's release master instead, where the drop is decided.
@@ -770,7 +770,12 @@ The side bars, each with its own Activity Bar icon:
 - **@TOM INFO** — what is directed at you and the events: User Notifications, Notifications;
 - **@TOM MANAGEMENT** — Quest Management, Product Management, Workspaces (`@T: Focus @TOM MANAGEMENT Sidebar`);
 - **@TOM TODO** — Todo (across quests), Quest Todos (the window quest's, as in @TOM, with its own filter, sort, scope and scroll) and Product Todos (the selected product's);
-- **@TOM PRODUCT** — Product Todos (the selected product's todos, as in @TOM TODO);
+- **@TOM PRODUCT** — the window's selected product, in each view (a quest without products shows *no products*):
+  - **Product**: the product picker on top (picking one selects it for the window); the product's name, description, `<product>@<quest>`, its folder (a click reveals it in the Explorer; *not on this machine* when its repository is not cloned) and projects; its releases in work (light and position), planned and the last released — a click selects the release and focuses @TOM RELEASE; *Start release…* and *Release lines* once their commands exist, *Release planning*, and *Manage…*, which opens Product Management with the product selected;
+  - **Product Todos** (the selected product's todos, as in @TOM TODO);
+  - **Candidates**: the product's candidates by candidate status (*proposed*, *accepted*) and category, the stage groups and the deferred group folded; each row with its title, category, source (*own*, *request*, *issue*, *feature*), a *blocked* mark and the release it is planned into; *Add to candidates* (an own todo that is neither a candidate nor a change item), *Show in release planning* and *Show in todo panel* on a row, *Open release planning*; *No candidates yet* while the product has no candidates group;
+  - **Incoming Requests** (below);
+  - **Incoming Issues** and **Accepted Issues** (below), the selected product's issues; *Whole quest* shows every issue of the quest;
 - **@TOM RELEASE** — Releases: every quest's products with their releases in work, planned and released, each with its light; a click selects the release for the window, shown on the status bar as `$(package) <product> · <version>`. Below it four views show the selected release:
   - **Release**: its header (product, version, kind, line, base, the light), the path as a step bar with the position, the gates passed and pending, and *Open explorer*, *Open PRM*, *Open folder*, *Open release todos*, *Open release process*;
   - **Change Set**: one row per change item with its category, status and trace strip (specified, CodeSpecs, test, implemented, verified, from the last trace with its time); a click opens the Release Explorer at the item;
@@ -924,7 +929,7 @@ The **@TOM TODO** sidebar (its own Activity Bar icon; `@T: Focus @TOM TODO`) hol
 
 #### The issue views
 
-@TOM TODO also holds the quest's issue views (Issue Verification sits in @TOM RELEASE). Every change of an issue goes through issuekit, which mirrors it to the GitHub report (the design `_ai/quests/build_tom/issues_in_quests.md`).
+@TOM PRODUCT holds the quest's issue views Incoming Issues and Accepted Issues, Issue Verification sits in @TOM RELEASE. The first two show the window's selected product's issues — an item's product, a report whose repository holds a project of the product — and their note says how many more the quest has; *Whole quest* shows them all, the issues without a product included. A quest without products, or no product selected, shows the whole quest. Every change of an issue goes through issuekit, which mirrors it to the GitHub report (the design `_ai/quests/build_tom/issues_in_quests.md`).
 
 - **INCOMING ISSUES** lists the open reports of the quest's incoming repositories not yet taken in:
   - **Accept** creates the issue item and files its candidate in the owning product's candidates group;

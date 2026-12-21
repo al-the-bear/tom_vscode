@@ -1,0 +1,34 @@
+/* The @TOM PRODUCT views PRODUCT and CANDIDATES (src/handlers/productSidebarViews-handler.ts). */
+body { padding: 4px 6px; color: var(--vscode-foreground); }
+.muted { opacity: 0.7; }
+.chip { border-radius: 8px; padding: 0 6px; font-size: 0.9em; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); white-space: nowrap; }
+.chip.src-issue { background: var(--vscode-inputValidation-errorBackground, #5a1d1d); }
+.chip.src-request { background: var(--vscode-inputValidation-infoBackground, #063b49); }
+.chip.src-feature { background: var(--vscode-inputValidation-warningBackground, #6b5d00); }
+.light { font-size: 0.9em; white-space: nowrap; }
+.light::before { content: '●'; margin-right: 3px; }
+.light-needsYou { color: var(--vscode-charts-orange, #d18616); }
+.light-error { color: var(--vscode-errorForeground, #f14c4c); }
+.light-running { color: var(--vscode-charts-green, #89d185); }
+.light-waiting { color: var(--vscode-charts-yellow, #cca700); }
+.light-idle { opacity: 0.6; }
+.picker { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.picker select { flex: 1 1 auto; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); }
+.name { font-weight: bold; }
+.facts { margin: 3px 0; font-size: 0.92em; }
+.note { margin: 3px 0; }
+.note.ok { color: var(--vscode-testing-iconPassed, #73c991); }
+.note.refused, .blocked { color: var(--vscode-errorForeground, #f14c4c); }
+a.link { color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: none; }
+h4 { margin: 6px 0 2px; font-size: 0.95em; }
+.rel { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; cursor: pointer; }
+.rel:hover, .row:hover { background: var(--vscode-list-hoverBackground); }
+.buttons { display: flex; flex-wrap: wrap; gap: 3px; margin: 6px 0; }
+button { background: var(--vscode-button-secondaryBackground, var(--vscode-button-background)); color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground)); border: none; padding: 2px 6px; cursor: pointer; }
+button[disabled] { opacity: 0.45; cursor: default; }
+.section > .head { cursor: pointer; font-weight: bold; padding: 3px 0; border-bottom: 1px solid var(--vscode-widget-border, rgba(128,128,128,0.2)); }
+.section.folded .body { display: none; }
+.cat { margin: 3px 0 1px 6px; font-size: 0.9em; opacity: 0.8; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; padding: 2px 0 2px 10px; }
+.row .title { flex: 1 1 auto; min-width: 0; }
+.row .actions { display: inline-flex; gap: 3px; margin-left: auto; }

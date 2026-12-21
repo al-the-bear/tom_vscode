@@ -837,20 +837,6 @@
           "id": "tomAi.productTodos",
           "name": "PRODUCT TODOS",
           "icon": "$(package)"
-        },
-        {
-          "type": "webview",
-          "id": "tomAi.incomingIssues",
-          "name": "INCOMING ISSUES",
-          "icon": "$(inbox)",
-          "visibility": "collapsed"
-        },
-        {
-          "type": "webview",
-          "id": "tomAi.acceptedIssues",
-          "name": "ACCEPTED ISSUES",
-          "icon": "$(issues)",
-          "visibility": "collapsed"
         }
       ],
       "tomAi-info-sidebar": [
@@ -898,15 +884,41 @@
       "tomAi-product-sidebar": [
         {
           "type": "webview",
+          "id": "tomAi.product",
+          "name": "PRODUCT",
+          "icon": "$(package)"
+        },
+        {
+          "type": "webview",
           "id": "tomAi.productTodosProduct",
           "name": "PRODUCT TODOS",
           "icon": "$(package)"
         },
         {
           "type": "webview",
+          "id": "tomAi.productCandidates",
+          "name": "CANDIDATES",
+          "icon": "$(checklist)"
+        },
+        {
+          "type": "webview",
           "id": "tomAi.incomingRequests",
           "name": "INCOMING REQUESTS",
           "icon": "$(inbox)"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.incomingIssues",
+          "name": "INCOMING ISSUES",
+          "icon": "$(inbox)",
+          "visibility": "collapsed"
+        },
+        {
+          "type": "webview",
+          "id": "tomAi.acceptedIssues",
+          "name": "ACCEPTED ISSUES",
+          "icon": "$(issues)",
+          "visibility": "collapsed"
         }
       ],
       "tomAi-release-sidebar": [

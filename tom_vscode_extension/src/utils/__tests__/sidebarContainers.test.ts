@@ -54,14 +54,16 @@ describe('activity-bar containers', () => {
         assert.deepEqual(views('tomAi-info-sidebar'), [['tomAi.userNotifications', 'USER NOTIFICATIONS'], ['tomAi.notifications', 'NOTIFICATIONS']]);
         assert.deepEqual(views('tomAi-management-sidebar'), [['tomAi.questManagement', 'QUEST MANAGEMENT'], ['tomAi.productManagement', 'PRODUCT MANAGEMENT'], ['tomAi.workspaces', 'WORKSPACES']]);
         assert.deepEqual(views('tomAi-quest-sidebar'), [['tomAi.defaultResources', 'DEFAULT RESOURCES']]);
-        assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS'], ['tomAi.productTodos', 'PRODUCT TODOS'],
-            ['tomAi.incomingIssues', 'INCOMING ISSUES'], ['tomAi.acceptedIssues', 'ACCEPTED ISSUES']], 'the issue views (11_cex1); ISSUE VERIFICATION moved to @TOM RELEASE (10_rcy6)');
-        assert.deepEqual(views('tomAi-product-sidebar'), [['tomAi.productTodosProduct', 'PRODUCT TODOS'], ['tomAi.incomingRequests', 'INCOMING REQUESTS']], '@TOM PRODUCT: PRODUCT TODOS first, then INCOMING REQUESTS');
+        assert.deepEqual(views('tomAi-todo-sidebar'), [['tomAi.tomTodo', 'TODO'], ['tomAi.questTodosTodo', 'QUEST TODOS'], ['tomAi.productTodos', 'PRODUCT TODOS']],
+            '@TOM TODO holds only todo lists: the issue views moved to @TOM PRODUCT (10_rcy7) and @TOM RELEASE (10_rcy6)');
+        // @TOM PRODUCT (10_rcy7): PRODUCT, PRODUCT TODOS, CANDIDATES, INCOMING REQUESTS, then the two issue views moved here with their ids.
+        assert.deepEqual(views('tomAi-product-sidebar'), [['tomAi.product', 'PRODUCT'], ['tomAi.productTodosProduct', 'PRODUCT TODOS'], ['tomAi.productCandidates', 'CANDIDATES'],
+            ['tomAi.incomingRequests', 'INCOMING REQUESTS'], ['tomAi.incomingIssues', 'INCOMING ISSUES'], ['tomAi.acceptedIssues', 'ACCEPTED ISSUES']]);
         // @TOM RELEASE: RELEASES first (10_rcy3), then the selected release's views and ISSUE VERIFICATION, moved here with its id (10_rcy6).
         assert.deepEqual(views('tomAi-release-sidebar'), [['tomAi.releases', 'RELEASES'], ['tomAi.release', 'RELEASE'], ['tomAi.releaseChangeSet', 'CHANGE SET'],
             ['tomAi.releaseDependencies', 'DEPENDENCIES'], ['tomAi.releaseTodosView', 'RELEASE TODOS'], ['tomAi.issueVerification', 'ISSUE VERIFICATION']]);
         const everyId = (Object.values(pkg.contributes.views) as Array<Array<{ id: string }>>).flat().map((v) => v.id);
-        assert.equal(everyId.filter((id) => id === 'tomAi.issueVerification').length, 1, 'ISSUE VERIFICATION once, under its own id');
+        for (const id of ['tomAi.issueVerification', 'tomAi.incomingIssues', 'tomAi.acceptedIssues']) { assert.equal(everyId.filter((x) => x === id).length, 1, `${id} once, under its own id`); }
         // @TOM COLLAB: AGENT COLLABORATION first, then RESOURCE LEASES, BRANCHES, BRANCH LOG; RELEASES is @TOM RELEASE's, never here.
         assert.deepEqual(views('tomAi-collab-sidebar'), [['tomAi.agentCollaboration', 'AGENT COLLABORATION'], ['tomAi.resourceLeases', 'RESOURCE LEASES'], ['tomAi.branches', 'BRANCHES'], ['tomAi.branchLog', 'BRANCH LOG']]);
         assert.ok(!views('tomAi-collab-sidebar').some(([id]) => id === 'tomAi.releases'));

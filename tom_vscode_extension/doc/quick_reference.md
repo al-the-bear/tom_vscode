@@ -86,19 +86,23 @@
 - TODO (`tomAi.tomTodo`): the todo panel across quests, a panel instance of its own (scope, toggles, sort and filters kept apart); starts on the open windows' quests with the quest prefix on, on all quests without an active quest
 - QUEST TODOS (`tomAi.questTodosTodo`): the window quest's todos, as @TOM's QUEST TODOS, with its own filter, sort, scope and scroll
 - PRODUCT TODOS (`tomAi.productTodos`): the todos of the window's selected product, following the selection; *No product selected* with *Select product…* otherwise (`tomAi.showProductTodos {product}`: select and show)
-- INCOMING ISSUES (`tomAi.incomingIssues`): the open GitHub reports of the window quest's incoming repositories not yet accepted or rejected, with the panel's status and `awaiting-confirmation`; a repository that cannot be read is greyed; ↻ reads again. Per report:
+
+**The issue views** (INCOMING ISSUES and ACCEPTED ISSUES in @TOM PRODUCT, ISSUE VERIFICATION in @TOM RELEASE):
+
+- INCOMING ISSUES (`tomAi.incomingIssues`, in @TOM PRODUCT): the open GitHub reports of the window quest's incoming repositories not yet accepted or rejected, with the panel's status and `awaiting-confirmation`; a repository that cannot be read is greyed; ↻ reads again. Per report:
   - **Accept** (asks the candidate's category F / D / B and, for F, the root cause F1–F5): `issuekit :accept` creates the issue item in the owning product's issue file and marks the report (`tom-issue:<id>`, its body line, *Accepted as …*); the candidate is filed in that product's candidates group and recorded on the item (`issuekit :link`); a repository holding several products asks which owns it; a candidate already filed for the same issue or report is linked, no second one
   - **Reject** (asks the reason): commented, the report closed
   - **Forward to quest…** (asks the quest): `issuekit :forward` labels the report `tom-quest:<quest>` and comments it; it leaves this list and shows in that quest's INCOMING ISSUES (*forwarded here*, found by a GitHub search over the known repositories' owners also when that quest does not take the repository in), where Accept takes it in
   - **Analyse and decide**: the quest's issue-evaluation process (category `issue-acceptance`, input `issue`) queued into its `planning` run on an evaluation todo (`isseval_…`); several processes: asked each time; none: disabled; the run parameter `issue-input` = `report`
   - **Start emergency release**: accepts the report, then starts an emergency release of the owning product with the candidate in its change set (yours alone; disabled until a release start is registered)
-- ACCEPTED ISSUES (`tomAi.acceptedIssues`): the quest's issue items (`issues*.<quest>.todo.yaml`) with product, status (new → analyzed → assigned → testing → verifying → resolved → closed), severity, candidate or change items and the report; **Archived** adds the archive; a click on the id opens the item. Per issue:
+- ACCEPTED ISSUES (`tomAi.acceptedIssues`, in @TOM PRODUCT): the quest's issue items (`issues*.<quest>.todo.yaml`) with product, status (new → analyzed → assigned → testing → verifying → resolved → closed), severity, candidate or change items and the report; **Archived** adds the archive; a click on the id opens the item. Per issue:
   - **Analyse**: the same issue-evaluation process on the issue item itself (no evaluation todo), `issue-input` = `item`; several processes: asked each time; none: disabled; not on an archived or ended issue
   - **Status…**: the issue flow's moves you may make, each its issuekit command (`:analyze`, `:testing`, `:verify`, `:resolve` asking the fix, `:close`, `:reopen`, `:block`, `:duplicate` asking the issue, `:wontfix`, `:status`); reopening an issue a change item took files a regression candidate referencing it
   - **Start emergency release**, **Open in release planning** (the candidate in RELEASE PLANNING)
   - **Confirmed** / **Not fixed** (asks the reporter's words) on an issue whose reporter is asked to confirm the fix: Confirmed closes the issue and its report; Not fixed reopens it and files a new candidate referencing the change item (root cause F2)
   - **+ New issue** (toolbar; asks title, text, category): `issuekit :new`, its candidate filed the same way
 - ISSUE VERIFICATION (`tomAi.issueVerification`, in @TOM RELEASE): each issue's tests (`<issue id>[-<module part>]`) with their states as issuekit reports them; **Verify** runs `issuekit :verify` and shows its result line; when issuekit cannot link the tests (a language it does not scan) it says so and you confirm from your own check
+- INCOMING ISSUES and ACCEPTED ISSUES show the window's selected product's issues (an item's `product`; a report whose repository holds a project of the product), the note naming how many others the quest has; **Whole quest** shows every issue of the quest, those without a product included; a quest without products, or no product selected, shows the whole quest and says so
 - The three issue views: a filter per facet (several values each), the search, a narrow layout in a narrow side bar; a button's answer shows as the last note line
 - **The closing steps** (`tomAi_issueClosingSteps`, in the release run): per change item from an issue that the delivery record says is delivered — `issuekit :verify`, your confirmation of the fix, an internal issue resolved and closed; a report from outside resolved, the fix commented, `awaiting-confirmation` and the reporter's confirmation todo (`isscnf_…`, due in 14 days); when the due date rings without an answer the report is closed as fixed (reopenable)
 
@@ -111,7 +115,13 @@
 
 **@TOM QUEST**: DEFAULT RESOURCES (`tomAi.defaultResources`, `tomAi.showDefaultResources`, @T: Default Resources) — the window quest's default resources in the resource notation, each with its folder here (or *not cloned here*) and the projects below it; Add package… (the project picker), Add resource…, Open folder, Remove.
 
-**@TOM PRODUCT**: PRODUCT TODOS (`tomAi.productTodosProduct`), the same view as in @TOM TODO.
+**@TOM PRODUCT** — the window's selected product (`@T: Select Product`); a quest without products shows *no products* in each view:
+
+- PRODUCT (`tomAi.product`): the product picker (the quest's products; picking selects it for the window); name, description, `<product>@<quest>`, folder (a click reveals it in the Explorer; *not on this machine* when its repository is not cloned), projects; the releases in work (light, position), planned and the last released — a click selects the release and focuses @TOM RELEASE; **Start release…** (`tomAi.startRelease`) and **Release lines** (`tomAi.showReleaseLines`) once their commands exist, **Release planning**, **Manage…** (PRODUCT MANAGEMENT, the product selected)
+- PRODUCT TODOS (`tomAi.productTodosProduct`): the same view as in @TOM TODO, its own filter and scroll
+- CANDIDATES (`tomAi.productCandidates`): the product's candidates group by candidate status (*proposed*, *accepted*, …) and category, each stage group and the deferred group folded; a row with title, category, source (*own*, *request*, *issue*, *feature*), *blocked*, *planned into* the release whose change set holds it, **Show in release planning**, **Show in todo panel**; **Add to candidates** (an own todo of the quest that is neither a candidate nor a change item), **Open release planning**; *No candidates yet* without a candidates group
+- INCOMING REQUESTS (`tomAi.incomingRequests`) — below
+- INCOMING ISSUES, ACCEPTED ISSUES — above
 
 **@TOM RELEASE**: RELEASES (`tomAi.releases`) — every quest of the workspace with a product or a release todo: quest → product → *in work* (each release `1.1.0 · minor · short path · Phase 3 › review`, its light as the icon: needs you, error, running, waiting, idle; badges *owes n replays*, *at risk*), *planned*, *released* (three, *show all* for the rest). Marked: *window closed*, *not on this machine* with the repository, *not migrated* (with **Migrate**: `tomAi_migrateSpecRoot`, asks first), *product unknown*, "no products". A click selects the release (and its product) or the product for the window; the selection is revealed there, also when made elsewhere. Right-click a release: *Open PRM*, *Open release process*, *Open release folder*; a product: *Release planning*. Title bar: *Refresh*.
 
@@ -294,7 +304,7 @@ Below RELEASES, the selected release (no selection: the releases in work of the 
   (only without releases and candidates; the entry kept in the folder as
   `product-deleted.yaml`), Restore product…; Todos, Release planning and Start
   release… once their commands exist. Every action selects the product for the window.
-- **INCOMING REQUESTS** (@TOM PRODUCT, after PRODUCT TODOS; `tomAi.incomingRequests`):
+- **INCOMING REQUESTS** (@TOM PRODUCT, after CANDIDATES; `tomAi.incomingRequests`):
   the selected product (a pick of the quest's products without one; *no products*).
   Incoming tab (count badge): proposed requests oldest first — requesting quest and
   release, needed-by dates, category, an agent's recommendation, the body — with
