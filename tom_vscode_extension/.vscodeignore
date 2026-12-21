@@ -17,6 +17,8 @@ doc/**
 # tomAi_describeTool reads it at run time (src/tools/describe-tool.ts)
 !doc/llm_tools.md
 example/**
+# The MD Browser host conformance fixtures (tests only)
+conformance/**
 .npmrc
 
 # Webview media dev-only types (the runtime media assets DO ship; the ambient

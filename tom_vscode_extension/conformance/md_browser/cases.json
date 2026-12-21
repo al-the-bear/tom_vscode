@@ -1,0 +1,1266 @@
+{
+  "protocolVersion": 1,
+  "cases": [
+    {
+      "id": "core.webviewReady.content",
+      "message": "webviewReady",
+      "capability": "core",
+      "title": "The version handshake: the host answers the document and, with navigation, the picker's groups.",
+      "document": "documents/small.md",
+      "steps": [],
+      "send": {
+        "type": "webviewReady",
+        "protocolVersion": 1
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent",
+            "filePath": "${doc}",
+            "fileName": "small.md",
+            "content": {
+              "$contains": "Intro paragraph."
+            },
+            "crlf": false,
+            "lineMap": null
+          },
+          {
+            "type": "mdBrowserGroups",
+            "groups": {
+              "$type": "array"
+            }
+          }
+        ],
+        "notAnswers": [
+          "editResult"
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "core.webviewReady.version",
+      "message": "webviewReady",
+      "capability": "core",
+      "title": "A page of another protocol version is refused with an mdContent error, and nothing else is sent.",
+      "document": "documents/small.md",
+      "steps": [],
+      "send": {
+        "type": "webviewReady",
+        "protocolVersion": 999
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent",
+            "content": "",
+            "error": {
+              "$contains": "999"
+            }
+          }
+        ],
+        "notAnswers": [
+          "mdBrowserGroups",
+          "reviewTeam"
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "core.reload",
+      "message": "reload",
+      "capability": "core",
+      "title": "Reload reads the shown document again.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "reload"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent",
+            "filePath": "${doc}",
+            "content": {
+              "$contains": "Last line."
+            }
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "core.reconnect",
+      "message": "reconnect",
+      "capability": "core",
+      "title": "Reconnect answers the document, then reconnected.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "reconnect"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent",
+            "filePath": "${doc}"
+          },
+          {
+            "type": "reconnected",
+            "filePath": "${doc}",
+            "liveMode": {
+              "$type": "boolean"
+            }
+          }
+        ],
+        "ordered": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "core.setCrlf",
+      "message": "setCrlf",
+      "capability": "core",
+      "title": "CR/LF on: the literal \\n is converted, and lineMap maps the shown lines to the file's.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "setCrlf",
+        "value": true
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent",
+            "crlf": true,
+            "lineMap": {
+              "$type": "array"
+            }
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "core.openInEditor",
+      "message": "openInEditor",
+      "capability": "core",
+      "title": "Open in Editor opens the document in the host's editor; nothing is posted to the page.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "openInEditor"
+      },
+      "expect": {
+        "noAnswer": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "core.openExternal",
+      "message": "openExternal",
+      "capability": "core",
+      "title": "Open in External Viewer; nothing is posted to the page.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "openExternal"
+      },
+      "expect": {
+        "noAnswer": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "core.renderMarkdown",
+      "message": "renderMarkdown",
+      "capability": "core",
+      "title": "A long comment's Markdown comes back as safe HTML for the overlay.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "renderMarkdown",
+        "title": "C-9",
+        "markdown": "A **bold** word.\n\n<script>alert(1)</script>"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "markdownHtml",
+            "title": "C-9",
+            "html": {
+              "$contains": "<strong>bold</strong>"
+            }
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "core.openMarkdownPreview",
+      "message": "openMarkdownPreview",
+      "capability": "core",
+      "title": "The same comment in a view of the host's own; nothing is posted to the page.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "openMarkdownPreview",
+        "title": "C-9",
+        "markdown": "A **bold** word."
+      },
+      "expect": {
+        "noAnswer": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "core.panelSettings",
+      "message": "panelSettings",
+      "capability": "core",
+      "title": "The reader's settings are kept with the page; no answer.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "panelSettings",
+        "settings": {
+          "indentOn": true,
+          "indentSize": 2,
+          "searchScope": "all",
+          "readingModes": {}
+        }
+      },
+      "expect": {
+        "noAnswer": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "editing.applyEdit.ok",
+      "message": "applyEdit",
+      "capability": "editing",
+      "title": "The guarded line edit: the lines still hold what the page saw, so they are replaced; editResult first, then the new content.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "applyEdit",
+        "editId": "e1",
+        "filePath": "${doc}",
+        "startLine": 2,
+        "endLine": 3,
+        "expected": "Intro paragraph.",
+        "replacement": "Intro paragraph, edited."
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "editResult",
+            "editId": "e1",
+            "ok": true
+          },
+          {
+            "type": "mdContent",
+            "content": {
+              "$contains": "Intro paragraph, edited."
+            }
+          }
+        ],
+        "ordered": true,
+        "file": {
+          "equals": "expected/small.applyEdit.md"
+        }
+      }
+    },
+    {
+      "id": "editing.applyEdit.stale",
+      "message": "applyEdit",
+      "capability": "editing",
+      "title": "The guard: lines that no longer hold what the page saw are refused, and nothing is written.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "applyEdit",
+        "editId": "e2",
+        "filePath": "${doc}",
+        "startLine": 2,
+        "endLine": 3,
+        "expected": "Something else.",
+        "replacement": "Never written."
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "editResult",
+            "editId": "e2",
+            "ok": false,
+            "error": {
+              "$type": "string"
+            }
+          }
+        ],
+        "notAnswers": [
+          "mdContent"
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "editing.applyEdit.otherDocument",
+      "message": "applyEdit",
+      "capability": "editing",
+      "title": "A filePath that is not the shown document is refused.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "applyEdit",
+        "editId": "e3",
+        "filePath": "${file:documents/other.md}",
+        "startLine": 0,
+        "endLine": 1,
+        "expected": "# Other document",
+        "replacement": "# Changed"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "editResult",
+            "editId": "e3",
+            "ok": false
+          }
+        ],
+        "file": {
+          "path": "documents/other.md",
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "editing.editHolder.noCopy",
+      "message": "editHolder",
+      "capability": "editing",
+      "title": "Edit with the holder on a document without a section copy: refused, actionDone, nothing written.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "editHolder",
+        "filePath": "${doc}",
+        "anchor": "details",
+        "startLine": 6,
+        "endLine": 7,
+        "expected": "This is {++ really ++} fast and {-- slow --} reliable.",
+        "replacement": "Changed."
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "actionDone"
+          }
+        ],
+        "notAnswers": [
+          "mdContent"
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "editing.editState",
+      "message": "editState",
+      "capability": "editing",
+      "title": "The page's unsaved editors are noted; no answer.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "editState",
+        "openEditors": 1
+      },
+      "expect": {
+        "noAnswer": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "reviewMarks.reviewMark.accept",
+      "message": "reviewMark",
+      "capability": "reviewMarks",
+      "title": "One insertion accepted on the block's lines: the new content, then actionDone.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "reviewMark",
+        "filePath": "${doc}",
+        "startLine": 6,
+        "endLine": 7,
+        "expected": "This is {++ really ++} fast and {-- slow --} reliable.",
+        "markup": "{++ really ++}",
+        "occurrence": 0,
+        "decision": "accept"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent"
+          },
+          {
+            "type": "actionDone"
+          }
+        ],
+        "file": {
+          "equals": "expected/small.reviewMark.accept.md"
+        }
+      }
+    },
+    {
+      "id": "reviewMarks.reviewMark.stale",
+      "message": "reviewMark",
+      "capability": "reviewMarks",
+      "title": "The guard applies to the block: a stale block is refused with actionDone, nothing written.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "reviewMark",
+        "filePath": "${doc}",
+        "startLine": 6,
+        "endLine": 7,
+        "expected": "Not the block.",
+        "markup": "{++ really ++}",
+        "occurrence": 0,
+        "decision": "accept"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "actionDone"
+          }
+        ],
+        "notAnswers": [
+          "mdContent"
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "reviewMarks.reviewAllChanges.reject",
+      "message": "reviewAllChanges",
+      "capability": "reviewMarks",
+      "title": "Every change mark of the document rejected.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "reviewAllChanges",
+        "filePath": "${doc}",
+        "decision": "reject"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent"
+          },
+          {
+            "type": "actionDone"
+          }
+        ],
+        "file": {
+          "equals": "expected/small.reviewAllChanges.reject.md"
+        }
+      }
+    },
+    {
+      "id": "teamReview.reviewTeam.onLoad",
+      "message": "webviewReady",
+      "capability": "teamReview",
+      "title": "A document of a review round: the host sends the round's team with the content.",
+      "document": "documents/round/merged/limits.md",
+      "steps": [],
+      "send": {
+        "type": "webviewReady",
+        "protocolVersion": 1
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "reviewTeam",
+            "filePath": "${doc}",
+            "members": [
+              {
+                "memberId": "alice",
+                "displayName": "Alice Owner",
+                "role": "Product owner"
+              },
+              {
+                "memberId": "bob",
+                "displayName": "Bob Dev",
+                "role": "Developer"
+              }
+            ]
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "teamReview.reviewAuthorChanges.accept",
+      "message": "reviewAuthorChanges",
+      "capability": "teamReview",
+      "title": "Every change mark one member made accepted (alice's), the others' left.",
+      "document": "documents/round/merged/limits.md",
+      "send": {
+        "type": "reviewAuthorChanges",
+        "filePath": "${doc}",
+        "author": "alice",
+        "name": "Alice Owner",
+        "decision": "accept"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent"
+          },
+          {
+            "type": "actionDone"
+          }
+        ],
+        "file": {
+          "equals": "expected/limits.reviewAuthorChanges.alice.md"
+        }
+      }
+    },
+    {
+      "id": "assists.assistQuestion.otherDocument",
+      "message": "assistQuestion",
+      "capability": "assists",
+      "title": "An assist on a document that is not the shown one is ignored: no answer, nothing written.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "assistQuestion",
+        "use": "grillMe",
+        "filePath": "${file:documents/other.md}",
+        "questionId": "Q-1",
+        "answerLine": 4
+      },
+      "expect": {
+        "notAnswers": [
+          "mdContent",
+          "editResult"
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "assists.assistOverlay.onReady",
+      "message": "webviewReady",
+      "capability": "assists",
+      "title": "An assist running on the shown document: its overlay arrives after the handshake.",
+      "document": "documents/small.md",
+      "setup": {
+        "assistRun": {
+          "label": "Grill me",
+          "questionId": "Q-1"
+        }
+      },
+      "steps": [],
+      "send": {
+        "type": "webviewReady",
+        "protocolVersion": 1
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "assistOverlay",
+            "view": {
+              "id": {
+                "$type": "string"
+              },
+              "label": "Grill me",
+              "questionId": "Q-1",
+              "phase": "thinking",
+              "startedAt": {
+                "$type": "number"
+              }
+            }
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "assists.assistCancel",
+      "message": "assistCancel",
+      "capability": "assists",
+      "title": "Cancelling the running assist: the overlay is taken off.",
+      "document": "documents/small.md",
+      "setup": {
+        "assistRun": {
+          "label": "Grill me",
+          "questionId": "Q-1"
+        }
+      },
+      "steps": [
+        {
+          "type": "webviewReady",
+          "protocolVersion": 1
+        }
+      ],
+      "send": {
+        "type": "assistCancel",
+        "id": "${step:assistOverlay.view.id}"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "assistOverlay",
+            "view": null
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "askBar.askBar.onReady",
+      "message": "webviewReady",
+      "capability": "askBar",
+      "title": "An open ask on the shown document: its bar arrives after the handshake.",
+      "document": "documents/small.md",
+      "setup": {
+        "openAsk": {
+          "buttons": [
+            {
+              "id": "ok",
+              "label": "Looks good"
+            },
+            {
+              "id": "no",
+              "label": "Not yet"
+            }
+          ]
+        }
+      },
+      "steps": [],
+      "send": {
+        "type": "webviewReady",
+        "protocolVersion": 1
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "askBar",
+            "bar": {
+              "requestId": {
+                "$type": "string"
+              },
+              "buttons": [
+                {
+                  "id": "ok",
+                  "label": "Looks good"
+                },
+                {
+                  "id": "no",
+                  "label": "Not yet"
+                }
+              ],
+              "keepFile": true
+            }
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "askBar.askAnswer",
+      "message": "askAnswer",
+      "capability": "askBar",
+      "title": "An open ask: the bar arrives after the handshake; a click answers it and the bar is taken off with a note.",
+      "document": "documents/small.md",
+      "setup": {
+        "openAsk": {
+          "buttons": [
+            {
+              "id": "ok",
+              "label": "Looks good"
+            },
+            {
+              "id": "no",
+              "label": "Not yet"
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "type": "webviewReady",
+          "protocolVersion": 1
+        }
+      ],
+      "send": {
+        "type": "askAnswer",
+        "requestId": "${step:askBar.bar.requestId}",
+        "button": "ok",
+        "keepFile": true
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "askBarClear",
+            "note": {
+              "$type": "string"
+            }
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "askBar.askKeepFile",
+      "message": "askKeepFile",
+      "capability": "askBar",
+      "title": "The Keep this file checkbox is noted for the open ask; no answer, the file stays.",
+      "document": "documents/small.md",
+      "setup": {
+        "openAsk": {
+          "buttons": [
+            {
+              "id": "ok",
+              "label": "Looks good"
+            }
+          ]
+        }
+      },
+      "steps": [
+        {
+          "type": "webviewReady",
+          "protocolVersion": 1
+        }
+      ],
+      "send": {
+        "type": "askKeepFile",
+        "requestId": "${step:askBar.bar.requestId}",
+        "keepFile": false
+      },
+      "expect": {
+        "noAnswer": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "navigation.navigateLink.anchor",
+      "message": "navigateLink",
+      "capability": "navigation",
+      "title": "A link into the shown document: the host answers scrollToAnchor.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "navigateLink",
+        "href": "#details",
+        "filePath": "${doc}",
+        "position": {
+          "line": 0,
+          "delta": 0,
+          "scrollTop": 0
+        }
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "scrollToAnchor",
+            "anchor": "details"
+          }
+        ],
+        "notAnswers": [
+          "mdContent"
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "navigation.navigateLink.document",
+      "message": "navigateLink",
+      "capability": "navigation",
+      "title": "A link to another Markdown document: it is shown, and Back becomes possible.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "navigateLink",
+        "href": "other.md",
+        "filePath": "${doc}",
+        "position": {
+          "line": 3,
+          "delta": 0,
+          "scrollTop": 40
+        }
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent",
+            "filePath": "${file:documents/other.md}",
+            "fileName": "other.md"
+          },
+          {
+            "type": "navState",
+            "canGoBack": true,
+            "canGoForward": false
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "navigation.goBack",
+      "message": "goBack",
+      "capability": "navigation",
+      "title": "Back: the earlier document with the reading position recorded when it was left.",
+      "document": "documents/small.md",
+      "steps": [
+        {
+          "type": "webviewReady",
+          "protocolVersion": 1
+        },
+        {
+          "type": "navigateLink",
+          "href": "other.md",
+          "filePath": "${doc}",
+          "position": {
+            "line": 3,
+            "delta": 0,
+            "scrollTop": 40
+          }
+        }
+      ],
+      "send": {
+        "type": "goBack",
+        "filePath": "${file:documents/other.md}",
+        "position": {
+          "line": 0,
+          "delta": 0,
+          "scrollTop": 0
+        }
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent",
+            "filePath": "${doc}",
+            "position": {
+              "line": 3,
+              "scrollTop": 40
+            }
+          },
+          {
+            "type": "navState",
+            "canGoBack": false,
+            "canGoForward": true
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "navigation.goForward",
+      "message": "goForward",
+      "capability": "navigation",
+      "title": "Forward after Back: the later document again.",
+      "document": "documents/small.md",
+      "steps": [
+        {
+          "type": "webviewReady",
+          "protocolVersion": 1
+        },
+        {
+          "type": "navigateLink",
+          "href": "other.md",
+          "filePath": "${doc}",
+          "position": {
+            "line": 3,
+            "delta": 0,
+            "scrollTop": 40
+          }
+        },
+        {
+          "type": "goBack",
+          "filePath": "${file:documents/other.md}",
+          "position": {
+            "line": 0,
+            "delta": 0,
+            "scrollTop": 0
+          }
+        }
+      ],
+      "send": {
+        "type": "goForward",
+        "filePath": "${doc}",
+        "position": {
+          "line": 3,
+          "delta": 0,
+          "scrollTop": 40
+        }
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent",
+            "filePath": "${file:documents/other.md}"
+          },
+          {
+            "type": "navState",
+            "canGoBack": true,
+            "canGoForward": false
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "navigation.readingPosition",
+      "message": "readingPosition",
+      "capability": "navigation",
+      "title": "The reading position is recorded; no answer.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "readingPosition",
+        "filePath": "${doc}",
+        "position": {
+          "line": 6,
+          "delta": 0,
+          "scrollTop": 120
+        }
+      },
+      "expect": {
+        "noAnswer": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "navigation.revealTodo",
+      "message": "revealTodo",
+      "capability": "navigation",
+      "title": "A todo id clicked: the host opens its todo view; nothing is posted to the page.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "revealTodo",
+        "quest": "",
+        "id": "abc1_alfj-example"
+      },
+      "expect": {
+        "noAnswer": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "navigation.mdBrowserGetGroups",
+      "message": "mdBrowserGetGroups",
+      "capability": "navigation",
+      "title": "The picker's groups, asked for: the host answers mdBrowserGroups (its groups are its own).",
+      "document": "documents/small.md",
+      "send": {
+        "type": "mdBrowserGetGroups"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdBrowserGroups",
+            "groups": {
+              "$type": "array"
+            }
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "navigation.mdBrowserGetFiles",
+      "message": "mdBrowserGetFiles",
+      "capability": "navigation",
+      "title": "The documents of a group the host does not know: an empty list.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "mdBrowserGetFiles",
+        "group": "no-such-group"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdBrowserFiles",
+            "files": []
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "navigation.mdBrowserLoadFile",
+      "message": "mdBrowserLoadFile",
+      "capability": "navigation",
+      "title": "A path typed into the picker's Other file field: the document is shown.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "mdBrowserLoadFile",
+        "group": "other",
+        "file": "${file:documents/other.md}"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent",
+            "filePath": "${file:documents/other.md}"
+          },
+          {
+            "type": "navState",
+            "canGoBack": true
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "navigation.mdBrowserBrowseFile",
+      "message": "mdBrowserBrowseFile",
+      "capability": "navigation",
+      "title": "The host's file dialog picks a document: its path is put into the picker, and it is shown.",
+      "document": "documents/small.md",
+      "setup": {
+        "dialog": "${file:documents/other.md}"
+      },
+      "send": {
+        "type": "mdBrowserBrowseFile"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdBrowserBrowsedFile",
+            "file": {
+              "$contains": "other.md"
+            }
+          },
+          {
+            "type": "mdContent",
+            "filePath": "${file:documents/other.md}"
+          }
+        ],
+        "ordered": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "readableExchange.readableExport.notTomSpecs",
+      "message": "readableExport",
+      "capability": "readableExchange",
+      "title": "Export of a document that is no TomSpecs document: refused, actionDone, nothing written.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "readableExport",
+        "filePath": "${doc}",
+        "drop": [],
+        "unmark": [],
+        "appendix": [],
+        "appendixReferences": false,
+        "headingDivs": false,
+        "format": "readable"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "actionDone"
+          }
+        ],
+        "file": {
+          "path": "documents/small.readable.md",
+          "exists": false
+        }
+      }
+    },
+    {
+      "id": "readableExchange.readableImport.cancelled",
+      "message": "readableImport",
+      "capability": "readableExchange",
+      "title": "Import with the dialog cancelled: actionDone, nothing written.",
+      "document": "documents/som/large.tomspecs.md",
+      "setup": {
+        "dialog": null
+      },
+      "send": {
+        "type": "readableImport",
+        "filePath": "${doc}"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "actionDone"
+          }
+        ],
+        "notAnswers": [
+          "readableImportPreview"
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "readableExchange.readableImport.preview",
+      "message": "readableImport",
+      "capability": "readableExchange",
+      "title": "Import of a picked copy: the preview of what the merge would do comes back; nothing is written.",
+      "document": "documents/som/large.tomspecs.md",
+      "setup": {
+        "dialog": "${file:documents/som/edited.readable.md}"
+      },
+      "send": {
+        "type": "readableImport",
+        "filePath": "${doc}"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "readableImportPreview",
+            "token": {
+              "$type": "string"
+            },
+            "source": "edited.readable.md",
+            "preview": {
+              "canApply": {
+                "$type": "boolean"
+              }
+            }
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "readableExchange.readableImportApply.noPreview",
+      "message": "readableImportApply",
+      "capability": "readableExchange",
+      "title": "Apply without a current preview: refused, actionDone, nothing written.",
+      "document": "documents/som/large.tomspecs.md",
+      "send": {
+        "type": "readableImportApply",
+        "filePath": "${doc}",
+        "token": "no-such-token"
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "actionDone"
+          }
+        ],
+        "notAnswers": [
+          "mdContent"
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "sectionHistory.notRelease",
+      "message": "sectionHistory",
+      "capability": "sectionHistory",
+      "title": "A section history asked for a document of no release folder: the short answer.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "sectionHistory",
+        "filePath": "${doc}",
+        "idChain": "DETAILS",
+        "changes": [
+          "CI-1"
+        ]
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "sectionHistoryAnswer",
+            "text": {
+              "$type": "string"
+            }
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "core.somDocument",
+      "message": "webviewReady",
+      "capability": "core",
+      "title": "A SOM document: the content, then what the host's specification runtime read from it (somComments) and its embedded sections.",
+      "document": "documents/som/large.tomspecs.md",
+      "steps": [],
+      "send": {
+        "type": "webviewReady",
+        "protocolVersion": 1
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent",
+            "filePath": "${doc}"
+          },
+          {
+            "type": "somComments",
+            "filePath": "${doc}",
+            "contentLength": {
+              "$type": "number"
+            },
+            "nextCommentNumber": {
+              "$type": "number"
+            }
+          },
+          {
+            "type": "embeddedSections",
+            "filePath": "${doc}",
+            "sections": {
+              "$type": "array"
+            }
+          }
+        ],
+        "file": {
+          "unchanged": true
+        }
+      }
+    }
+  ]
+}

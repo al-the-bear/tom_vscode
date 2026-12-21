@@ -134,3 +134,7 @@ Who is on the team, which review round a document belongs to and what each membe
 ## 7. What a minimal host answers
 
 A host that declares no capability answers `webviewReady` with one `mdContent` and may ignore every other message: the page then is a reader with folding, search and in-document links. `src/handlers/mdBrowserTestHost.ts` is such a host (`node scripts/md-browser-test-host.cjs --out <file.html> --capabilities none`).
+
+## 8. Conformance
+
+Every host runs the fixture set `conformance/md_browser/` (its `README.md` describes the case format): for every page → host message, the document, the message, the answers the host must post and the file it must leave. The runner is `src/utils/mdBrowserConformance.ts`; the extension's test `src/handlers/__tests__/mdBrowserConformance.test.ts` runs every case against the VS Code host and checks that every page → host message is sent and every host → page message is expected by a case. Webwork's host (`tom_md_browser`) runs the same fixtures.
