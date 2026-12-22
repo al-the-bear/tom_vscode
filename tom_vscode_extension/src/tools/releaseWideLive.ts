@@ -48,8 +48,8 @@ function syncPartners(deps: SpecReleaseDeps, r: ResolvedRelease): SyncPartner[] 
     return [...byProduct.values()];
 }
 
-function git(dir: string, args: string[]): { code: number; stdout: string; stderr: string } {
-    const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+function git(dir: string, args: string[], env?: Record<string, string>): { code: number; stdout: string; stderr: string } {
+    const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', ...(env ? { env: { ...process.env, ...env } } : {}) });
     return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 

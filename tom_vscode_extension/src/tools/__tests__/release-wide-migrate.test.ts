@@ -41,7 +41,7 @@ interface World {
     ports: RootMigrationPorts;
     files: Map<string, string>;
     exists: Set<string>;
-    gitCalls: Array<{ dir: string; args: string[] }>;
+    gitCalls: Array<{ dir: string; args: string[]; env?: Record<string, string> }>;
     dirty: Map<string, string[]>;
     lease: { claimed: number; released: number; held?: boolean };
     lane: Array<[string, string, readonly string[], boolean]>;
@@ -78,8 +78,8 @@ function world(o: {
         laneBusy: () => o.busy === true,
         openTodoTags: () => [['target:core'], ['target:other', 'x'], []],
         productsOf: (q) => (q === 'core' ? [{ id: 'core', name: 'Core', folder: 'core/products/core' }] : []),
-        git: (dir, args) => {
-            w.gitCalls.push({ dir, args });
+        git: (dir, args, env) => {
+            w.gitCalls.push({ dir, args, ...(env ? { env } : {}) });
             if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') { return { code: 0, stdout: dir.startsWith(AI) ? AI : '/r/repo', stderr: '' }; }
             if (args[0] === 'check-ignore') {
                 const hit = args.slice(2).filter((a) => (o.ignoredRefs ?? []).some((i) => a === `quests/q/${i}`));
@@ -218,6 +218,7 @@ describe('tomAi_migrateSpecRoot (10_rcy1)', () => {
         const commits = w.gitCalls.filter((c) => c.args[0] === 'commit');
         assert.deepEqual(commits.map((c) => c.dir), ['/r/repo', AI], 'one commit per repository');
         for (const c of commits) { assert.ok(c.args.includes('--only'), 'by path'); }
+        for (const c of commits) { assert.equal(c.env?.TOM_AI_WIDE_COMMIT, '1', 'one deliberate change: the _ai commit-scope guard told so'); }
         assert.ok(commits[1].args.includes('quests/q/todos.q.todo.yaml'), 'the todo file in the _ai commit');
         assert.ok(commits[1].args.includes('quests/q/overview.q.md'), 'the rewritten reference in the _ai commit');
         assert.deepEqual(w.closed, ['p1']);

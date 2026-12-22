@@ -113,7 +113,8 @@ export interface RootMigrationPorts {
     openTodoTags(quest: string): string[][];
     /** The products of a quest (for the providers' kind). */
     productsOf(quest: string): Array<{ id: string; name: string; folder?: string }>;
-    git(dir: string, args: string[]): GitResult;
+    /** `env` is added to the process environment (the commit's `TOM_AI_WIDE_COMMIT`). */
+    git(dir: string, args: string[], env?: Record<string, string>): GitResult;
     writeFile(abs: string, text: string): void;
     readFile(abs: string): string;
     removeTree(abs: string): void;
@@ -307,7 +308,10 @@ function commitByPath(ports: RootMigrationPorts, repo: string, all: string[], me
     const rels = all.filter((r) => !ignored.has(r));
     if (!rels.length) { return { ...(ignored.size ? { ignored: [...ignored] } : {}) }; }
     ports.git(repo, ['add', '-A', '--', ...rels]);
-    const c = ports.git(repo, ['commit', '-q', '--only', '-m', message, '--', ...rels]);
+    // Why: the migration's _ai commit is one deliberate change that holds the quest's todo file, its trails and
+    // histories; the _ai commit-scope guard refuses that mix unless told it is deliberate.
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- an environment variable
+    const c = ports.git(repo, ['commit', '-q', '--only', '-m', message, '--', ...rels], { TOM_AI_WIDE_COMMIT: '1' });
     if (c.code !== 0) { return { error: (c.stderr || c.stdout).trim() || `git commit exited ${c.code}` }; }
     return { commit: ports.git(repo, ['rev-parse', '--short', 'HEAD']).stdout.trim(), ...(ignored.size ? { ignored: [...ignored] } : {}) };
 }
