@@ -51,7 +51,7 @@
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- field names are the todo schema's YAML keys (snake_case) */
-import { scopeProjectNames, scopeProjectsWarning, type TodoScopeProjects } from '../utils/todoScopeProjects';
+import { retiredScopeProjectError, scopeProjectNames, scopeProjectsWarning, type TodoScopeProjects } from '../utils/todoScopeProjects';
 import type { WorkspaceProject } from '../services/workspaceProjects';
 import { SharedToolDefinition } from './shared-tool-registry';
 // Type-only imports — erased at compile time, so this module stays free of the
@@ -924,7 +924,7 @@ export function createQuestTodoProblem(deps: QuestTodoToolsDeps, input: CreateQu
     if (!input.todo?.description) { return '`todo.description` is required.'; }
     const releaseModel = releaseModelWriteRefusal(input.todo) ?? releaseModelShapeError(input.todo) ?? normaliseTodoResources(input.todo.resources).error;
     if (releaseModel) { return releaseModel; }
-    const shapeError = validateNoBlocking(input.todo) ?? validateNoLastAnswer(input.todo) ?? validateNoFiledBy(input.todo) ?? validateEffortAndClaims(input.todo) ?? validateTodoReferences(input.todo.references) ?? decisionActionsError(input.todo.decisions) ?? validateBlockedUntil(input.todo.blocked_until) ?? validateRepeat(input.todo.repeat) ?? validateRemind(input.todo as never) ?? roleRefusal(input.todo.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.todo.guidelines, deps.aspectSections, guidelinesHolderOf(input.todo as never)) ?? todoProfileShapeError(input.todo.profile) ?? todoChatVariablesError(input.todo.chat_variables) ?? validateOnDone(deps, input.questId, input.todo.on_done);
+    const shapeError = retiredScopeProjectError(input.todo.scope) ?? validateNoBlocking(input.todo) ?? validateNoLastAnswer(input.todo) ?? validateNoFiledBy(input.todo) ?? validateEffortAndClaims(input.todo) ?? validateTodoReferences(input.todo.references) ?? decisionActionsError(input.todo.decisions) ?? validateBlockedUntil(input.todo.blocked_until) ?? validateRepeat(input.todo.repeat) ?? validateRemind(input.todo as never) ?? roleRefusal(input.todo.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.todo.guidelines, deps.aspectSections, guidelinesHolderOf(input.todo as never)) ?? todoProfileShapeError(input.todo.profile) ?? todoChatVariablesError(input.todo.chat_variables) ?? validateOnDone(deps, input.questId, input.todo.on_done);
     if (shapeError) { return shapeError; }
     const idRefused = deps.idRefusal?.(String(input.todo.id));
     if (idRefused) { return idRefused; }
@@ -1148,7 +1148,7 @@ export async function updateQuestTodoImpl(deps: QuestTodoToolsDeps, input: Updat
         }
         // Checked before anything is written: a rejected update applies none
         // of its fields.
-        const referencesError = validateNoBlocking(input.updates) ?? validateNoLastAnswer(input.updates) ?? validateNoFiledBy(input.updates) ?? validateNoAuthorUpdate(input.updates) ?? validateEffortAndClaims(input.updates) ?? validateTodoReferences(input.updates?.references) ?? decisionActionsError(input.updates?.decisions) ?? validateBlockedUntil(input.updates?.blocked_until) ?? validateRepeat(input.updates?.repeat) ?? validateRemind(input.updates as never) ?? roleRefusal(input.updates?.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.updates?.guidelines, deps.aspectSections, guidelinesHolderOf({ ...(deps.store.findById(input.questId, input.todoId) ?? {}), ...(input.updates ?? {}) } as never)) ?? todoProfileShapeError(input.updates?.profile) ?? todoChatVariablesError(input.updates?.chat_variables) ?? validateOnDone(deps, input.questId, input.updates?.on_done);
+        const referencesError = retiredScopeProjectError(input.updates?.scope) ?? validateNoBlocking(input.updates) ?? validateNoLastAnswer(input.updates) ?? validateNoFiledBy(input.updates) ?? validateNoAuthorUpdate(input.updates) ?? validateEffortAndClaims(input.updates) ?? validateTodoReferences(input.updates?.references) ?? decisionActionsError(input.updates?.decisions) ?? validateBlockedUntil(input.updates?.blocked_until) ?? validateRepeat(input.updates?.repeat) ?? validateRemind(input.updates as never) ?? roleRefusal(input.updates?.role, deps.rolesDir?.()) ?? guidelinesRefusal(input.updates?.guidelines, deps.aspectSections, guidelinesHolderOf({ ...(deps.store.findById(input.questId, input.todoId) ?? {}), ...(input.updates ?? {}) } as never)) ?? todoProfileShapeError(input.updates?.profile) ?? todoChatVariablesError(input.updates?.chat_variables) ?? validateOnDone(deps, input.questId, input.updates?.on_done);
         if (referencesError) {
             return JSON.stringify({ ok: false, error: referencesError });
         }

@@ -82,7 +82,6 @@ export {
 // ============================================================================
 
 export interface QuestTodoScope {
-    project?: string;
     projects?: string[];
     module?: string;
     area?: string;
@@ -798,7 +797,6 @@ function nodeToTodo(node: YAMLMap, sourceFile?: string): QuestTodoItem {
     const scopeNode = node.get('scope', true);
     if (isMap(scopeNode)) {
         item.scope = {
-            project: scopeNode.get('project') as string | undefined,
             module: scopeNode.get('module') as string | undefined,
             area: scopeNode.get('area') as string | undefined,
         };
@@ -1125,7 +1123,6 @@ function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string
     if (todo.filed_by && Object.keys(todo.filed_by).length) { plain.filed_by = todo.filed_by; }
     if (todo.scope) {
         const scopeObj: Record<string, unknown> = {};
-        if (todo.scope.project) { scopeObj.project = todo.scope.project; }
         if (todo.scope.projects?.length) { scopeObj.projects = todo.scope.projects; }
         if (todo.scope.module) { scopeObj.module = todo.scope.module; }
         if (todo.scope.area) { scopeObj.area = todo.scope.area; }
@@ -1268,9 +1265,8 @@ function applyTodoUpdates(
     if (updates.estimate !== undefined) { setOrDelete(item, 'estimate', updates.estimate || undefined); applied.estimate = updates.estimate || undefined; }
     if (updates.author !== undefined) { setOrDelete(item, 'author', updates.author || undefined); applied.author = updates.author || undefined; }
     if (updates.scope !== undefined) {
-        if (updates.scope && (updates.scope.project || updates.scope.projects?.length || updates.scope.module || updates.scope.area || updates.scope.files?.length)) {
+        if (updates.scope && (updates.scope.projects?.length || updates.scope.module || updates.scope.area || updates.scope.files?.length)) {
             const scopeObj: Record<string, unknown> = {};
-            if (updates.scope.project) { scopeObj.project = updates.scope.project; }
             if (updates.scope.projects?.length) { scopeObj.projects = updates.scope.projects; }
             if (updates.scope.module) { scopeObj.module = updates.scope.module; }
             if (updates.scope.area) { scopeObj.area = updates.scope.area; }
@@ -2843,7 +2839,6 @@ export function collectScopeValues(): { projects: string[], modules: string[], a
         try {
             const todos = readAllTodos(qid);
             for (const t of todos) {
-                if (t.scope?.project) projects.add(t.scope.project);
                 if (t.scope?.projects?.length) {
                     for (const p of t.scope.projects) {
                         if (p) projects.add(p);

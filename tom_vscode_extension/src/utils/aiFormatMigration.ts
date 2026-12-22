@@ -56,6 +56,10 @@
  *     sessions, its run state files, its queue items); the old shared `runs:`
  *     is split into the quests that use each run and removed. Format version
  *     15.
+ *   - scope.project retired (scopeProjectMigration.ts): every todo file under
+ *     `_ai` (live, archived and deleted siblings, `workspace.todo.yaml`, the
+ *     session todo lists) has each `scope.project` added to `scope.projects`
+ *     (first, when missing) and the key removed. Format version 16.
  * And once for the workspace:
  *   - the legacy `mcpServer` block of `.tom/tom_vscode_extension.json` folds
  *     into each quest's existing `extension_config.<quest>.yaml` that has no
@@ -146,6 +150,7 @@
  */
 
 import { migrateQueueRunsByQuest } from './queueRunsMigration';
+import { migrateScopeProject } from './scopeProjectMigration';
 import { migrateQuestProducts } from './questProductsMigration';
 import { migrateIssuesIntoQuests, type IssuekitRunner } from './issuesIntoQuestsMigration';
 import { migrateQuestKeeperFiles, migrateRefreshSettings } from './questKeeperMigration';
@@ -236,7 +241,7 @@ export interface FormatMigrationOptions {
 export interface FormatChange {
     /** The quest, or `(workspace)`. */
     quest: string;
-    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'quest-products' | 'quest-keeper' | 'process-state-into-todos' | 'queue-runs-by-quest' | 'issues-into-quests' | 'format-version' | V11Step;
+    step: 'storage' | 'sessions' | 'legacy-config' | 'mcpServer' | 'blocking' | 'user_action' | 'process-state' | 'profiles' | 'templates' | 'copilot-templates' | 'local-llm-profiles' | 'removed-panels' | 'local-llm-keys' | 'telegram-settings' | 'expressions' | 'removed-ask-tools' | 'default-run' | 'aspect-files' | 'quest-products' | 'quest-keeper' | 'process-state-into-todos' | 'queue-runs-by-quest' | 'scope-project' | 'issues-into-quests' | 'format-version' | V11Step;
     detail: string;
 }
 
@@ -1002,6 +1007,13 @@ export function migrateAiFormats(opts: FormatMigrationOptions): FormatMigrationR
         apply: opts.apply,
         change: (quest, detail) => run.change(quest, 'queue-runs-by-quest', detail),
         problem: (quest, detail) => run.problem(quest, 'queue-runs-by-quest', detail),
+    });
+    // Format version 16: a todo's scope.project folded into scope.projects, every todo file under _ai (scopeProjectMigration.ts).
+    migrateScopeProject({
+        aiRoot: opts.aiRoot,
+        apply: opts.apply,
+        change: (quest, detail) => run.change(quest, 'scope-project', detail),
+        problem: (quest, detail) => run.problem(quest, 'scope-project', detail),
     });
     // The old layout's issues into the quests (issuekit :migrate-issues); a failure is a note, never a problem.
     migrateIssuesIntoQuests({

@@ -623,7 +623,10 @@ quest's runs — since format version 14 those copies show as runs of every wind
 run pickers). Each quest's entry now keeps only the runs it uses (the standard runs, its todos' process
 lanes, its sessions `<session>@<run>`, its run state files, its queue items on this machine), and the
 old shared `runs:` is split among the quests that use its runs and removed. An open window keeps the
-removed runs in memory until it is reloaded. The step `issues-into-quests` runs `issuekit :migrate-issues` in the
+removed runs in memory until it is reloaded. Format version 16 retires a todo's `scope.project`:
+in every todo file under `_ai` (live, archived and deleted siblings, `workspace.todo.yaml`, the
+session todo lists) its project is added to `scope.projects` when that list lacks it, and the key is
+removed; the todo tools refuse it from then on. The step `issues-into-quests` runs `issuekit :migrate-issues` in the
 workspace folder while its `buildkit_master.yaml` has `issuekit: issue_tracking:` without `migrated:`.
 It moves the old layout's issues into their quests, and issuekit writes `migrated:` and its report. The
 step's issuekit is the one the build-tool lookup finds. A missing issuekit, a missing GitHub token or a

@@ -1,6 +1,5 @@
 /**
- * A todo's packages: `scope.projects` (the packages it touches) and `scope.project` (the one it is about), each a
- * full project name as the project listing has it (services/workspaceProjects.ts). The todo tools resolve them
+ * A todo's packages: `scope.projects`, the packages it touches, each a full project name as the project listing has it (services/workspaceProjects.ts). The todo tools resolve them
  * against the listing of the workspace folder the quest is bound to and warn — never refuse — about a name the
  * listing does not have or has more than once; the todo panel's project picker offers the listed names.
  *
@@ -10,13 +9,12 @@
 import { projectByName } from '../services/projectLookups';
 import type { WorkspaceProject } from '../services/workspaceProjects';
 
-/** The scope keys that hold project names. */
+/** The scope key that holds project names. */
 export interface TodoScopeProjects {
-    project?: unknown;
     projects?: unknown;
 }
 
-/** The project names a scope gives: `scope.project`, then `scope.projects`, each once, blanks dropped. */
+/** The project names a scope gives (`scope.projects`), each once, blanks dropped. */
 export function scopeProjectNames(scope: TodoScopeProjects | null | undefined): string[] {
     if (!scope || typeof scope !== 'object') { return []; }
     const names: string[] = [];
@@ -24,9 +22,17 @@ export function scopeProjectNames(scope: TodoScopeProjects | null | undefined): 
         const name = typeof v === 'string' ? v.trim() : '';
         if (name && !names.includes(name)) { names.push(name); }
     };
-    add(scope.project);
     if (Array.isArray(scope.projects)) { scope.projects.forEach(add); }
     return names;
+}
+
+/**
+ * Why a todo tool refuses [scope]: it holds the retired `scope.project` (01a_cex8b, `_ai` format version 16), which
+ * nothing reads any more; undefined when it does not.
+ */
+export function retiredScopeProjectError(scope: unknown): string | undefined {
+    if (!scope || typeof scope !== 'object' || !Object.prototype.hasOwnProperty.call(scope, 'project')) { return undefined; }
+    return '`scope.project` is retired: name the project in `scope.projects` (the packages the todo touches), e.g. {"projects": ["tom_core"]}.';
 }
 
 /** How each name of a scope resolves against the listing. */

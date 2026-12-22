@@ -364,7 +364,7 @@
 .qt-body { white-space: pre-wrap; max-height: 300px; overflow: auto; padding: 4px; background: var(--vscode-textCodeBlock-background); }
 .qt-field-error { color: var(--vscode-errorForeground); font-size: 0.85em; }
 
-/* The project picker of scope.projects / scope.project (01a_cex8) */
+/* The project picker of scope.projects (01a_cex8) */
 .qt-project-picker { margin-top: 4px; border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); border-radius: 3px; padding: 4px; }
 .qt-project-picker input { width: 100%; box-sizing: border-box; margin-bottom: 4px; }
 .qt-project-picker-list { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }

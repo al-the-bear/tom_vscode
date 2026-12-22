@@ -373,13 +373,12 @@ tom_todo_model 7's keys in the todo panel's three instances and the todo editor 
 
 ### The packages a todo touches: the project picker
 
-`scope.projects` (the packages a todo touches) and `scope.project` (the one it is about) hold full project names. The scope popup of the three panel instances and the todo editor (`qtShowScopePopup`, `media/questTodoPanel/main.js`) picks them from the project listing of the workspace folder the todo's quest is bound to:
+`scope.projects` (the packages a todo touches) holds full project names; it is a scope's only project key (`scope.project` is retired, folded into it by the `_ai` format migration, version 16). The scope popup of the three panel instances and the todo editor (`qtShowScopePopup`, `media/questTodoPanel/main.js`) picks them from the project listing of the workspace folder the todo's quest is bound to:
 
 - **The choices:** the popup posts `qtGetProjectChoices` with the todo's quest; the host answers `qtProjectChoices` from `listQuestProjects` (`tools/repository-tools.ts`: `services/questProjects.ts` on the recorded workspace folder, else the window's, listed as `tomAi_listProjects` lists it, from the shared cache) shaped by `projectPickerChoices` (`utils/todoScopeProjects.ts`): `{name, path, language, duplicate}`, by name then path.
 - **`scope.projects`:** **Pick...** opens a checkbox list (name, language, path; the path of a duplicate name marked) with a filter on name, path and language; the chips show what is picked, and a name the listing does not have, or has more than once, is flagged ⚠ with why.
-- **`scope.project`:** a select of the listed names (a duplicate name once, with its paths), *(none)*, and a stored name the listing lacks, marked. It is saved on its own, no longer the first of `scope.projects`.
-- **Saving:** OK writes both into the form's scope; a scope the popup emptied is saved as `null` and removed.
-- **The tools:** `tomAi_createQuestTodo` / `tomAi_updateQuestTodo` warn about the same names (`scopeProjectsWarning`; `llm_tools.md`), never refuse.
+- **Saving:** OK writes the list into the form's scope; a scope the popup emptied is saved as `null` and removed.
+- **The tools:** `tomAi_createQuestTodo` / `tomAi_updateQuestTodo` warn about the same names (`scopeProjectsWarning`; `llm_tools.md`), never refuse them; they refuse the retired `scope.project` (`retiredScopeProjectError`).
 - **Tests:** `questTodoScopeProjects.dom.test.ts` (TSPD-1..4), `tools/__tests__/todoScopeProjects.test.ts` (TSP-1..4).
 
 ### Blocked todos follow their blockers

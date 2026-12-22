@@ -1,5 +1,5 @@
 /**
- * The todo panel's project picker for `scope.projects` and `scope.project` (collab_execution 01a_cex8;
+ * The todo panel's project picker for `scope.projects` (collab_execution 01a_cex8; `scope.project` retired, 01a_cex8b;
  * media/questTodoPanel/main.js, one script for @WS › Quest TODO, @TOM › QUEST TODOS, @TOM TODO › TODO and the todo
  * editor), in a JSDOM running the real script, and the host's side of it.
  *
@@ -7,9 +7,8 @@
  *          them with language and path, a duplicate name marked, filtered by name, path or language
  *   TSPD-2 scope.projects: checking and unchecking choices sets the chips, OK saves them (qtSaveTodo) and the scope
  *          summary shows them again; an unknown and an ambiguous stored name are flagged on their chips
- *   TSPD-3 scope.project: a select of the listed names (a duplicate once, with its paths), the stored value kept and
- *          marked when not listed, saved separately from scope.projects (no longer the first of them); a scope
- *          emptied in the popup is saved as null (removed)
+ *   TSPD-3 no `scope.project` (retired into `scope.projects`, 01a_cex8b): the popup has no select of it, the summary
+ *          names none, a save writes `scope.projects` only; a scope emptied in the popup is saved as null (removed)
  *   TSPD-4 the host answers qtGetProjectChoices from the quest's listing (listQuestProjects); the QuickPick is gone
  */
 
@@ -98,29 +97,18 @@ describe('the todo panel: the project picker', () => {
         assert.deepEqual(chips(d), ['gone', 'tom_ext', 'utils']);
     });
 
-    test('TSPD-3: scope.project as its own select', async (t) => {
-        const { w, d, posted } = setup(t, { project: 'old_one', projects: ['tom_core'] });
+    test('TSPD-3: one key for the scope\'s projects', async (t) => {
+        const { w, d, posted } = setup(t, { projects: ['tom_core'] });
         answer(w);
-        const sel = d.getElementById('qt-p-scope-project');
-        assert.deepEqual([...sel.options].map((o: Win) => [o.value, o.textContent]), [
-            ['', '(none)'],
-            ['tom_core', 'tom_core — dart'],
-            ['tom_ext', 'tom_ext — typescript'],
-            ['utils', 'utils — app/utils, lib/utils'],
-            ['old_one', 'old_one (not in the project listing)'],
-        ]);
-        assert.equal(sel.value, 'old_one');
-        sel.value = 'tom_ext';
-        sel.dispatchEvent(new w.Event('change'));
+        assert.equal(d.getElementById('qt-p-scope-project'), null, 'no select of scope.project');
+        assert.doesNotMatch(media('questTodoPanel', 'main.js'), /scope\.project\b|_qtScopePopupProject\b|qtRenderProjectSelect/);
         d.getElementById('qt-p-scope-ok').click();
         await wait(1200);
-        assert.deepEqual(lastSave(posted).updates.scope, { projects: ['tom_core'], project: 'tom_ext' });
-        assert.match(d.querySelector('[data-qt-section-body="scope"]').textContent, /projects: tom_core, project: tom_ext/);
-        // Cleared: none of the two left, the scope goes.
+        assert.deepEqual(lastSave(posted).updates.scope, { projects: ['tom_core'] });
+        assert.match(d.querySelector('[data-qt-section-body="scope"]').textContent, /projects: tom_core/);
+        assert.doesNotMatch(d.querySelector('[data-qt-section-body="scope"]').textContent, /project: /);
+        // Cleared: the scope goes.
         d.getElementById('qt-scope-edit-btn').click();
-        const sel2 = d.getElementById('qt-p-scope-project');
-        sel2.value = '';
-        sel2.dispatchEvent(new w.Event('change'));
         d.querySelector('[data-qt-scope-proj-rm="tom_core"]').click();
         d.getElementById('qt-p-scope-ok').click();
         await wait(1200);

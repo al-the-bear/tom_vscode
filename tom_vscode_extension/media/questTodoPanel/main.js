@@ -2659,7 +2659,6 @@ function qtSumScope(t) {
     var sc = t.scope || {};
     var parts = [];
     if (qtList(sc.projects).length) {parts.push(qtPlural(sc.projects.length, 'project'));}
-    if (sc.project) {parts.push('project ' + sc.project);}
     if (sc.module) {parts.push('module ' + sc.module);}
     if (sc.area) {parts.push('area ' + sc.area);}
     if (qtList(sc.files).length) {parts.push(qtPlural(sc.files.length, 'file'));}
@@ -3374,7 +3373,6 @@ function qtBuildScopeSummary(scope) {
     if (scope) {
         var parts = [];
         if (scope.projects && scope.projects.length) parts.push('projects: ' + scope.projects.join(', '));
-        if (scope.project) parts.push('project: ' + scope.project);
         if (scope.module) parts.push('module: ' + scope.module);
         if (scope.area) parts.push('area: ' + scope.area);
         if (scope.files && scope.files.length) parts.push(scope.files.length + ' file(s)');
@@ -3808,7 +3806,6 @@ function qtClosePopup() {
 function qtShowScopePopup() {
     var s = qtFormScope || {};
     window._qtScopePopupProjects = (s.projects || []).slice();
-    window._qtScopePopupProject = s.project || '';
     window._qtScopePopupFiles = (s.files || []).slice();
 
     var html = '<h4>Edit Scope</h4>' +
@@ -3818,7 +3815,6 @@ function qtShowScopePopup() {
             '<div id="qt-p-scope-project-picker" class="qt-project-picker hidden">' +
             '<input id="qt-p-scope-project-filter" placeholder="Filter by name, path or language">' +
             '<div id="qt-p-scope-project-list" class="qt-project-picker-list"><span class="qt-scope-summary">Loading the project listing\u2026</span></div></div>') +
-        qtFormRow('Project', '<select id="qt-p-scope-project" title="The one project this todo is about (scope.project)"></select>') +
         qtFormRow('Module', '<input id="qt-p-scope-module" list="qt-dl-modules" value="' + qtEsc(s.module || '') + '" placeholder="Select or type...">' +
             '<datalist id="qt-dl-modules"></datalist>') +
         qtFormRow('Area', '<input id="qt-p-scope-area" list="qt-dl-areas" value="' + qtEsc(s.area || '') + '" placeholder="Select or type...">' +
@@ -3902,7 +3898,6 @@ function qtShowScopePopup() {
     renderFiles();
 
     vscode.postMessage({ type: 'qtGetScopeData' });
-    qtRenderProjectSelect();
     qtRequestProjectChoices(qtDetailQuestId());
     document.getElementById('qt-p-scope-projects-pick').addEventListener('click', function() {
         var picker = document.getElementById('qt-p-scope-project-picker');
@@ -3910,22 +3905,19 @@ function qtShowScopePopup() {
         qtRenderProjectPickerList();
     });
     document.getElementById('qt-p-scope-project-filter').addEventListener('input', function() { qtRenderProjectPickerList(); });
-    document.getElementById('qt-p-scope-project').addEventListener('change', function(e) { window._qtScopePopupProject = e.target.value; });
     document.getElementById('qt-p-scope-files-browse').addEventListener('click', function() {
         vscode.postMessage({ type: 'qtBrowseFile', purpose: 'scope-files' });
     });
     document.getElementById('qt-p-scope-ok').addEventListener('click', function() {
         var projList = (window._qtScopePopupProjects || []).slice();
-        var projOne = (window._qtScopePopupProject || '').trim();
         var mod = document.getElementById('qt-p-scope-module').value.trim();
         var area = document.getElementById('qt-p-scope-area').value.trim();
         var files = (window._qtScopePopupFiles || []).slice();
-        if (!projList.length && !projOne && !mod && !area && !files.length) {
+        if (!projList.length && !mod && !area && !files.length) {
             qtFormScope = null;
         } else {
             qtFormScope = {};
             if (projList.length) qtFormScope.projects = projList;
-            if (projOne) qtFormScope.project = projOne;
             if (mod) qtFormScope.module = mod;
             if (area) qtFormScope.area = area;
             if (files.length) qtFormScope.files = files;
@@ -5280,7 +5272,6 @@ function qtHandleMessage(msg) {
             qtProjectChoices = { questId: msg.questId || '', root: msg.root || '', projects: Array.isArray(msg.projects) ? msg.projects : [], error: msg.error || '' };
             if (window._qtRenderScopePopupProjects) window._qtRenderScopePopupProjects();
             qtRenderProjectPickerList();
-            qtRenderProjectSelect();
             break;
         case 'qtPathExtAppAvailability':
             if (msg.paths) {
@@ -5560,28 +5551,6 @@ function qtRenderProjectPickerList() {
             qtRenderProjectPickerList();
         });
     });
-}
-
-/** The select of `scope.project`: empty, every listed name (a duplicate once, with its paths), and a stored value not among them, marked. */
-function qtRenderProjectSelect() {
-    var sel = document.getElementById('qt-p-scope-project');
-    if (!sel) return;
-    var current = window._qtScopePopupProject || '';
-    var names = [];
-    qtProjectChoices.projects.forEach(function(c) { if (names.indexOf(c.name) < 0) names.push(c.name); });
-    var options = ['<option value="">(none)</option>'];
-    names.forEach(function(n) {
-        var matches = qtProjectChoices.projects.filter(function(c) { return c.name === n; });
-        var label = matches.length > 1
-            ? n + ' \u2014 ' + matches.map(function(c) { return c.path; }).join(', ')
-            : qtProjectChoiceLabel(matches[0]);
-        options.push('<option value="' + qtEsc(n) + '"' + (n === current ? ' selected' : '') + '>' + qtEsc(label) + '</option>');
-    });
-    if (current && names.indexOf(current) < 0) {
-        options.push('<option value="' + qtEsc(current) + '" selected>' + qtEsc(current) +
-            (qtProjectChoices.questId === null ? '' : ' (not in the project listing)') + '</option>');
-    }
-    sel.innerHTML = options.join('');
 }
 
 /** A select's options: an empty first option, the values, and a stored value not among them, marked. */

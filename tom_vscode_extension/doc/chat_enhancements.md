@@ -39,6 +39,7 @@ These are tools callable by every Anthropic profile (local LLMs included, throug
 **Purpose:** Allow any LLM to send a notification to the user via Telegram when it needs attention, has completed a long task, or encounters a blocking issue.
 
 **Implementation:**
+
 - New tool: `dartscript_notifyUser`
 - Parameters:
   - `message` (string, required) — The notification text
@@ -50,6 +51,7 @@ These are tools callable by every Anthropic profile (local LLMs included, throug
 - If Telegram is not configured (`telegram.enabled: false`), falls back to VS Code notification (`vscode.window.showInformationMessage`)
 
 **Config reference (already exists in `tom_vscode_extension.json`):**
+
 ```json
 "telegram": {
   "enabled": false,
@@ -66,9 +68,11 @@ These are tools callable by every Anthropic profile (local LLMs included, throug
 **Purpose:** Allow LLMs to programmatically determine which workspace is open, enabling context-aware behaviour.
 
 **Implementation:**
+
 - New tool: `dartscript_getWorkspaceInfo`
 - No parameters required
 - Returns:
+
   ```json
   {
     "workspaceName": "tom_agent_container",
@@ -79,6 +83,7 @@ These are tools callable by every Anthropic profile (local LLMs included, throug
     "activeProjects": ["tom_vscode_extension", "tom_vscode_bridge"]
   }
   ```
+
 - Sources workspace name from `vscode.workspace.workspaceFile` or `vscode.workspace.name`
 - Quest, role, and active projects come from the chat variables store (see §2)
 
@@ -87,7 +92,8 @@ These are tools callable by every Anthropic profile (local LLMs included, throug
 **Purpose:** Allow LLMs to read, create, update, and query todos from quest YAML files — both the persistent quest todo file and per-session todo files.
 
 **File structure (post-TRA, 2026-07):**
-```
+
+```text
 _ai/quests/{quest-id}/
 ├── todos.{quest-id}.todo.yaml                     # Persistent quest todos (main file)
 ├── todos-archived.{quest-id}.todo.yaml            # Archived completed todos (terminal)
@@ -106,6 +112,7 @@ session in its storage root, `history/<host>/sessions/<session>/session-todos.to
 `_agent_guidelines/todo_files_and_panel.md`.
 
 **Tools:**
+
 - `dartscript_listTodos` — List todos from a quest, optionally filtered by status, file, or tags
   - Parameters: `questId`, `status?` (filter), `file?` (specific file or `"all"`), `tags?`
   - Returns array of todo items with their source file
@@ -142,6 +149,7 @@ session in its storage root, `history/<host>/sessions/<session>/session-todos.to
 **Storage:** In-memory map + persisted to VS Code workspace state under `windowSessionTodos.{windowId}`. Not written to disk as YAML — these are ephemeral.
 
 **Tools:**
+
 - `dartscript_windowTodo_add` — Add a self-todo item
   - Parameters:
     - `title` (string, required) — Short description
@@ -165,6 +173,7 @@ session in its storage root, `history/<host>/sessions/<session>/session-todos.to
   - Parameters: `id`
 
 **Data model:**
+
 ```typescript
 interface WindowTodoItem {
   id: string;        // Auto-generated UUID
@@ -180,6 +189,7 @@ interface WindowTodoItem {
 ```
 
 **Lifecycle (current, post-TRA04):**
+
 - Stored in the stable per-host session file — NOT cleared when the VS Code window closes
 - On window start: legacy per-window files (if any) are merged into the stable file
 - "Move to quest" action available (converts to a persistent quest todo)
@@ -195,7 +205,7 @@ interface WindowTodoItem {
 **Variables to register:**
 
 | Variable | Content | Source |
-|----------|---------|--------|
+| --- | --- | --- |
 | `#quest` | Current quest ID and overview summary | Chat variables store + quest overview file |
 | `#activeProjects` | List of currently active project IDs with paths | Chat variables store |
 | `#todo` | Current todo item (if selected) or todo list summary | COPILOT panel selection or quest todo file |
@@ -203,6 +213,7 @@ interface WindowTodoItem {
 | `#workspaceName` | Workspace name and file | `vscode.workspace.workspaceFile` |
 
 **Chat variables store:** A singleton `ChatVariablesStore` that:
+
 - Persists state to workspace storage (`context.workspaceState`)
 - Tracks current values for quest, activeProjects, todo, role
 - Emits change events so panels can react
@@ -219,7 +230,7 @@ The COPILOT section lives inside the TOM AI accordion (`UnifiedNotepadViewProvid
 
 The main COPILOT panel should look like this in its default (collapsed) state:
 
-```
+```text
 ┌──────────────────────────────────────────────────────────┐
 │ [🔧] [📋▼] [👁️] [📤] [🔄] [📥] [⏱️]  [□Keep] [prompt...] │
 └──────────────────────────────────────────────────────────┘
@@ -228,7 +239,7 @@ The main COPILOT panel should look like this in its default (collapsed) state:
 **Icon buttons (left to right):**
 
 | Icon | Action | Replaces |
-|------|--------|----------|
+| --- | --- | --- |
 | 🔧 (wrench) | Opens the **Context & Settings Popup** (see below) | "Template" label, "Autohide" label, all context selectors |
 | 📋▼ | Template quick-selector (dropdown, no label) | "Template" label + dropdown |
 | 👁️ | Preview (icon only, no "Preview" label) | "Preview" button |
@@ -244,7 +255,7 @@ The main COPILOT panel should look like this in its default (collapsed) state:
 
 Clicking the wrench icon opens a floating popup panel (VS Code `QuickPick`-style or custom webview overlay) with all advanced settings grouped into sections:
 
-```
+```text
 ┌─── Context & Settings ──────────────────────────┐
 │                                                  │
 │ ── Context ──────────────────────────────────── │
@@ -270,28 +281,33 @@ Clicking the wrench icon opens a floating popup panel (VS Code `QuickPick`-style
 **Context section** — same selectors as the previous §3.1 spec, but now inside the popup:
 
 ##### a) Quest Picker
+
 - Dropdown listing quest IDs from `_ai/quests/` subfolders
 - Detection: scan `_ai/quests/*/overview.*.md` to build the list
 - Selecting a quest updates `ChatVariablesStore.quest`, refreshes todo file dropdown and role options
 - Default: auto-detect from workspace name or last selection (persisted in workspace state)
 
 ##### b) Role Selector
+
 - Dropdown listing roles from `_ai/roles/` subfolders
 - Each subfolder in `_ai/roles/` is a role with a `role.md` or `role.yaml` file
 - Bootstrap: if `_ai/roles/` doesn't exist, show "(No roles defined)" with a "Create roles folder" action
 - Updates `ChatVariablesStore.role`
 
 ##### c) Project Selector
+
 - Multi-select checklist listing the projects as buildkit sees them (`buildkit :projects --all --json`, else the extension's JavaScript port of it), supplemented by the workspace project scanner
 - Updates `ChatVariablesStore.activeProjects`
 
 ##### d) Todo File Picker
+
 - Dropdown listing YAML todo files from the current quest folder
 - Options: "All files" (default, aggregates), `todos.{quest-id}.todo.yaml`,
   session files
 - Refreshes on quest change or file creation/deletion (file watcher)
 
 ##### e) Todo Selector
+
 - Dropdown listing todo items from the selected todo file
 - Shows `{id}: {title}` with status icon (⬜ not-started, 🔄 in-progress, ✅ completed, ⛔ blocked, ❓ decision-needed)
 - "(None)" option to clear selection
@@ -328,6 +344,7 @@ Clicking the wrench icon opens a floating popup panel (VS Code `QuickPick`-style
 A new custom webview editor that opens in the main editor area (not a panel).
 
 **Content:** Ordered list of queued prompts, each showing:
+
 - **Index** — Position in queue (drag-reorderable)
 - **Type indicator** — Icon showing source: 📝 normal, ⏱️ timed, ⏰ reminder
 - **Template** — Which template was selected for this prompt
@@ -343,6 +360,7 @@ A new custom webview editor that opens in the main editor area (not a panel).
   - ✏️ Edit (focus the original prompt textarea)
 
 **Queue storage:** In-memory array + persisted to workspace state for crash recovery. Each queue item:
+
 ```typescript
 interface QueuedPrompt {
   id: string;                    // UUID
@@ -390,6 +408,7 @@ When `_answer.json` is detected (file watcher on `${chatAnswerFolder}/${windowId
 A custom webview editor showing a list of scheduled/repeating request entries.
 
 **Each entry has:**
+
 - **Enable/Disable toggle** — Switch to activate/deactivate without deleting
 - **Prompt section** — Same as Queue Editor: original prompt textarea + template selector + expanded preview
 - **Schedule mode** (radio buttons):
@@ -406,12 +425,14 @@ A custom webview editor showing a list of scheduled/repeating request entries.
 - **Status:** `active` | `paused` | `completed` (for one-shot scheduled entries whose date has passed)
 
 **Actions:**
+
 - ➕ Add new entry
 - 🗑️ Delete entry
 - ⏸️ Pause / ▶️ Resume individual entry
 - Bulk: "Pause All", "Resume All"
 
 **Storage:** Persisted to config file or workspace state. Each entry:
+
 ```typescript
 interface TimedRequest {
   id: string;
@@ -434,6 +455,7 @@ interface ScheduledTime {
 ```
 
 **Timer engine:** A singleton `TimerEngine` that:
+
 - Checks every 30 seconds for due entries
 - For interval mode: fires if `now - lastSentAt >= intervalMinutes`
 - For scheduled mode: fires if current time matches any enabled time entry (within 1-minute window)
@@ -463,6 +485,7 @@ interface ScheduledTime {
 Templates are CRUD-managed (create, read, update, delete) with the standard ➕ Add / ✏️ Edit / 🗑️ Delete buttons.
 
 **Storage:** In config file (`tom_vscode_extension.json`) under `reminderTemplates`:
+
 ```json
 "reminderTemplates": [
   {
@@ -481,11 +504,13 @@ Templates are CRUD-managed (create, read, update, delete) with the standard ➕ 
 ```
 
 **Template variables:**
+
 - `{{timeoutMinutes}}` — the configured timeout value
 - `{{waitingMinutes}}` — actual elapsed time since prompt was sent
 - `{{originalPrompt}}` — the text of the unanswered prompt (truncated to 200 chars)
 
 **Management UI locations:**
+
 - **Context & Settings Popup (🔧)** — Reminder section (see §3.1): select active template, set timeout, enable/disable, CRUD buttons for template management
 - **Queue Editor** — Each queued item shows its reminder config (template + timeout), editable inline
 - **Timed Requests Editor** — Each timed entry has per-entry reminder override (template + timeout)
@@ -508,6 +533,7 @@ interface ReminderConfig {
 ```
 
 **Extended `QueuedPrompt` interface** — add reminder tracking fields:
+
 ```typescript
 interface QueuedPrompt {
   // ... existing fields from §3.2 ...
@@ -534,6 +560,7 @@ interface QueuedPrompt {
 **Location:** New view in the `dartscript-t3-panel` (TOM) container, as a sibling to the existing T3 panel sections, OR as a standalone accordion section. Given its complexity, it should be a **new webview view** registered alongside the existing TOM panel.
 
 **Registration:** Add to `package.json`:
+
 ```json
 "dartscript-t3-panel": [
   { "id": "dartscript.t3Panel", "name": "TOM", "type": "webview" },
@@ -543,7 +570,7 @@ interface QueuedPrompt {
 
 ### Panel Layout
 
-```
+```text
 ┌──────────────────────────────────────────────────┐
 │ Quest: [vscode_extension ▼]  File: [All files ▼] │
 │ [📄 Open YAML] [➕ Add Todo]                      │
@@ -567,6 +594,7 @@ interface QueuedPrompt {
 ### Features
 
 **Top bar:**
+
 - **Quest dropdown** — Same as COPILOT panel (synced via `ChatVariablesStore`)
 - **File dropdown** — List of todo files in quest folder:
   - "All files" — read-only aggregate view (no add button)
@@ -576,6 +604,7 @@ interface QueuedPrompt {
 - **➕ Add Todo** — Only visible when a specific file is selected (not "All files"). Creates a new todo with auto-generated ID and opens the detail panel
 
 **Todo list (left pane):**
+
 - Scrollable list of todo items showing: status icon, ID, title (truncated)
 - Click to select → shows detail in right pane
 - Color-coded by status:
@@ -588,6 +617,7 @@ interface QueuedPrompt {
 - Source file indicator (small label) when viewing "All files"
 
 **Todo detail (right pane):**
+
 - Form fields matching the todo schema:
   - `id` — text input (read-only for existing, editable for new)
   - `title` — text input
@@ -596,7 +626,7 @@ interface QueuedPrompt {
   - `description` — textarea
   - `tags` — tag input (chips with x to remove, text input to add)
   - `dependencies` — multi-select from other todo IDs
-  - `scope.project`, `scope.module`, `scope.area` — text inputs
+  - `scope.projects` — the project picker; `scope.module`, `scope.area` — text inputs
   - `scope.files` — list of file paths
   - `references` — list of `{path/url, description, lines}`
   - `notes` — textarea
@@ -608,6 +638,7 @@ interface QueuedPrompt {
 - **🗑️ Delete** button — removes the todo (with confirmation)
 
 **YAML handling:** Same as §1.3 — all YAML operations use the `yaml` package's document API to preserve formatting and comments. On save:
+
 1. `parseDocument()` the source file
 2. Navigate to the todo item in the document tree
 3. Update changed fields
@@ -655,6 +686,7 @@ interface QueuedPrompt {
 3. **Drag & drop:** Accept file drops onto the attachments section
 
 **GitHub implementation:** Uses GitHub's issue comment API to attach files:
+
 - Upload image/file via GitHub's content API or as issue comment with attachment
 - For non-image files: create a comment with file content or link
 - Deletion: edit the comment to remove the attachment reference
@@ -671,7 +703,7 @@ interface QueuedPrompt {
 
 ### Editor Layout
 
-```
+```text
 ┌─────────────────────────────────────────────────┐
 │ Chat Variables                        [+ Add]   │
 ├──────────────┬──────────────────────────────────┤
@@ -698,6 +730,7 @@ interface QueuedPrompt {
 ### Features
 
 **Variable table:**
+
 - All registered chat variables displayed in a two-column editable table
 - The process variables (`process`, `phase`, `step`, `substep`, their iterations and descriptions) are listed read-only under their own *Process* heading (a long description shortened; hovering it opens a scrollable popup with the whole text, which stays open while the pointer is on the value or the popup): they belong to the quest's process state, which the @TOM PROCESS view shows and sets (the agent uses `tomAi_setProcessState`).
 - Built-in variables (quest, role, activeProjects, todo) have type-appropriate editors:
@@ -710,11 +743,13 @@ interface QueuedPrompt {
 - Built-in variables cannot be deleted
 
 **Add variable (+):**
+
 - Opens inline row with key input + value input
 - Key must be unique, lowercase, alphanumeric + dots/underscores
 - Added as a custom variable accessible via `${dartscript.chat.custom.<key>}`
 
 **Change log:**
+
 - Scrollable log at the bottom of the editor
 - Each entry: `{HH:MM:SS} {variableName} = "{newValue}" ({source})`
 - Source is one of: `user`, `localLlm`, `copilot`, `anthropic`, `mcp`
@@ -726,26 +761,31 @@ interface QueuedPrompt {
 ## Implementation Priority & Dependencies
 
 ### Phase 1 — Foundation (Required first)
+
 1. **ChatVariablesStore** singleton — all other features depend on this
 2. **Chat Variables registration** (`#quest`, `#role`, etc.) — NEW feature (§2)
 3. **COPILOT Panel compact layout & context popup** (§3.1) — wrench icon, icons, popup
 4. **`_ai/roles/` folder structure** — create initial structure
 
 ### Phase 2 — Tools & Todos
-5. **LLM Tools** (notify, workspace info, quest todo management, window session todos)
-6. **QUEST TODO Panel**
-7. **Chat Variables Editor** (§7) — NEW panel
+
+- **5. LLM Tools** (notify, workspace info, quest todo management, window session todos)
+- **6. QUEST TODO Panel**
+- **7. Chat Variables Editor** (§7) — NEW panel
 
 ### Phase 3 — Queue & Automation
-8. **Prompt Queue System** (toggle, editor, answer processing)
-9. **Timed/Repeat Requests** (editor, timer engine — always queues, never sends directly)
-10. **"Are You Alive?" Reminder System** (§3.4) — templates, timeout tracking, auto-queue
+
+- **8. Prompt Queue System** (toggle, editor, answer processing)
+- **9. Timed/Repeat Requests** (editor, timer engine — always queues, never sends directly)
+- **10. "Are You Alive?" Reminder System** (§3.4) — templates, timeout tracking, auto-queue
 
 ### Phase 4 — Polish
-11. **Workspace Notes Rework**
-12. **Attachment Upload for Issues/Tests**
+
+- **11. Workspace Notes Rework**
+- **12. Attachment Upload for Issues/Tests**
 
 ### Key Dependencies
+
 - Queue system depends on: ChatVariablesStore, answer file watcher (already exists)
 - Timed requests depends on: Queue system (fires into queue)
 - Reminder system depends on: Queue system + Timed Request storage for templates
@@ -759,26 +799,34 @@ interface QueuedPrompt {
 ## Technical Notes
 
 ### YAML CST/AST Handling
+
 All YAML file operations MUST use the `yaml` npm package's document-level API:
+
 ```typescript
 import { parseDocument } from 'yaml';
 const doc = parseDocument(yamlContent);
 // Navigate and modify via doc.get(), doc.set(), doc.getIn(), doc.setIn()
 const output = doc.toString(); // Preserves comments and formatting
 ```
+
 Never use `yaml.parse()` → `yaml.stringify()` for round-tripping, as this destroys comments and formatting.
 
 ### Webview Communication
+
 All new panels use the standard `postMessage` / `onDidReceiveMessage` pattern already established in `UnifiedNotepadViewProvider` and `T3PanelHandler`. Custom editors use `CustomTextEditorProvider` or `CustomReadonlyEditorProvider` as appropriate.
 
 ### File Watchers
+
 New file watchers needed:
+
 - `_ai/quests/*/todos.*.yaml` and `_ai/quests/*/*.todos.yaml` — for todo file changes
 - `_ai/roles/*/` — for role folder changes
 - Queue answer file watcher already exists, needs enhancement for auto-send
 
 ### Config File Extensions
+
 The `tom_vscode_extension.json` config will gain new sections:
+
 - `queue` — queue behavior settings (auto-send delay, max queue size)
 - `timedRequests` — stored scheduled entries
 - `reminderTemplates` — CRUD-managed reminder prompt templates (see §3.4)

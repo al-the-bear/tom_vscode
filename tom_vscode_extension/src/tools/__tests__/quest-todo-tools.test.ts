@@ -546,7 +546,7 @@ describe('updateQuestTodoImpl', () => {
             todo: {
                 id: 'rich',
                 description: 'rich item',
-                scope: { project: 'tom_vscode_extension', files: ['src/foo.ts'] },
+                scope: { projects: ['tom_vscode_extension'], files: ['src/foo.ts'] },
                 references: [{ type: 'doc', path: 'README.md' }],
                 notes: 'long note here',
             },
@@ -560,7 +560,7 @@ describe('updateQuestTodoImpl', () => {
         assert.equal(r.todo.status, 'completed');
         assert.equal(r.todo.completed_date, '2026-05-30');
         // CRITICAL: the unknown-to-update-schema fields are intact
-        assert.deepEqual(r.todo.scope, { project: 'tom_vscode_extension', files: ['src/foo.ts'] });
+        assert.deepEqual(r.todo.scope, { projects: ['tom_vscode_extension'], files: ['src/foo.ts'] });
         assert.deepEqual(r.todo.references, [{ type: 'doc', path: 'README.md' }]);
         assert.equal(r.todo.notes, 'long note here');
     });
@@ -1012,7 +1012,7 @@ describe('quest-todo — full round-trip', () => {
                 description: 'walk the lifecycle',
                 priority: 'high',
                 tags: ['test'],
-                scope: { project: 'tom_vscode_extension' },
+                scope: { projects: ['tom_vscode_extension'] },
             },
         }));
         assert.equal(created.ok, true);
@@ -1024,7 +1024,7 @@ describe('quest-todo — full round-trip', () => {
 
         // 3. get — full record including scope
         const full = JSON.parse(await getQuestTodoImpl(deps, { questId: 'q1', todoId: 'lifecycle-todo' }));
-        assert.deepEqual(full.todo.scope, { project: 'tom_vscode_extension' });
+        assert.deepEqual(full.todo.scope, { projects: ['tom_vscode_extension'] });
 
         // 4. update — flip status; scope must survive
         await updateQuestTodoImpl(deps, {
@@ -1033,7 +1033,7 @@ describe('quest-todo — full round-trip', () => {
         });
         const afterUpdate = JSON.parse(await getQuestTodoImpl(deps, { questId: 'q1', todoId: 'lifecycle-todo' }));
         assert.equal(afterUpdate.todo.status, 'in-progress');
-        assert.deepEqual(afterUpdate.todo.scope, { project: 'tom_vscode_extension' });
+        assert.deepEqual(afterUpdate.todo.scope, { projects: ['tom_vscode_extension'] });
 
         // 5. move — to a different file
         await moveQuestTodoImpl(deps, {
@@ -1043,7 +1043,7 @@ describe('quest-todo — full round-trip', () => {
         const afterMove = JSON.parse(await getQuestTodoImpl(deps, { questId: 'q1', todoId: 'lifecycle-todo' }));
         assert.equal(afterMove.todo.sourceFile, 'todos.frontend.todo.yaml');
         // Scope still survives the move
-        assert.deepEqual(afterMove.todo.scope, { project: 'tom_vscode_extension' });
+        assert.deepEqual(afterMove.todo.scope, { projects: ['tom_vscode_extension'] });
 
         // 6. delete
         await deleteQuestTodoImpl(deps, { questId: 'q1', todoId: 'lifecycle-todo' });

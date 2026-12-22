@@ -63,8 +63,11 @@ import { parse, stringify } from 'yaml';
  *  15  each quest's queue settings hold only its own runs: the runs copied
  *      into every quest from the old shared `runs:` list removed, the shared
  *      list split among the quests that use its runs (queueRunsMigration.ts)
+ *  16  a todo's `scope.project` retired into `scope.projects`: added to the
+ *      list when missing, the key removed, in every todo file under `_ai`
+ *      (scopeProjectMigration.ts)
  */
-export const AI_FORMAT_VERSION = 15;
+export const AI_FORMAT_VERSION = 16;
 
 /** The stamp's file, in the `_ai` folder. */
 export const AI_FORMAT_FILE = 'format-version.yaml';
