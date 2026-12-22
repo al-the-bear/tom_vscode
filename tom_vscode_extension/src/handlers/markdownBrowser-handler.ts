@@ -77,7 +77,7 @@ export async function disposeMarkdownBrowser(): Promise<void> {
 const COMMENT_AUTHOR_FORM: CommentAuthorForm = 'first';
 import { generateNonce, readMediaText } from '../utils/webviewLoader.js';
 import { renderMdBrowserPage } from '../utils/mdBrowserPage.js';
-import { MD_BROWSER_PICKER_PREFIX, mdBrowserInit, mdBrowserVersionProblem } from '../utils/mdBrowserProtocol.js';
+import { MD_BROWSER_PICKER_PREFIX, mdBrowserInit, mdBrowserVersionProblem, type MdBrowserHeading, type MdBrowserRevealItem } from '../utils/mdBrowserProtocol.js';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig.js';
 import { reviewMemberId } from '../utils/reviewAuthors.js';
 import { crlfLineMap, transformMarkdown } from '../utils/markdownHeadings.js';
@@ -214,6 +214,8 @@ class MdBrowserPanel {
     /** An Import whose preview is shown: the copy's text, the document it merges onto and its revision then. */
     private _pendingImport?: { token: string; filePath: string; edited: string; revision: string; source: string };
     private _pendingInitialAnchor?: string;
+    /** An item to reveal once the page is ready and shows its first file (tomAi_openInMdBrowser `reveal`). */
+    private _pendingReveal?: MdBrowserRevealItem;
     private _fileWatcher?: vscode.FileSystemWatcher;
     private _fileWatcherDebounce?: ReturnType<typeof setTimeout>;
     /** mtime-polling fallback for files the native watcher can't see (see FILE_POLL_INTERVAL_MS). */
@@ -381,6 +383,19 @@ class MdBrowserPanel {
         this._liveMode = true;
         mdBrowserRegistry.update(this._panelId, { liveMode: true });
         refreshPanelTitles();
+    }
+
+    /**
+     * Reveal an item of the shown document (`revealItem`, capability reviewNavigation): posted now when the page is
+     * ready and shows a file (the page holds it until the document is rendered), else once it shows its first file.
+     */
+    revealItem(item: MdBrowserRevealItem): void {
+        const current = this._history.current;
+        if (this._webviewReady && current) {
+            void this._panel.webview.postMessage({ type: 'revealItem', filePath: current.filePath, ...item });
+        } else {
+            this._pendingReveal = item;
+        }
     }
 
     /** The anchor to scroll to once the first file has loaded. */
@@ -908,6 +923,11 @@ class MdBrowserPanel {
                         this._pendingInitialAnchor = undefined;
                         this._pendingInitialFile = undefined;
                     }
+                    if (this._pendingReveal) {
+                        const item = this._pendingReveal;
+                        this._pendingReveal = undefined;
+                        this.revealItem(item);
+                    }
                     break;
                 }
 
@@ -956,6 +976,18 @@ class MdBrowserPanel {
 
                 case 'readingPosition':
                     this._recordPosition(msg);
+                    break;
+                case 'headingInView':
+                    // The heading the reader has in view (reviewNavigation): tomAi_listMdBrowserPanels reports it.
+                    if (typeof msg.filePath === 'string') {
+                        mdBrowserRegistry.update(this._panelId, { headingInView: { filePath: msg.filePath, heading: (msg.heading ?? null) as MdBrowserHeading | null } });
+                    }
+                    break;
+                case 'documentChanged':
+                    // The shown document's text changed (reviewNavigation): tomAi_listMdBrowserPanels reports when and why.
+                    if (typeof msg.filePath === 'string') {
+                        mdBrowserRegistry.update(this._panelId, { lastChange: { filePath: msg.filePath, at: new Date().toISOString(), cause: String(msg.cause || 'external') } });
+                    }
                     break;
 
                 case 'goBack': {
@@ -1479,7 +1511,7 @@ function closeDormantTab(panelId: string): void {
 export function openMarkdownBrowser(
     context: vscode.ExtensionContext,
     filePath: string,
-    options?: { liveMode?: boolean; anchor?: string; show?: MdBrowserShowOptions },
+    options?: { liveMode?: boolean; anchor?: string; show?: MdBrowserShowOptions; reveal?: MdBrowserRevealItem },
 ): string | undefined {
     try {
         if (MD_BROWSER_DEBUG) debugLog(`[MdBrowser] openMarkdownBrowser file=${filePath} liveMode=${options?.liveMode === true}`, 'INFO', 'mdBrowser');
@@ -1498,6 +1530,7 @@ export function openMarkdownBrowser(
                 // defensively so the panel rebinds its watcher in case
                 // the file was deleted + recreated between opens.
                 existing.navigateTo(filePath);
+                if (options.reveal) { existing.revealItem(options.reveal); }
                 return existing.panelId;
             }
             const fresh = new MdBrowserPanel(context, filePath, true, () => {
@@ -1511,6 +1544,7 @@ export function openMarkdownBrowser(
                 }
             }, undefined, options.show);
             livePanelInstances.set(key, fresh);
+            if (options.reveal) { fresh.revealItem(options.reveal); }
             return fresh.panelId;
         } else {
             // --- Static panel: always open a fresh window ---
@@ -1518,6 +1552,7 @@ export function openMarkdownBrowser(
                 // No singleton to clear — the panel is self-contained.
             }, undefined, options?.show);
             panel.setInitialAnchor(options?.anchor);
+            if (options?.reveal) { panel.revealItem(options.reveal); }
             return panel.panelId;
         }
     } catch (err) {
@@ -1557,12 +1592,14 @@ export const mdBrowserController: MdBrowserController = {
         return openMarkdownBrowser(mdBrowserContext, absPath, {
             liveMode: opts.live,
             show: { viewColumn: opts.viewColumn, preserveFocus: opts.preserveFocus },
+            ...(opts.reveal ? { reveal: opts.reveal } : {}),
         });
     },
     reveal(panelId, opts) {
         const panel = panelById(panelId);
         if (!panel) { return false; }
         panel.revealAndRefresh(opts);
+        if (opts.reveal) { panel.revealItem(opts.reveal); }
         return true;
     },
     close(panelIds) {

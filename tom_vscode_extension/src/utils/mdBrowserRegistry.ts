@@ -7,7 +7,8 @@
  * revived only when it is shown; until then it is a dormant entry, registered
  * at activation with the file remembered for it (utils/mdBrowserRestore.ts),
  * and dropped when the tab is revived or closed. The handler reports navigation, view
- * state and the webview's open-editor count. Read by `tomAi_listMdBrowserPanels`
+ * state, the webview's open-editor count, the heading the reader has in view and the last
+ * change of the shown text (the page's `headingInView` and `documentChanged`). Read by `tomAi_listMdBrowserPanels`
  * and by `tomAi_getOpenEditors`, which matches a webview tab to its panel by
  * view column and label — so a panel's title names its file: `MD: <name>`,
  * with the parent folder added while another panel shows a different file of
@@ -18,6 +19,7 @@
 
 import * as path from 'path';
 import { samePath } from './pathCompare';
+import type { MdBrowserHeading } from './mdBrowserProtocol';
 
 export interface MdBrowserPanelState {
     filePath: string;
@@ -27,12 +29,25 @@ export interface MdBrowserPanelState {
     visible?: boolean;
     /** The webview has in-place editors open (unsaved text). null: not reported yet. */
     unsavedEdits?: boolean | null;
+    /** The heading the reader has in view, with the file it is in (the page's `headingInView`). */
+    headingInView?: { filePath: string; heading: MdBrowserHeading | null } | null;
+    /** The last change of the shown document's text the page reported (`documentChanged`). */
+    lastChange?: MdBrowserChange | null;
 }
 
-export interface MdBrowserEntry extends Required<Omit<MdBrowserPanelState, 'viewColumn' | 'unsavedEdits'>> {
+/** A change of the shown document's text: when, in which file, and what caused it (the page's request, or `external`). */
+export interface MdBrowserChange {
+    filePath: string;
+    at: string;
+    cause: string;
+}
+
+export interface MdBrowserEntry extends Required<Omit<MdBrowserPanelState, 'viewColumn' | 'unsavedEdits' | 'headingInView' | 'lastChange'>> {
     panelId: string;
     viewColumn: number | undefined;
     unsavedEdits: boolean | null;
+    headingInView: { filePath: string; heading: MdBrowserHeading | null } | null;
+    lastChange: MdBrowserChange | null;
     /** A restored tab not revived yet: no webview runs behind it. Its `filePath` is '' when no record named it. */
     dormant: boolean;
     /** A dormant tab's label, as it came back (its title cannot change until it is revived). */
@@ -63,6 +78,10 @@ export interface MdBrowserPanelInfo {
     unsavedEdits: boolean | null;
     /** A tab restored after a reload and not shown since: it is revived when shown. */
     dormant: boolean;
+    /** The heading the reader has in view in the shown file; null when none is reported (or it was another file's). */
+    heading: MdBrowserHeading | null;
+    /** The last change of the shown file's text the page reported (`{at, cause}`); null when none. */
+    lastChange: { at: string; cause: string } | null;
 }
 
 export class MdBrowserRegistry {
@@ -80,6 +99,8 @@ export class MdBrowserRegistry {
             active: state.active ?? false,
             visible: state.visible ?? false,
             unsavedEdits: state.unsavedEdits ?? null,
+            headingInView: null,
+            lastChange: null,
             dormant: false,
         });
         return panelId;
@@ -96,6 +117,8 @@ export class MdBrowserRegistry {
             active: false,
             visible: false,
             unsavedEdits: false,
+            headingInView: null,
+            lastChange: null,
             dormant: true,
             label: tab.label,
         });
@@ -174,6 +197,8 @@ export class MdBrowserRegistry {
                 visible: e.visible,
                 unsavedEdits: e.unsavedEdits,
                 dormant: e.dormant,
+                heading: known && e.headingInView && samePath(e.headingInView.filePath, e.filePath) ? e.headingInView.heading : null,
+                lastChange: known && e.lastChange && samePath(e.lastChange.filePath, e.filePath) ? { at: e.lastChange.at, cause: e.lastChange.cause } : null,
             };
         });
     }

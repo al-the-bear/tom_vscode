@@ -21,7 +21,7 @@ The host gives the page `window.__INIT__` before `main.js` runs:
 | Field | Meaning |
 | --- | --- |
 | `protocolVersion` | The version the host speaks (this document's: 1). |
-| `capabilities` | What the host answers: any of `editing`, `reviewMarks`, `teamReview`, `assists`, `askBar`, `navigation`, `readableExchange`, `sectionHistory` (§ 3). |
+| `capabilities` | What the host answers: any of `editing`, `reviewMarks`, `teamReview`, `assists`, `askBar`, `navigation`, `readableExchange`, `sectionHistory`, `reviewNavigation` (§ 3). |
 | `content` | Optional: an `mdContent` message (§ 5) the page renders before its first round trip. |
 
 **The version is checked on both sides.**
@@ -35,7 +35,7 @@ A page given no `protocolVersion` at all is embedded by a page of its own build 
 
 ## 3. Capabilities
 
-A capability is a group of messages a host answers. The page hides the controls of a capability the host did not declare, and posts none of its messages; the host sends none of its messages either. The extension's host declares all seven.
+A capability is a group of messages a host answers. The page hides the controls of a capability the host did not declare, and posts none of its messages; the host sends none of its messages either. The extension's host declares all of them.
 
 | Capability | The controls it shows | Page → host | Host → page |
 | --- | --- | --- | --- |
@@ -47,6 +47,7 @@ A capability is a group of messages a host answers. The page hides the controls 
 | `askBar` | The bar of buttons above the document | `askAnswer`, `askKeepFile` | `askBar`, `askBarClear` |
 | `navigation` | The document picker, Back / Forward, links to other documents, the link popup | `navigateLink`, `goBack`, `goForward`, `readingPosition`, `revealTodo`, `mdBrowserGetGroups`, `mdBrowserGetFiles`, `mdBrowserLoadFile`, `mdBrowserBrowseFile` | `navState`, `scrollToAnchor`, `mdBrowserGroups`, `mdBrowserFiles`, `mdBrowserBrowsedFile` |
 | `readableExchange` | Export and Import of a TomSpecs document's readable rendition (shown for a `*.tomspecs.md` / `*.tomspecs.yaml` only): the Export dialog (the kinds to keep, drop, unmark or move to the appendix, the heading and appendix options, the format, the stakeholder preset) and the Import preview with Apply | `readableExport`, `readableImport`, `readableImportApply` | `readableImportPreview` |
+| `reviewNavigation` | No control of its own: the host follows the reader and leads them, for an outline or a list of review items beside the document | `headingInView`, `documentChanged` | `revealItem` |
 | `sectionHistory` | The change-ids badge of a heading (`CI-3 CI-7`, `.mdb-change-ids`) in a document of a release folder (`mdContent.releaseDocument`); without the capability the change ids stay a quiet label | `sectionHistory` | `sectionHistoryAnswer` |
 
 Without `navigation` a link into the shown document (`#anchor`) is followed by the page itself; a link to another document does nothing. Section references (`OUTER > INNER`), search and the back / forward arrows *within* the document are the page's own and need no capability.
@@ -88,6 +89,8 @@ The marks, comments, questions and team colours are always *rendered*; the capab
 | `readableExport` | readableExchange | `filePath`, `drop`, `unmark`, `appendix` (kind lists), `appendixReferences`, `headingDivs`, `format` (`readable` / `html` / `pdf`) | Writes `<stem>.readable.md` beside the document of record (its YAML when the shown file is its rendition) through the strip of `tomAi_specRender`, then for `html` / `pdf` the page or the PDF from it (`tom_md_export`). Answers `actionDone` and tells the user what was written, with buttons to open it. |
 | `readableImport` | readableExchange | `filePath` | Lets the user pick a changed `.readable.md` with the host's own dialog, merges it onto the document in memory (the TypeScript runtime's `SpecStripMerge`, `mergeStrippedValue` per value) and answers `readableImportPreview`; a cancelled dialog answers `actionDone`. Nothing is written. |
 | `readableImportApply` | readableExchange | `filePath`, `token` | The reader's go on a preview: merges the copy again and writes the document of record and its rendition through the store's checks (refused when the document changed since the preview or the preview is not the last one). Answers `actionDone`, then `mdContent`. |
+| `headingInView` | reviewNavigation | `filePath`, `heading` (`{line, id, fullId, text, level}` or `null`) | The heading the reader has in view changed: the last heading at or above the top of the view (the first heading when the view is above all of them). `line` is its file line (`null` where the shown line is no file line), `id` its own section id (else its anchor: the element's id or the heading's slug), `fullId` its dotted full id, `text` its words, `level` 1–6; `null`: the document has no heading. Sent after the document renders and while the reader scrolls — at most every 250 ms, and only when the heading changed. The host marks it in its outline. No answer. |
+| `documentChanged` | reviewNavigation | `filePath`, `contentLength`, `cause` | The shown document's text changed: an `mdContent` for the shown file brought another text. `cause` is the page's request that changed it (`applyEdit`, `editHolder`, `reviewMark`, `reviewAllChanges`, `reviewAuthorChanges`, `readableImportApply`; an answer typed is an `applyEdit`) or `external` (changed on the host's side, or by another page). The host refreshes what it lists of the document (its review items, its outline). No answer. |
 | `sectionHistory` | sectionHistory | `filePath`, `idChain` (the heading's full id), `changes` (its change ids) | Finds the release of the document (`…/releases/<version>/documents/`, the product from the folder's `PRM`) and runs `tomAi_sectionHistory {release, section: idChain}`; opens the written history in a new MD Browser panel. With nothing to show (no round report yet, no release folder, an initial development, a section no report holds) answers `sectionHistoryAnswer`. |
 
 ## 5. Host → page messages
@@ -111,6 +114,7 @@ The marks, comments, questions and team colours are always *rendered*; the capab
 | `mdBrowserFiles` | navigation | `files` | Fills the picker's file list for the group asked for. |
 | `mdBrowserBrowsedFile` | navigation | `file` | Puts the picked path into the picker's *Other file* field. |
 | `readableImportPreview` | readableExchange | `token`, `source` (the copy's file name), `preview` (`ok`, `error`?, `file`, `revision`, `stale`, `merged`, `placed`, `conflicts`, `refusals` — each a list of `{label, code?, message, excerpts?}` — and `canApply`) | Shows what the import would do; Apply (only with `canApply`) posts `readableImportApply` with the `token`. |
+| `revealItem` | reviewNavigation | `filePath`?, `line`?, `id`?, `kind`?, `markup`?, `occurrence`? | Scrolls to an item of the shown document and highlights it for a moment: by `line` (0-based, § 1; the file line of the item, e.g. a 1-based line a specification runtime reports, less one), or by `id` — a question's (`BQ-81`), a comment's (`C-12`) or a conflict block's (`X-1`) as their header writes it, else a heading's anchor (looked up as a link's `#anchor` is: an element id, a section id, the heading's slug or words); `kind: "proposedAnswer"` with a question id reveals the proposed answer under it. With `line`, `markup` (an inline mark's text, e.g. `{++ fast ++}`) and `occurrence` (among identical marks of that block, from 0) pick the mark. `kind` (`heading`, `question`, `comment`, `mark`, `proposedAnswer`, `conflict`) says what the item is; only `proposedAnswer` changes the lookup. A folded section around the item is opened. Sent while the document is still rendering, it is revealed once it is; a `filePath` that is not the shown document is ignored. |
 | `sectionHistoryAnswer` | sectionHistory | `text` | Shows the short answer of a `sectionHistory` that opened no history, for a few seconds. |
 
 ## 6. The decisions that are the host's

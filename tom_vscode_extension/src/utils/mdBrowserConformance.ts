@@ -56,6 +56,8 @@ export interface ConformanceCase {
         dialog?: string | null;
         /** An assist (Grill me / Explain in detail) running on the document. */
         assistRun?: { label: string; questionId: string };
+        /** The document opened at an item: the host reveals it once the page shows it (`revealItem`). */
+        reveal?: Record<string, unknown>;
     };
     /** The page message under test. */
     send: ProtocolMessage;

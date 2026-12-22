@@ -34,7 +34,7 @@ import { setExtensionPath } from '../handler_shared.js';
 import { ASK_IN_MD_BROWSER_TOOL } from '../../tools/ask-in-md-browser-tool.js';
 import { assistProgress } from '../../services/assistProgress.js';
 import '../../tools/tool-executors.js';
-import { MD_BROWSER_HOST_MESSAGES, MD_BROWSER_PAGE_MESSAGES } from '../../utils/mdBrowserProtocol.js';
+import { MD_BROWSER_HOST_MESSAGES, MD_BROWSER_PAGE_MESSAGES, type MdBrowserRevealItem } from '../../utils/mdBrowserProtocol.js';
 import {
     loadConformanceSuite, runConformanceCase, uncoveredMessages,
     type ConformanceHost, type ProtocolMessage,
@@ -87,7 +87,7 @@ function vscodeHost(): ConformanceHost {
                 ask = ASK_IN_MD_BROWSER_TOOL.execute({ filePath: path.relative(ws, file), buttons: setup.openAsk.buttons }) as Promise<string>;
                 for (let i = 0; i < 100 && panels().length === before; i++) { await pause(20); }
             } else {
-                openMarkdownBrowser(context, file);
+                openMarkdownBrowser(context, file, setup?.reveal ? { reveal: setup.reveal as MdBrowserRevealItem } : undefined);
             }
             panel = panels()[panels().length - 1];
             seen = panel.webview.__posted.length;

@@ -20,6 +20,10 @@
  *        true`, named in tomAi_getOpenEditors, closed by panelId, filePath or `under`; opening its file
  *        closes the dormant tab and opens a live panel instead of "reusing" a tab with no webview; a
  *        dormant tab no record named (no file) is reached only by panelId
+ *   MB-11 `reveal` (04c_woneb3): a 1-based line or an id goes to the panel as the page's `revealItem` (0-based
+ *        line), with a new panel and with a reused one; a malformed `reveal` is refused before anything opens
+ *   MB-12 the panel list reports the heading the reader has in view and the last change of the text, each only
+ *        while it is the shown file's
  */
 
 import test, { describe } from 'node:test';
@@ -30,7 +34,7 @@ import { join } from 'node:path';
 import { MdBrowserRegistry } from '../../utils/mdBrowserRegistry';
 import {
     CLOSE_MD_BROWSER_TOOL, LIST_MD_BROWSER_PANELS_TOOL, OPEN_IN_MD_BROWSER_TOOL, closeMdBrowserImpl, listMdBrowserPanelsImpl,
-    markMdBrowserTabs, MD_BROWSER_VIEW_TYPE, openInMdBrowserImpl, type MdBrowserController,
+    markMdBrowserTabs, MD_BROWSER_VIEW_TYPE, openInMdBrowserImpl, toRevealItem, type MdBrowserController,
 } from '../md-browser-tools';
 import type { TabSnapshot } from '../editor-context-tools';
 import { GET_OPEN_EDITORS_DESCRIPTION } from '../editor-context-tools';
@@ -49,7 +53,7 @@ describe('MD Browser tools', () => {
         assert.equal(answer.count, 1);
         assert.deepEqual(answer.panels[0], {
             panelId: 'mdb-1', file: 'spec/a.md', absolutePath: '/w/spec/a.md', liveMode: false,
-            title: 'MD: a.md', viewColumn: 2, active: true, visible: true, unsavedEdits: false, dormant: false,
+            title: 'MD: a.md', viewColumn: 2, active: true, visible: true, unsavedEdits: false, dormant: false, heading: null, lastChange: null,
         });
         assert.equal(LIST_MD_BROWSER_PANELS_TOOL.readOnly, true);
     });
@@ -87,10 +91,10 @@ describe('MD Browser tools', () => {
             workspaceRoot: '/w',
             exists: (p) => files.includes(p),
             open(absPath, opts) {
-                calls.push(`open ${absPath}${opts.live ? ' live' : ''}`);
+                calls.push(`open ${absPath}${opts.live ? ' live' : ''}${opts.reveal ? ` reveal ${JSON.stringify(opts.reveal)}` : ''}`);
                 return registry.register({ filePath: absPath, liveMode: opts.live, viewColumn: opts.viewColumn ?? 1 });
             },
-            reveal(panelId) { calls.push(`reveal ${panelId}`); return true; },
+            reveal(panelId, opts) { calls.push(`reveal ${panelId}${opts.reveal ? ` reveal ${JSON.stringify(opts.reveal)}` : ''}`); return true; },
             close(panelIds) { for (const id of panelIds) { calls.push(`close ${id}`); registry.unregister(id); } },
         };
         return { c, calls, registry };
@@ -175,6 +179,37 @@ describe('MD Browser tools', () => {
 
         out = JSON.parse(await closeMdBrowserImpl(c, { panelId: anon }));
         assert.deepEqual(out.closed, [{ panelId: anon, file: null }]);
+    });
+
+    test('MBT-11: reveal an item', async () => {
+        const { c, calls } = controller(['/w/spec/a.md']);
+        await openInMdBrowserImpl(c, { filePath: 'spec/a.md', reveal: { line: 12, markup: '{++ fast ++}', occurrence: 1 } });
+        await openInMdBrowserImpl(c, { filePath: 'spec/a.md', reveal: { id: 'BQ-81', kind: 'proposedAnswer' } });
+        assert.deepEqual(calls, [
+            'open /w/spec/a.md reveal {"line":11,"markup":"{++ fast ++}","occurrence":1}',
+            'reveal mdb-1 reveal {"id":"BQ-81","kind":"proposedAnswer"}',
+        ]);
+        for (const bad of [{}, { line: 0 }, { line: 1.5 }, { id: ' ' }, { id: 'C-1', kind: 'chapter' }] as Array<Record<string, unknown>>) {
+            const out = JSON.parse(await openInMdBrowserImpl(c, { filePath: 'spec/a.md', reveal: bad as never }));
+            assert.match(out.error, /reveal/, JSON.stringify(bad));
+        }
+        assert.equal(calls.length, 2, 'a refused reveal opens nothing');
+        assert.deepEqual(toRevealItem(undefined), {});
+        assert.deepEqual(toRevealItem({ id: 'details', kind: 'heading' }), { item: { id: 'details', kind: 'heading' } });
+        assert.ok(OPEN_IN_MD_BROWSER_TOOL.inputSchema.properties && 'reveal' in (OPEN_IN_MD_BROWSER_TOOL.inputSchema.properties as object));
+    });
+
+    test('MBT-12: the heading in view and the last change', async () => {
+        const r = new MdBrowserRegistry();
+        const id = r.register({ filePath: '/w/spec/a.md', liveMode: false, viewColumn: 1 });
+        const heading = { line: 4, id: 'DETA', fullId: 'SBP.DETA', text: 'Details', level: 2 };
+        r.update(id, { headingInView: { filePath: '/w/spec/a.md', heading }, lastChange: { filePath: '/w/spec/a.md', at: '2026-12-22T10:00:00.000Z', cause: 'applyEdit' } });
+        let panel = JSON.parse(await listMdBrowserPanelsImpl({ registry: r, workspaceRoot: '/w' }, {})).panels[0];
+        assert.deepEqual([panel.heading, panel.lastChange], [heading, { at: '2026-12-22T10:00:00.000Z', cause: 'applyEdit' }]);
+        r.update(id, { filePath: '/w/spec/b.md' });
+        panel = JSON.parse(await listMdBrowserPanelsImpl({ registry: r, workspaceRoot: '/w' }, {})).panels[0];
+        assert.deepEqual([panel.heading, panel.lastChange], [null, null], 'another file shown: the old file\'s heading and change are not its');
+        assert.match(LIST_MD_BROWSER_PANELS_TOOL.description, /heading/);
     });
 
     test('MBT-9: approval and wiring', () => {

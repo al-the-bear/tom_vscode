@@ -107,6 +107,15 @@ export interface MdBrowserTestHostOptions {
     releaseDocument?: boolean;
 }
 
+/**
+ * `value` as JSON for an inline script: `<` escaped (no `</script>` inside), and every character beyond ASCII as
+ * `\\uXXXX`. The host script stands before the page's `<meta charset>`, which then may come too late for a browser
+ * to read the file as UTF-8 (it must be in the first 1024 bytes): an ASCII script reads the same in any encoding.
+ */
+function scriptJson(value: unknown): string {
+    return JSON.stringify(value).replace(/[<\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
 /** The host script: the host object, the message log, the answer to `webviewReady`. Runs before the page's scripts. */
 export function mdBrowserTestHostScript(content: Record<string, unknown>, after: readonly Record<string, unknown>[] = []): string {
     return `(function () {
@@ -126,8 +135,8 @@ export function mdBrowserTestHostScript(content: Record<string, unknown>, after:
         item.textContent = JSON.stringify(msg);
         list.appendChild(item);
     }
-    var content = ${JSON.stringify(content).replace(/</g, '\\u003c')};
-    var after = ${JSON.stringify(after).replace(/</g, '\\u003c')};
+    var content = ${scriptJson(content)};
+    var after = ${scriptJson(after)};
     window.__tomVscodeApi = {
         postMessage: function (msg) {
             messages.push(msg);
@@ -184,9 +193,13 @@ export function buildMdBrowserTestHostHtml(options: MdBrowserTestHostOptions): s
         // The protocol's first-paint data: the version, the capabilities, the document when asked for.
         init: { ...mdBrowserInit(options.capabilities ?? MD_BROWSER_CAPABILITIES, options.firstPaint ? content : undefined) },
     });
-    // The host script goes first in <head>: the host object exists before any page script runs.
+    // The host script goes first in <head>, right after the page's `<meta charset>` (which a browser reads in the
+    // file's first 1024 bytes only): the host object exists before any page script runs.
     const host = `<style id="tomHostTheme">\n${MD_BROWSER_TEST_HOST_THEME}\n</style>\n    <script nonce="md-browser-test-host">\n${mdBrowserTestHostScript(content, after)}\n</script>`;
-    return page.replace(/<head[^>]*>/i, (head) => `${head}\n    ${host}`);
+    const charset = /<meta\s+charset=[^>]*>/i;
+    return charset.test(page)
+        ? page.replace(charset, (meta) => `${meta}\n    ${host}`)
+        : page.replace(/<head[^>]*>/i, (head) => `${head}\n    ${host}`);
 }
 
 /** Write the test host's page to `file` (its folder created); answers the file. */

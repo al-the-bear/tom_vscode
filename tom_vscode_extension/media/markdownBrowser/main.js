@@ -32,7 +32,7 @@
     /** The protocol version this page speaks. */
     var MDB_PROTOCOL_VERSION = 1;
     /** What a host may declare it answers. */
-    var MDB_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange', 'sectionHistory'];
+    var MDB_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange', 'sectionHistory', 'reviewNavigation'];
     /** The capability each page → host message belongs to (one not listed goes to every host). */
     var MDB_MESSAGE_CAPABILITY = {
         applyEdit: 'editing', editState: 'editing', editHolder: 'editing',
@@ -44,7 +44,12 @@
         mdBrowserGetGroups: 'navigation', mdBrowserGetFiles: 'navigation', mdBrowserLoadFile: 'navigation', mdBrowserBrowseFile: 'navigation',
         readableExport: 'readableExchange', readableImport: 'readableExchange', readableImportApply: 'readableExchange',
         sectionHistory: 'sectionHistory',
+        headingInView: 'reviewNavigation', documentChanged: 'reviewNavigation',
     };
+    /** The page → host messages that change the document's text: the cause a `documentChanged` names. */
+    var MDB_CHANGE_REQUESTS = ['applyEdit', 'editHolder', 'reviewMark', 'reviewAllChanges', 'reviewAuthorChanges', 'readableImportApply'];
+    /** The last of them posted, until the changed text arrives. */
+    var mdbChangeRequest = null;
     var mdbInit = window.__INIT__ || {};
     var mdbDeclared = mdbInit.protocolVersion === undefined ? MDB_CAPABILITIES
         : (Array.isArray(mdbInit.capabilities) ? mdbInit.capabilities : []);
@@ -58,6 +63,7 @@
             postMessage: function (msg) {
                 var cap = msg && MDB_MESSAGE_CAPABILITY[msg.type];
                 if (cap && !mdbCan(cap)) { return; }
+                if (msg && MDB_CHANGE_REQUESTS.indexOf(msg.type) >= 0) { mdbChangeRequest = msg.type; }
                 host.postMessage(msg);
             },
             getState: function () { return host.getState ? host.getState() : undefined; },
@@ -3872,8 +3878,9 @@
         }
 
         // ---- Anchor Scrolling ----
-        function scrollToAnchor(anchor, record, byId) {
-            if (!anchor || !contentArea) return false;
+        /** The element of the shown document an anchor names, or null (the lookup scrollToAnchor goes to). */
+        function anchorTarget(anchor, byId) {
+            if (!anchor || !contentArea) { return null; }
 
             // The order (vscimpb150): an element with that exact id; a heading or an
             // anchored table row carrying the anchor as its section id (`<!--[TOKEN]-->`,
@@ -3921,6 +3928,12 @@
                 }
             }
 
+            return target || null;
+        }
+
+        function scrollToAnchor(anchor, record, byId) {
+            if (!anchor || !contentArea) return false;
+            var target = anchorTarget(anchor, byId);
             if (target && record) {
                 jumpWithinDocument(target);
                 return true;
@@ -4143,6 +4156,152 @@
                 }, 300);
             });
         }
+
+        // ---- Review navigation (capability reviewNavigation) ----
+        // The host reveals an item of the document (`revealItem`: a heading, a question, a comment, an inline mark,
+        // a proposed answer, a conflict block — by its line or its id); the page reports the heading in view
+        // (`headingInView`, throttled, only when it changes) so a host can follow the reader in its outline.
+
+        /** The first shown line of file line `line` (the same line without CR/LF conversion), or -1. */
+        function shownLineOfFile(line) {
+            if (typeof line !== 'number' || line < 0) { return -1; }
+            if (!crlfMode || !lineMap) { return line; }
+            for (var k = 0; k < lineMap.length; k++) { if (lineMap[k] >= line) { return k; } }
+            return -1;
+        }
+
+        /** The shown line of a review block's header with id `id` (`> **❓ BQ-81 — …`, `> ⬆️ **C-12** …`, `> ⚖️ **X-1 — …`), or -1. */
+        function reviewHeaderLine(id) {
+            var escId = String(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            var head = new RegExp('^\\s*(?:>\\s*)+(?:[^*\\s]+\\s*)?\\*\\*(?:\u2753\\s*)?' + escId + '(?=[\\s(:*\u2014\u2013-]|$)');
+            var lines = shownLines();
+            var inFence = false;
+            for (var i = 0; i < lines.length; i++) {
+                if (/^\s*(```|~~~)/.test(lines[i])) { inFence = !inFence; continue; }
+                if (!inFence && head.test(lines[i])) { return i; }
+            }
+            return -1;
+        }
+
+        /** The proposed answer under the question whose header is on shown line `header`, or -1. */
+        function proposedAnswerLine(header) {
+            var lines = shownLines();
+            for (var j = header + 1; j < lines.length && /^\s*>/.test(lines[j]); j++) {
+                if (/\*\*Proposed answer\*\*/.test(lines[j])) { return j; }
+            }
+            return -1;
+        }
+
+        /** The wrapper of the block that holds shown line `line`, or null. */
+        function wrapperHolding(line) {
+            var at = -1;
+            for (var k = 0; k < shownBlocks.length && shownBlocks[k].startLine <= line; k++) { at = k; }
+            // A line between two blocks (a blank line) belongs to the block before it.
+            return at < 0 ? null : shownWrappers[at] || null;
+        }
+
+        /** The element `revealItem` names, or null. */
+        function revealTarget(item) {
+            var line = -1;
+            if (typeof item.line === 'number') {
+                line = shownLineOfFile(item.line);
+            } else if (item.id) {
+                line = reviewHeaderLine(item.id);
+                if (line >= 0 && item.kind === 'proposedAnswer') { line = proposedAnswerLine(line); }
+                if (line < 0 && item.kind !== 'proposedAnswer') {
+                    var heading = anchorTarget(String(item.id), false);
+                    if (heading) { return heading; }
+                }
+            }
+            if (line < 0) { return null; }
+            var wrapper = wrapperHolding(line);
+            if (!wrapper) { return null; }
+            if (item.markup) {
+                var marks = Array.prototype.filter.call(wrapper.querySelectorAll('.mdb-rm'), function(m) { return m.dataset.raw === item.markup; });
+                var mark = marks[Math.max(0, Number(item.occurrence) || 0)];
+                if (mark) { return mark; }
+            }
+            return wrapper;
+        }
+
+        /** Scroll to the item and highlight it; answers whether it was found. */
+        function revealItem(item) {
+            var target = revealTarget(item || {});
+            if (!target) { return false; }
+            revealElement(target);
+            if (target.scrollIntoView) { target.scrollIntoView({ block: 'center' }); }
+            Array.prototype.forEach.call(document.querySelectorAll('.mdb-revealed'), function(el) { el.classList.remove('mdb-revealed'); });
+            target.classList.add('mdb-revealed');
+            setTimeout(function() { target.classList.remove('mdb-revealed'); }, 2000);
+            window.__mdbLastReveal = target;
+            return true;
+        }
+
+        /** A `revealItem` that came while the document was being rendered: done once it is. */
+        var pendingReveal = null;
+        var rendering = false;
+        function takeReveal(item) {
+            if (rendering) { pendingReveal = item; return; }
+            if (!revealItem(item)) { pendingReveal = item; }
+        }
+
+        /** The words of a heading, without its id label and controls. */
+        function headingWords(h) {
+            var words = h.cloneNode(true);
+            Array.prototype.forEach.call(
+                words.querySelectorAll('.md-heading-id, .md-heading-fullid, .mdb-heading-changes, .mdb-fold-btn, .mdb-fold-level, button'),
+                function(el) { el.remove(); });
+            return (words.textContent || '').trim();
+        }
+
+        /** The heading in view: the last heading at or above the top of the view (else the first below it), or null. */
+        function headingInView() {
+            if (!docRoot || !contentArea) { return null; }
+            var top = contentArea.getBoundingClientRect().top + 8;
+            var found = null;
+            var headings = docRoot.querySelectorAll('h1, h2, h3, h4, h5, h6');
+            for (var i = 0; i < headings.length; i++) {
+                var h = headings[i];
+                if (!h.offsetParent && h.getClientRects().length === 0 && found) { continue; }
+                if (h.getBoundingClientRect().top <= top || !found) { found = h; } else { break; }
+            }
+            if (!found) { return null; }
+            var wrapper = found.closest ? found.closest('.mdb-block') : null;
+            var block = wrapper && wrapper.__mdbBlock;
+            var shown = block ? block.startLine : -1;
+            var line = shown >= 0 ? fileLine(shown) : -1;
+            var full = (found.dataset && found.dataset.fullid) || '';
+            var words = headingWords(found);
+            // Its section id; else its anchor: the element's id, or the slug a link to it writes.
+            var slug = words.toLowerCase().replace(/[^\w\s-]/g, '').replace(/\s+/g, '-');
+            return {
+                line: line >= 0 ? line : null,
+                id: full ? full.slice(full.lastIndexOf('.') + 1) : (found.id || slug || null),
+                fullId: full || null,
+                text: words,
+                level: Number(found.tagName.slice(1)) || 0,
+            };
+        }
+
+        var headingReported = undefined;
+        var headingTimer = null;
+        var headingLast = 0;
+        /** Report the heading in view when it changed: at most every 250 ms while the reader scrolls, and once after. */
+        function reportHeading() {
+            if (!mdbCan('reviewNavigation') || !currentFilePath) { return; }
+            var run = function() {
+                headingTimer = null;
+                headingLast = Date.now();
+                var heading = headingInView();
+                var key = JSON.stringify([currentFilePath, heading]);
+                if (key === headingReported) { return; }
+                headingReported = key;
+                vscode.postMessage({ type: 'headingInView', filePath: currentFilePath, heading: heading });
+            };
+            if (headingTimer) { return; }
+            headingTimer = setTimeout(run, Math.max(0, 250 - (Date.now() - headingLast)));
+        }
+        if (contentArea) { contentArea.addEventListener('scroll', reportHeading, { passive: true }); }
 
         function flash(el) {
             el.style.transition = 'background-color 0.3s';
@@ -4774,6 +4933,12 @@
                 if (msg.filePath === currentFilePath && contentArea) { restoreScrollTop = contentArea.scrollTop; }
             }
             var sameFileText = msg.filePath === currentFilePath && !msg.error;
+            // The shown document's text changed (an answer typed, a mark decided, the file changed on the host's
+            // side): the host refreshes what it lists of it (capability reviewNavigation).
+            if (sameFileText && shownText && msg.content !== shownText) {
+                vscode.postMessage({ type: 'documentChanged', filePath: currentFilePath, contentLength: (msg.content || '').length, cause: mdbChangeRequest || 'external' });
+                mdbChangeRequest = null;
+            }
             // The questions this refresh changes (not after our own save: the reader stays put).
             changedOnRender = sameFileText && restoreScrollTop === null && typeof mdbChangedQuestions === 'function' && shownText && msg.content !== shownText
                 ? mdbChangedQuestions(shownText, msg.content || '') : null;
@@ -4876,7 +5041,9 @@
                     // Opening a reading element is kept for a re-render of the same file only.
                     readingOpen = {};
                 }
+                rendering = true;
                 renderDocument(shownText, function() {
+                    rendering = false;
                     if (search.query) { runSearch(false); }
                     initMermaid();
                     indentApplied = false;  // a fresh render carries no indent styles
@@ -4887,6 +5054,8 @@
                     changedOnRender = null;
                     afterRender(sameFile, anchor, position, anchorById);
                     showChangedQuestions(changed);
+                    if (pendingReveal) { var item = pendingReveal; pendingReveal = null; setTimeout(function() { revealItem(item); reportHeading(); }, 60); }
+                    reportHeading();
                     if (afterNextRender) {
                         var then = afterNextRender;
                         afterNextRender = null;
@@ -5000,6 +5169,8 @@
             } else if (msg.type === 'navState') {
                 backBtn.disabled = !msg.canGoBack;
                 forwardBtn.disabled = !msg.canGoForward;
+            } else if (msg.type === 'revealItem') {
+                if (!msg.filePath || msg.filePath === currentFilePath) { takeReveal(msg); }
             } else if (msg.type === 'scrollToAnchor') {
                 // Scroll to anchor within current document
                 if (msg.anchor) {

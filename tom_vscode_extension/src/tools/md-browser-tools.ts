@@ -15,6 +15,7 @@ import { SharedToolDefinition } from './shared-tool-registry';
 import { isInsideWorkspace, resolveAgainstWsRoot } from './file-primitives';
 import type { TabSnapshot } from './editor-context-tools';
 import type { MdBrowserRegistry } from '../utils/mdBrowserRegistry';
+import { MD_BROWSER_REVEAL_KINDS, type MdBrowserRevealItem, type MdBrowserRevealKind } from '../utils/mdBrowserProtocol';
 
 /** The MD Browser panels' webview view type (a tab reports it with a `mainThreadWebview-` prefix). */
 export const MD_BROWSER_VIEW_TYPE = 'tomAi.markdownBrowser';
@@ -56,12 +57,13 @@ export function markMdBrowserTabs(
 export const LIST_MD_BROWSER_PANELS_DESCRIPTION =
     'List the open MD Browser panels of this window (static and live, including the tabs restored after a ' +
     'window reload): `{count, panels[]}`, each `{panelId, file, absolutePath, liveMode, title, viewColumn, ' +
-    'active, visible, unsavedEdits, dormant}`. `file` is workspace-relative (absolute for a file outside the ' +
+    'active, visible, unsavedEdits, dormant, heading, lastChange}`. `file` is workspace-relative (absolute for a file outside the ' +
     'workspace). `dormant: true` marks a tab VS Code restored after a reload and has not shown since: it is ' +
     'revived (as a new panel id) when it is shown; its file is the one remembered for it, null when none ' +
     'was. `tomAi_closeMdBrowser` closes dormant tabs like any other; `tomAi_openInMdBrowser` on such a file ' +
     'replaces the dormant tab with a running panel. `unsavedEdits` is true while the panel has in-place editors open (answer fields or edit-mode ' +
-    'text not yet saved), false when none, null before the panel reported. A panel\'s title names its file ' +
+    'text not yet saved), false when none, null before the panel reported. `heading` (the heading in view, ' +
+    '`{line, id, fullId, text, level}`) and `lastChange` (`{at, cause}`) are null when none. A panel\'s title names its file ' +
     '(`MD: <name>`, `MD (live): <name>`; the parent folder is added while another panel shows a different ' +
     'file of the same name). `tomAi_getOpenEditors` reports the same panels as tabs of `kind: "mdBrowser"`.';
 
@@ -83,9 +85,9 @@ export const LIST_MD_BROWSER_PANELS_TOOL: SharedToolDefinition<Record<string, un
 export interface MdBrowserController extends MdBrowserToolDeps {
     exists(absPath: string): boolean;
     /** Open a new panel on `absPath` (a live request may land on the file's live panel); answers its id. */
-    open(absPath: string, opts: { live: boolean; viewColumn?: number; preserveFocus?: boolean }): string | undefined;
-    /** Bring a panel to the front (or into `viewColumn`) and render its file again. */
-    reveal(panelId: string, opts: { viewColumn?: number; preserveFocus?: boolean }): boolean;
+    open(absPath: string, opts: { live: boolean; viewColumn?: number; preserveFocus?: boolean; reveal?: MdBrowserRevealItem }): string | undefined;
+    /** Bring a panel to the front (or into `viewColumn`) and render its file again; `reveal`: then scroll to that item. */
+    reveal(panelId: string, opts: { viewColumn?: number; preserveFocus?: boolean; reveal?: MdBrowserRevealItem }): boolean;
     /** Close these panels. */
     close(panelIds: string[]): void;
 }
@@ -110,6 +112,31 @@ export interface OpenInMdBrowserInput {
     reuse?: boolean;
     viewColumn?: number;
     preserveFocus?: boolean;
+    /** The item to scroll to and highlight: `line` 1-based (as tomAi_mdQuestions and tomAi_specAnnotations answer it), or `id`. */
+    reveal?: { line?: number; id?: string; kind?: string; markup?: string; occurrence?: number };
+}
+
+/** The tool's `reveal` as the page takes it (`revealItem`: 0-based line), or the error to answer. */
+export function toRevealItem(reveal: OpenInMdBrowserInput['reveal']): { item?: MdBrowserRevealItem } | { error: string } {
+    if (reveal === undefined || reveal === null) { return {}; }
+    if (typeof reveal !== 'object') { return { error: '`reveal` is an object: {line} or {id}, with `kind`, `markup`, `occurrence`.' }; }
+    const item: MdBrowserRevealItem = {};
+    if (reveal.line !== undefined) {
+        if (!Number.isInteger(reveal.line) || reveal.line < 1) { return { error: '`reveal.line` is a 1-based line number.' }; }
+        item.line = reveal.line - 1;
+    }
+    if (reveal.id !== undefined) {
+        if (typeof reveal.id !== 'string' || !reveal.id.trim()) { return { error: '`reveal.id` is an item id (a section id, `BQ-81`, `C-12`, `X-1`).' }; }
+        item.id = reveal.id.trim();
+    }
+    if (item.line === undefined && item.id === undefined) { return { error: '`reveal` names a `line` or an `id`.' }; }
+    if (reveal.kind !== undefined) {
+        if (!(MD_BROWSER_REVEAL_KINDS as readonly string[]).includes(reveal.kind)) { return { error: `\`reveal.kind\` is one of ${MD_BROWSER_REVEAL_KINDS.join(', ')}.` }; }
+        item.kind = reveal.kind as MdBrowserRevealKind;
+    }
+    if (reveal.markup !== undefined) { item.markup = String(reveal.markup); }
+    if (reveal.occurrence !== undefined) { item.occurrence = Math.max(0, Math.trunc(Number(reveal.occurrence)) || 0); }
+    return { item };
 }
 
 export async function openInMdBrowserImpl(deps: MdBrowserController, input: OpenInMdBrowserInput): Promise<string> {
@@ -123,7 +150,9 @@ export async function openInMdBrowserImpl(deps: MdBrowserController, input: Open
     if (!deps.exists(abs)) { return JSON.stringify({ error: `File not found: ${abs}` }); }
     const live = input.live === true;
     const file = relativeFile(abs, deps.workspaceRoot);
-    const show = { viewColumn: input.viewColumn, preserveFocus: input.preserveFocus };
+    const revealed = toRevealItem(input.reveal);
+    if ('error' in revealed) { return JSON.stringify({ error: revealed.error }); }
+    const show = { viewColumn: input.viewColumn, preserveFocus: input.preserveFocus, ...(revealed.item ? { reveal: revealed.item } : {}) };
 
     if (input.reuse !== false) {
         const onFile = deps.registry.entries().filter((e) => e.filePath !== '' && samePath(e.filePath, abs));
@@ -148,7 +177,10 @@ export const OPEN_IN_MD_BROWSER_DESCRIPTION =
     'the workspace). `reuse` (default true): a panel already showing that file is brought to the front and ' +
     'rendered again instead of opening a second one (a `live` request reuses only a live panel); `reuse: false` ' +
     'opens a new panel. `live` (default false): follow-tail mode, one live panel per file. `viewColumn` and ' +
-    '`preserveFocus` place it. Answer: `{ok, panelId, reused, file}`. Close panels with `tomAi_closeMdBrowser`; ' +
+    '`preserveFocus` place it. `reveal` scrolls to an item and highlights it: `{line}` (1-based, as ' +
+    'tomAi_mdQuestions and tomAi_specAnnotations answer it) or `{id}` (a heading\'s section id or anchor, a ' +
+    'question `BQ-81`, a comment `C-12`, a conflict block `X-1`; `kind: "proposedAnswer"` with a question id: ' +
+    'its proposed answer), `markup` and `occurrence` an inline mark at that line. Answer: `{ok, panelId, reused, file}`. Close panels with `tomAi_closeMdBrowser`; ' +
     'list them with `tomAi_listMdBrowserPanels`. Requires approval.';
 
 export const OPEN_IN_MD_BROWSER_TOOL: SharedToolDefinition<OpenInMdBrowserInput> = {
@@ -167,6 +199,17 @@ export const OPEN_IN_MD_BROWSER_TOOL: SharedToolDefinition<OpenInMdBrowserInput>
             reuse: { type: 'boolean', description: 'Reveal a panel already showing the file instead of opening a second. Default true.' },
             viewColumn: { type: 'number', description: 'Editor column (1, 2, 3). Default: the active one.' },
             preserveFocus: { type: 'boolean', description: 'Keep the focus where it is. Default false.' },
+            reveal: {
+                type: 'object',
+                description: 'An item to scroll to and highlight: `line` (1-based) or `id`.',
+                properties: {
+                    line: { type: 'number', description: '1-based line of the item (a heading, question, comment, inline mark, proposed answer, conflict block).' },
+                    id: { type: 'string', description: 'A heading\'s section id or anchor, or a question / comment / conflict id (`BQ-81`, `C-12`, `X-1`).' },
+                    kind: { type: 'string', enum: [...MD_BROWSER_REVEAL_KINDS], description: 'What the item is; `proposedAnswer` with a question id reveals its proposed answer.' },
+                    markup: { type: 'string', description: 'With `line`: the inline mark\'s markup, e.g. `{++ fast ++}`.' },
+                    occurrence: { type: 'number', description: 'With `markup`: which of identical marks in the block, from 0.' },
+                },
+            },
         },
     },
     execute: async () => '{"error":"execute() must be installed by tool-executors.ts"}',

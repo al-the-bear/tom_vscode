@@ -21,7 +21,7 @@
 export const MD_BROWSER_PROTOCOL_VERSION = 1;
 
 /** What a host may declare it answers. */
-export const MD_BROWSER_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange', 'sectionHistory'] as const;
+export const MD_BROWSER_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange', 'sectionHistory', 'reviewNavigation'] as const;
 export type MdBrowserCapability = typeof MD_BROWSER_CAPABILITIES[number];
 
 /** The document picker's prefix in the page: its messages are `<prefix>GetGroups` … */
@@ -66,6 +66,8 @@ export const MD_BROWSER_PAGE_MESSAGES: Readonly<Record<string, MdBrowserCapabili
     readableImportApply: 'readableExchange',
     // A release document's heading badge (10_rcy11): the section's history through the release.
     sectionHistory: 'sectionHistory',
+    headingInView: 'reviewNavigation',
+    documentChanged: 'reviewNavigation',
 };
 
 /** Every host → page message, with the capability it belongs to. */
@@ -88,7 +90,35 @@ export const MD_BROWSER_HOST_MESSAGES: Readonly<Record<string, MdBrowserCapabili
     mdBrowserBrowsedFile: 'navigation',
     readableImportPreview: 'readableExchange',
     sectionHistoryAnswer: 'sectionHistory',
+    revealItem: 'reviewNavigation',
 };
+
+/**
+ * The item a host reveals (`revealItem`, capability reviewNavigation): by its 0-based `line` (as § 1 counts lines),
+ * or by its `id` — a heading's section id or anchor, a question's (`BQ-81`), a comment's (`C-12`), a conflict block's
+ * (`X-1`); with `kind: 'proposedAnswer'` the proposed answer under that question. `markup` (and `occurrence` among
+ * identical marks of the block) picks an inline mark in the block at `line`.
+ */
+export interface MdBrowserRevealItem {
+    line?: number;
+    id?: string;
+    kind?: MdBrowserRevealKind;
+    markup?: string;
+    occurrence?: number;
+}
+
+/** What a revealed item is; it decides how an `id` is looked up. */
+export const MD_BROWSER_REVEAL_KINDS = ['heading', 'question', 'comment', 'mark', 'proposedAnswer', 'conflict'] as const;
+export type MdBrowserRevealKind = typeof MD_BROWSER_REVEAL_KINDS[number];
+
+/** The heading in view as the page reports it (`headingInView`); `line` 0-based, null where the shown line is no file line. */
+export interface MdBrowserHeading {
+    line: number | null;
+    id: string | null;
+    fullId: string | null;
+    text: string;
+    level: number;
+}
 
 /** The first-paint data of the protocol, as a host gives it in `window.__INIT__`. */
 export interface MdBrowserInit {

@@ -41,6 +41,7 @@ A host copies `documents/` afresh into a sandbox before every case, so each case
 | `openAsk: {buttons}` | Opens the document through its ask, with these buttons (the ask bar, `askAnswer`, `askKeepFile`) |
 | `dialog` | Answers its next file dialog with this fixture file (`${file:<path>}`), or cancels it (`null`) |
 | `assistRun: {label, questionId}` | Has an assist (Grill me, Explain in detail) running on the document (`assistOverlay`, `assistCancel`) |
+| `reveal: {line?, id?, kind?, markup?, occurrence?}` | Opens the document at that item: it reveals it once the page shows the document (`revealItem`) |
 
 ### Placeholders
 

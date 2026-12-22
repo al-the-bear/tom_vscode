@@ -949,3 +949,13 @@ body.mdb-no-readableExchange .readable-exchange { display: none; }
     color: var(--vscode-descriptionForeground);
     font-size: 0.9em;
 }
+
+/* An item the host revealed (`revealItem`, capability reviewNavigation): outlined and tinted for a moment. */
+.mdb-revealed {
+    outline: 2px solid var(--vscode-focusBorder, #0078d4);
+    outline-offset: 2px;
+    background-color: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
+    transition: background-color 0.3s;
+}
+/* Without the capability no host reveals anything: no highlight is kept. */
+body.mdb-no-reviewNavigation .mdb-revealed { outline: none; background-color: transparent; }

@@ -1082,6 +1082,85 @@
       }
     },
     {
+      "id": "reviewNavigation.revealItem.onReady",
+      "message": "webviewReady",
+      "capability": "reviewNavigation",
+      "title": "A page opened at an item: the host sends the document, then the item to reveal.",
+      "document": "documents/small.md",
+      "steps": [],
+      "setup": {
+        "reveal": {
+          "id": "details",
+          "kind": "heading"
+        }
+      },
+      "send": {
+        "type": "webviewReady",
+        "protocolVersion": 1
+      },
+      "expect": {
+        "answers": [
+          {
+            "type": "mdContent",
+            "filePath": "${doc}"
+          },
+          {
+            "type": "revealItem",
+            "filePath": "${doc}",
+            "id": "details",
+            "kind": "heading"
+          }
+        ],
+        "ordered": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "reviewNavigation.headingInView",
+      "message": "headingInView",
+      "capability": "reviewNavigation",
+      "title": "The heading the reader has in view: the host notes it and answers nothing.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "headingInView",
+        "filePath": "${doc}",
+        "heading": {
+          "line": 4,
+          "id": "details",
+          "fullId": null,
+          "text": "Details",
+          "level": 2
+        }
+      },
+      "expect": {
+        "noAnswer": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
+      "id": "reviewNavigation.documentChanged",
+      "message": "documentChanged",
+      "capability": "reviewNavigation",
+      "title": "The document's text changed: the host refreshes its lists and answers nothing.",
+      "document": "documents/small.md",
+      "send": {
+        "type": "documentChanged",
+        "filePath": "${doc}",
+        "contentLength": 180,
+        "cause": "applyEdit"
+      },
+      "expect": {
+        "noAnswer": true,
+        "file": {
+          "unchanged": true
+        }
+      }
+    },
+    {
       "id": "readableExchange.readableExport.notTomSpecs",
       "message": "readableExport",
       "capability": "readableExchange",
