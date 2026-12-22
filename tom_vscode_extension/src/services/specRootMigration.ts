@@ -298,11 +298,18 @@ function undoCommand(ports: RootMigrationPorts, specRoot: string, plan: Plan, re
 }
 
 /** Commit `rels` in `repo` by path; the error text when it fails. */
-function commitByPath(ports: RootMigrationPorts, repo: string, rels: string[], message: string): { commit?: string; error?: string } {
+function commitByPath(ports: RootMigrationPorts, repo: string, all: string[], message: string): { commit?: string; error?: string; ignored?: string[] } {
+    // Why: the reference rewrite also reaches files git ignores (in _ai, the machine's session folders under
+    // quests/<quest>/history/<host>/sessions/); `git commit --only` refuses a pathspec git does not know. They stay
+    // rewritten on disk and out of the commit. check-ignore reports no tracked file, so nothing tracked is dropped.
+    const ci = all.length ? ports.git(repo, ['check-ignore', '--', ...all]) : { code: 1, stdout: '', stderr: '' };
+    const ignored = new Set(ci.code === 0 ? ci.stdout.split('\n').map((l) => l.trim()).filter(Boolean) : []);
+    const rels = all.filter((r) => !ignored.has(r));
+    if (!rels.length) { return { ...(ignored.size ? { ignored: [...ignored] } : {}) }; }
     ports.git(repo, ['add', '-A', '--', ...rels]);
     const c = ports.git(repo, ['commit', '-q', '--only', '-m', message, '--', ...rels]);
     if (c.code !== 0) { return { error: (c.stderr || c.stdout).trim() || `git commit exited ${c.code}` }; }
-    return { commit: ports.git(repo, ['rev-parse', '--short', 'HEAD']).stdout.trim() };
+    return { commit: ports.git(repo, ['rev-parse', '--short', 'HEAD']).stdout.trim(), ...(ignored.size ? { ignored: [...ignored] } : {}) };
 }
 
 /** Run the migration (see the module comment). Answers the JSON object the tool answers. */

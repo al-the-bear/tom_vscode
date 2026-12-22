@@ -57,6 +57,7 @@ interface World {
 function world(o: {
     todos?: MigrationProcessTodo[]; stateFiles?: string[]; busy?: boolean; inStep?: boolean; confirm?: boolean; runOutcome?: SpecJsonRun['outcome'];
     passed?: boolean; items?: LaneRenameItem[]; otherTodos?: string[]; product?: Json; cloned?: boolean; failReadBack?: boolean;
+    ignoredRefs?: string[];
 } = {}): World {
     const w: World = {
         files: new Map([[`${AI}/quests/q/todos.q.todo.yaml`, 'ORIGINAL']]),
@@ -80,6 +81,10 @@ function world(o: {
         git: (dir, args) => {
             w.gitCalls.push({ dir, args });
             if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') { return { code: 0, stdout: dir.startsWith(AI) ? AI : '/r/repo', stderr: '' }; }
+            if (args[0] === 'check-ignore') {
+                const hit = args.slice(2).filter((a) => (o.ignoredRefs ?? []).some((i) => a === `quests/q/${i}`));
+                return { code: hit.length ? 0 : 1, stdout: hit.join('\n'), stderr: '' };
+            }
             if (args[0] === 'status') { return { code: 0, stdout: (w.dirty.get(dir) ?? []).join('\n'), stderr: '' }; }
             if (args[0] === 'rev-parse') { return { code: 0, stdout: 'abc123\n', stderr: '' }; }
             return { code: 0, stdout: '', stderr: '' };
@@ -102,7 +107,7 @@ function world(o: {
                 files: [{ from: 'documents/app.sbp.tomspecs.yaml' }, { from: 'documents/app.rsp.tomspecs.yaml' }, { from: 'phase2_solution_blueprint/a.md' }],
                 moves: [{ from: 'documents', to: 'releases/1.0.0/documents' }, { from: 'phase2_solution_blueprint', to: 'releases/1.0.0/phase2_solution_blueprint' }],
                 prm: 'releases/1.0.0/app.prm.tomspecs.yaml', prmRendition: 'releases/1.0.0/app.prm.tomspecs.md',
-                references: { '../../../_ai/quests/q/overview.q.md': [{ line: 3 }] }, relinked: [{ file: 'releases/1.0.0/documents/README.md' }],
+                references: Object.fromEntries([['../../../_ai/quests/q/overview.q.md', [{ line: 3 }]], ...(o.ignoredRefs ?? []).map((i) => [`../../../_ai/quests/q/${i}`, [{ line: 1 }]])]), relinked: [{ file: 'releases/1.0.0/documents/README.md' }],
                 passed: o.passed ?? true, failures: o.passed === false ? ['a reference to documents/ is left'] : [],
             };
             return { command: 'root-migrate', exitCode: o.runOutcome === 'refused' ? 2 : 0, stderr: [], outcome: o.runOutcome ?? 'clean', json, ...(o.runOutcome === 'refused' ? { refused: { code: 'dirtyTree' } } : {}) } as SpecJsonRun;
@@ -225,6 +230,19 @@ describe('tomAi_migrateSpecRoot (10_rcy1)', () => {
         assert.ok(dry.migrateArgs[0].includes('--dry-run'));
         assert.equal(dry.lease.claimed, 0);
         assert.deepEqual(dry.release, {});
+    });
+
+    test('RWM-3b: files git ignores (the machine\'s session folders) are rewritten but left out of the commit', async () => {
+        const session = 'history/host/sessions/default@x/live-trail.md';
+        const w = world({ ignoredRefs: [session] });
+        const r = await migrate(w);
+        assert.equal(r.ok, true, JSON.stringify(r));
+        const commits = w.gitCalls.filter((c) => c.args[0] === 'commit');
+        assert.equal(commits.length, 2);
+        assert.ok(commits[1].args.includes('quests/q/overview.q.md'), 'the tracked reference committed');
+        assert.equal(commits[1].args.includes(`quests/q/${session}`), false, 'the ignored file not in the pathspec');
+        const adds = w.gitCalls.filter((c) => c.args[0] === 'add' && c.dir === AI);
+        assert.equal(adds.some((c) => c.args.includes(`quests/q/${session}`)), false, 'nor staged');
     });
 
     test('RWM-4: a shared lane keeps its name', async () => {
