@@ -19,6 +19,9 @@
  *   QLEA-8 a prompt item claims and checks nothing
  *   QLEA-9 the system aspect `leases` (06_cex6) set at item level only when the item claims; the process switch in the
  *         resource log
+ *   QLEA-10 a GROUP walk whose members wait for a lease another run holds (leasewalk1): on each retry the walk tries
+ *         the same member again, the member is not left `in-progress` while it waits, and once the lease is free every
+ *         member is sent once, in order, before the group end
  */
 
 import test, { after, describe } from 'node:test';
@@ -421,3 +424,34 @@ describe('leases in the queue', () => {
     });
 });
 
+describe('leases in the queue: a waiting walk', () => {
+    test('QLEA-10: a GROUP walk retries the member that waited; every member before the group end', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([
+            { id: 'wg', title: 'WG', status: 'group', comprised_of: ['w1', 'w2', 'w3'], on_done: { finished_prompt: 'Close the group.' } },
+            { id: 'w1', status: 'not-started' }, { id: 'w2', status: 'not-started' }, { id: 'w3', status: 'not-started' },
+        ]);
+        for (const id of ['w1', 'w2', 'w3']) { need(id, [`${R}#busy/${id}`]); }
+        table = occupied(table, new Date());
+        const item = await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/wg', processChoice: 'none', workType: 'none' });
+        // Wait, retry, retry: the other run still holds busy/.
+        await runLane(700);
+        const statuses = (): Record<string, string> => {
+            const doc = YAML.parse(fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8')) as { todos: Array<{ id: string; status: string }> };
+            return Object.fromEntries(doc.todos.filter((t) => t.id.startsWith('w') && t.id !== 'wg').map((t) => [t.id, t.status]));
+        };
+        assert.ok(calls.filter((c) => c.startsWith('claim w1')).length >= 2, `it retried w1: ${calls.join(' | ')}`);
+        assert.equal(calls.some((c) => c.startsWith('claim w2') || c.startsWith('claim w3')), false, `the walk did not move on to w2 or w3: ${calls.join(' | ')}`);
+        assert.deepEqual(statuses(), { w1: 'not-started', w2: 'not-started', w3: 'not-started' }, 'no member left in-progress while it waits');
+        assert.deepEqual(turns.filter((t) => /^Do w\d/.test(t)), [], 'nothing sent while it waits');
+        assert.ok(live(item).leaseWork?.wait, 'the item waits');
+        // The lease is free: every member once, in order, then the walk ends.
+        table = releaseInTable(table, OTHER).table;
+        await wait(3000);
+        const sent = turns.map((t) => (/^\*\*Group start\*\*/.test(t) ? 'start' : /^\*\*Group end\*\*/.test(t) ? 'end' : /^Do (w\d)/.exec(t)?.[1] ?? t.slice(0, 40)));
+        assert.deepEqual(sent, ['start', 'w1', 'w2', 'w3', 'end'], 'the start once, every member once and in order, the group end last');
+        assert.deepEqual(statuses(), { w1: 'completed', w2: 'completed', w3: 'completed' });
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+});
