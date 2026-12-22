@@ -5,6 +5,10 @@
  * - **The kind** `release/<version>` ({@link branchName}): one branch per repository of a release, cut from the base
  *   release's tag (an initial development without a base: from `origin/<followed>`), merged into its line's branch at
  *   the release. The kind is a parameter so other kinds can be added with their modes.
+ * - **The line's branch** ({@link lineBranchOf}): the main line — the newest line of the product, the highest major
+ *   in work or released — lives in the branch each repository follows (`main`); every other line (a maintained older
+ *   line such as `1.x` once `2.x` started) in `line/<line>`, cut from that line's last release tag when a release of
+ *   the line first needs it ({@link ensureLineBranch}).
  * - **Which repositories:** those of kind code, fork, ai and binaries; an upstream repository is never branched.
  * - **The worktree** `<main clone folder>@<branch with / replaced by ->` beside the main clone: the nested repositories
  *   of a parent repository linked into it as symlinks to their main clones; kept out of the parent repository's status
@@ -397,6 +401,116 @@ async function logged<T>(ports: BranchPorts, e: { repository: string; branch?: s
         if (err instanceof BranchRefusal) { log(ports, 'refuse', { ...e, detail: `${err.code}: ${err.message}` }); }
         throw err;
     }
+}
+
+// ---------------------------------------------------------------------------
+// The line's branch (06_cex2b, decision (a))
+// ---------------------------------------------------------------------------
+
+/** The prefix of the branch of a release line that is not the main line: `line/<line>`, e.g. `line/1.x`. */
+export const LINE_BRANCH_PREFIX = 'line/';
+
+/** The branch of release line `line` when it is not the main line: `line/<line>`. */
+export function lineBranchName(line: string): string {
+    return `${LINE_BRANCH_PREFIX}${line}`;
+}
+
+/** A release of a product as the line convention reads it (its `PRM`'s release part). */
+export interface LineRelease {
+    version: string;
+    /** planned, inWork, released, withdrawn. */
+    status: string | null;
+    /** The `PRM`'s line; default `<major>.x` of the version. */
+    line?: string | null;
+    /** The `PRM`'s tag (a released release); default its version. */
+    tag?: string | null;
+}
+
+/** `<major>.x` of a version. */
+export function lineOfVersion(version: string): string {
+    return `${/^(\d+)\./.exec(version)?.[1] ?? '?'}.x`;
+}
+
+const lineOfRelease = (r: LineRelease): string => r.line || lineOfVersion(r.version);
+const lineMajor = (line: string): number => Number(/^(\d+)(?:\.|$)/.exec(line)?.[1] ?? -1);
+const compareVersionText = (a: string, b: string): number => {
+    const pa = a.split('.').map(Number);
+    const pb = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) { if ((pa[i] ?? 0) !== (pb[i] ?? 0)) { return (pa[i] ?? 0) - (pb[i] ?? 0); } }
+    return 0;
+};
+
+/**
+ * The main line of a product: the newest line — the line of the highest major among its releases in work or
+ * released. The main line lives in the branch each repository follows (`main`); every other line in `line/<line>`.
+ * Undefined while nothing is in work or released.
+ */
+export function mainLineOf(releases: readonly LineRelease[]): string | undefined {
+    const lines = releases.filter((r) => r.status === 'inWork' || r.status === 'released').map(lineOfRelease);
+    return lines.sort((a, b) => lineMajor(b) - lineMajor(a))[0];
+}
+
+/** The tag of the newest released release of `line` (its `PRM` tag, else its version); undefined when none is released. */
+export function lastReleaseTagOf(releases: readonly LineRelease[], line: string): string | undefined {
+    const released = releases.filter((r) => r.status === 'released' && lineOfRelease(r) === line).sort((a, b) => compareVersionText(a.version, b.version));
+    const last = released.at(-1);
+    return last ? (last.tag || last.version) : undefined;
+}
+
+/** The line's branch a release on `line` merges into when that line is not the main line: its name and the tag it is cut from. */
+export interface LineBranch {
+    line: string;
+    branch: string;
+    /** The newest release tag of the line; undefined when the line has none released yet. */
+    fromTag?: string;
+}
+
+/**
+ * The line's branch of a release on `line`: undefined when `line` is the main line (the release merges into the branch
+ * each repository follows), else `line/<line>`, cut from the line's last release tag.
+ */
+export function lineBranchOf(releases: readonly LineRelease[], line: string): LineBranch | undefined {
+    const main = mainLineOf(releases);
+    if (!main || main === line) { return undefined; }
+    const fromTag = lastReleaseTagOf(releases, line);
+    return { line, branch: lineBranchName(line), ...(fromTag ? { fromTag } : {}) };
+}
+
+export interface EnsureLineBranchResult {
+    repository: string;
+    branch: string;
+    /** It was made now, from `from`. */
+    created?: true;
+    /** It was on the remote already. */
+    existed?: true;
+    from?: string;
+    sha: string;
+}
+
+/**
+ * Make the line's branch `line/<line>` on the repository's remote when it is not there: cut from `fromTag` (the line's
+ * last release tag), pushed as a new branch. Nothing local changes: no worktree, no checkout. Refused: an upstream or
+ * uncloned repository, no tag to cut it from (`lineBaseMissing`), a tag the repository lacks (`baseTagMissing`).
+ */
+export async function ensureLineBranch(ports: BranchPorts, input: { repository: string; line: string; fromTag?: string; release?: string }): Promise<EnsureLineBranchResult> {
+    const repo = findRepository(ports.repositories(), input.repository);
+    const branch = lineBranchName(input.line);
+    return logged(ports, { repository: repo.path, branch, release: input.release }, async () => {
+        checkBranchable(repo);
+        const main = absOf(ports.root(), repo.path);
+        await git(ports, main, ['fetch', '--tags', 'origin'], 'fetch');
+        const there = await revParse(ports, main, `refs/remotes/origin/${branch}`);
+        if (there) { return { repository: repo.path, branch, existed: true as const, sha: there }; }
+        if (!input.fromTag) {
+            throw new BranchRefusal('lineBaseMissing', `${repo.path} has no ${branch} and the line ${input.line} has no released release whose tag it could be cut from: name \`into\`.`, { line: input.line });
+        }
+        const sha = await revParse(ports, main, `refs/tags/${input.fromTag}`);
+        if (!sha) { throw new BranchRefusal('baseTagMissing', `${repo.path} has no tag ${input.fromTag} (the line ${input.line}'s last release): ${branch} cannot be cut from it.`, { tag: input.fromTag }); }
+        await git(ports, main, ['push', 'origin', `${sha}:refs/heads/${branch}`], 'push');
+        await gitOk(ports, main, ['fetch', 'origin', `refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+        log(ports, 'create', { repository: repo.path, branch, release: input.release, sha, detail: `the line ${input.line}'s branch, from the tag ${input.fromTag}` });
+        return { repository: repo.path, branch, created: true as const, from: `refs/tags/${input.fromTag}`, sha };
+    });
 }
 
 // ---------------------------------------------------------------------------

@@ -16,11 +16,12 @@ import * as path from 'path';
 
 import type { SharedToolDefinition } from './shared-tool-registry';
 import { listQuestProjects, liveRepositorySource, readReposFile } from './repository-tools';
-import { liveReleaseDeps, resolveRelease, ReleaseInputError } from './spec-release-tools';
+import { liveReleaseDeps, resolveRelease, resolveReleaseProduct, ReleaseInputError } from './spec-release-tools';
+import { productReleases } from '../utils/productFolder';
 import { liveWorkTypePorts } from './work-type-tools';
 import {
-    BRANCH_KINDS, BranchRefusal, createBranch, listBranches, mergeBranch, remoteKey, removeBranch,
-    type BranchPorts, type BranchRepository, type CreateBranchResult, type GitResult,
+    BRANCH_KINDS, BranchRefusal, createBranch, ensureLineBranch, lineBranchOf, lineOfVersion, listBranches, mergeBranch, remoteKey, removeBranch,
+    type BranchPorts, type BranchRepository, type CreateBranchResult, type EnsureLineBranchResult, type GitResult, type LineBranch, type LineRelease,
 } from '../services/branches';
 import { machineBranchStore } from '../services/branchStore';
 import type { CreatedBranches } from '../services/queueBranches';
@@ -44,6 +45,10 @@ export interface BranchRelease {
     baseTag?: string;
     /** The release's repositories (repos.yaml paths): those of its product's packages and the quest's default resources. */
     repositories: string[];
+    /** The release's line (`<major>.x`). */
+    line?: string;
+    /** Its line's branch when the line is not the product's main line (services/branches.ts lineBranchOf): the default `into`. */
+    lineBranch?: LineBranch;
 }
 
 export interface BranchToolDeps {
@@ -78,20 +83,29 @@ export async function createBranchImpl(deps: BranchToolDeps, input: CreateBranch
         if (!repositories.length) {
             return answer({ ok: false, code: 'noRepositories', error: `${release.release} names no repositories: its product has no packages in a repository of repos.yaml, and the quest has no default resources. Name one with \`repository\`.` });
         }
+        // The line's branch: `into` as given, else the release line's branch when the line is not the main line.
+        const into = input?.into ?? release.lineBranch?.branch;
+        const lineBranch = release.lineBranch && into === release.lineBranch.branch ? release.lineBranch : undefined;
         const branches: CreateBranchResult[] = [];
+        const lineBranches: EnsureLineBranchResult[] = [];
         const refused: Array<Record<string, unknown>> = [];
         for (const repository of repositories) {
             try {
+                if (lineBranch) { lineBranches.push(await ensureLineBranch(ports, { repository, line: lineBranch.line, fromTag: lineBranch.fromTag, release: release.release })); }
                 branches.push(await createBranch(ports, {
                     repository, kind, id: release.version, release: release.release,
-                    ...(release.baseTag ? { baseTag: release.baseTag } : {}), ...(input?.into ? { into: input.into } : {}),
+                    ...(release.baseTag ? { baseTag: release.baseTag } : {}), ...(into ? { into } : {}),
                 }));
             } catch (e) {
                 if (input?.repository) { return answer(refusal(e)); }
                 refused.push({ repository, ...refusal(e) });
             }
         }
-        return answer({ ok: refused.length === 0, release: release.release, ...(release.baseTag ? { baseTag: release.baseTag } : { base: 'the followed branch (initial development)' }), branches, ...(refused.length ? { refused } : {}) });
+        return answer({
+            ok: refused.length === 0, release: release.release, ...(release.line ? { line: release.line } : {}),
+            ...(release.baseTag ? { baseTag: release.baseTag } : { base: 'the followed branch (initial development)' }),
+            ...(lineBranches.length ? { lineBranches } : {}), branches, ...(refused.length ? { refused } : {}),
+        });
     } catch (e) {
         return answer(refusal(e));
     }
@@ -105,8 +119,9 @@ export const CREATE_BRANCH_TOOL: SharedToolDefinition<CreateBranchToolInput> = {
         'repository of the release (its product\'s packages and the quest\'s default resources), or in `repository` (a repos.yaml path or ' +
         'its remote). Cut from the base release\'s tag (the PRM\'s base); an initial development from the followed branch. Nested ' +
         'repositories are linked into the worktree as symlinks to their main clones; the worktree is kept out of the parent repository\'s ' +
-        'status and of VS Code\'s analysis, search and watching. Pushed with upstream, recorded in the registry and the BRANCH LOG. An ' +
-        'existing branch of the same release is reused (its worktree made again when gone). Refused: an upstream repository, one not cloned, ' +
+        'status and of VS Code\'s analysis, search and watching. Pushed with upstream, recorded in the registry and BRANCH LOG. An ' +
+        'existing branch of the same release is reused (its worktree made again when gone). `into` defaults to the followed branch for the ' +
+        'product\'s newest line, else `line/<line>`, made from the line\'s last release tag when missing (`lineBranches`). Refused: an upstream repository, one not cloned, ' +
         'a branch of another release, a worktree folder that is no worktree of it, a missing base tag, a released or withdrawn release. ' +
         'Answers `{ok, release, branches: [{repository, branch, worktree, base, baseSha, into, created | reused, pushed, nested}], refused?}`.',
     tags: ['git', 'release', 'tom-ai-chat'],
@@ -119,7 +134,7 @@ export const CREATE_BRANCH_TOOL: SharedToolDefinition<CreateBranchToolInput> = {
             release: { type: 'string', description: 'The release, `<product>@<version>` (a version alone for the quest\'s only product).' },
             repository: { type: 'string', description: 'Only this repository: a repos.yaml path (e.g. `tom_ai/vscode`) or its remote.' },
             kind: { type: 'string', enum: [...BRANCH_KINDS], description: 'The branch kind. Default `release`.' },
-            into: { type: 'string', description: 'The line\'s branch it is merged into. Default: the branch the repository follows.' },
+            into: { type: 'string', description: 'The line\'s branch it is merged into. Default: the branch the repository follows for the product\'s main line (its newest), `line/<line>` for another line.' },
         },
     },
     execute: async (input) => createBranchImpl(liveBranchToolDeps, input),
@@ -190,7 +205,7 @@ export const MERGE_BRANCH_TOOL: SharedToolDefinition<MergeBranchToolInput> = {
     name: 'tomAi_mergeBranch',
     displayName: 'Merge Branch',
     description:
-        'Merge a branch into its line\'s branch (`into`, default the recorded one: the branch the repository follows), step by step; it stops ' +
+        'Merge a branch into its line\'s branch (`into`, default the recorded one: the followed branch for the product\'s main line, `line/<line>` for another), step by step; it stops ' +
         'and answers at the first step that needs you (`step`, `needs`): `conflicts` (resolve in the worktree, commit, call again), ' +
         '`commit-merge`, `tests` (the line branch was merged in: run the analysis and tests on the merged state, call again), `publish` ' +
         '(with `publish: true`: `publishOrder`, the packages in dependency order; publish them, call again with `published: true`), `merged` ' +
@@ -340,7 +355,26 @@ export async function liveBranchRelease(ref: string): Promise<BranchRelease> {
     if (r.facts.base) {
         try { baseTag = resolveRelease(deps, `${r.product}@${r.facts.base}`).facts.tag ?? r.facts.base; } catch { baseTag = r.facts.base; }
     }
-    return { release: `${r.product}@${r.version}`, version: r.version, ...(baseTag ? { baseTag } : {}), repositories: await releaseRepositories(r.quest, r.product, deps.release.questsRoot, deps.release.root) };
+    const line = r.facts.line || lineOfVersion(r.version);
+    const lineBranch = lineBranchOf(productLineReleases(deps, r.product), line);
+    return {
+        release: `${r.product}@${r.version}`, version: r.version, ...(baseTag ? { baseTag } : {}), line, ...(lineBranch ? { lineBranch } : {}),
+        repositories: await releaseRepositories(r.quest, r.product, deps.release.questsRoot, deps.release.root),
+    };
+}
+
+/** Every release of `product` with the status, line and tag its `PRM` records (one that does not read is left out). */
+function productLineReleases(deps: ReturnType<typeof liveReleaseDeps>, product: string): LineRelease[] {
+    const out: LineRelease[] = [];
+    let versions: string[] = [];
+    try { versions = productReleases(resolveReleaseProduct(deps.release, product).specRoot); } catch { versions = []; }
+    for (const version of versions) {
+        try {
+            const facts = resolveRelease(deps, `${product}@${version}`).facts;
+            out.push({ version, status: facts.status, line: facts.line, tag: facts.tag });
+        } catch { /* a release folder without a readable PRM names no line */ }
+    }
+    return out;
 }
 
 /** The repositories of a release: those holding its product's packages, then those of the quest's default resources. */
@@ -382,17 +416,22 @@ export async function liveQueueBranchCreator(plan: BranchPlan, _unit: PlannedUni
     const ports = liveBranchPorts();
     let repositories = plan.repositories ?? [];
     let baseTag: string | undefined;
+    let into = plan.into;
+    let lineBranch: LineBranch | undefined;
     if (plan.release) {
         const release = await liveBranchRelease(plan.release);
         baseTag = release.baseTag;
         if (!plan.repositories) { repositories = release.repositories; }
+        into ??= release.lineBranch?.branch;
+        lineBranch = release.lineBranch && into === release.lineBranch.branch ? release.lineBranch : undefined;
     }
     const out: CreatedBranches = { worktrees: {}, refused: [] };
     for (const repository of repositories) {
         try {
+            if (lineBranch) { await ensureLineBranch(ports, { repository, line: lineBranch.line, fromTag: lineBranch.fromTag, ...(plan.release ? { release: plan.release } : {}) }); }
             const r = await createBranch(ports, {
                 repository, kind: plan.kind, id: plan.id, ...(plan.release ? { release: plan.release } : {}),
-                ...(baseTag ? { baseTag } : {}), ...(plan.into ? { into: plan.into } : {}),
+                ...(baseTag ? { baseTag } : {}), ...(into ? { into } : {}),
             });
             out.worktrees[r.repository] = r.absoluteWorktree;
         } catch (e) {

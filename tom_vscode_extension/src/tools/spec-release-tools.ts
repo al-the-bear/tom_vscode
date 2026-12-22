@@ -96,6 +96,8 @@ export interface ReleaseFacts {
     status: string | null;
     base: string | null;
     tag: string | null;
+    /** The release's line (`<major>.x`); null when the PRM names none. */
+    line: string | null;
 }
 
 /** A product of the window's quest, with its folder. */
@@ -179,7 +181,7 @@ export function readReleaseFacts(deps: Pick<SpecToolDeps, 'store' | 'service'>, 
     }
     if (!release) { throw new ReleaseInputError('prmInvalid', `${path.basename(prmAbs)} holds no release (PRM).`); }
     const r = release.release;
-    return { product: r.product, version: r.version, kind: r.kind, status: r.status, base: r.base, tag: r.tag };
+    return { product: r.product, version: r.version, kind: r.kind, status: r.status, base: r.base, tag: r.tag, line: r.line };
 }
 
 /** A release `<product>@<version>` (or a version) that exists, with its folder, `PRM` and release part. */

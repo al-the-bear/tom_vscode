@@ -24,6 +24,12 @@
  *   BRAN-13 the removal: kept while unmerged or dirty; a merged branch removed with its worktree, symlinks, local and
  *           remote branch, exclude entry and VS Code exclusion
  *   BRAN-14 the tools: create over a release's repositories (one refused), list, merge, remove
+ *   BRAN-15 the line convention (06_cex2b): the main line is the newest line in work or released and lives in the
+ *           followed branch; another line's branch is `line/<line>`, cut from its last release tag (the PRM's tag, else
+ *           the version); a planned or withdrawn release does not make a line the main one
+ *   BRAN-16 the tools on a line that is not the main line: `line/1.x` made on the remote from the line's last release
+ *           tag (nothing local moved), the release branch recorded into it, merged into it (the main clone left), the
+ *           next release reuses it; `into` given wins; a line with no release tag refused (`lineBaseMissing`)
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- git's environment variables and file names as object keys */
@@ -40,7 +46,7 @@ const stubbed = installVscodeStub({ workspaceFolders: [] });
 after(() => { stubbed.restore(); });
 
 import {
-    createBranch, listBranches, mergeBranch, onBranchMerged, parseJsonc, removeBranch, setMergeReviewCheck, BranchRefusal,
+    createBranch, lastReleaseTagOf, lineBranchOf, listBranches, mainLineOf, mergeBranch, onBranchMerged, parseJsonc, removeBranch, setMergeReviewCheck, BranchRefusal,
     type BranchMerged, type BranchPorts, type BranchRepository, type GitResult,
 } from '../../services/branches.js';
 import { FileBranchStore } from '../../services/branchStore.js';
@@ -390,5 +396,62 @@ describe('the branch tools', () => {
         assert.deepEqual([removed.ok, removed.removed], [true, true]);
         const unknown = JSON.parse(await removeBranchImpl(deps, { repository: 'app', branch: 'release/1.6.0' }));
         assert.deepEqual([unknown.ok, unknown.code], [false, 'unknownBranch']);
+    });
+
+    test('BRAN-15: the line convention', () => {
+        const releases = [
+            { version: '1.0.0', status: 'released', line: '1.x', tag: 'v1.0.0' },
+            { version: '1.1.0', status: 'released', line: '1.x', tag: null },
+            { version: '1.1.1', status: 'inWork', line: '1.x' },
+            { version: '2.0.0', status: 'inWork', line: '2.x' },
+            { version: '3.0.0', status: 'planned', line: '3.x' },
+            { version: '4.0.0', status: 'withdrawn' },
+        ];
+        assert.equal(mainLineOf(releases), '2.x', 'the newest line in work or released; planned and withdrawn do not count');
+        assert.equal(lineBranchOf(releases, '2.x'), undefined, 'the main line merges into the followed branch');
+        assert.deepEqual(lineBranchOf(releases, '1.x'), { line: '1.x', branch: 'line/1.x', fromTag: '1.1.0' }, 'the last release of the line, its version when the PRM names no tag');
+        assert.equal(lastReleaseTagOf(releases.slice(0, 1), '1.x'), 'v1.0.0', 'the PRM\'s tag');
+        assert.equal(lastReleaseTagOf(releases, '2.x'), undefined);
+        assert.equal(mainLineOf([{ version: '1.0.0', status: 'released' }, { version: '1.0.1', status: 'inWork' }]), '1.x', 'the line from the version when the PRM names none');
+        assert.equal(mainLineOf([{ version: '1.0.0', status: 'planned' }]), undefined);
+        assert.equal(lineBranchOf([{ version: '1.0.0', status: 'planned' }], '1.x'), undefined, 'nothing in work: no line branch');
+    });
+
+    test('BRAN-16: a release on a line that is not the main line', async () => {
+        const main = path.join(ROOT, 'app');
+        const tagSha = sh(main, 'rev-parse', '1.0.0^{commit}');
+        const mainHead = sh(main, 'rev-parse', 'HEAD');
+        const onLine: BranchToolDeps = {
+            ports: () => ports,
+            release: async (ref) => ({
+                release: ref, version: ref.split('@')[1], baseTag: '1.0.0', repositories: ['app'], line: '1.x',
+                lineBranch: { line: '1.x', branch: 'line/1.x', fromTag: '1.0.0' },
+            }),
+        };
+        const created = JSON.parse(await createBranchImpl(onLine, { release: 'app@1.0.5' }));
+        assert.equal(created.ok, true, JSON.stringify(created));
+        assert.deepEqual(created.lineBranches.map((b: Json) => [b.repository, b.branch, b.created, b.from, b.sha]), [['app', 'line/1.x', true, 'refs/tags/1.0.0', tagSha]]);
+        assert.equal(created.branches[0].into, 'line/1.x');
+        assert.equal(created.line, '1.x');
+        assert.equal(remoteHas('app', 'refs/heads/line/1.x').split(/\s/)[0], tagSha, 'cut from the line\'s last release tag');
+        assert.equal(sh(main, 'rev-parse', 'HEAD'), mainHead, 'nothing local moved');
+        assert.ok(actions().includes('create app line/1.x'), 'logged');
+        const fix = commit(path.join(ROOT, 'app@release-1.0.5'), 'fix105.txt', 'fix\n', 'the 1.0.5 fix');
+        const done = JSON.parse(await mergeBranchImpl(onLine, { repository: 'app', branch: 'release/1.0.5' }));
+        assert.deepEqual([done.ok, done.step, done.into, done.pushedSha], [true, 'merged', 'line/1.x', fix]);
+        assert.equal(remoteHas('app', 'refs/heads/line/1.x').split(/\s/)[0], fix);
+        assert.equal(sh(main, 'rev-parse', 'HEAD'), mainHead, 'the main clone follows main, not the line');
+
+        const next = JSON.parse(await createBranchImpl(onLine, { release: 'app@1.0.6' }));
+        assert.deepEqual(next.lineBranches.map((b: Json) => [b.branch, b.existed, b.sha]), [['line/1.x', true, fix]], 'the next release reuses the line\'s branch');
+        const given = JSON.parse(await createBranchImpl(onLine, { release: 'app@1.0.7', into: 'main' }));
+        assert.deepEqual([given.lineBranches, given.branches[0].into], [undefined, 'main'], '`into` given wins');
+
+        const noTag: BranchToolDeps = {
+            ports: () => ports,
+            release: async () => ({ release: 'app@0.9.1', version: '0.9.1', baseTag: '1.0.0', repositories: ['app'], line: '0.x', lineBranch: { line: '0.x', branch: 'line/0.x' } }),
+        };
+        const refusedLine = JSON.parse(await createBranchImpl(noTag, { release: 'app@0.9.1', repository: 'app' }));
+        assert.deepEqual([refusedLine.ok, refusedLine.code], [false, 'lineBaseMissing']);
     });
 });
