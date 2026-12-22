@@ -4,12 +4,13 @@
  * decisions — through the TypeScript runtime's merge API (mergeReviews), for
  * TomSpecs documents and plain annotated Markdown alike.
  *
- *   tomAi_specReviewRoundCreate   the round folder: base, one copy per member, round.yaml
- *   tomAi_specReviewRoundStatus   per member: returned, valid, counts; guest copies (read-only)
- *   tomAi_specMergeReviews        merge the returned copies into merged/ with the report
+ *   tomAi_specReviewRoundCreate   a review (or its next round): review.yaml, round-<n>/outbound/base/
+ *   tomAi_specReviewRoundStatus   per member: prepared, sent, returned, valid, counts; guests; consolidated
+ *   tomAi_specMergeReviews        merge returned/<member>/ into consolidated/ with merge-report.json
  *   tomAi_specDecideConflicts     write conflict decisions (`**Decision:**`)
  *
- * The folder layout and the text rules are src/utils/reviewRound.ts.
+ * The folder layout and the text rules are src/utils/reviewRound.ts, the folder on disk
+ * (and the conversion of a round folder of the layout before) src/services/reviewFolder.ts.
  */
 
 import * as fs from 'fs';
@@ -29,11 +30,14 @@ import { EDIT_PARAMS, SpecEditRefusal, editFailure, runEdit } from './spec-edit-
 import type { LoadedSomDocument } from '../services/som-document-store';
 import { MEMBER_LIST, documentTeam, pathsOfClass, readTeamMembers } from '../services/review-team';
 import {
-    MERGED_FOLDER, MERGE_REPORT_FILE, ROUND_FILE, ROUND_FORMAT,
-    checkTeam, copyFileName, defaultRoundFolderName, documentExtension, headingPaths, memberOfFile, parseRound,
-    plainReviewCounts, setConflictDecisionText, stringifyRound, textConflicts,
-    type ReviewRound, type RoundMember,
+    BASE_FOLDER, MEMBER_ID, OUTBOUND_FOLDER, RETURNED_FOLDER, REVIEWS_FOLDER, REVIEW_FILE, REVIEW_FORMAT,
+    checkTeam, defaultReviewName, headingPaths, plainReviewCounts, setConflictDecisionText, textConflicts,
+    type ReviewDocument, type ReviewRoundRecord, type ReviewSet, type RoundMember,
 } from '../utils/reviewRound';
+import {
+    baseFile, consolidatedFile, convertLegacyRound, isLegacyRound, locateReview, mergeReportFile, mergeReportText, readReview,
+    returnedFile, returnedMembers, roundFolder, writeReview, type LocatedReview,
+} from '../services/reviewFolder';
 
 // ---------------------------------------------------------------------------
 // Inputs
@@ -41,9 +45,15 @@ import {
 
 export interface SpecReviewRoundCreateInput {
     /** The document to review: a TomSpecs document or a plain Markdown file. */
-    file: string;
-    /** The round folder; default `<document folder>/review-rounds/<stem>-<YYYYMMDD-HHMM>`. */
-    round?: string;
+    file?: string;
+    /** More documents of the same review set. */
+    files?: string[];
+    /** The review folder; an existing review gets its next round. Default `<storage>/reviews/<name>`. */
+    review?: string;
+    /** The folder that holds `reviews/`; default the (first) document's folder. */
+    storage?: string;
+    /** The review's name; default `<document stem>-<YYYYMMDD-HHMM>`. */
+    name?: string;
     /** The team; default the document's own review team, else the blueprint's (SOM only). */
     members?: RoundMember[];
     /** The solution blueprint the team falls back to; default found beside the document or above it. */
@@ -60,7 +70,7 @@ export interface SpecReviewRoundStatusInput {
 
 export interface SpecMergeReviewsInput {
     round: string;
-    /** Names and roles of guests (copies from people not on the team); kept in round.yaml. */
+    /** Names and roles of guests (copies from people not on the team); kept in review.yaml. */
     guests?: RoundMember[];
     /** Merge copies identical to the base too (a member who returned it unchanged). Default false. */
     includeUnchanged?: boolean;
@@ -163,7 +173,7 @@ function resolveTeam(deps: SpecToolDeps, loaded: LoadedSomDocument, sbp: string 
 }
 
 // ---------------------------------------------------------------------------
-// The round folder
+// The review folder (utils/reviewRound.ts, services/reviewFolder.ts)
 // ---------------------------------------------------------------------------
 
 /** A plain Markdown file is one the store does not read as a SOM document. */
@@ -171,87 +181,124 @@ function isSomFile(deps: SpecToolDeps, absolute: string): boolean {
     return /\.tomspecs\.yaml$/i.test(absolute) || deps.store.peek(absolute) !== null;
 }
 
-function readRound(deps: SpecToolDeps, roundInput: string): { folder: string; round: ReviewRound } {
-    if (!roundInput) { throw new RoundRefusal('invalidInput', '`round` names the round folder (tomAi_specReviewRoundCreate answered it).'); }
-    const folder = resolveInput(deps, roundInput);
-    const file = path.join(folder, ROUND_FILE);
-    if (!fs.existsSync(file)) { throw new RoundRefusal('notARound', `${toWorkspacePath(deps, folder)} has no ${ROUND_FILE}.`); }
-    try {
-        return { folder, round: parseRound(fs.readFileSync(file, 'utf8')) };
-    } catch (e) {
-        throw new RoundRefusal('notARound', (e as Error).message);
-    }
-}
-
-function writeRound(folder: string, round: ReviewRound): void {
-    fs.writeFileSync(path.join(folder, ROUND_FILE), stringifyRound(round), 'utf8');
-}
-
 function ownerOf(team: ReadonlyArray<RoundMember & { owner?: boolean }>): RoundMember | undefined {
     return team.find((m) => m.owner) ?? team[0];
 }
 
+/** A round folder of the layout before, converted in place; what was moved (answered as `converted`). */
+function convertIfLegacy(deps: SpecToolDeps, folder: string): Record<string, unknown> | undefined {
+    if (!isLegacyRound(folder)) { return undefined; }
+    try {
+        const done = convertLegacyRound(folder);
+        return { from: 'round.yaml', moved: done.moved, dropped: done.dropped };
+    } catch (e) {
+        throw new RoundRefusal('notARound', `${toWorkspacePath(deps, folder)}: ${(e as Error).message}`);
+    }
+}
+
+/** The review a `round` input names (a review folder, a round-<n> folder, a round folder of the layout before — converted). */
+function openReview(deps: SpecToolDeps, roundInput: string): LocatedReview & { converted?: Record<string, unknown> } {
+    if (!roundInput) { throw new RoundRefusal('invalidInput', '`round` names the review folder (or one of its round-<n> folders), as tomAi_specReviewRoundCreate answered it.'); }
+    const target = resolveInput(deps, roundInput);
+    const converted = convertIfLegacy(deps, target);
+    let located: LocatedReview | null;
+    try {
+        located = locateReview(target);
+    } catch (e) {
+        throw new RoundRefusal('notARound', (e as Error).message);
+    }
+    if (!located || !located.review.rounds.length) { throw new RoundRefusal('notARound', `${toWorkspacePath(deps, target)} is in no review (no ${REVIEW_FILE}).`); }
+    if (located.round > located.review.rounds.length) { throw new RoundRefusal('notARound', `The review has no round ${located.round}.`); }
+    return { ...located, ...(converted ? { converted } : {}) };
+}
+
 export async function specReviewRoundCreateImpl(deps: SpecToolDeps, input: SpecReviewRoundCreateInput): Promise<string> {
     try {
-        if (!input.file) { throw new RoundRefusal('invalidInput', '`file` names the document to review.'); }
-        const documentPath = resolveInput(deps, input.file);
-        if (!fs.existsSync(documentPath)) { throw new RoundRefusal('notFound', `${input.file} does not exist.`); }
-        const som = isSomFile(deps, documentPath);
+        if (input.date !== undefined && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(input.date)) { throw new RoundRefusal('invalidInput', '`date` is YYYY-MM-DD.'); }
+        const named = [...(input.file ? [input.file] : []), ...(input.files ?? [])];
+        const paths = named.map((f) => resolveInput(deps, f));
+        for (const [i, p] of paths.entries()) { if (!fs.existsSync(p)) { throw new RoundRefusal('notFound', `${named[i]} does not exist.`); } }
+        if (!paths.length && !input.review) { throw new RoundRefusal('invalidInput', '`file` (or `files`) names the document to review; `review` an existing review for its next round.'); }
+
+        const folder = input.review
+            ? resolveInput(deps, input.review)
+            : path.join(input.storage ? resolveInput(deps, input.storage) : path.dirname(paths[0]), REVIEWS_FOLDER, input.name ?? defaultReviewName(paths[0]));
+        const converted = convertIfLegacy(deps, folder);
+        const existing = fs.existsSync(path.join(folder, REVIEW_FILE)) ? readReview(folder) : null;
+
+        // The documents: the review's own for its next round; else the ones named.
+        let documents: ReviewDocument[];
+        if (existing) {
+            const wanted = paths.map((p) => toWorkspacePath(deps, p)).sort();
+            const held = existing.documents.map((d) => d.document).sort();
+            if (wanted.length && wanted.join('\n') !== held.join('\n')) {
+                throw new RoundRefusal('documentsDiffer', `The review ${toWorkspacePath(deps, folder)} reviews ${held.join(', ')}; a new round reviews the same documents (name another \`review\` for others).`, { documents: held });
+            }
+            documents = existing.documents;
+        } else {
+            if (!paths.length) { throw new RoundRefusal('invalidInput', `${toWorkspacePath(deps, folder)} holds no review yet: name its documents with \`file\` (or \`files\`).`); }
+            documents = paths.map((p) => ({ document: toWorkspacePath(deps, p), file: path.basename(p), kind: isSomFile(deps, p) ? 'som' : 'markdown' }));
+            const names = documents.map((d) => d.file);
+            const twice = names.find((n, i) => names.indexOf(n) !== i);
+            if (twice) { throw new RoundRefusal('invalidInput', `Two documents are named ${twice}: a review holds each file name once.`); }
+        }
+        const absolute = documents.map((d) => resolveInput(deps, d.document));
+        for (const [i, p] of absolute.entries()) { if (!fs.existsSync(p)) { throw new RoundRefusal('notFound', `${documents[i].document} does not exist.`); } }
+
         let team: TeamSource | null = null;
         if (input.members && input.members.length) {
             team = { members: input.members, source: 'members' };
-        } else if (som) {
-            team = resolveTeam(deps, deps.store.load(documentPath), input.sbp);
+        } else if (existing) {
+            team = { members: existing.members, source: REVIEW_FILE };
+        } else {
+            const som = documents.findIndex((d) => d.kind === 'som');
+            if (som >= 0) { team = resolveTeam(deps, deps.store.load(absolute[som]), input.sbp); }
         }
         if (!team) {
-            throw new RoundRefusal('noTeam', som
+            throw new RoundRefusal('noTeam', documents.some((d) => d.kind === 'som')
                 ? 'Neither the document nor a solution blueprint names a review team; pass `members` ([{memberId, displayName, role}]).'
                 : 'A plain Markdown file names no team; pass `members` ([{memberId, displayName, role}]).');
         }
         const members: RoundMember[] = team.members.map((m) => ({ memberId: m.memberId, displayName: m.displayName, role: m.role }));
         const bad = checkTeam(members);
         if (bad) { throw new RoundRefusal('invalidTeam', bad); }
-        if (input.date !== undefined && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(input.date)) { throw new RoundRefusal('invalidInput', '`date` is YYYY-MM-DD.'); }
 
-        const folder = input.round
-            ? resolveInput(deps, input.round)
-            : path.join(path.dirname(documentPath), 'review-rounds', defaultRoundFolderName(documentPath));
-        if (fs.existsSync(path.join(folder, ROUND_FILE))) {
-            throw new RoundRefusal('exists', `${toWorkspacePath(deps, folder)} already holds a round; name another \`round\` folder.`);
+        const n = (existing?.rounds.length ?? 0) + 1;
+        if (fs.existsSync(roundFolder(folder, n))) {
+            throw new RoundRefusal('exists', `${toWorkspacePath(deps, roundFolder(folder, n))} exists already; name another \`review\`.`);
         }
-        const extension = documentExtension(documentPath);
-        const text = deps.store.readText(documentPath).text;
-        const base = `base${extension}`;
-        const round: ReviewRound = {
-            format: ROUND_FORMAT,
-            document: toWorkspacePath(deps, documentPath),
-            kind: som ? 'som' : 'markdown',
-            base,
-            extension,
-            created: new Date().toISOString(),
-            date: input.date ?? today(),
-            author: input.author ?? ownerOf(team.members)?.displayName ?? members[0].displayName,
-            team: members,
-            guests: [],
+        const owner = ownerOf(team.members);
+        const review: ReviewSet = {
+            format: REVIEW_FORMAT,
+            name: existing?.name || path.basename(folder),
+            documents,
+            members,
+            ...(existing?.coordinator ? { coordinator: existing.coordinator } : (owner ? { coordinator: owner.memberId } : {})),
+            author: input.author ?? (existing?.author || owner?.displayName || members[0].displayName),
+            guests: existing?.guests ?? [],
+            ...(existing?.nextRound ? { nextRound: existing.nextRound } : {}),
+            rounds: [...(existing?.rounds ?? []), { number: n, created: new Date().toISOString(), date: input.date ?? today(), team: members, sent: {} }],
         };
-        fs.mkdirSync(folder, { recursive: true });
-        fs.writeFileSync(path.join(folder, base), text, 'utf8');
-        const copies = members.map((m) => {
-            const name = copyFileName(m.memberId, extension);
-            fs.writeFileSync(path.join(folder, name), text, 'utf8');
-            return { memberId: m.memberId, file: toWorkspacePath(deps, path.join(folder, name)) };
+        const outbound = documents.map((d, i) => {
+            const base = baseFile(folder, n, d.file);
+            fs.mkdirSync(path.dirname(base), { recursive: true });
+            fs.writeFileSync(base, deps.store.readText(absolute[i]).text, 'utf8');
+            return { document: d.document, kind: d.kind, base: toWorkspacePath(deps, base) };
         });
-        writeRound(folder, round);
+        writeReview(folder, review);
         return json({
             ok: true,
-            round: toWorkspacePath(deps, folder),
-            document: round.document,
-            kind: round.kind,
+            review: toWorkspacePath(deps, folder),
+            round: n,
+            roundFolder: toWorkspacePath(deps, roundFolder(folder, n)),
+            documents: outbound,
+            kind: documents[0].kind,
             teamSource: team.source,
             team: members,
-            base: toWorkspacePath(deps, path.join(folder, base)),
-            copies,
-            next: 'Send each member their copy; each writes into their own file. tomAi_specReviewRoundStatus says who returned, tomAi_specMergeReviews merges.',
+            base: outbound[0].base,
+            returnTo: Object.fromEntries(members.map((m) => [m.memberId, toWorkspacePath(deps, path.join(roundFolder(folder, n), RETURNED_FOLDER, m.memberId))])),
+            ...(converted ? { converted } : {}),
+            next: 'Send everyone the files of outbound/base/ (a member who gets something different: outbound/<member>/); each puts what they send back into returned/<member>/. tomAi_specReviewRoundStatus says who returned, tomAi_specMergeReviews merges into consolidated/.',
         });
     } catch (e) {
         return roundFailure(e);
@@ -263,54 +310,59 @@ export async function specReviewRoundCreateImpl(deps: SpecToolDeps, input: SpecR
 // ---------------------------------------------------------------------------
 
 interface CopyCheck {
-    memberId: string;
+    document: string;
     file: string;
-    exists: boolean;
     returned: boolean;
+    /** The returned file differs from the base. */
+    changed: boolean;
     valid: boolean;
     problem?: string;
     counts?: Record<string, number>;
 }
 
-interface RoundContext {
-    folder: string;
-    round: ReviewRound;
+interface RoundDocument extends ReviewDocument {
     baseText: string;
     baseLoaded: LoadedSomDocument | null;
 }
 
-function roundContext(deps: SpecToolDeps, roundInput: string): RoundContext {
-    const { folder, round } = readRound(deps, roundInput);
-    const basePath = path.join(folder, round.base);
-    if (!fs.existsSync(basePath)) { throw new RoundRefusal('notARound', `The round's base ${round.base} is missing.`); }
-    return {
-        folder, round,
-        baseText: fs.readFileSync(basePath, 'utf8'),
-        baseLoaded: round.kind === 'som' ? deps.store.load(basePath) : null,
-    };
+interface RoundContext extends LocatedReview {
+    record: ReviewRoundRecord;
+    documents: RoundDocument[];
+    converted?: Record<string, unknown>;
 }
 
-/** Checks one copy against the base: read, structure (a one-copy merge), counts. Never writes. */
-function checkCopy(deps: SpecToolDeps, ctx: RoundContext, member: RoundMember): CopyCheck {
-    const file = path.join(ctx.folder, copyFileName(member.memberId, ctx.round.extension));
-    const view: CopyCheck = { memberId: member.memberId, file: toWorkspacePath(deps, file), exists: fs.existsSync(file), returned: false, valid: false };
-    if (!view.exists) { return { ...view, problem: 'The copy is missing.' }; }
+function roundContext(deps: SpecToolDeps, roundInput: string): RoundContext {
+    const located = openReview(deps, roundInput);
+    const record = located.review.rounds[located.round - 1];
+    const documents = located.review.documents.map((d) => {
+        const basePath = baseFile(located.folder, located.round, d.file);
+        if (!fs.existsSync(basePath)) { throw new RoundRefusal('notARound', `The round's base ${toWorkspacePath(deps, basePath)} is missing.`); }
+        return { ...d, baseText: fs.readFileSync(basePath, 'utf8'), baseLoaded: d.kind === 'som' ? deps.store.load(basePath) : null };
+    });
+    return { ...located, record, documents };
+}
+
+/** Checks one returned file against its base: read, structure (a one-copy merge), counts. Never writes. */
+function checkCopy(deps: SpecToolDeps, ctx: RoundContext, member: RoundMember, doc: RoundDocument): CopyCheck {
+    const file = returnedFile(ctx.folder, ctx.round, member.memberId, doc.file);
+    const view: CopyCheck = { document: doc.document, file: toWorkspacePath(deps, file), returned: fs.existsSync(file), changed: false, valid: false };
+    if (!view.returned) { return view; }
     const text = fs.readFileSync(file, 'utf8');
-    view.returned = text !== ctx.baseText;
-    const options = { team: ctx.round.team, date: ctx.round.date, author: ctx.round.author, model: deps.service.model };
+    view.changed = text !== doc.baseText;
+    const options = { team: ctx.record.team, date: ctx.record.date, author: ctx.review.author, model: deps.service.model };
     try {
-        if (ctx.baseLoaded) {
+        if (doc.baseLoaded) {
             const copy = deps.store.load(file);
-            if (copy.root.type !== ctx.baseLoaded.root.type) {
-                return { ...view, problem: `The copy is a ${copy.root.type}, the base a ${ctx.baseLoaded.root.type}.` };
+            if (copy.root.type !== doc.baseLoaded.root.type) {
+                return { ...view, problem: `The copy is a ${copy.root.type}, the base a ${doc.baseLoaded.root.type}.` };
             }
             view.counts = new SpecReviewAnnotations(copy.document, { qualifier: copy.root.sectionId ?? null }).counts().toJson();
-            mergeReviews(ctx.baseLoaded.document, [{ ...member, document: copy.document }], options);
+            mergeReviews(doc.baseLoaded.document, [{ ...member, document: copy.document }], options);
         } else {
             view.counts = plainReviewCounts(text);
-            const missing = headingPaths(ctx.baseText).filter((h) => !headingPaths(text).includes(h));
+            const missing = headingPaths(doc.baseText).filter((h) => !headingPaths(text).includes(h));
             if (missing.length) { return { ...view, problem: `Headings of the base are missing: ${missing.slice(0, 5).join('; ')}${missing.length > 5 ? ' …' : ''}` }; }
-            mergeReviews(ctx.baseText, [{ ...member, document: text }], options);
+            mergeReviews(doc.baseText, [{ ...member, document: text }], options);
         }
         view.valid = true;
         return view;
@@ -320,43 +372,82 @@ function checkCopy(deps: SpecToolDeps, ctx: RoundContext, member: RoundMember): 
     }
 }
 
-/** Files in the round folder that are copies of nobody on the team: guests' copies. */
-function guestFiles(ctx: RoundContext): string[] {
-    const team = new Set(ctx.round.team.map((m) => m.memberId));
-    let names: string[] = [];
-    try { names = fs.readdirSync(ctx.folder); } catch { names = []; }
-    return names.filter((n) => {
-        const id = memberOfFile(n, ctx.round.extension);
-        return id !== null && !team.has(id);
-    }).sort();
+/** A member's state in the round: prepared, sent, returned (every document), valid (every returned one). */
+function memberState(deps: SpecToolDeps, ctx: RoundContext, member: RoundMember) {
+    const documents = ctx.documents.map((d) => checkCopy(deps, ctx, member, d));
+    const own = fs.existsSync(path.join(roundFolder(ctx.folder, ctx.round), OUTBOUND_FOLDER, member.memberId));
+    const returned = documents.filter((d) => d.returned);
+    const invalid = returned.find((d) => !d.valid);
+    return {
+        memberId: member.memberId,
+        prepared: own || ctx.documents.every((d) => fs.existsSync(baseFile(ctx.folder, ctx.round, d.file))),
+        outbound: toWorkspacePath(deps, path.join(roundFolder(ctx.folder, ctx.round), OUTBOUND_FOLDER, own ? member.memberId : BASE_FOLDER)),
+        sent: ctx.record.sent[member.memberId] ?? null,
+        returned: returned.length === documents.length,
+        changed: returned.some((d) => d.changed),
+        valid: returned.length > 0 && !invalid,
+        ...(invalid ? { problem: invalid.problem } : {}),
+        documents,
+    };
+}
+
+/** Member folders in `returned/` of nobody on the round's team: guests. */
+function guestIds(ctx: RoundContext): string[] {
+    const team = new Set(ctx.record.team.map((m) => m.memberId));
+    return returnedMembers(ctx.folder, ctx.round).filter((id) => MEMBER_ID.test(id) && !team.has(id));
+}
+
+/** The consolidated documents: there, and their open conflicts. */
+function consolidatedState(deps: SpecToolDeps, ctx: RoundContext) {
+    const documents = ctx.documents.map((d) => {
+        const file = consolidatedFile(ctx.folder, ctx.round, d.file);
+        if (!fs.existsSync(file)) { return { document: d.document, file: toWorkspacePath(deps, file), merged: false, openConflicts: [] as string[] }; }
+        let open: string[];
+        if (d.kind === 'som') {
+            const loaded = deps.store.load(file);
+            open = new SpecReviewAnnotations(loaded.document).list().filter((a) => a.kind === 'conflict' && (a.open || a.unresolved)).map((a) => a.id ?? '');
+        } else {
+            open = textConflicts(fs.readFileSync(file, 'utf8')).filter((c) => !c.decision || /^open:/i.test(c.decision)).map((c) => c.id);
+        }
+        return { document: d.document, file: toWorkspacePath(deps, file), merged: true, openConflicts: open };
+    });
+    return { consolidated: documents.every((d) => d.merged && !d.openConflicts.length), documents };
 }
 
 export async function specReviewRoundStatusImpl(deps: SpecToolDeps, input: SpecReviewRoundStatusInput): Promise<string> {
     try {
         const ctx = roundContext(deps, input.round);
-        const members = ctx.round.team.map((m) => ({ displayName: m.displayName, role: m.role, ...checkCopy(deps, ctx, m) }));
-        const guests = guestFiles(ctx).map((name) => {
-            const memberId = memberOfFile(name, ctx.round.extension) as string;
-            const known = ctx.round.guests.find((g) => g.memberId === memberId);
-            const check = checkCopy(deps, ctx, known ?? { memberId, displayName: memberId, role: 'guest' });
-            return { ...check, guest: true, named: Boolean(known), ...(known ? { displayName: known.displayName, role: known.role } : {}) };
+        const members = ctx.record.team.map((m) => ({ displayName: m.displayName, role: m.role, ...memberState(deps, ctx, m) }));
+        const guests = guestIds(ctx).map((memberId) => {
+            const known = ctx.review.guests.find((g) => g.memberId === memberId);
+            const state = memberState(deps, ctx, known ?? { memberId, displayName: memberId, role: 'guest' });
+            return { ...state, guest: true, named: Boolean(known), ...(known ? { displayName: known.displayName, role: known.role } : {}) };
         });
+        const consolidated = consolidatedState(deps, ctx);
         return json({
             ok: true,
-            round: toWorkspacePath(deps, ctx.folder),
-            document: ctx.round.document,
-            kind: ctx.round.kind,
-            date: ctx.round.date,
+            review: toWorkspacePath(deps, ctx.folder),
+            round: ctx.round,
+            rounds: ctx.review.rounds.length,
+            roundFolder: toWorkspacePath(deps, roundFolder(ctx.folder, ctx.round)),
+            documents: ctx.documents.map((d) => ({ document: d.document, kind: d.kind, base: toWorkspacePath(deps, baseFile(ctx.folder, ctx.round, d.file)) })),
+            kind: ctx.documents[0].kind,
+            date: ctx.record.date,
             members,
             guests,
+            consolidated,
             summary: {
                 members: members.length,
+                prepared: members.filter((m) => m.prepared).length,
+                sent: members.filter((m) => m.sent).length,
                 returned: members.filter((m) => m.returned).length,
-                invalid: [...members, ...guests].filter((m) => m.exists && !m.valid).length,
+                invalid: [...members, ...guests].filter((m) => m.documents.some((d) => d.returned && !d.valid)).length,
                 guests: guests.length,
                 unnamedGuests: guests.filter((g) => !g.named).length,
+                consolidated: consolidated.consolidated,
             },
-            ...(ctx.round.merged ? { merged: ctx.round.merged } : {}),
+            ...(ctx.record.merged ? { merged: ctx.record.merged } : {}),
+            ...(ctx.converted ? { converted: ctx.converted } : {}),
         });
     } catch (e) {
         return roundFailure(e);
@@ -367,86 +458,112 @@ export async function specReviewRoundStatusImpl(deps: SpecToolDeps, input: SpecR
 // Merge
 // ---------------------------------------------------------------------------
 
+const count = (report: Record<string, unknown>, key: string): number => (report[key] as unknown[] | undefined)?.length ?? 0;
+
 export async function specMergeReviewsImpl(deps: SpecToolDeps, input: SpecMergeReviewsInput): Promise<string> {
     try {
         const ctx = roundContext(deps, input.round);
-        const named = new Map(ctx.round.guests.map((g) => [g.memberId, g] as const));
+        const named = new Map(ctx.review.guests.map((g) => [g.memberId, g] as const));
         for (const g of input.guests ?? []) { named.set(g.memberId, g); }
-        const guestNames = guestFiles(ctx).map((n) => memberOfFile(n, ctx.round.extension) as string);
+        const guestNames = guestIds(ctx);
         const unnamed = guestNames.filter((id) => !named.has(id) || !named.get(id)?.displayName || !named.get(id)?.role);
         if (unnamed.length) {
             throw new RoundRefusal('guestUnnamed',
-                `Copies from people not on the team: ${unnamed.join(', ')}. Ask each one's name and role and pass them as \`guests\` ([{memberId, displayName, role}]); they are kept in ${ROUND_FILE}.`,
+                `Copies from people not on the team: ${unnamed.join(', ')}. Ask each one's name and role and pass them as \`guests\` ([{memberId, displayName, role}]); they are kept in ${REVIEW_FILE}.`,
                 { guests: unnamed });
         }
         const guests = guestNames.map((id) => named.get(id) as RoundMember);
         const bad = guests.length ? checkTeam(guests) : null;
         if (bad) { throw new RoundRefusal('invalidInput', `guests: ${bad}`); }
 
-        const checks = [...ctx.round.team, ...guests].map((m) => ({ member: m, check: checkCopy(deps, ctx, m) }));
-        const invalid = checks.filter((c) => c.check.exists && (input.includeUnchanged || c.check.returned) && !c.check.valid);
+        const people = [...ctx.record.team, ...guests];
+        const plan = ctx.documents.map((doc) => {
+            const checks = people.map((m) => ({ member: m, check: checkCopy(deps, ctx, m, doc) }));
+            const merging = checks.filter((c) => c.check.returned && (input.includeUnchanged || c.check.changed));
+            return { doc, checks, merging };
+        });
+        const invalid = plan.flatMap((p) => p.merging.filter((c) => !c.check.valid));
         if (invalid.length) {
             throw new RoundRefusal('structureMismatch',
-                'Some copies do not fit the base, so nothing was merged; their reviewers fix them, or the copy is replaced by a fresh one.',
+                'Some returned copies do not fit the base, so nothing was merged; their reviewers fix them, or the copy is replaced by a fresh one.',
                 { copies: invalid.map((c) => ({ memberId: c.member.memberId, file: c.check.file, problem: c.check.problem })) });
         }
-        const merging = checks.filter((c) => c.check.exists && (input.includeUnchanged || c.check.returned));
-        if (!merging.length) { throw new RoundRefusal('nothingReturned', 'No copy differs from the base yet: nobody has returned one.'); }
-        const notReturned = checks.filter((c) => !merging.includes(c)).map((c) => c.member.memberId);
+        if (!plan.some((p) => p.merging.length)) { throw new RoundRefusal('nothingReturned', 'No returned copy differs from the base yet: nobody has returned one.'); }
 
         const options = {
-            team: ctx.round.team, date: ctx.round.date, author: ctx.round.author, model: deps.service.model,
+            team: ctx.record.team, date: ctx.record.date, author: ctx.review.author, model: deps.service.model,
             ...(input.questionPrefix ? { questionPrefix: input.questionPrefix } : {}),
         };
-        const docName = path.basename(ctx.round.document);
-        const mergedPath = path.join(ctx.folder, MERGED_FOLDER, docName);
-        const reportPath = path.join(ctx.folder, MERGED_FOLDER, MERGE_REPORT_FILE);
-        let mergedText: string;
-        let report: Record<string, unknown>;
-        if (ctx.baseLoaded) {
-            const copies = merging.map((c) => ({ ...c.member, document: deps.store.load(path.join(ctx.folder, copyFileName(c.member.memberId, ctx.round.extension))).document }));
-            const result = mergeReviews(ctx.baseLoaded.document, copies, options);
-            mergedText = deps.store.render({ ...ctx.baseLoaded, document: result.merged });
-            report = result.report.toJson();
-        } else {
-            const copies = merging.map((c) => ({ ...c.member, document: fs.readFileSync(path.join(ctx.folder, copyFileName(c.member.memberId, ctx.round.extension)), 'utf8') }));
-            const result = mergeReviews(ctx.baseText, copies, options);
-            mergedText = result.merged;
-            report = result.report.toJson();
-        }
-        const conflicts = (report.conflicts as unknown[] | undefined)?.length ?? 0;
+        const results = plan.filter((p) => p.merging.length).map((p) => {
+            const copyPath = (m: RoundMember): string => returnedFile(ctx.folder, ctx.round, m.memberId, p.doc.file);
+            let mergedText: string;
+            let report: Record<string, unknown>;
+            if (p.doc.baseLoaded) {
+                const copies = p.merging.map((c) => ({ ...c.member, document: deps.store.load(copyPath(c.member)).document }));
+                const result = mergeReviews(p.doc.baseLoaded.document, copies, options);
+                mergedText = deps.store.render({ ...p.doc.baseLoaded, document: result.merged });
+                report = result.report.toJson();
+            } else {
+                const copies = p.merging.map((c) => ({ ...c.member, document: fs.readFileSync(copyPath(c.member), 'utf8') }));
+                const result = mergeReviews(p.doc.baseText, copies, options);
+                mergedText = result.merged;
+                report = result.report.toJson();
+            }
+            return {
+                doc: p.doc, mergedText, report,
+                mergedPath: consolidatedFile(ctx.folder, ctx.round, p.doc.file),
+                mergedCopies: p.merging.map((c) => c.member.memberId),
+                notReturned: p.checks.filter((c) => !p.merging.includes(c)).map((c) => c.member.memberId),
+            };
+        });
+        const reportPath = mergeReportFile(ctx.folder, ctx.round);
         if (!input.dryRun) {
-            fs.mkdirSync(path.dirname(mergedPath), { recursive: true });
-            fs.writeFileSync(mergedPath, mergedText, 'utf8');
-            fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-            writeRound(ctx.folder, {
-                ...ctx.round,
-                guests,
-                merged: { at: new Date().toISOString(), file: `${MERGED_FOLDER}/${docName}`, report: `${MERGED_FOLDER}/${MERGE_REPORT_FILE}` },
-            });
+            for (const r of results) {
+                fs.mkdirSync(path.dirname(r.mergedPath), { recursive: true });
+                fs.writeFileSync(r.mergedPath, r.mergedText, 'utf8');
+            }
+            fs.writeFileSync(reportPath, mergeReportText(results.map((r) => ({ file: r.doc.file, document: r.doc.document, report: r.report }))), 'utf8');
+            const rel = (p: string): string => path.relative(ctx.folder, p).split(path.sep).join('/');
+            const rounds = ctx.review.rounds.map((round) => (round.number === ctx.round
+                ? { ...round, merged: { at: new Date().toISOString(), files: results.map((r) => rel(r.mergedPath)), report: rel(reportPath) } }
+                : round));
+            writeReview(ctx.folder, { ...ctx.review, guests, rounds });
         }
+        const summaryOf = (report: Record<string, unknown>): Record<string, number> => ({
+            conflicts: count(report, 'conflicts'), votes: count(report, 'votes'), unanimous: count(report, 'unanimous'),
+            answers: count(report, 'answers'), comments: count(report, 'comments'), additions: count(report, 'additions'),
+            guestQuestions: count(report, 'guestQuestions'),
+        });
+        const documents = results.map((r) => ({
+            document: r.doc.document,
+            merged: toWorkspacePath(deps, r.mergedPath),
+            mergedCopies: r.mergedCopies,
+            notReturned: r.notReturned,
+            summary: summaryOf(r.report),
+            report: r.report,
+            ...(input.dryRun ? { mergedText: r.mergedText } : {}),
+        }));
+        const summary: Record<string, number> = {};
+        for (const d of documents) { for (const [k, v] of Object.entries(d.summary)) { summary[k] = (summary[k] ?? 0) + v; } }
+        const one = documents.length === 1 ? documents[0] : null;
         return json({
             ok: true,
             written: !input.dryRun,
-            round: toWorkspacePath(deps, ctx.folder),
-            merged: toWorkspacePath(deps, mergedPath),
+            review: toWorkspacePath(deps, ctx.folder),
+            round: ctx.round,
+            merged: documents[0].merged,
             reportFile: toWorkspacePath(deps, reportPath),
-            mergedCopies: merging.map((c) => c.member.memberId),
-            notReturned,
-            summary: {
-                conflicts,
-                votes: (report.votes as unknown[] | undefined)?.length ?? 0,
-                unanimous: (report.unanimous as unknown[] | undefined)?.length ?? 0,
-                answers: (report.answers as unknown[] | undefined)?.length ?? 0,
-                comments: (report.comments as unknown[] | undefined)?.length ?? 0,
-                additions: (report.additions as unknown[] | undefined)?.length ?? 0,
-                guestQuestions: (report.guestQuestions as unknown[] | undefined)?.length ?? 0,
-            },
-            report,
-            ...(input.dryRun ? { mergedText } : {}),
-            next: conflicts
-                ? `Decide the ${conflicts} conflict(s) in the merged document with tomAi_specDecideConflicts (tomAi_specAnnotations lists them).`
-                : 'No conflicts: review the merged document; tomAi_specRemoveAllAnnotations finishes it once every question is answered.',
+            mergedCopies: [...new Set(documents.flatMap((d) => d.mergedCopies))],
+            notReturned: [...new Set(documents.flatMap((d) => d.notReturned))],
+            notMerged: plan.filter((p) => !p.merging.length).map((p) => p.doc.document),
+            summary,
+            documents,
+            ...(one ? { report: one.report } : {}),
+            ...(input.dryRun && one ? { mergedText: one.mergedText } : {}),
+            ...(ctx.converted ? { converted: ctx.converted } : {}),
+            next: summary.conflicts
+                ? `Decide the ${summary.conflicts} conflict(s) in the consolidated document(s) with tomAi_specDecideConflicts (tomAi_specAnnotations lists them).`
+                : 'No conflicts: review the consolidated document(s); tomAi_specRemoveAllAnnotations finishes each once every question is answered.',
         });
     } catch (e) {
         return roundFailure(e);
@@ -541,7 +658,7 @@ export async function specDecideConflictsImpl(deps: SpecToolDeps, input: SpecDec
 // Tool definitions
 // ---------------------------------------------------------------------------
 
-const ROUND_PARAM = { type: 'string', description: 'The round folder (workspace-relative or absolute), as tomAi_specReviewRoundCreate answered it.' };
+const ROUND_PARAM = { type: 'string', description: 'The review folder (its last round), or one of its `round-<n>` folders (workspace-relative or absolute), as tomAi_specReviewRoundCreate answered it; a round folder of the layout before (`round.yaml`) is converted first.' };
 const MEMBER_SCHEMA = {
     type: 'object',
     properties: {
@@ -552,29 +669,31 @@ const MEMBER_SCHEMA = {
     required: ['memberId', 'displayName', 'role'],
 };
 const FOLDER =
-    ' The round folder (files only): `round.yaml` (document, base, team, guests, `nextRound`, last merge), `base.<ext>` (the document as sent out), one copy per member named by member id (`alice.<ext>`, nothing written into it), `merged/` (the merged document and `merge-report.json`). TomSpecs documents and plain annotated Markdown alike; for a TomSpecs document look first with tomAi_specOutline or tomAi_specReflect.';
+    ' Layout (`_agent_guidelines/team_review_layout.md`): `reviews/<name>/review.yaml`; per round `round-<n>/outbound/base/` (`outbound/<member>/` optional), `returned/<member>/`, `consolidated/` with `merge-report.json`; a `round.yaml` folder of the layout before is converted first (`converted`). A TomSpecs document: look first with tomAi_specOutline or tomAi_specReflect.';
 
 export const SPEC_REVIEW_ROUND_CREATE_TOOL: SharedToolDefinition<SpecReviewRoundCreateInput> = {
     name: 'tomAi_specReviewRoundCreate',
     displayName: 'Spec: Create Review Round',
     description:
-        'Start a team review round (SOM §11.9.8) of a TomSpecs document or a plain Markdown file: the round folder with the base and one copy per member. The team is `members`, else the document\'s own review team, else the solution blueprint\'s team for its document type, else the blueprint\'s default team (the blueprint `sbp`, or found beside the document or above it); a plain Markdown file needs `members`. Refused: no team (`noTeam`), a member id twice or not `[a-z0-9_]+` (`invalidTeam`), a folder that already holds a round (`exists`).' + FOLDER,
+        'Start a team review round (SOM §11.9.8) of one or more documents (`file`, `files`: TomSpecs documents or plain Markdown): a new review `reviews/<name>/` in `storage` (default the document\'s folder), or with `review` an existing review\'s next round; `outbound/base/` gets the documents as they are now. The team is `members`, else the review\'s, else the document\'s own review team, else the solution blueprint\'s team for its document type, else its default team (`sbp`, or found beside the document or above); a plain Markdown file needs `members`. Refused: no team (`noTeam`), a bad team (`invalidTeam`), other documents than the review\'s (`documentsDiffer`).' + FOLDER,
     tags: ['tomspecs', 'som', 'docspecs', 'review', 'files', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: true,
     inputSchema: {
         type: 'object',
-        required: ['file'],
         properties: {
             file: { ...FILE_PARAM, description: 'The document to review: a TomSpecs document or a plain Markdown file, workspace-relative or absolute.' },
-            round: { type: 'string', description: 'The round folder. Default `<document folder>/review-rounds/<stem>-<YYYYMMDD-HHMM>`.' },
+            files: { type: 'array', items: { type: 'string' }, description: 'More documents of the same review set.' },
+            review: { type: 'string', description: 'The review folder; an existing review (or a round folder of the layout before) gets its next round. Default `<storage>/reviews/<name>`.' },
+            storage: { type: 'string', description: 'The folder that holds `reviews/`. Default: the (first) document\'s folder.' },
+            name: { type: 'string', description: 'The review\'s name. Default `<document stem>-<YYYYMMDD-HHMM>`.' },
             members: { type: 'array', items: MEMBER_SCHEMA, description: 'The team, in order. Default: the document\'s or the blueprint\'s review team.' },
             sbp: { type: 'string', description: 'The solution blueprint whose teams apply. Default: found beside the document or in a folder above it.' },
             author: { type: 'string', description: 'The merged revision entry\'s author. Default: the team\'s owner, else the first member.' },
             date: { type: 'string', description: 'The round\'s date, YYYY-MM-DD (the revision entry\'s, and generated item ids\'). Default today.' },
         },
     },
-    approvalSummary: (input) => `Create a review round for ${input.file}${input.round ? ` in ${input.round}` : ''}`,
+    approvalSummary: (input) => `Create a review round for ${[input.file, ...(input.files ?? [])].filter(Boolean).join(', ') || input.review}${input.review ? ` in ${input.review}` : ''}`,
     execute: async (input) => specReviewRoundCreateImpl(liveDeps(), input),
 };
 
@@ -582,7 +701,7 @@ export const SPEC_REVIEW_ROUND_STATUS_TOOL: SharedToolDefinition<SpecReviewRound
     name: 'tomAi_specReviewRoundStatus',
     displayName: 'Spec: Review Round Status',
     description:
-        'Where a team review round stands, per member: `exists`, `returned` (the copy differs from the base), `valid` (it reads and its structure fits the base; a copy that does not is reported with its `problem`, CC-65), and its annotation `counts`. `guests` lists copies of people not on the team (`named` once their name and role are in round.yaml). Writes nothing.' + FOLDER,
+        'Where a team review round stands, read from the folder, per member: `prepared` (the base, or the member\'s own outbound folder), `sent` (the mark in review.yaml), `returned` (its files in `returned/<member>/`; `changed` when one differs from the base), `valid` (each reads and its structure fits the base; else its `problem`, CC-65), and per document its annotation `counts`. `guests`: returned folders of people not on the team (`named` once their name and role are in review.yaml). `consolidated`: the merged documents are there and every conflict is decided (`openConflicts`). Writes nothing but a conversion.' + FOLDER,
     tags: ['tomspecs', 'som', 'docspecs', 'review', 'files', 'tom-ai-chat'],
     readOnly: true,
     inputSchema: { type: 'object', required: ['round'], properties: { round: ROUND_PARAM } },
@@ -593,7 +712,7 @@ export const SPEC_MERGE_REVIEWS_TOOL: SharedToolDefinition<SpecMergeReviewsInput
     name: 'tomAi_specMergeReviews',
     displayName: 'Spec: Merge Reviews',
     description:
-        'Merge a round\'s returned copies (SOM §11.9.9, the runtime\'s mergeReviews) into `merged/<document>` in the team notation — marks naming their authors and votes, individual answers `**Answer (alice, bob):**`, conflict blocks `X-<n>` where members changed one passage differently, a question proposing each guest — and write the report (conflicts, votes, unanimous, answers, comments, additions, guestQuestions, revision) to `merged/merge-report.json`. Copies identical to the base are left out unless `includeUnchanged`. Refused, nothing written: a guest copy without name and role (`guestUnnamed`: ask, pass `guests`), a copy that does not fit the base (`structureMismatch`), nothing returned (`nothingReturned`). `dryRun` answers the merged text. Then tomAi_specDecideConflicts; tomAi_describeTool has the long form.' + FOLDER,
+        'Merge a round\'s returned copies (SOM §11.9.9, the runtime\'s mergeReviews) into `consolidated/<file>` per document in the team notation — marks naming their authors and votes, individual answers `**Answer (alice, bob):**`, conflict blocks `X-<n>` where members changed one passage differently, a question proposing each guest — and write the report (per document: conflicts, votes, unanimous, answers, comments, additions, guestQuestions, revision) to `consolidated/merge-report.json`. Copies identical to the base are left out unless `includeUnchanged`. Refused, nothing written: a guest copy without name and role (`guestUnnamed`: ask, pass `guests`), a copy that does not fit the base (`structureMismatch`), nothing returned (`nothingReturned`). `dryRun` answers the merged text. Then tomAi_specDecideConflicts; tomAi_describeTool has the long form.' + FOLDER,
     tags: ['tomspecs', 'som', 'docspecs', 'review', 'edit', 'files', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: true,
@@ -602,7 +721,7 @@ export const SPEC_MERGE_REVIEWS_TOOL: SharedToolDefinition<SpecMergeReviewsInput
         required: ['round'],
         properties: {
             round: ROUND_PARAM,
-            guests: { type: 'array', items: MEMBER_SCHEMA, description: 'Name and role of each guest copy\'s reviewer (its file name is the member id); kept in round.yaml.' },
+            guests: { type: 'array', items: MEMBER_SCHEMA, description: 'Name and role of each guest\'s reviewer (its `returned/<member>` folder names the member id); kept in review.yaml.' },
             includeUnchanged: { type: 'boolean', description: 'Merge copies identical to the base too. Default false.' },
             questionPrefix: { type: 'string', description: 'The id prefix of the questions the merge writes. Default `RQ`.' },
             dryRun: { type: 'boolean', description: 'Answer the merged text and the report, write nothing. Default false.' },

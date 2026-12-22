@@ -145,7 +145,7 @@ handler.sendMessage = async (opts: Json) => {
 };
 const todoOf = (id: string): Json => findTodoById(QUEST, id);
 const setStatus = (id: string, status: string): void => { updateTodo(QUEST, id, { status } as never); };
-const promptOf = (opts: Json): string => String(opts.prompt ?? opts.userMessage ?? opts.text ?? JSON.stringify(opts));
+const promptOf = (opts: Json): string => String(opts.userText ?? opts.prompt ?? opts.userMessage ?? opts.text ?? JSON.stringify(opts));
 const walkedIn = (opts: Json): string | undefined => /walk (\w+_x)/.exec(promptOf(opts))?.[1];
 
 function reset(): void {

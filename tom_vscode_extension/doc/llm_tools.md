@@ -819,21 +819,27 @@ treat typed and headline marks as any other.
 | `tomAi_specRemoveAllAnnotations` | Every inline mark accepted, every conflict's decision applied, every comment, question and conflict block removed, in the whole document — the document once a round is integrated. Answers what it `removed` (counted before); refused (`conflictUndecided`) while a conflict is undecided. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specWriteAnswers` | Write `tomAi_specExtractAnswers`' text to a step folder's `answers.md` (`output`): `status` new / changed / unchanged; other text is refused without `overwrite`; annotations the runtime cannot read are refused (`annotationsMalformed`); `dryRun` returns the diff. Not a batch op. | ✅ | ✅ | ⚪ | ✅ |
 
-**Team review rounds** (SOM §11.9.8, §11.9.9). A round is files only: the
-round folder holds `round.yaml` (document, base, date, author, team, guests,
-`nextRound` — the guests accepted for the next round only, which
+**Team review rounds** (SOM §11.9.8, §11.9.9). A review is files only, in the
+one layout the round tools, the MD Browser's team review and Webwork share
+(`_agent_guidelines/team_review_layout.md` of the extension):
+`reviews/<name>/review.yaml` (the documents, members, coordinator, author,
+guests, `nextRound` — the guests accepted for the next round only, which
 team_document_review's Hand Back writes and every round tool keeps — and the
-last merge), `base.<ext>` (the document as sent out), one copy per member
-named by member id (`alice.tomspecs.yaml`, `alice.tomspecs.md`; nothing is written into
-a copy) and `merged/` (the merged document and `merge-report.json`). They work
-on TomSpecs documents and on plain annotated Markdown through the runtime's
-`mergeReviews`; a plain Markdown copy is matched by heading path.
+rounds with their team, date, `sent` marks and merge) and one `round-<n>/` per
+round: `outbound/base/<file>` (the documents as sent to everyone, the merge
+base), `outbound/<member>/<file>` (only when that member gets something
+different), `returned/<member>/<file>` (what each member sent back; nothing is
+written into it) and `consolidated/<file>` with `merge-report.json`. A round
+folder of the layout before (`round.yaml`, `base.<ext>`, copies at the top,
+`merged/`) is converted in place on first use. They work on TomSpecs documents
+and on plain annotated Markdown through the runtime's `mergeReviews`; a plain
+Markdown copy is matched by heading path.
 
 | Tool | Purpose | Agent SDK | Anthropic API | Local LLM | VS Code LM |
 | --- | --- | :---: | :---: | :---: | :---: |
-| `tomAi_specReviewRoundCreate` | The round folder for a document: base, one copy per member, `round.yaml`. The team is `members`, else the document's own review team, else the solution blueprint's team for its document type, else its default team (approval). | ✅ | ✅ | ⚪ | ✅ |
-| `tomAi_specReviewRoundStatus` | Per member: `exists`, `returned` (differs from the base), `valid` (reads, structure fits the base — else its `problem`), annotation `counts`; guests' copies. Read-only. | ✅ | ✅ | ⚪ | ✅ |
-| `tomAi_specMergeReviews` | Merge the returned copies into `merged/` with the report: attributed marks and votes, individual answers, conflicts, unanimous decisions applied, guest questions, a draft revision entry (approval). | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specReviewRoundCreate` | A review of one or more documents (`file`, `files`) in `<storage>/reviews/<name>/`, or with `review` an existing review's next round: `review.yaml` and `round-<n>/outbound/base/`. The team is `members`, else the document's own review team, else the solution blueprint's team for its document type, else its default team (approval). | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specReviewRoundStatus` | The state read from the folder, per member: `prepared`, `sent` (review.yaml's mark), `returned` (in `returned/<member>/`; `changed`), `valid` (reads, structure fits the base — else its `problem`), annotation `counts` per document; guests; `consolidated` (merged, every conflict decided). Read-only but for a conversion. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specMergeReviews` | Merge the returned copies into `consolidated/` with `merge-report.json`: attributed marks and votes, individual answers, conflicts, unanimous decisions applied, guest questions, a draft revision entry (approval). | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specDecideConflicts` | Write conflict decisions after `**Decision:**`: a letter `(a)`, `(base)` or rewritten text; `""` reopens (approval). TomSpecs documents and plain Markdown. | ✅ | ✅ | ⚪ | ✅ |
 
 `tomAi_specAnnotations` lists the conflicts (`conflicts`: base, alternatives
@@ -2474,7 +2480,7 @@ Insert a question block (SOM §11.9.2): directly after a comment (`afterComment`
 
 ### `tomAi_specMergeReviews`
 
-Merge a team review round's returned copies (SOM §11.9.9) through the runtime's `mergeReviews` into `merged/<document>` in the team notation of §11.9.8, and write the report to `merged/merge-report.json`. A copy is returned when it differs from the base; one identical to it is left out unless `includeUnchanged`. What the merge writes: a change one or several members made becomes an inline mark naming them (`{~~ 100 ~> 200 ~~}{@alice}`); a member's decision on a base mark becomes a vote on it, and a base mark every copy decided the same way is applied (`unanimous`); a member's answer becomes an individual answer `**Answer (alice, bob):**` above the team's empty `**Answer:**`; new comments are numbered on; an item a copy added is added; where members changed one passage differently, a conflict block `> ⚖️ **X-<n> — <topic>:**` lists the base and each member's alternative with an empty `> **Decision:**` (tomAi_specDecideConflicts). A copy whose file name is nobody on the team is a guest's: the merge writes a question proposing them for the next round's team, and needs their name and role (`guests`, kept in round.yaml; refused as `guestUnnamed` until given). A TomSpecs document gets a draft revision entry (the next minor version, the round's date and author, the team and the reviewers). Refused, nothing written: `guestUnnamed`, `structureMismatch` (a copy that does not fit the base, named with its problem), `nothingReturned`. Answers the report as `report` (reviewers with `guest`, conflicts with path, field, paragraph and members, votes, unanimous, answers, comments, additions, guestQuestions, revision), a `summary` of the counts, `mergedCopies`, `notReturned` and what to do next; `dryRun` answers `mergedText` and writes nothing.
+Merge a team review round's returned copies (SOM §11.9.9) through the runtime's `mergeReviews` into `consolidated/<file>` per document in the team notation of §11.9.8, and write the reports to `consolidated/merge-report.json` (`{format, documents: [{file, document, report}]}`). A returned copy (`returned/<member>/<file>`) is merged when it differs from the base; one identical to it is left out unless `includeUnchanged`. What the merge writes: a change one or several members made becomes an inline mark naming them (`{~~ 100 ~> 200 ~~}{@alice}`); a member's decision on a base mark becomes a vote on it, and a base mark every copy decided the same way is applied (`unanimous`); a member's answer becomes an individual answer `**Answer (alice, bob):**` above the team's empty `**Answer:**`; new comments are numbered on; an item a copy added is added; where members changed one passage differently, a conflict block `> ⚖️ **X-<n> — <topic>:**` lists the base and each member's alternative with an empty `> **Decision:**` (tomAi_specDecideConflicts). A `returned/<member>/` folder of nobody on the round's team is a guest's: the merge writes a question proposing them for the next round's team, and needs their name and role (`guests`, kept in review.yaml; refused as `guestUnnamed` until given). A TomSpecs document gets a draft revision entry (the next minor version, the round's date and author, the team and the reviewers). Refused, nothing written: `guestUnnamed`, `structureMismatch` (a copy that does not fit the base, named with its problem), `nothingReturned`. Answers per document (`documents`) its merged file, `mergedCopies`, `notReturned`, the `summary` of the counts and the report (reviewers with `guest`, conflicts with path, field, paragraph and members, votes, unanimous, answers, comments, additions, guestQuestions, revision); for one document also `report` and `merged` at the top, the `summary` summed over the documents, `notMerged` (documents nobody returned) and what to do next; `dryRun` answers `mergedText` and writes nothing. The merge is recorded in review.yaml (the round's `merged`).
 
 ### `tomAi_specMoveListItem`
 

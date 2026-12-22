@@ -4,14 +4,15 @@
  *   RRN-1 documentExtension keeps the format suffix a document's name carries: `.tomspecs.yaml`,
  *         `.tomspecs.md` (a SOM document), `.docspecs.md` (a DocSpecs document); any other file its
  *         last extension
- *   RRN-2 the copies and the default round folder follow it: `alice.docspecs.md`, the member read back
- *         from it, `review-rounds/reading_view-<stamp>` for `reading_view.docspecs.md`
+ *   RRN-2 the default review name follows it (`reading_view-<stamp>` for `reading_view.docspecs.md`), and a
+ *         copy of the layout before (`alice.docspecs.md`) names its member
+ *   RRN-3 the round folders: `round-<n>`, read back; anything else is no round
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { copyFileName, defaultRoundFolderName, documentExtension, memberOfFile } from '../reviewRound';
+import { defaultReviewName, documentExtension, legacyMemberOfFile, roundFolderName, roundNumberOf } from '../reviewRound';
 
 describe('review round names', () => {
     test('RRN-1: documentExtension', () => {
@@ -23,12 +24,18 @@ describe('review round names', () => {
         assert.equal(documentExtension('a/data.yaml'), '.yaml');
     });
 
-    test('RRN-2: copies and round folder of a DocSpecs document', () => {
+    test('RRN-2: the review name and a legacy copy of a DocSpecs document', () => {
         const ext = documentExtension('ideas/reading_view/reading_view.docspecs.md');
-        assert.equal(copyFileName('alice', ext), 'alice.docspecs.md');
-        assert.equal(memberOfFile('alice.docspecs.md', ext), 'alice');
-        assert.equal(memberOfFile('base.docspecs.md', ext), null);
-        const folder = defaultRoundFolderName('ideas/reading_view/reading_view.docspecs.md', new Date(2026, 10, 19, 9, 5));
-        assert.equal(folder, 'reading_view-20261119-0905');
+        assert.equal(legacyMemberOfFile('alice.docspecs.md', ext), 'alice');
+        assert.equal(legacyMemberOfFile('base.docspecs.md', ext), null);
+        assert.equal(defaultReviewName('ideas/reading_view/reading_view.docspecs.md', new Date(2026, 10, 19, 9, 5)), 'reading_view-20261119-0905');
+    });
+
+    test('RRN-3: round folders', () => {
+        assert.equal(roundFolderName(3), 'round-3');
+        assert.equal(roundNumberOf('round-3'), 3);
+        assert.equal(roundNumberOf('round-0'), null);
+        assert.equal(roundNumberOf('round-x'), null);
+        assert.equal(roundNumberOf('consolidated'), null);
     });
 });

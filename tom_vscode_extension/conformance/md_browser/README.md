@@ -10,7 +10,7 @@ The fixture set every host of the MD Browser page runs to show it answers the pa
 | `documents/small.md`, `documents/other.md` | A small Markdown document with marks, an anchor link and a link to the other document |
 | `documents/som/large.tomspecs.md` | A large SOM document (a solution blueprint, about 2,900 lines): the SOM answers (`somComments`, `embeddedSections`) |
 | `documents/som/edited.readable.md` | The readable file the import dialog picks |
-| `documents/round/` | A review round folder with two members (`round.yaml`, `base.md`, `alice.md`, `bob.md`, `merged/limits.md`) |
+| `documents/reviews/limits/` | A team review with two members in the review layout (`_agent_guidelines/team_review_layout.md` of the extension): `review.yaml`, `round-1/outbound/base/limits.md`, `round-1/returned/alice/` and `bob/`, `round-1/consolidated/limits.md` |
 | `expected/` | The files a writing case must leave, byte for byte |
 
 A host copies `documents/` afresh into a sandbox before every case, so each case starts from the fixtures and may write.

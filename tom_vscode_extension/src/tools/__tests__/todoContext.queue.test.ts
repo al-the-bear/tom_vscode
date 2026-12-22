@@ -119,7 +119,7 @@ const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
 
 const prompts: string[] = [];
-const promptOf = (opts: Json): string => String(opts.prompt ?? opts.userMessage ?? opts.text ?? JSON.stringify(opts));
+const promptOf = (opts: Json): string => String(opts.userText ?? opts.prompt ?? opts.userMessage ?? opts.text ?? JSON.stringify(opts));
 handler.sendMessage = async (opts: Json) => {
     const text = promptOf(opts);
     prompts.push(text);

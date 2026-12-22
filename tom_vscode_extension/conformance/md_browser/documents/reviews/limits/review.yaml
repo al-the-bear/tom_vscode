@@ -1,0 +1,30 @@
+format: 2
+name: limits
+documents:
+  - document: limits.md
+    file: limits.md
+    kind: markdown
+members:
+  - memberId: alice
+    displayName: Alice Owner
+    role: Product owner
+  - memberId: bob
+    displayName: Bob Dev
+    role: Developer
+coordinator: alice
+author: Alice Owner
+guests: []
+rounds:
+  - number: 1
+    created: 2026-12-21T10:00:00+01:00
+    date: 2026-12-21
+    team:
+      - memberId: alice
+        displayName: Alice Owner
+        role: Product owner
+      - memberId: bob
+        displayName: Bob Dev
+        role: Developer
+    sent:
+      alice: 2026-12-21T10:05:00+01:00
+      bob: 2026-12-21T10:05:00+01:00

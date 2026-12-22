@@ -172,7 +172,8 @@ after(() => { handler.sendMessage = originalSend; });
 const turns: Array<{ profile?: string; todo?: string; text: string; seen: Record<string, unknown>; shown?: string }> = [];
 let script: (todo: string | undefined, n: number) => string = () => 'done';
 let current: QueuedPrompt | undefined;
-const promptOf = (opts: Json): string => String(opts.prompt ?? opts.userMessage ?? opts.text ?? JSON.stringify(opts));
+// The prompt the turn sends (`userText`), never the whole call: its tool list holds words the turns are told apart by.
+const promptOf = (opts: Json): string => String(opts.userText ?? opts.prompt ?? opts.userMessage ?? opts.text ?? JSON.stringify(opts));
 handler.sendMessage = async (opts: Json) => {
     const text = promptOf(opts);
     const todo = /walk (\w+_x)/.exec(text)?.[1];

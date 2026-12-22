@@ -1,18 +1,16 @@
 /**
  * The review team of a document and the record of its rounds (SOM §11.9.8,
- * CC-89, CC-90), read from a SOM document and from a round folder's
- * `round.yaml`: what the round tools start a round with and what the MD
- * Browser names and colours the members by.
+ * CC-89, CC-90), read from a SOM document and from its review's
+ * `review.yaml` (services/reviewFolder.ts): what the round tools start a round
+ * with and what the MD Browser names and colours the members by.
  *
  * vscode-free (the MD Browser's worker thread loads it).
  */
 
-import * as fs from 'fs';
-import * as path from 'path';
-
 import { SpecQuery, SpecQueryEngine, type SpecDocument, type SpecModel } from 'tom_som_typescript_runtime';
 
-import { ROUND_FILE, parseRound, type RoundMember } from '../utils/reviewRound';
+import { type RoundMember } from '../utils/reviewRound';
+import { reviewTeamOf } from './reviewFolder';
 
 /** A team's member list: a ReviewTeam's `members`. */
 export const MEMBER_LIST = 'RVMEM-MEMB-LST';
@@ -101,25 +99,13 @@ export function readRevisionHistory(model: SpecModel, doc: SpecDocument, rootId:
 }
 
 /**
- * The round a file belongs to: `round.yaml` in its own folder (a member's
- * copy, the base) or the folder above (`merged/<document>`). Its team in team
- * order, then its guests marked; null when the file is in no round folder or
- * the round file does not read.
+ * The round a file belongs to: a file of a review (`reviews/<name>/round-<n>/…`:
+ * a base, a member's copy, a consolidated document) or of a round folder of the
+ * layout before (`round.yaml` beside it or above `merged/`). Its team in team
+ * order, then its guests marked; null when the file is in no review or its
+ * review file does not read.
  */
 export function roundTeamFor(filePath: string): { roundFile: string; members: TeamMember[] } | null {
-    const dir = path.dirname(filePath);
-    for (const folder of [dir, path.dirname(dir)]) {
-        const file = path.join(folder, ROUND_FILE);
-        if (!fs.existsSync(file)) { continue; }
-        try {
-            const round = parseRound(fs.readFileSync(file, 'utf8'));
-            return {
-                roundFile: file,
-                members: [...round.team.map((m) => ({ ...m })), ...round.guests.map((g) => ({ ...g, guest: true }))],
-            };
-        } catch {
-            return null;
-        }
-    }
-    return null;
+    const found = reviewTeamOf(filePath);
+    return found ? { roundFile: found.reviewFile, members: found.members } : null;
 }

@@ -3179,8 +3179,8 @@
         if (rejectAllBtn) { rejectAllBtn.addEventListener('click', function() { reviewAll('reject'); }); }
 
         // ---- Team review (SOM §11.9.8): who wrote what, conflicts, what is left ----
-        // The members come from the round (round.yaml beside the file or above
-        // merged/, the `reviewTeam` message), the document's own review team and
+        // The members come from the round (its review's review.yaml, or a
+        // round.yaml of the layout before; the `reviewTeam` message), the document's own review team and
         // its revision history (the somComments reading). Ids the document
         // names that no source knows are shown by id.
         /** @type {Array<{memberId: string, displayName: string, role: string, guest?: boolean}>} */
@@ -5126,7 +5126,7 @@
                     applyEmbedded();
                 }
             } else if (msg.type === 'reviewTeam') {
-                // The round the file belongs to (round.yaml): its team and guests.
+                // The round the file belongs to (its review.yaml): its team and guests.
                 if (msg.filePath === currentFilePath) {
                     roundMembers = Array.isArray(msg.members) ? msg.members : [];
                     setTeam();

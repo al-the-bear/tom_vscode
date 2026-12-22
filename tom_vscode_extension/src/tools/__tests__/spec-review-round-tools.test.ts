@@ -5,17 +5,22 @@
  * decisions, the review readers with team notation, and plain Markdown
  * questions — for TomSpecs documents and plain annotated Markdown.
  *
- *   RR-1  tomAi_specReviewRoundCreate, plain Markdown: `members` required (`noTeam`), a bad team refused
- *         (`invalidTeam`), base + one copy per member named by member id + round.yaml (document, kind, base,
- *         date, author, team); a folder holding a round refused (`exists`)
- *   RR-2  tomAi_specReviewRoundStatus: nothing returned at first; a returned copy with its counts; a guest's
- *         copy listed unnamed; a copy whose headings do not fit the base is invalid with its problem (CC-65)
+ *   RR-1  tomAi_specReviewRoundCreate, plain Markdown (the review layout, utils/reviewRound.ts): `members`
+ *         required (`noTeam`), a bad team refused (`invalidTeam`); review.yaml (documents, members,
+ *         coordinator, author, guests, rounds with date, team and sent marks) and round-1/outbound/base/<file>,
+ *         no member folder and nothing returned; the same review again is its next round (round-2, the base as
+ *         the document is now, round 1 kept); other documents refused (`documentsDiffer`); the default
+ *         `<document folder>/reviews/<stem>-<stamp>`, or `storage` and `name`
+ *   RR-2  tomAi_specReviewRoundStatus, read from the folder: prepared, sent (review.yaml's mark), a member's own
+ *         outbound folder, returned (returned/<member>/) and changed with its counts; a guest's folder listed
+ *         unnamed; a copy whose headings do not fit the base is invalid with its problem (CC-65); a path in no
+ *         review and a round the review lacks refused (`notARound`)
  *   RR-3  tomAi_specMergeReviews, plain Markdown (the conformance case "plain Markdown is merged by heading
  *         path, a guest included"): the guest question offers the three answers (from now on / the next round
  *         only / no, tdrguest2); an unnamed guest refused (`guestUnnamed`), a dry run writes nothing, the
- *         merge writes merged/ and merge-report.json exactly as the runtime pins them, keeps the guest in
- *         round.yaml; an invalid copy refuses the merge (`structureMismatch`); an unchanged copy is left out
- *   RR-3-B round.yaml's `nextRound` (team_document_review PD-11: the guests accepted for the next round only,
+ *         merge writes consolidated/<file> and merge-report.json (the runtime's report per document), keeps the
+ *         guest and the merge in review.yaml; an invalid copy refuses the merge (`structureMismatch`)
+ *   RR-3-B review.yaml's `nextRound` (team_document_review PD-11: the guests accepted for the next round only,
  *         written by 03 Hand Back) is kept through a merge; a `nextRound` that is no list is not read
  *   RR-4  conflicts in plain Markdown: two members change one sentence differently → X-1; tomAi_specDecideConflicts
  *         writes the decision (a letter, `base`, text; "" reopens), refuses an unknown conflict or letter
@@ -36,6 +41,13 @@
  *         default team
  *   RR-7  tomAi_mdInsertQuestion: the agent's proposal question in plain Markdown, after a paragraph or at the
  *         end, read back by tomAi_mdQuestions; an id the file has, a missing or ambiguous anchor refused
+ *   RR-9  a round folder of the layout before (round.yaml, base, copies at the top, merged/) is converted in
+ *         place on first use: the base into outbound/base/, a changed copy into returned/<member>/ (one equal to
+ *         the base dropped), merged/ into consolidated/ (its report wrapped), round.yaml into review.yaml (guests,
+ *         nextRound, the merge kept); then it reads and merges as any review; a create on one converts it first
+ *   RR-10 a review of several documents: returned means every document, each merged with its own report; the
+ *         consolidated state follows the open conflicts; the next round takes the review's documents and team;
+ *         status reads the last round, a path inside a round that round; two documents of one file name refused
  *   RR-8  registration: the four round tools and tomAi_mdInsertQuestion are registered; status reads (MCP floor),
  *         the others need approval
  */
@@ -66,7 +78,7 @@ import {
 } from '../spec-review-round-tools.js';
 import { MD_INSERT_QUESTION_TOOL, mdInsertQuestionImpl, mdQuestionsImpl } from '../md-question-tools.js';
 import { ALL_SHARED_TOOLS, READ_ONLY_TOOLS } from '../tool-executors.js';
-import { parseRound } from '../../utils/reviewRound.js';
+import { parseReview } from '../../utils/reviewRound.js';
 
 const CORPUS = path.resolve(__dirname, '..', '..', '..', '..', '..', 'ai_build', 'tom_som_conformance', 'corpus', 'review_merge_cases.json');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -86,6 +98,13 @@ const put = (name: string, text: string): string => {
 };
 const read = (name: string): string => fs.readFileSync(path.join(ws, name), 'utf8');
 const exists = (name: string): boolean => fs.existsSync(path.join(ws, name));
+/** A member's returned copy of round 1, started from the base (as a reviewer starts from what was sent): its path. */
+const returned = (review: string, memberId: string, file: string, round = 1): string => {
+    const to = `${review}/round-${round}/returned/${memberId}/${file}`;
+    fs.mkdirSync(path.dirname(path.join(ws, to)), { recursive: true });
+    fs.copyFileSync(path.join(ws, `${review}/round-${round}/outbound/base/${file}`), path.join(ws, to));
+    return to;
+};
 
 const TEAM = MD_CASE.options.team;
 const ALICE = MD_CASE.copies.find((c: Json) => c.memberId === 'alice');
@@ -94,7 +113,7 @@ const ERIN = MD_CASE.copies.find((c: Json) => c.memberId === 'erin');
 describe('Team review rounds', () => {
     before(() => { void service.model; });
 
-    test('RR-1: create a plain Markdown round', async () => {
+    test('RR-1: create a plain Markdown review', async () => {
         put('md1/payment.md', MD_CASE.base);
         const none = await run(specReviewRoundCreateImpl, { file: 'md1/payment.md' });
         assert.equal(none.code, 'noTeam', JSON.stringify(none));
@@ -104,55 +123,78 @@ describe('Team review rounds', () => {
         assert.equal(twice.code, 'invalidTeam');
 
         const r = await withTiming('tomAi_specReviewRoundCreate:typical', () => run(specReviewRoundCreateImpl, {
-            file: 'md1/payment.md', round: 'md1/round', members: TEAM, date: '2026-11-05', author: 'Alice Owner',
+            file: 'md1/payment.md', review: 'md1/review', members: TEAM, date: '2026-11-05', author: 'Alice Owner',
         }));
         assert.equal(r.ok, true, JSON.stringify(r));
         assert.equal(r.kind, 'markdown');
         assert.equal(r.teamSource, 'members');
-        assert.deepEqual(r.copies, [{ memberId: 'alice', file: 'md1/round/alice.md' }, { memberId: 'bob', file: 'md1/round/bob.md' }]);
-        assert.equal(read('md1/round/base.md'), MD_CASE.base);
-        assert.equal(read('md1/round/alice.md'), MD_CASE.base, 'nothing is written into a copy');
-        const round = parseRound(read('md1/round/round.yaml'));
-        assert.equal(round.document, 'md1/payment.md');
-        assert.equal(round.kind, 'markdown');
-        assert.equal(round.base, 'base.md');
-        assert.equal(round.extension, '.md');
-        assert.equal(round.date, '2026-11-05');
-        assert.equal(round.author, 'Alice Owner');
-        assert.deepEqual(round.team, TEAM);
-        assert.deepEqual(round.guests, []);
+        assert.equal(r.review, 'md1/review');
+        assert.equal(r.round, 1);
+        assert.equal(r.base, 'md1/review/round-1/outbound/base/payment.md');
+        assert.deepEqual(r.returnTo, { alice: 'md1/review/round-1/returned/alice', bob: 'md1/review/round-1/returned/bob' });
+        assert.equal(read('md1/review/round-1/outbound/base/payment.md'), MD_CASE.base);
+        assert.equal(exists('md1/review/round-1/outbound/alice'), false, 'no member folder: everyone gets the base');
+        assert.equal(exists('md1/review/round-1/returned'), false, 'nothing returned yet');
+        const review = parseReview(read('md1/review/review.yaml'));
+        assert.equal(review.name, 'review');
+        assert.deepEqual(review.documents, [{ document: 'md1/payment.md', file: 'payment.md', kind: 'markdown' }]);
+        assert.deepEqual(review.members, TEAM);
+        assert.equal(review.coordinator, 'alice');
+        assert.equal(review.author, 'Alice Owner');
+        assert.deepEqual(review.guests, []);
+        assert.deepEqual(review.rounds.map((x) => [x.number, x.date, x.team, x.sent]), [[1, '2026-11-05', TEAM, {}]]);
 
-        const again = await run(specReviewRoundCreateImpl, { file: 'md1/payment.md', round: 'md1/round', members: TEAM });
-        assert.equal(again.code, 'exists');
+        // The same review again: its next round, from the document as it is now.
+        put('md1/payment.md', `${MD_CASE.base}\nA second pass.\n`);
+        const next = await run(specReviewRoundCreateImpl, { review: 'md1/review', date: '2026-11-12' });
+        assert.equal(next.ok, true, JSON.stringify(next));
+        assert.equal(next.round, 2);
+        assert.equal(next.teamSource, 'review.yaml');
+        assert.match(read('md1/review/round-2/outbound/base/payment.md'), /A second pass/);
+        assert.equal(read('md1/review/round-1/outbound/base/payment.md'), MD_CASE.base, 'round 1 keeps its base');
+        assert.deepEqual(parseReview(read('md1/review/review.yaml')).rounds.map((x) => x.number), [1, 2]);
+        put('md1/other.md', '# Other\n');
+        const differ = await run(specReviewRoundCreateImpl, { file: 'md1/other.md', review: 'md1/review', members: TEAM });
+        assert.equal(differ.code, 'documentsDiffer');
 
         const dflt = await run(specReviewRoundCreateImpl, { file: 'md1/payment.md', members: TEAM });
         assert.equal(dflt.ok, true);
-        assert.match(dflt.round, /^md1\/review-rounds\/payment-\d{8}-\d{4}$/);
+        assert.match(dflt.review, /^md1\/reviews\/payment-\d{8}-\d{4}$/);
+        const stored = await run(specReviewRoundCreateImpl, { file: 'md1/payment.md', members: TEAM, storage: 'shared', name: 'payment-team' });
+        assert.equal(stored.review, 'shared/reviews/payment-team');
     });
 
-    test('RR-2: round status', async () => {
+    test('RR-2: round status, read from the folder', async () => {
         put('md2/payment.md', MD_CASE.base);
-        await run(specReviewRoundCreateImpl, { file: 'md2/payment.md', round: 'md2/round', members: TEAM, date: '2026-11-05' });
-        const first = await run(specReviewRoundStatusImpl, { round: 'md2/round' });
+        await run(specReviewRoundCreateImpl, { file: 'md2/payment.md', review: 'md2/review', members: TEAM, date: '2026-11-05' });
+        const first = await run(specReviewRoundStatusImpl, { round: 'md2/review' });
         assert.equal(first.ok, true, JSON.stringify(first));
-        assert.deepEqual(first.summary, { members: 2, returned: 0, invalid: 0, guests: 0, unnamedGuests: 0 });
+        assert.deepEqual(first.summary, { members: 2, prepared: 2, sent: 0, returned: 0, invalid: 0, guests: 0, unnamedGuests: 0, consolidated: false });
+        assert.equal(first.members[0].outbound, 'md2/review/round-1/outbound/base');
 
-        put('md2/round/alice.md', ALICE.document);
-        put('md2/round/erin.md', ERIN.document);
-        const s = await withTiming('tomAi_specReviewRoundStatus:typical', () => run(specReviewRoundStatusImpl, { round: 'md2/round' }));
+        // Sent: a mark in review.yaml (Webwork, or the user by hand); a member's own outbound folder.
+        put('md2/review/review.yaml', read('md2/review/review.yaml').replace('sent: {}', 'sent:\n      alice: "2026-11-05T10:00:00.000Z"'));
+        put('md2/review/round-1/outbound/bob/payment.md', `${MD_CASE.base}\nFor Bob only.\n`);
+        put('md2/review/round-1/returned/alice/payment.md', ALICE.document);
+        put('md2/review/round-1/returned/erin/payment.md', ERIN.document);
+        const s = await withTiming('tomAi_specReviewRoundStatus:typical', () => run(specReviewRoundStatusImpl, { round: 'md2/review/round-1' }));
         const alice = s.members.find((m: Json) => m.memberId === 'alice');
+        assert.equal(alice.sent, '2026-11-05T10:00:00.000Z');
         assert.equal(alice.returned, true);
+        assert.equal(alice.changed, true);
         assert.equal(alice.valid, true);
         assert.equal(alice.displayName, 'Alice Owner');
-        assert.deepEqual(alice.counts, { comments: 0, questions: 1, conflicts: 0, openConflicts: 0, marks: 0 });
-        assert.equal(s.members.find((m: Json) => m.memberId === 'bob').returned, false);
+        assert.deepEqual(alice.documents[0].counts, { comments: 0, questions: 1, conflicts: 0, openConflicts: 0, marks: 0 });
+        assert.equal(alice.documents[0].file, 'md2/review/round-1/returned/alice/payment.md');
+        const bob0 = s.members.find((m: Json) => m.memberId === 'bob');
+        assert.deepEqual([bob0.returned, bob0.sent, bob0.outbound], [false, null, 'md2/review/round-1/outbound/bob']);
         assert.equal(s.guests.length, 1);
         assert.equal(s.guests[0].memberId, 'erin');
         assert.equal(s.guests[0].named, false);
-        assert.equal(s.summary.unnamedGuests, 1);
+        assert.deepEqual([s.summary.sent, s.summary.returned, s.summary.unnamedGuests], [1, 1, 1]);
 
-        put('md2/round/bob.md', '# Another title\n\nText.\n');
-        const broken = await run(specReviewRoundStatusImpl, { round: 'md2/round' });
+        put('md2/review/round-1/returned/bob/payment.md', '# Another title\n\nText.\n');
+        const broken = await run(specReviewRoundStatusImpl, { round: 'md2/review' });
         const bob = broken.members.find((m: Json) => m.memberId === 'bob');
         assert.equal(bob.valid, false);
         assert.match(bob.problem, /Headings of the base are missing/);
@@ -160,85 +202,90 @@ describe('Team review rounds', () => {
 
         const notARound = await run(specReviewRoundStatusImpl, { round: 'md2' });
         assert.equal(notARound.code, 'notARound');
+        const noSuch = await run(specReviewRoundStatusImpl, { round: 'md2/review/round-4' });
+        assert.equal(noSuch.code, 'notARound');
     });
 
     test('RR-3: merge plain Markdown', async () => {
         put('md3/payment.md', MD_CASE.base);
-        await run(specReviewRoundCreateImpl, { file: 'md3/payment.md', round: 'md3/round', members: TEAM, date: '2026-11-05', author: 'Alice Owner' });
-        const nothing = await run(specMergeReviewsImpl, { round: 'md3/round' });
+        await run(specReviewRoundCreateImpl, { file: 'md3/payment.md', review: 'md3/review', members: TEAM, date: '2026-11-05', author: 'Alice Owner' });
+        const nothing = await run(specMergeReviewsImpl, { round: 'md3/review' });
         assert.equal(nothing.code, 'nothingReturned');
 
-        put('md3/round/alice.md', ALICE.document);
-        put('md3/round/erin.md', ERIN.document);
-        const unnamed = await run(specMergeReviewsImpl, { round: 'md3/round' });
+        put('md3/review/round-1/returned/alice/payment.md', ALICE.document);
+        put('md3/review/round-1/returned/erin/payment.md', ERIN.document);
+        const unnamed = await run(specMergeReviewsImpl, { round: 'md3/review' });
         assert.equal(unnamed.code, 'guestUnnamed', JSON.stringify(unnamed));
         assert.deepEqual(unnamed.guests, ['erin']);
 
         const guests = [{ memberId: 'erin', displayName: 'Erin Ops', role: 'Operations' }];
-        const dry = await run(specMergeReviewsImpl, { round: 'md3/round', guests, dryRun: true });
+        const dry = await run(specMergeReviewsImpl, { round: 'md3/review', guests, dryRun: true });
         assert.equal(dry.ok, true, JSON.stringify(dry));
         assert.equal(dry.written, false);
         assert.equal(dry.mergedText, MD_CASE.expect.merged);
-        assert.equal(exists('md3/round/merged'), false);
+        assert.equal(exists('md3/review/round-1/consolidated'), false);
 
-        const r = await withTiming('tomAi_specMergeReviews:typical', () => run(specMergeReviewsImpl, { round: 'md3/round', guests }));
+        const r = await withTiming('tomAi_specMergeReviews:typical', () => run(specMergeReviewsImpl, { round: 'md3/review', guests }));
         assert.equal(r.ok, true, JSON.stringify(r));
-        assert.equal(r.merged, 'md3/round/merged/payment.md');
+        assert.equal(r.merged, 'md3/review/round-1/consolidated/payment.md');
+        assert.equal(r.reportFile, 'md3/review/round-1/consolidated/merge-report.json');
         assert.deepEqual(r.mergedCopies, ['alice', 'erin']);
         assert.deepEqual(r.notReturned, ['bob']);
-        assert.equal(read('md3/round/merged/payment.md'), MD_CASE.expect.merged);
+        const merged = read('md3/review/round-1/consolidated/payment.md');
+        assert.equal(merged, MD_CASE.expect.merged);
         // The guest question offers PD-11's three answers (tom_specs tdrguest2, vscimpb115), not the old two.
-        const merged = read('md3/round/merged/payment.md');
         assert.match(merged, /> - \*\*\(a\)\*\* yes, from now on\n> - \(b\) yes, the next round only\n> - \(c\) no\n/);
         assert.doesNotMatch(merged, /yes, from the next round on|no, this round only/);
         assert.deepEqual(r.report, MD_CASE.expect.report);
-        assert.deepEqual(JSON.parse(read('md3/round/merged/merge-report.json')), MD_CASE.expect.report);
+        assert.deepEqual(JSON.parse(read('md3/review/round-1/consolidated/merge-report.json')),
+            { format: 2, documents: [{ file: 'payment.md', document: 'md3/payment.md', report: MD_CASE.expect.report }] });
         assert.equal(r.summary.guestQuestions, 1);
         assert.equal(r.summary.answers, 1);
-        const round = parseRound(read('md3/round/round.yaml'));
-        assert.deepEqual(round.guests, guests, 'the guest is kept in round.yaml');
-        assert.equal(round.merged?.file, 'merged/payment.md');
-        // Named in round.yaml now: no `guests` needed again.
-        const again = await run(specMergeReviewsImpl, { round: 'md3/round', dryRun: true });
+        const review = parseReview(read('md3/review/review.yaml'));
+        assert.deepEqual(review.guests, guests, 'the guest is kept in review.yaml');
+        assert.deepEqual(review.rounds[0].merged?.files, ['round-1/consolidated/payment.md']);
+        assert.equal(review.rounds[0].merged?.report, 'round-1/consolidated/merge-report.json');
+        // Named in review.yaml now: no `guests` needed again.
+        const again = await run(specMergeReviewsImpl, { round: 'md3/review', dryRun: true });
         assert.equal(again.ok, true, JSON.stringify(again));
 
-        put('md3/round/bob.md', '# Other\n\nText.\n');
-        const mismatch = await run(specMergeReviewsImpl, { round: 'md3/round', dryRun: true });
+        put('md3/review/round-1/returned/bob/payment.md', '# Other\n\nText.\n');
+        const mismatch = await run(specMergeReviewsImpl, { round: 'md3/review', dryRun: true });
         assert.equal(mismatch.code, 'structureMismatch');
         assert.equal(mismatch.copies[0].memberId, 'bob');
     });
 
     test('RR-3-B: nextRound is kept through a merge', async () => {
         put('md3b/payment.md', MD_CASE.base);
-        await run(specReviewRoundCreateImpl, { file: 'md3b/payment.md', round: 'md3b/round', members: TEAM, date: '2026-11-05', author: 'Alice Owner' });
+        await run(specReviewRoundCreateImpl, { file: 'md3b/payment.md', review: 'md3b/review', members: TEAM, date: '2026-11-05', author: 'Alice Owner' });
         // 03 Hand Back of a round before: the guests accepted for the next round only.
         const nextRound = [{ memberId: 'frank', displayName: 'Frank Field', role: 'Field service' }];
-        put('md3b/round/round.yaml', `${read('md3b/round/round.yaml')}nextRound:\n  - memberId: frank\n    displayName: Frank Field\n    role: Field service\n`);
-        assert.deepEqual(parseRound(read('md3b/round/round.yaml')).nextRound, nextRound);
-        put('md3b/round/alice.md', ALICE.document);
-        const r = await run(specMergeReviewsImpl, { round: 'md3b/round' });
+        put('md3b/review/review.yaml', `${read('md3b/review/review.yaml')}nextRound:\n  - memberId: frank\n    displayName: Frank Field\n    role: Field service\n`);
+        assert.deepEqual(parseReview(read('md3b/review/review.yaml')).nextRound, nextRound);
+        put('md3b/review/round-1/returned/alice/payment.md', ALICE.document);
+        const r = await run(specMergeReviewsImpl, { round: 'md3b/review' });
         assert.equal(r.ok, true, JSON.stringify(r));
-        const round = parseRound(read('md3b/round/round.yaml'));
-        assert.equal(round.merged?.file, 'merged/payment.md', 'round.yaml was rewritten by the merge');
-        assert.deepEqual(round.nextRound, nextRound, 'nextRound is kept');
-        assert.match(read('md3b/round/round.yaml'), /nextRound:\n {2}- memberId: frank/);
-        // A round without it stays without it; one that is not a list is not read.
-        assert.equal('nextRound' in parseRound(read('md3/round/round.yaml')), false);
-        assert.equal('nextRound' in parseRound(read('md3b/round/round.yaml').replace(/nextRound:[\s\S]*?(?=\n\S|$)/, 'nextRound: frank')), false);
+        const review = parseReview(read('md3b/review/review.yaml'));
+        assert.deepEqual(review.rounds[0].merged?.files, ['round-1/consolidated/payment.md'], 'review.yaml was rewritten by the merge');
+        assert.deepEqual(review.nextRound, nextRound, 'nextRound is kept');
+        assert.match(read('md3b/review/review.yaml'), /nextRound:\n {2}- memberId: frank/);
+        // A review without it stays without it; one that is not a list is not read.
+        assert.equal('nextRound' in parseReview(read('md3/review/review.yaml')), false);
+        assert.equal('nextRound' in parseReview(read('md3b/review/review.yaml').replace(/nextRound:[\s\S]*?(?=\n\S|$)/, 'nextRound: frank')), false);
     });
 
     test('RR-4: conflicts in plain Markdown and their decisions', async () => {
         const base = '# Limits\n\nThe limit is 100 EUR.\n';
         put('md4/limits.md', base);
-        await run(specReviewRoundCreateImpl, { file: 'md4/limits.md', round: 'md4/round', members: TEAM, date: '2026-11-05', author: 'Alice Owner' });
-        put('md4/round/alice.md', '# Limits\n\nThe limit is 200 EUR.\n');
-        put('md4/round/bob.md', '# Limits\n\nThe limit is 300 EUR.\n');
-        const m = await run(specMergeReviewsImpl, { round: 'md4/round' });
+        await run(specReviewRoundCreateImpl, { file: 'md4/limits.md', review: 'md4/review', members: TEAM, date: '2026-11-05', author: 'Alice Owner' });
+        put('md4/review/round-1/returned/alice/limits.md', '# Limits\n\nThe limit is 200 EUR.\n');
+        put('md4/review/round-1/returned/bob/limits.md', '# Limits\n\nThe limit is 300 EUR.\n');
+        const m = await run(specMergeReviewsImpl, { round: 'md4/review' });
         assert.equal(m.ok, true, JSON.stringify(m));
         assert.equal(m.summary.conflicts, 1);
         assert.equal(m.report.conflicts[0].id, 'X-1');
         assert.deepEqual(m.report.conflicts[0].members, ['alice', 'bob']);
-        const merged = 'md4/round/merged/limits.md';
+        const merged = 'md4/review/round-1/consolidated/limits.md';
         assert.match(read(merged), /> ⚖️ \*\*X-1 — /);
         assert.match(read(merged), /> \*\*Decision:\*\*$/m);
 
@@ -270,11 +317,11 @@ describe('Team review rounds', () => {
     test('RR-4-B: reading a merged plain Markdown file', async () => {
         // A merged conflict (as RR-4 merges it), read before and after its decision.
         put('md4b/limits.md', '# Limits\n\nThe limit is 100 EUR.\n');
-        await run(specReviewRoundCreateImpl, { file: 'md4b/limits.md', round: 'md4b/round', members: TEAM, date: '2026-11-05', author: 'Alice Owner' });
-        put('md4b/round/alice.md', '# Limits\n\nThe limit is 200 EUR.\n');
-        put('md4b/round/bob.md', '# Limits\n\nThe limit is 300 EUR.\n');
-        assert.equal((await run(specMergeReviewsImpl, { round: 'md4b/round' })).ok, true);
-        const merged = 'md4b/round/merged/limits.md';
+        await run(specReviewRoundCreateImpl, { file: 'md4b/limits.md', review: 'md4b/review', members: TEAM, date: '2026-11-05', author: 'Alice Owner' });
+        put('md4b/review/round-1/returned/alice/limits.md', '# Limits\n\nThe limit is 200 EUR.\n');
+        put('md4b/review/round-1/returned/bob/limits.md', '# Limits\n\nThe limit is 300 EUR.\n');
+        assert.equal((await run(specMergeReviewsImpl, { round: 'md4b/review' })).ok, true);
+        const merged = 'md4b/review/round-1/consolidated/limits.md';
         const headLine = read(merged).split('\n').findIndex((l) => l.startsWith('> ⚖️ **X-1')) + 1;
         const open = await withTiming('tomAi_specAnnotations:plainMarkdown', () => run(specAnnotationsImpl, { file: merged }));
         assert.equal(open.ok, true, JSON.stringify(open));
@@ -337,14 +384,14 @@ describe('Team review rounds', () => {
         fs.mkdirSync(path.join(ws, 'som5c'), { recursive: true });
         assert.equal((await run(specCreateDocumentImpl, { file, root: 'RSP' })).ok, true);
         assert.equal((await run(specSetContentImpl, { file, path: 'RSP/content', text: 'Orders are kept two years.' })).ok, true);
-        assert.equal((await run(specReviewRoundCreateImpl, { file, round: 'som5c/round', members: TEAM, date: '2026-11-05', author: 'Alice Owner' })).ok, true);
+        assert.equal((await run(specReviewRoundCreateImpl, { file, review: 'som5c/review', members: TEAM, date: '2026-11-05', author: 'Alice Owner' })).ok, true);
         // A guest's copy: not on the team, named at the merge.
-        fs.copyFileSync(path.join(ws, 'som5c/round/base.tomspecs.yaml'), path.join(ws, 'som5c/round/erin.tomspecs.yaml'));
-        assert.equal((await run(specSetContentImpl, { file: 'som5c/round/erin.tomspecs.yaml', path: 'RSP/content', text: 'Orders are kept two years, archived after one.' })).ok, true);
-        const m = await run(specMergeReviewsImpl, { round: 'som5c/round', guests: [{ memberId: 'erin', displayName: 'Erin Ops', role: 'Operations' }] });
+        const guestCopy = returned('som5c/review', 'erin', 'req.tomspecs.yaml');
+        assert.equal((await run(specSetContentImpl, { file: guestCopy, path: 'RSP/content', text: 'Orders are kept two years, archived after one.' })).ok, true);
+        const m = await run(specMergeReviewsImpl, { round: 'som5c/review', guests: [{ memberId: 'erin', displayName: 'Erin Ops', role: 'Operations' }] });
         assert.equal(m.ok, true, JSON.stringify(m));
         assert.equal(m.summary.guestQuestions, 1);
-        const notes = await run(specAnnotationsImpl, { file: 'som5c/round/merged/req.tomspecs.yaml', kinds: ['question'] });
+        const notes = await run(specAnnotationsImpl, { file: 'som5c/review/round-1/consolidated/req.tomspecs.yaml', kinds: ['question'] });
         const guestQuestion = notes.questions.find((q: Json) => /Erin Ops/.test(`${q.topic} ${q.text}`));
         assert.ok(guestQuestion, JSON.stringify(notes.questions));
         // PD-11's three answers (tom_specs tdrguest2, vscimpb115), the first recommended.
@@ -363,29 +410,29 @@ describe('Team review rounds', () => {
         const text = 'Orders are kept two years.\n\n> **❓ RQ-9 — retention:** Is two years enough?\n> - (a) yes\n> - **(b)** no\n> **Answer:**';
         assert.equal((await run(specSetContentImpl, { file, path: 'RSP/content', text })).ok, true);
 
-        const c = await run(specReviewRoundCreateImpl, { file, round: 'som5/round', date: '2026-11-05' });
+        const c = await run(specReviewRoundCreateImpl, { file, review: 'som5/review', date: '2026-11-05' });
         assert.equal(c.ok, true, JSON.stringify(c));
         assert.equal(c.kind, 'som');
         assert.equal(c.teamSource, 'document');
         assert.deepEqual(c.team.map((m: Json) => m.memberId), ['alice', 'bob']);
-        assert.equal(parseRound(read('som5/round/round.yaml')).author, 'Alice Owner', 'the owner authors the revision entry');
+        assert.equal(parseReview(read('som5/review/review.yaml')).author, 'Alice Owner', 'the owner authors the revision entry');
 
-        const copyA = 'som5/round/alice.tomspecs.yaml';
-        const copyB = 'som5/round/bob.tomspecs.yaml';
+        const copyA = returned('som5/review', 'alice', 'req.tomspecs.yaml');
+        const copyB = returned('som5/review', 'bob', 'req.tomspecs.yaml');
         assert.equal((await run(specSetContentImpl, { file: copyA, path: 'RSP/content', text: text.replace('two years', 'three years') })).ok, true);
         assert.equal((await run(specSetContentImpl, { file: copyB, path: 'RSP/content', text: text.replace('two years', 'five years') })).ok, true);
         assert.equal((await run(specSetAnswerImpl, { file: copyA, questionId: 'RQ-9', answer: '(b)', author: '' })).ok, true);
         assert.equal((await run(specSetAnswerImpl, { file: copyB, questionId: 'RQ-9', answer: '(a)', author: '' })).ok, true);
 
-        const s = await run(specReviewRoundStatusImpl, { round: 'som5/round' });
+        const s = await run(specReviewRoundStatusImpl, { round: 'som5/review' });
         assert.deepEqual(s.members.map((m: Json) => [m.memberId, m.returned, m.valid]), [['alice', true, true], ['bob', true, true]], JSON.stringify(s));
-        assert.equal(s.members[0].counts.questions, 1);
+        assert.equal(s.members[0].documents[0].counts.questions, 1);
 
-        const m = await run(specMergeReviewsImpl, { round: 'som5/round' });
+        const m = await run(specMergeReviewsImpl, { round: 'som5/review' });
         assert.equal(m.ok, true, JSON.stringify(m));
         assert.equal(m.summary.conflicts, 1);
         assert.ok(m.report.revision, 'a SOM merge appends a draft revision entry');
-        const merged = 'som5/round/merged/req.tomspecs.yaml';
+        const merged = 'som5/review/round-1/consolidated/req.tomspecs.yaml';
 
         const notes = await run(specAnnotationsImpl, { file: merged });
         assert.equal(notes.ok, true, JSON.stringify(notes));
@@ -414,6 +461,7 @@ describe('Team review rounds', () => {
         const d = await run(specDecideConflictsImpl, { file: merged, decisions: { 'X-1': 'a' } });
         assert.equal(d.ok, true, JSON.stringify(d));
         assert.deepEqual(d.openConflicts, []);
+        assert.equal((await run(specReviewRoundStatusImpl, { round: 'som5/review' })).consolidated.consolidated, true, 'merged, every conflict decided');
         const after = await run(specAnnotationsImpl, { file: merged, kinds: ['conflict'] });
         assert.equal(after.conflicts[0].decision, '(a)');
         assert.equal((await run(specSetAnswerImpl, { file: merged, questionId: 'RQ-9', answer: '(b)', author: '' })).ok, true);
@@ -435,7 +483,7 @@ describe('Team review rounds', () => {
         const doc = 'som6/docs/req.tomspecs.yaml';
         assert.equal((await run(specCreateDocumentImpl, { file: doc, root: 'RSP' })).ok, true);
 
-        const byDefault = await run(specReviewRoundCreateImpl, { file: doc, round: 'som6/r1' });
+        const byDefault = await run(specReviewRoundCreateImpl, { file: doc, review: 'som6/r1' });
         assert.equal(byDefault.ok, true, JSON.stringify(byDefault));
         assert.equal(byDefault.teamSource, 'som6/blueprint.tomspecs.yaml (default team)');
         assert.deepEqual(byDefault.team.map((m: Json) => m.memberId), ['dana']);
@@ -444,11 +492,110 @@ describe('Team review rounds', () => {
         assert.equal(entry.ok, true, JSON.stringify(entry));
         const member = await run(specAddNodeImpl, { file: sbp, parentPath: entry.path, childSegment: 'RVMEM-MEMB-LST', fields: { content: { memberId: 'erik', displayName: 'Erik Req', role: 'Analyst' } } });
         assert.equal(member.ok, true, JSON.stringify(member));
-        const byType = await run(specReviewRoundCreateImpl, { file: doc, round: 'som6/r2', sbp });
+        const byType = await run(specReviewRoundCreateImpl, { file: doc, review: 'som6/r2', sbp });
         assert.equal(byType.ok, true, JSON.stringify(byType));
         assert.equal(byType.teamSource, 'som6/blueprint.tomspecs.yaml (d04)');
         assert.deepEqual(byType.team.map((m: Json) => m.memberId), ['erik']);
         assert.equal(byType.team.length, 1, 'the most specific team replaces the default');
+    });
+
+    test('RR-9: a round folder of the layout before is converted on first use', async () => {
+        // round.yaml, base.md, the copies at the top, merged/ with its report — as the tools wrote them before.
+        put('md9/payment.md', MD_CASE.base);
+        put('md9/review-rounds/payment-1/round.yaml', [
+            'format: 1', 'document: md9/payment.md', 'kind: markdown', 'base: base.md', 'extension: .md',
+            'created: "2026-11-05T09:00:00.000Z"', 'date: "2026-11-05"', 'author: Alice Owner',
+            'team:', ...TEAM.flatMap((m: Json) => [`  - memberId: ${m.memberId}`, `    displayName: ${m.displayName}`, `    role: ${m.role}`]),
+            'guests:', '  - memberId: erin', '    displayName: Erin Ops', '    role: Operations',
+            'nextRound:', '  - memberId: frank', '    displayName: Frank Field', '    role: Field service',
+            'merged:', '  at: "2026-11-06T09:00:00.000Z"', '  file: merged/payment.md', '  report: merged/merge-report.json', '',
+        ].join('\n'));
+        put('md9/review-rounds/payment-1/base.md', MD_CASE.base);
+        put('md9/review-rounds/payment-1/alice.md', ALICE.document);
+        put('md9/review-rounds/payment-1/bob.md', MD_CASE.base);
+        put('md9/review-rounds/payment-1/erin.md', ERIN.document);
+        put('md9/review-rounds/payment-1/merged/payment.md', MD_CASE.expect.merged);
+        put('md9/review-rounds/payment-1/merged/merge-report.json', JSON.stringify(MD_CASE.expect.report));
+
+        const s = await run(specReviewRoundStatusImpl, { round: 'md9/review-rounds/payment-1' });
+        assert.equal(s.ok, true, JSON.stringify(s));
+        const old = 'md9/review-rounds/payment-1';
+        assert.deepEqual(s.converted.dropped, ['bob.md'], 'a copy identical to the base was never returned');
+        assert.equal(exists(`${old}/round.yaml`), false);
+        assert.equal(exists(`${old}/merged`), false);
+        assert.equal(read(`${old}/round-1/outbound/base/payment.md`), MD_CASE.base);
+        assert.equal(read(`${old}/round-1/returned/alice/payment.md`), ALICE.document);
+        assert.equal(read(`${old}/round-1/returned/erin/payment.md`), ERIN.document);
+        assert.equal(read(`${old}/round-1/consolidated/payment.md`), MD_CASE.expect.merged);
+        assert.deepEqual(JSON.parse(read(`${old}/round-1/consolidated/merge-report.json`)),
+            { format: 2, documents: [{ file: 'payment.md', document: 'md9/payment.md', report: MD_CASE.expect.report }] });
+        const review = parseReview(read(`${old}/review.yaml`));
+        assert.deepEqual(review.documents, [{ document: 'md9/payment.md', file: 'payment.md', kind: 'markdown' }]);
+        assert.deepEqual([review.coordinator, review.author, review.members], ['alice', 'Alice Owner', TEAM]);
+        assert.deepEqual(review.guests.map((g) => g.memberId), ['erin']);
+        assert.deepEqual(review.nextRound?.map((g) => g.memberId), ['frank']);
+        assert.deepEqual(review.rounds[0].merged, { at: '2026-11-06T09:00:00.000Z', files: ['round-1/consolidated/payment.md'], report: 'round-1/consolidated/merge-report.json' });
+        // The converted round reads as any other: alice and the named guest returned, bob did not.
+        assert.deepEqual(s.members.map((m: Json) => [m.memberId, m.returned]), [['alice', true], ['bob', false]]);
+        assert.deepEqual(s.guests.map((g: Json) => [g.memberId, g.named]), [['erin', true]]);
+        assert.equal(s.consolidated.documents[0].merged, true);
+        // A second use converts nothing again, and the merge runs on the new layout.
+        const again = await run(specMergeReviewsImpl, { round: old, dryRun: true });
+        assert.equal(again.ok, true, JSON.stringify(again));
+        assert.equal('converted' in again, false);
+        assert.equal(again.mergedText, MD_CASE.expect.merged);
+        // A round folder named as the review of a new round converts first, too.
+        put('md9/review-rounds/payment-2/round.yaml', [
+            'format: 1', 'document: md9/payment.md', 'kind: markdown', 'base: base.md', 'extension: .md', 'date: "2026-11-05"', 'author: Alice Owner',
+            'team:', ...TEAM.flatMap((m: Json) => [`  - memberId: ${m.memberId}`, `    displayName: ${m.displayName}`, `    role: ${m.role}`]), '',
+        ].join('\n'));
+        put('md9/review-rounds/payment-2/base.md', MD_CASE.base);
+        const next = await run(specReviewRoundCreateImpl, { review: 'md9/review-rounds/payment-2', date: '2026-11-20' });
+        assert.equal(next.ok, true, JSON.stringify(next));
+        assert.equal(next.round, 2);
+        assert.ok(next.converted, 'converted before its next round');
+        assert.equal(exists('md9/review-rounds/payment-2/round-1/outbound/base/payment.md'), true);
+        assert.equal(exists('md9/review-rounds/payment-2/round-2/outbound/base/payment.md'), true);
+    });
+
+    test('RR-10: a review of several documents, its rounds, consolidated', async () => {
+        put('md10/limits.md', '# Limits\n\nThe limit is 100 EUR.\n');
+        put('md10/fees.md', '# Fees\n\nThe fee is 2 EUR.\n');
+        const c = await run(specReviewRoundCreateImpl, { files: ['md10/limits.md', 'md10/fees.md'], name: 'payments', members: TEAM, date: '2026-11-05' });
+        assert.equal(c.ok, true, JSON.stringify(c));
+        assert.equal(c.review, 'md10/reviews/payments');
+        assert.deepEqual(c.documents.map((d: Json) => d.base), ['md10/reviews/payments/round-1/outbound/base/limits.md', 'md10/reviews/payments/round-1/outbound/base/fees.md']);
+        const r = 'md10/reviews/payments';
+        put(`${r}/round-1/returned/alice/limits.md`, '# Limits\n\nThe limit is 200 EUR.\n');
+        put(`${r}/round-1/returned/bob/limits.md`, '# Limits\n\nThe limit is 300 EUR.\n');
+        put(`${r}/round-1/returned/alice/fees.md`, '# Fees\n\nThe fee is {~~ 2 ~> 3 ~~} EUR.\n');
+        const half = await run(specReviewRoundStatusImpl, { round: r });
+        assert.deepEqual(half.members.map((m: Json) => [m.memberId, m.returned, m.documents.map((d: Json) => d.returned)]),
+            [['alice', true, [true, true]], ['bob', false, [true, false]]], 'returned: every document of the set');
+        const m = await run(specMergeReviewsImpl, { round: r });
+        assert.equal(m.ok, true, JSON.stringify(m));
+        assert.deepEqual(m.documents.map((d: Json) => [d.document, d.mergedCopies]), [['md10/limits.md', ['alice', 'bob']], ['md10/fees.md', ['alice']]]);
+        assert.equal('report' in m, false, 'several documents: each its own report');
+        assert.equal(m.summary.conflicts, 1);
+        const report = JSON.parse(read(`${r}/round-1/consolidated/merge-report.json`));
+        assert.deepEqual(report.documents.map((d: Json) => d.file), ['limits.md', 'fees.md']);
+        const open = await run(specReviewRoundStatusImpl, { round: r });
+        assert.deepEqual(open.consolidated.documents.map((d: Json) => [d.merged, d.openConflicts]), [[true, ['X-1']], [true, []]]);
+        assert.equal(open.summary.consolidated, false, 'a conflict is open');
+        assert.equal((await run(specDecideConflictsImpl, { file: `${r}/round-1/consolidated/limits.md`, decisions: { 'X-1': 'a' } })).ok, true);
+        assert.equal((await run(specReviewRoundStatusImpl, { round: r })).summary.consolidated, true);
+
+        // The next round: the review's documents and team; status names the last round, a round folder its own.
+        const next = await run(specReviewRoundCreateImpl, { review: r, date: '2026-11-12' });
+        assert.equal(next.round, 2);
+        assert.deepEqual(next.documents.map((d: Json) => d.document), ['md10/limits.md', 'md10/fees.md']);
+        const latest = await run(specReviewRoundStatusImpl, { round: r });
+        assert.deepEqual([latest.round, latest.rounds, latest.summary.returned, latest.summary.consolidated], [2, 2, 0, false]);
+        const first = await run(specReviewRoundStatusImpl, { round: `${r}/round-1/consolidated` });
+        assert.deepEqual([first.round, first.summary.consolidated], [1, true]);
+        put('md10/x/limits.md', '# Other limits\n');
+        const sameName = await run(specReviewRoundCreateImpl, { files: ['md10/limits.md', 'md10/x/limits.md'], members: TEAM });
+        assert.equal(sameName.code, 'invalidInput');
     });
 
     test('RR-7: tomAi_mdInsertQuestion', async () => {

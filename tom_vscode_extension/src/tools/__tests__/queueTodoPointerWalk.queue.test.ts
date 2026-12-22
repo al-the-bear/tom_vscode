@@ -108,7 +108,7 @@ handler.sendMessage = async (opts: Json) => {
     turns.push(opts);
     return { text: script(opts, turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
-const promptOf = (opts: Json): string => String(opts.prompt ?? opts.userMessage ?? opts.text ?? JSON.stringify(opts));
+const promptOf = (opts: Json): string => String(opts.userText ?? opts.prompt ?? opts.userMessage ?? opts.text ?? JSON.stringify(opts));
 const walkedIn = (opts: Json): string | undefined => /walk (\w+_x)/.exec(promptOf(opts))?.[1];
 const recordInQ2 = (): Json => (YAML.parse(fs.readFileSync(path.join(ODIR, `todos.${OTHER}.todo.yaml`), 'utf8')) as Json).todos.find((t: Json) => t.id === 'wk2_x');
 

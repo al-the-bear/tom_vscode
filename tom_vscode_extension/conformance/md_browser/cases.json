@@ -479,7 +479,7 @@
       "message": "webviewReady",
       "capability": "teamReview",
       "title": "A document of a review round: the host sends the round's team with the content.",
-      "document": "documents/round/merged/limits.md",
+      "document": "documents/reviews/limits/round-1/consolidated/limits.md",
       "steps": [],
       "send": {
         "type": "webviewReady",
@@ -514,7 +514,7 @@
       "message": "reviewAuthorChanges",
       "capability": "teamReview",
       "title": "Every change mark one member made accepted (alice's), the others' left.",
-      "document": "documents/round/merged/limits.md",
+      "document": "documents/reviews/limits/round-1/consolidated/limits.md",
       "send": {
         "type": "reviewAuthorChanges",
         "filePath": "${doc}",

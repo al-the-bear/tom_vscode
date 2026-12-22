@@ -163,28 +163,37 @@ writes a new one — the agent's proposal question in a plain Markdown review
 
 ## Run a team review round
 
-A team review (SOM §11.9.8, §11.9.9) sends one copy of a document to each
-member of its review team and merges what comes back. Everything is files: no
-copy is written into, and who reviewed a copy says its file name. It works the
-same for a TomSpecs document and for plain annotated Markdown.
+A team review (SOM §11.9.8, §11.9.9) sends the documents to each member of
+its review team and merges what comes back. Everything is files, in one layout
+the round tools, the MD Browser and Webwork share
+(`_agent_guidelines/team_review_layout.md` of the extension): no returned copy
+is written into, and who reviewed it says its folder. It works the same for a
+TomSpecs document and for plain annotated Markdown.
 
-1. **Start it.** `tomAi_specReviewRoundCreate` with the document creates the
-   round folder (default `<document folder>/review-rounds/<stem>-<YYYYMMDD-HHMM>`):
-   `base.<ext>`, one copy per member named by member id (`alice.tomspecs.yaml`,
-   `alice.tomspecs.md`) and `round.yaml` (document, base, date, author, team, guests;
-   later `nextRound`, the guests accepted for the next round only, which a merge keeps).
+1. **Start it.** `tomAi_specReviewRoundCreate` with the document (`file`, or
+   several as `files`) creates the review `reviews/<name>/` in a storage location
+   beside the documents (default the document's folder; `storage`, `name`):
+   `review.yaml` (documents, members, coordinator, author, guests, the rounds with
+   their team, date and `sent` marks; later `nextRound`, the guests accepted for
+   the next round only, which a merge keeps) and `round-1/outbound/base/<file>`,
+   what goes out to everyone. A member who gets something different gets their
+   own `outbound/<member>/`. With `review` it starts the review's next round
+   (`round-2/`, the documents as they are now).
    The team is `members` if given, else the document's own review team, else
    the solution blueprint's team for its document type, else the blueprint's
    default team — the most specific one replaces the others. The blueprint is
    `sbp`, or the SBP document beside the reviewed one or in a folder above it.
    A plain Markdown file names no team, so it needs `members`.
-2. **See who returned.** `tomAi_specReviewRoundStatus` answers per member
-   whether the copy is `returned` (it differs from the base) and `valid` (it
-   reads and its structure still fits the base — a copy that does not is
-   reported with its `problem`), with its annotation counts. A copy whose file
-   name is nobody on the team is a guest's (`guests`).
+2. **See who returned.** Each member's copies go into `returned/<member>/`
+   (by hand, imported, or delivered by messaging). `tomAi_specReviewRoundStatus`
+   reads the state from the folder, per member: `prepared`, `sent` (a mark in
+   review.yaml), `returned` (`changed` when it differs from the base) and
+   `valid` (it reads and its structure still fits the base — a copy that does
+   not is reported with its `problem`), with its annotation counts; and whether
+   the round is `consolidated`. A `returned/` folder of nobody on the team is a
+   guest's (`guests`).
 3. **Merge.** `tomAi_specMergeReviews` merges the returned copies into
-   `merged/<document>` and writes the report to `merged/merge-report.json`:
+   `consolidated/<file>` and writes the reports to `consolidated/merge-report.json`:
    changes become marks naming their authors, votes on the base's marks are
    kept on them, a base mark every copy decided alike is applied, answers
    become individual answers `**Answer (alice, bob):**` under the team's
@@ -203,7 +212,7 @@ same for a TomSpecs document and for plain annotated Markdown.
    A TomSpecs document also gets a draft revision entry. Each guest gets a
    question proposing them for the next round's team; ask a guest's name and
    role first and pass them as `guests` (refused as `guestUnnamed` until then;
-   they are kept in `round.yaml`). A copy that does not fit the base refuses
+   they are kept in `review.yaml`). A copy that does not fit the base refuses
    the merge (`structureMismatch`). `dryRun` answers the merged text.
 4. **Decide the conflicts.** `tomAi_specDecideConflicts` writes each decision —
    a letter (`(a)`), `base` (`(base)`), or rewritten text; `open: …` hands it
