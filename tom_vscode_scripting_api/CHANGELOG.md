@@ -6,6 +6,15 @@
 - `TodoWire.fromBridge` leaves a reference entry (`id` and `ref` only)
   without a title: the record has it.
 
+## 9.2.0
+
+### Changed — on tom_todo_model 8
+
+The constraint is `tom_todo_model: ^8.0.0`. tom_todo_model 8.0.0 removed
+`TomTodoScope.project`: a todo's scope names its projects in
+`scope.projects` only (the `_ai` corpus was migrated with it, format
+version 16). The todo API passes scopes as tom_todo_model reads them.
+
 ## 9.0.1
 
 - `tom_todo_model` ^6.1.0, up from ^4.1.0: a todo's `guidelines` hold
