@@ -14,8 +14,8 @@
  * the arguments and do the writes. vscode-free.
  */
 
-import { type BinaryRun } from './dartBinariesStatus';
-import { runClitool } from './tomspecsCalls';
+import { runBinaryFileStreaming, runDartBinaryStreaming, type BinaryRun } from './dartBinariesStatus';
+import { clitoolInvocation, runClitool } from './tomspecsCalls';
 
 /** The checks the tools run (`validate` and `accept-marks` have tools of their own: tomAi_specValidate, tomAi_specDecideMarks). */
 export type SpecCheck =
@@ -285,6 +285,66 @@ export type SpecReleaseCommand = 'release-create' | 'round-end' | 'diff' | 'impa
  */
 export function runSpecRelease(command: SpecReleaseCommand, args: string[], options: { cwd?: string; extensionRoot?: string } = {}): Promise<BinaryRun> {
     return runClitool({ tool: 'spec', args: [command, ...args] }, { timeoutMs: SPEC_CHECKS_TIMEOUT_MS, cwd: options.cwd, extensionRoot: options.extensionRoot });
+}
+
+/**
+ * `:spec-root-migrate` of a real spec root (Tom UAM: 1,146 files) runs longer than a check's five minutes: it validates
+ * the documents before and after the move. Two hours, and the user can cancel it (tomAi_migrateSpecRoot).
+ */
+export const SPEC_ROOT_MIGRATE_TIMEOUT_MS = 2 * 60 * 60_000;
+
+/** One progress line of `:spec-root-migrate --progress` (stderr: `PROGRESS {"stage", "done", "total", "message"}`). */
+export interface MigrateProgress {
+    stage: string;
+    done: number;
+    total: number;
+    message?: string;
+}
+
+const PROGRESS_PREFIX = 'PROGRESS ';
+
+/** The progress of a stderr line, or undefined when it is none. */
+export function parseMigrateProgress(line: string): MigrateProgress | undefined {
+    if (!line.startsWith(PROGRESS_PREFIX)) { return undefined; }
+    try {
+        const v = JSON.parse(line.slice(PROGRESS_PREFIX.length)) as Partial<MigrateProgress>;
+        if (typeof v.stage !== 'string') { return undefined; }
+        return { stage: v.stage, done: Number(v.done) || 0, total: Number(v.total) || 0, ...(typeof v.message === 'string' ? { message: v.message } : {}) };
+    } catch { return undefined; }
+}
+
+/** The options of a spec root migration run. */
+export interface SpecRootMigrateRunOptions {
+    cwd?: string;
+    /** Default {@link SPEC_ROOT_MIGRATE_TIMEOUT_MS}. */
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    onProgress?: (p: MigrateProgress) => void;
+    extensionRoot?: string;
+    /** A tomspecs to run instead of this window's (the tests' stub). */
+    binary?: string;
+}
+
+/**
+ * Run `tomspecs :spec-root-migrate <args> --progress` (the caller adds `--json`): its progress lines go to `onProgress`
+ * and are left out of the run's stderr. A timeout or a cancel rejects once the process has exited
+ * (dartBinariesStatus.ts BinaryRunTimedOut / BinaryRunCancelled).
+ */
+export async function runSpecRootMigrate(args: string[], options: SpecRootMigrateRunOptions = {}): Promise<BinaryRun> {
+    const { args: full } = clitoolInvocation({ tool: 'spec', args: ['root-migrate', ...args, '--progress'] });
+    const streaming = {
+        timeoutMs: options.timeoutMs ?? SPEC_ROOT_MIGRATE_TIMEOUT_MS,
+        ...(options.cwd ? { cwd: options.cwd } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
+        onStderrLine: (line: string) => {
+            const p = parseMigrateProgress(line);
+            if (p) { options.onProgress?.(p); }
+        },
+    };
+    const run = options.binary
+        ? await runBinaryFileStreaming(options.binary, full, 'tomspecs', streaming)
+        : await runDartBinaryStreaming('tomspecs', full, { ...streaming, ...(options.extensionRoot ? { extensionRoot: options.extensionRoot } : {}) });
+    return { ...run, stderr: run.stderr.split(/\r?\n/).filter((l) => !l.startsWith(PROGRESS_PREFIX)).join('\n') };
 }
 
 /** What a `--json` run says, read back. */

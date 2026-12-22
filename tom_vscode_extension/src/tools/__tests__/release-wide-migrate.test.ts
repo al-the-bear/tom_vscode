@@ -51,6 +51,7 @@ interface World {
     closed: string[];
     opened: string[];
     migrateArgs: string[][];
+    movedBack: Array<[string, string]>;
 }
 
 function world(o: {
@@ -60,7 +61,7 @@ function world(o: {
     const w: World = {
         files: new Map([[`${AI}/quests/q/todos.q.todo.yaml`, 'ORIGINAL']]),
         exists: new Set([SPEC, `${SPEC}/documents`]),
-        gitCalls: [], dirty: new Map(), lease: { claimed: 0, released: 0 }, lane: [], sessionsRenamed: [], release: {}, closed: [], opened: [], migrateArgs: [],
+        gitCalls: [], dirty: new Map(), lease: { claimed: 0, released: 0 }, lane: [], sessionsRenamed: [], release: {}, closed: [], opened: [], migrateArgs: [], movedBack: [],
         ports: undefined as unknown as RootMigrationPorts,
     };
     const todos = o.todos ?? [{ todoId: 'proc1_aa-specs', title: 'Specs', run: 'specs', phase: 'phase2', step: 'deepening', completed: false, variables: { 'process-subject': 'old' } }];
@@ -85,7 +86,8 @@ function world(o: {
         },
         writeFile: (abs, text) => { w.files.set(abs, text); },
         readFile: (abs) => w.files.get(abs) ?? '',
-        removeTree: (abs) => { w.exists.delete(abs); },
+        removeTree: (abs) => { for (const e of [...w.exists]) { if (e === abs || e.startsWith(`${abs}/`)) { w.exists.delete(e); } } },
+        moveBack: (to, from) => { w.movedBack.push([to, from]); for (const e of [...w.exists]) { if (e === to || e.startsWith(`${to}/`)) { w.exists.delete(e); w.exists.add(from + e.slice(to.length)); } } },
         scratch: () => '/r/ztmp/q_261217_spec-root-migrate',
         claimLease: async () => { if (w.lease.held) { return { ok: false, code: 'held', error: 'held by rel-app-1_0_0 of quest x', holder: { quest: 'x' } }; } w.lease.claimed++; return { ok: true }; },
         releaseLease: async () => { w.lease.released++; },
@@ -93,9 +95,11 @@ function world(o: {
             w.migrateArgs.push(args);
             const dry = args.includes('--dry-run');
             if (!dry && (o.runOutcome ?? 'clean') === 'clean') {
-                w.exists.add(`${SPEC}/releases/1.0.0`); w.exists.add(`${SPEC}/releases/1.0.0/documents`); w.exists.add(`${SPEC}/releases/1.0.0/app.prm.tomspecs.yaml`);
+                w.exists.add(`${SPEC}/releases`); w.exists.add(`${SPEC}/releases/1.0.0`); w.exists.add(`${SPEC}/releases/1.0.0/documents`); w.exists.add(`${SPEC}/releases/1.0.0/app.prm.tomspecs.yaml`);
+                w.exists.delete(`${SPEC}/documents`);
             }
             const json = {
+                files: [{ from: 'documents/app.sbp.tomspecs.yaml' }, { from: 'documents/app.rsp.tomspecs.yaml' }, { from: 'phase2_solution_blueprint/a.md' }],
                 moves: [{ from: 'documents', to: 'releases/1.0.0/documents' }, { from: 'phase2_solution_blueprint', to: 'releases/1.0.0/phase2_solution_blueprint' }],
                 prm: 'releases/1.0.0/app.prm.tomspecs.yaml', prmRendition: 'releases/1.0.0/app.prm.tomspecs.md',
                 references: { '../../../_ai/quests/q/overview.q.md': [{ line: 3 }] }, relinked: [{ file: 'releases/1.0.0/documents/README.md' }],
@@ -237,7 +241,13 @@ describe('tomAi_migrateSpecRoot (10_rcy1)', () => {
         const failed = world({ passed: false });
         const r = await migrate(failed);
         assert.equal(r.code, 'migrationFailed');
-        assert.equal(r.undone, true);
+        const undone = r.undone as Json;
+        assert.deepEqual(undone.movedBack, ['documents'], 'the moved folder renamed back');
+        assert.deepEqual(failed.movedBack, [[`${SPEC}/releases/1.0.0/documents`, `${SPEC}/documents`]]);
+        assert.deepEqual(undone.removed, ['releases']);
+        assert.equal(undone.lease, true);
+        assert.ok(failed.exists.has(`${SPEC}/documents`));
+        assert.equal(failed.exists.has(`${SPEC}/releases`), false);
         assert.ok(failed.gitCalls.some((c) => c.args[0] === 'reset' && c.args.includes('products/app')), 'the moves reset by path');
         assert.ok(failed.gitCalls.some((c) => c.args[0] === 'checkout' && c.args.includes('HEAD')), 'and checked out by path');
         assert.equal(failed.lease.released, 1);
@@ -246,10 +256,39 @@ describe('tomAi_migrateSpecRoot (10_rcy1)', () => {
         const back = world({ failReadBack: true });
         const b = await migrate(back);
         assert.equal(b.code, 'afterCheckFailed');
+        assert.deepEqual([(b.undone as Json).todoFile, (b.undone as Json).lane, (b.undone as Json).lease], [true, true, true]);
         assert.equal(back.files.get(`${AI}/quests/q/todos.q.todo.yaml`), 'ORIGINAL', 'the todo file restored');
         assert.deepEqual(back.lane, [['specs', 'rel-app-1_0_0', ['i1'], true], ['rel-app-1_0_0', 'specs', ['i1'], true]], 'the lane renamed back');
         assert.equal(back.lease.released, 1);
         assert.equal(back.exists.has(`${SPEC}/releases/1.0.0`), false, 'the release folder removed');
         assert.equal(back.gitCalls.filter((c) => c.args[0] === 'commit').length, 0);
+
+        for (const [name, err] of [['BinaryRunTimedOut', 'timedOut'], ['BinaryRunCancelled', 'cancelled'], ['Error', 'failed']] as const) {
+            const stopped = world();
+            const run = stopped.ports.runMigrate;
+            stopped.ports.runMigrate = async (args, cwd, opt) => {
+                if (args.includes('--dry-run')) { return run(args, cwd, opt); }
+                stopped.exists.add(`${SPEC}/releases`); stopped.exists.add(`${SPEC}/releases/1.0.0/documents`); stopped.exists.delete(`${SPEC}/documents`);
+                const e = new Error(`tomspecs stopped (${name})`); e.name = name; throw e;
+            };
+            const s = await migrate(stopped);
+            assert.equal(s.code, err, `${name} answers ${err}`);
+            assert.ok(stopped.exists.has(`${SPEC}/documents`) && !stopped.exists.has(`${SPEC}/releases`), `${name}: undone`);
+            assert.equal(stopped.lease.released, 1);
+            assert.ok(Array.isArray(s.stages) && (s.stages as Json[]).some((x) => x.stage === 'undo'));
+        }
+    });
+
+    test('RWM-6: the dry run first, its estimate and the stage times', async () => {
+        const w = world({ inStep: false });
+        let asked = '';
+        w.ports.confirm = async (summary) => { asked = summary; return true; };
+        const r = await migrate(w);
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.ok(w.migrateArgs[0].includes('--dry-run') && !w.migrateArgs[1].includes('--dry-run'), 'the dry run before the move');
+        assert.deepEqual(r.estimate, { folders: 2, files: 3, documents: 2, referenceFiles: 1, references: 1 });
+        assert.match(asked, /3 file\(s\) in 2 folder\(s\), 2 document\(s\)/);
+        assert.match(asked, /two hours/);
+        assert.deepEqual((r.stages as Json[]).map((x) => x.stage), ['dryRun', 'releaseTodo', 'afterCheck', 'commits']);
     });
 });

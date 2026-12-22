@@ -117,6 +117,22 @@ export function liveReleaseWideDeps(base: SpecReleaseDeps): ReleaseWideDeps {
     };
 }
 
+/**
+ * Put a moved folder back (the migration's undo): `movedTo` renamed to `original`, or, when `original` exists again,
+ * every entry it lacks moved into it, folder by folder. Ignored files go with the folder they are in.
+ */
+export function moveTreeBack(movedTo: string, original: string): void {
+    if (!fs.existsSync(original)) {
+        fs.mkdirSync(path.dirname(original), { recursive: true });
+        fs.renameSync(movedTo, original);
+        return;
+    }
+    if (!fs.statSync(movedTo).isDirectory() || !fs.statSync(original).isDirectory()) { return; }
+    for (const name of fs.readdirSync(movedTo)) {
+        moveTreeBack(path.join(movedTo, name), path.join(original, name));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The migration's ports
 // ---------------------------------------------------------------------------
@@ -193,10 +209,20 @@ function liveMigrationPorts(base: SpecReleaseDeps): RootMigrationPorts | undefin
             const p = leasePorts();
             if (p) { await lease.releaseReleaseLease(p, product, line, owner, 'the spec root migration was undone'); }
         },
-        runMigrate: async (args, cwd) => {
-            const { readSpecJsonRun, runSpecRelease } = require('../services/spec-checks') as typeof import('../services/spec-checks');
-            return readSpecJsonRun('root-migrate', await runSpecRelease('root-migrate', [...args, '--json'], { cwd }));
+        runMigrate: async (args, cwd, options) => {
+            // The migration's own limit (two hours) and its progress lines, not a check's five minutes (spec-checks.ts).
+            const { readSpecJsonRun, runSpecRootMigrate } = require('../services/spec-checks') as typeof import('../services/spec-checks');
+            return readSpecJsonRun('root-migrate', await runSpecRootMigrate([...args, '--json'], { cwd, ...(options?.signal ? { signal: options.signal } : {}), ...(options?.onProgress ? { onProgress: options.onProgress } : {}) }));
         },
+        withProgress: async (title, task) => {
+            const vscode = require('vscode') as typeof import('vscode');
+            return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, async (progress, token) => {
+                const abort = new AbortController();
+                const sub = token.onCancellationRequested(() => abort.abort());
+                try { return await task((message) => progress.report({ message }), abort.signal); } finally { sub.dispose(); }
+            });
+        },
+        moveBack: (movedTo, original) => moveTreeBack(movedTo, original),
         todoFile: (quest, todoId) => {
             const { liveTodoResolver } = require('../services/todoResolverLive') as typeof import('../services/todoResolverLive');
             const t = liveTodoResolver().find(quest, todoId);

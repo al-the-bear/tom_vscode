@@ -34,7 +34,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import {
     buildConfigContext,
     expandHomePath,
@@ -320,6 +320,77 @@ export function runBinaryFile(binary: string, args: string[], label: string, opt
             resolve({ exitCode: typeof code === 'number' ? code : 0, stdout, stderr });
         });
     });
+}
+
+/** A binary run that was stopped because its caller cancelled it (an AbortSignal). */
+export class BinaryRunCancelled extends Error {
+    constructor(readonly label: string) {
+        super(`${label} was cancelled and stopped.`);
+        this.name = 'BinaryRunCancelled';
+    }
+}
+
+/** How long a stopped process gets after SIGTERM before SIGKILL. */
+const KILL_GRACE_MS = 5_000;
+
+/**
+ * Run the file `binary` with `args` like {@link runBinaryFile}, its stderr read line by line as it comes (`onStderrLine`)
+ * and stoppable by `signal`. A timeout rejects with {@link BinaryRunTimedOut}, a cancel with {@link BinaryRunCancelled};
+ * either only once the process has exited (SIGTERM, SIGKILL after a grace), so a caller may undo what it wrote.
+ */
+export function runBinaryFileStreaming(binary: string, args: string[], label: string, options: {
+    cwd?: string; timeoutMs: number; env?: NodeJS.ProcessEnv; signal?: AbortSignal; onStderrLine?: (line: string) => void;
+}): Promise<BinaryRun> {
+    return new Promise((resolve, reject) => {
+        if (options.signal?.aborted) { reject(new BinaryRunCancelled(label)); return; }
+        let child: ReturnType<typeof spawn>;
+        try {
+            child = spawn(binary, args, { ...(options.cwd ? { cwd: options.cwd } : {}), ...(options.env ? { env: options.env } : {}), stdio: ['ignore', 'pipe', 'pipe'] });
+        } catch (e) { reject(new Error(`${label} did not run to completion: ${(e as Error).message}`)); return; }
+        const out: Buffer[] = [];
+        const err: Buffer[] = [];
+        let pending = '';
+        let stopped: Error | undefined;
+        const stop = (why: Error): void => {
+            if (stopped) { return; }
+            stopped = why;
+            child.kill('SIGTERM');
+            setTimeout(() => { if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); } }, KILL_GRACE_MS).unref();
+        };
+        const timer = setTimeout(() => stop(new BinaryRunTimedOut(label, options.timeoutMs)), options.timeoutMs);
+        const onAbort = (): void => stop(new BinaryRunCancelled(label));
+        options.signal?.addEventListener('abort', onAbort, { once: true });
+        child.stdout?.on('data', (b: Buffer) => { out.push(b); });
+        child.stderr?.on('data', (b: Buffer) => {
+            err.push(b);
+            if (!options.onStderrLine) { return; }
+            pending += b.toString('utf8');
+            const lines = pending.split(/\r?\n/);
+            pending = lines.pop() ?? '';
+            for (const l of lines) { options.onStderrLine(l); }
+        });
+        child.on('error', (e) => { clearTimeout(timer); options.signal?.removeEventListener('abort', onAbort); reject(new Error(`${label} did not run to completion: ${e.message}`)); });
+        child.on('close', (code, sig) => {
+            clearTimeout(timer);
+            options.signal?.removeEventListener('abort', onAbort);
+            if (pending && options.onStderrLine) { options.onStderrLine(pending); }
+            if (stopped) { reject(stopped); return; }
+            if (code === null) { reject(new Error(`${label} did not run to completion: stopped by ${sig ?? 'a signal'}`)); return; }
+            resolve({ exitCode: code, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') });
+        });
+    });
+}
+
+/** {@link runDartBinary} with {@link runBinaryFileStreaming}: stderr line by line, stoppable by `signal`. */
+export function runDartBinaryStreaming(name: DartBinaryName, args: string[], options: {
+    cwd?: string; timeoutMs: number; extensionRoot?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal; onStderrLine?: (line: string) => void;
+}): Promise<BinaryRun> {
+    const root = options.extensionRoot ?? defaultRoot;
+    const found = currentDartBinary(name, root);
+    if (!found.path) {
+        return Promise.reject(new DartBinaryMissing(name, path.join(root, 'bin', getCurrentPlatform(), binaryFileName(name))));
+    }
+    return runBinaryFileStreaming(found.path, args, name, options);
 }
 
 /**

@@ -17,21 +17,33 @@
  *      no change in the product repository or in `_ai` (`dirtyTree`, naming the paths).
  *   4. **The rights:** inside a process step it writes; elsewhere the call is an ask you confirm (`declined`).
  *   5. **The lease** `named://release/<product>@1.x` is claimed for the todo (`held` refuses, naming the holder).
+ *   4a. **The dry run first:** the command with `--dry-run` gives the plan (the folders and files that move, the release
+ *      document, the files whose references are rewritten) and with it the estimate (files, documents, reference files)
+ *      the confirmation and the progress title show: a real spec root takes a long time. The plan is what the undo
+ *      walks, so a run stopped without an answer is undone all the same.
  *   6. **The command** runs with `--refs <quest folder>`, `--refs <the product folder's repository>` — the release
  *      folder `releases/<version>/` is in it, and with it the published copies of the quest's idea documents, which
  *      belong to the release whose specification they start — and the providers (the quest's open todos tagged `target:`;
  *      `internalTomSpecs` when the target quest has a product with a folder, else `internalOther`); it stages the moves,
- *      the release document and the rewritten references, and relinks the links out of the moved folders.
+ *      the release document and the rewritten references, and relinks the links out of the moved folders. It runs
+ *      with a two-hour limit (spec-checks.ts SPEC_ROOT_MIGRATE_TIMEOUT_MS, not a check's five minutes), its progress
+ *      lines (`--progress`) shown in a cancellable progress notification; the answer names each stage's time.
  *   7. **The release todo:** the process todo gets `group_kind: release`, `release`, `product` and the title
  *      "Specification of `<product name>` 1.0.0"; its `tom_specs` entry the variables `release-version`,
  *      `release-line`, `release-folder`, `release-kind`, `release-path`, `process-subject` and the run
  *      `rel-<product>-1_0_0`; the lane is renamed (utils/processRuns.ts `planLaneRename`: a shared lane stays, only
  *      the todo's own items move).
  *   8. **The after-check:** the release folder holds its release document and `documents/`, the todo reads back as the
- *      release todo. A failed command or after-check undoes everything: the moves and rewrites by path (the trees were
- *      clean), the todo file, the lane, the lease.
+ *      release todo.
  *   9. **Commits:** one in the product repository and one in `_ai`, each by path; MD Browser panels on moved files are
  *      closed and opened again on the new paths.
+ *
+ * **Undone when it stops:** a timeout, a cancel, a crash or a failed check of the command, and a failed later step
+ * (the release todo, the after-check, a commit) undo everything, in both repositories: the moved folders renamed back
+ * (their ignored files with them: `git mv` moves a folder whole), the staged renames and the rewritten files reset to
+ * HEAD by exact path (the trees were clean, so HEAD is the state to return to; nothing outside the plan's paths is
+ * touched, as other sessions write `_ai` meanwhile), `releases/` removed (the command refuses a spec root that has it),
+ * the todo file, the lane and the lease. The answer's `undone` says what was undone and what is still left.
  *
  * Everything outside the process reaches it through {@link RootMigrationPorts}; vscode-free.
  */
@@ -39,7 +51,7 @@
 import * as path from 'path';
 
 import { applyLaneRename, planLaneRename, releaseRunName, type LaneRenameItem, type LaneRenamePlan, type LaneRenamePorts } from '../utils/processRuns';
-import type { SpecJsonRun } from './spec-checks';
+import type { MigrateProgress, SpecJsonRun } from './spec-checks';
 
 /** The initial development's version a spec root moves into. */
 export const MIGRATION_VERSION = '1.0.0';
@@ -111,7 +123,20 @@ export interface RootMigrationPorts {
     cleanup?(): void;
     claimLease(product: string, line: string, owner: { quest: string; releaseTodoId: string; lane: string }): Promise<{ ok: true } | { ok: false; code: string; error: string; holder?: unknown }>;
     releaseLease(product: string, line: string, owner: { quest: string; releaseTodoId: string; lane: string }): Promise<void>;
-    runMigrate(args: string[], cwd: string): Promise<SpecJsonRun>;
+    /**
+     * Run the command; the real run reports its progress lines and is stopped by `signal`. It may reject: a timeout
+     * (an error named `BinaryRunTimedOut`), a cancel (`BinaryRunCancelled`), a crash.
+     */
+    runMigrate(args: string[], cwd: string, options?: { onProgress?: (p: MigrateProgress) => void; signal?: AbortSignal }): Promise<SpecJsonRun>;
+    /** Show a cancellable progress notification while `task` runs (none: the task runs with a signal never aborted). */
+    withProgress?<T>(title: string, task: (report: (message: string) => void, signal: AbortSignal) => Promise<T>): Promise<T>;
+    /**
+     * Put a moved folder back: `movedTo` renamed to `original`, or, when `original` exists again, every entry of
+     * `movedTo` it lacks moved into it. Ignored files go with it.
+     */
+    moveBack(movedTo: string, original: string): void;
+    /** The clock of the stage times (default Date.now). */
+    now?(): number;
     /** The file holding the todo (absolute). */
     todoFile(quest: string, todoId: string): string | undefined;
     /** Write the release todo's fields (title, group_kind, release, product). */
@@ -164,18 +189,24 @@ function providersYaml(list: MigrationProvider[]): string {
         : '[]\n';
 }
 
-/** Paths changed in a clean-tree check: `git status --porcelain` lines limited to `dir`. */
-function dirtyPaths(ports: RootMigrationPorts, repo: string, scope: string): string[] {
-    const r = ports.git(repo, ['status', '--porcelain', '--', scope]);
+/** Paths changed in a clean-tree check: `git status --porcelain` lines limited to `scope`. */
+function dirtyPaths(ports: RootMigrationPorts, repo: string, scope: string | string[]): string[] {
+    const r = ports.git(repo, ['status', '--porcelain', '--', ...(Array.isArray(scope) ? scope : [scope])]);
     return r.stdout.split('\n').map((l) => l.trimEnd()).filter(Boolean);
 }
 
-/** The repository of `abs` by git (`rev-parse --show-toplevel`). */
+/**
+ * The repository of `abs` by git (`rev-parse --show-toplevel`), asked in `abs` or the nearest folder above it that git
+ * runs in: a file is no working directory, so a file's repository is asked in its folder.
+ */
 function topOf(ports: RootMigrationPorts, abs: string): string | undefined {
-    let dir = abs;
-    while (!ports.exists(dir) && path.dirname(dir) !== dir) { dir = path.dirname(dir); }
-    const r = ports.git(dir, ['rev-parse', '--show-toplevel']);
-    return r.code === 0 ? r.stdout.trim() : undefined;
+    for (let dir = abs; ; dir = path.dirname(dir)) {
+        if (ports.exists(dir)) {
+            const r = ports.git(dir, ['rev-parse', '--show-toplevel']);
+            if (r.code === 0) { return r.stdout.trim(); }
+        }
+        if (path.dirname(dir) === dir) { return undefined; }
+    }
 }
 
 /** The files the command changed, by repository: the moves (both sides), the release document, the rewritten references, the relinked files. */
@@ -201,20 +232,69 @@ export function changedByRepository(ports: RootMigrationPorts, specRoot: string,
     return byRepo;
 }
 
-/** Undo the command's work by path: the trees were clean, so each path goes back to HEAD; the new release folder goes. */
-function undoCommand(ports: RootMigrationPorts, specRoot: string, releaseFolder: string, result: Answer | undefined): void {
-    const byRepo = result ? changedByRepository(ports, specRoot, result) : new Map<string, string[]>();
+/** What an undo did, and what is still left (the answer's `undone`). */
+export interface MigrationUndo {
+    /** The folders renamed back, relative to the spec root. */
+    movedBack: string[];
+    /** The paths reset to HEAD, by repository. */
+    restored: Record<string, string[]>;
+    /** The folders removed. */
+    removed: string[];
+    todoFile?: boolean;
+    lane?: boolean;
+    lease?: boolean;
+    /** Paths of the plan that still differ from HEAD, by repository (empty when the undo is complete). */
+    left: Record<string, string[]>;
+}
+
+type Plan = Answer;
+
+/** The plan and the run's own answer together: every path either names. */
+function unionPlan(plan: Plan, result: Answer | undefined): Plan {
+    if (!result) { return plan; }
+    const list = (key: string): unknown[] => [...((plan[key] as unknown[] | undefined) ?? []), ...((result[key] as unknown[] | undefined) ?? [])];
+    return {
+        ...plan, ...result,
+        moves: list('moves'),
+        relinked: list('relinked'),
+        references: { ...((plan.references as Answer | undefined) ?? {}), ...((result.references as Answer | undefined) ?? {}) },
+    };
+}
+
+/**
+ * Undo the command's work by the plan (the dry run's answer, with the run's own when it gave one): the moved folders
+ * back, the plan's paths reset to HEAD per repository (the trees were clean), `releases/` removed. Only the plan's
+ * paths are touched.
+ */
+function undoCommand(ports: RootMigrationPorts, specRoot: string, plan: Plan, result: Answer | undefined): MigrationUndo {
+    const all = unionPlan(plan, result);
+    const undo: MigrationUndo = { movedBack: [], restored: {}, removed: [], left: {} };
+    const moves = (all.moves as Array<{ from: string; to: string }> | undefined) ?? [];
+    for (const m of [...moves].reverse()) {
+        const from = path.resolve(specRoot, m.from);
+        const to = path.resolve(specRoot, m.to);
+        if (ports.exists(to)) { ports.moveBack(to, from); undo.movedBack.push(m.from); }
+    }
+    const byRepo = changedByRepository(ports, specRoot, all);
     const top = topOf(ports, specRoot);
     if (top) {
         const own = byRepo.get(top) ?? [];
         own.push(path.relative(top, specRoot) || '.');
-        byRepo.set(top, own);
+        byRepo.set(top, [...new Set(own)]);
     }
     for (const [repo, rels] of byRepo) {
         ports.git(repo, ['reset', '-q', '--', ...rels]);
-        ports.git(repo, ['checkout', '-q', 'HEAD', '--', ...rels.filter((r) => ports.git(repo, ['cat-file', '-e', `HEAD:${r}`]).code === 0)]);
+        const inHead = rels.filter((r) => ports.git(repo, ['cat-file', '-e', `HEAD:${r}`]).code === 0);
+        if (inHead.length) { ports.git(repo, ['checkout', '-q', 'HEAD', '--', ...inHead]); }
+        undo.restored[repo] = rels;
     }
-    if (ports.exists(releaseFolder)) { ports.removeTree(releaseFolder); }
+    const releases = path.join(specRoot, 'releases');
+    if (ports.exists(releases)) { ports.removeTree(releases); undo.removed.push(path.relative(specRoot, releases)); }
+    for (const [repo, rels] of byRepo) {
+        const left = dirtyPaths(ports, repo, rels);
+        if (left.length) { undo.left[repo] = left; }
+    }
+    return undo;
 }
 
 /** Commit `rels` in `repo` by path; the error text when it fails. */
@@ -286,15 +366,29 @@ export async function migrateSpecRoot(ports: RootMigrationPorts, input: RootMigr
     // product folder's repository: the spec root's git top level, so it holds the release folder and the published
     // idea documents in it (an idea document belongs to the release whose specification it starts).
     const args = ['--spec-root', specRoot, '--version', MIGRATION_VERSION, '--product', p.id, '--refs', ports.questFolder(p.quest), '--refs', productRepo, '--providers', providersFile];
+    const clock = new StageClock(ports.now ?? Date.now);
 
-    if (input.dryRun) {
-        const run = await ports.runMigrate([...args, '--dry-run'], specRoot);
-        return { ...answerOfRun(run), dryRun: true, release, releaseTodo: todo.todoId, lane, providers };
+    // 4a. The dry run: the plan and its estimate.
+    clock.mark('dryRun');
+    let dry: SpecJsonRun;
+    const progressOf = ports.withProgress ?? (<T>(_t: string, task: (report: (m: string) => void, signal: AbortSignal) => Promise<T>) => task(() => undefined, new AbortController().signal));
+    try {
+        dry = await progressOf(`Checking ${p.folderRel} for the migration (dry run)`, (report, signal) => ports.runMigrate([...args, '--dry-run'], specRoot, {
+            signal, onProgress: (pr) => { report(progressText(pr)); },
+        }));
+    } catch (e) {
+        return { ...answerOfError(e), dryRun: true, stages: clock.finish() };
     }
+    const plan = (dry.json ?? {}) as Plan;
+    const estimate = estimateOf(plan);
+    if (input.dryRun || dry.outcome !== 'clean') {
+        return { ...answerOfRun(dry), dryRun: true, release, releaseTodo: todo.todoId, lane, providers, estimate, stages: clock.finish() };
+    }
+    const size = `${estimate.files} file(s) in ${estimate.folders} folder(s), ${estimate.documents} document(s), references rewritten in ${estimate.referenceFiles} file(s)`;
 
     // 4. The rights.
-    if (!ports.inProcessStep() && !(await ports.confirm(`move ${p.folderRel} into releases/${MIGRATION_VERSION}/ and make ${todo.todoId} the release todo of ${release}`))) {
-        return refuse('declined', 'Not migrated: you declined.');
+    if (!ports.inProcessStep() && !(await ports.confirm(`move ${p.folderRel} into releases/${MIGRATION_VERSION}/ (${size}; a long run, up to two hours, with its progress shown and a Cancel button) and make ${todo.todoId} the release todo of ${release}`))) {
+        return refuse('declined', 'Not migrated: you declined.', { estimate });
     }
 
     // 5. The lease.
@@ -302,26 +396,42 @@ export async function migrateSpecRoot(ports: RootMigrationPorts, input: RootMigr
     const lease = await ports.claimLease(p.id, '1.x', owner);
     if (!lease.ok) { return refuse(lease.code, lease.error, lease.holder ? { holder: lease.holder } : {}); }
 
-    // 6. The command.
-    const run = await ports.runMigrate(args, specRoot);
-    const result = (run.json ?? {}) as Answer;
-    if (run.outcome !== 'clean' || result.passed === false) {
-        undoCommand(ports, specRoot, releaseFolder, run.json ? result : undefined);
+    // 6. The command, with its progress; a timeout, a cancel or a crash is caught and undone.
+    const progressTitle = `Migrating ${p.folderRel} into releases/${MIGRATION_VERSION} (${size})`;
+    let run: SpecJsonRun | undefined;
+    let stopped: Answer | undefined;
+    try {
+        run = await progressOf(progressTitle, (report, signal) => ports.runMigrate(args, specRoot, {
+            signal,
+            onProgress: (pr) => { clock.mark(`tomspecs:${pr.stage}`); report(progressText(pr)); },
+        }));
+    } catch (e) { stopped = answerOfError(e); }
+    const result = (run?.json ?? undefined) as Answer | undefined;
+    if (stopped || !run || run.outcome !== 'clean' || result?.passed === false) {
+        clock.mark('undo');
+        const undone = undoCommand(ports, specRoot, plan, result);
         await ports.releaseLease(p.id, '1.x', owner);
-        return { ...answerOfRun(run), ok: false, code: run.outcome === 'refused' ? codeOf(run) : 'migrationFailed', undone: true, ...(result.failures ? { failures: result.failures } : {}) };
+        undone.lease = true;
+        const failed = stopped ?? { ...answerOfRun(run!), code: run!.outcome === 'refused' ? codeOf(run!) : 'migrationFailed', ...(result?.failures ? { failures: result.failures } : {}) };
+        return { ...failed, ok: false, undone, estimate, stages: clock.finish() };
     }
+    const done = result ?? {};
 
     // 7. The release todo and its lane.
+    clock.mark('releaseTodo');
     const todoFile = ports.todoFile(p.quest, todo.todoId);
     const todoText = todoFile ? ports.readFile(todoFile) : undefined;
     const snapshot = ports.laneSnapshot(p.quest, todo.run, todo.todoId);
-    const plan = planLaneRename({ from: todo.run, to: lane, ...snapshot });
-    const undoAll = async (why: string): Promise<Answer> => {
+    const plan2 = planLaneRename({ from: todo.run, to: lane, ...snapshot });
+    let laneApplied = false;
+    const undoAll = async (code: string, why: string): Promise<Answer> => {
+        clock.mark('undo');
         if (todoFile && todoText !== undefined) { ports.writeFile(todoFile, todoText); }
-        applyLaneRename(ports.lane, reversePlan(plan));
-        undoCommand(ports, specRoot, releaseFolder, result);
+        if (laneApplied) { applyLaneRename(ports.lane, reversePlan(plan2)); }
+        const undone = undoCommand(ports, specRoot, plan, done);
         await ports.releaseLease(p.id, '1.x', owner);
-        return refuse('afterCheckFailed', `The migration was undone: ${why}`, { undone: true });
+        Object.assign(undone, { todoFile: todoFile !== undefined && todoText !== undefined, lane: laneApplied, lease: true });
+        return refuse(code, `The migration was undone: ${why}`, { undone, estimate, stages: clock.finish() });
     };
     const folderRel = path.relative(ports.root, releaseFolder).split(path.sep).join('/');
     let laneResult: { sessionsKept: string[] } = { sessionsKept: [] };
@@ -338,28 +448,40 @@ export async function migrateSpecRoot(ports: RootMigrationPorts, input: RootMigr
             'process-subject': `${p.id} ${MIGRATION_VERSION} (initial)`,
             /* eslint-enable @typescript-eslint/naming-convention */
         });
-        laneResult = applyLaneRename(ports.lane, plan);
+        laneApplied = true;
+        laneResult = applyLaneRename(ports.lane, plan2);
     } catch (e) {
-        return undoAll(`the release todo could not be written (${(e as Error).message}).`);
+        return undoAll('afterCheckFailed', `the release todo could not be written (${(e as Error).message}).`);
     }
 
     // 8. The after-check.
+    clock.mark('afterCheck');
     const back = ports.readRelease(p.quest, todo.todoId);
-    const prm = typeof result.prm === 'string' ? path.resolve(specRoot, result.prm) : path.join(releaseFolder, `${p.id}.prm.tomspecs.yaml`);
-    if (!ports.exists(prm) || !ports.exists(path.join(releaseFolder, 'documents'))) { return undoAll(`releases/${MIGRATION_VERSION}/ lacks its release document or documents/.`); }
-    if (back?.groupKind !== 'release' || back.release !== release || back.run !== lane) { return undoAll(`${todo.todoId} does not read back as the release todo of ${release} in ${lane}.`); }
+    const prm = typeof done.prm === 'string' ? path.resolve(specRoot, done.prm) : path.join(releaseFolder, `${p.id}.prm.tomspecs.yaml`);
+    if (!ports.exists(prm) || !ports.exists(path.join(releaseFolder, 'documents'))) { return undoAll('afterCheckFailed', `releases/${MIGRATION_VERSION}/ lacks its release document or documents/.`); }
+    if (back?.groupKind !== 'release' || back.release !== release || back.run !== lane) { return undoAll('afterCheckFailed', `${todo.todoId} does not read back as the release todo of ${release} in ${lane}.`); }
 
-    // 9. Commits and panels.
-    const byRepo = changedByRepository(ports, specRoot, result);
+    // 9. Commits and panels: the product repository first; a failed commit undoes everything (the product commit
+    // taken back first when the _ai commit fails).
+    clock.mark('commits');
+    const byRepo = changedByRepository(ports, specRoot, done);
+    const aiTop = topOf(ports, ports.aiRoot) ?? ports.aiRoot;
     const commits: Answer[] = [];
     const message = `spec-root-migrate: move ${p.folderRel} into releases/${MIGRATION_VERSION} (${release})`;
     const productRels = byRepo.get(productRepo) ?? [];
     const c1 = commitByPath(ports, productRepo, productRels, message);
+    if (c1.error) { return undoAll('commitFailed', `the commit in ${productRepo} failed (${c1.error}).`); }
     commits.push({ repository: productRepo, ...c1 });
-    const aiRels = [...(byRepo.get(ports.aiRoot) ?? []), ...(todoFile ? [path.relative(ports.aiRoot, todoFile)] : [])];
-    const c2 = commitByPath(ports, ports.aiRoot, [...new Set(aiRels)], `${message}: ${todo.todoId} is its release todo`);
-    commits.push({ repository: ports.aiRoot, ...c2 });
-    const moves = ((result.moves as Array<{ from: string; to: string }> | undefined) ?? []).map((m) => ({ from: path.resolve(specRoot, m.from), to: path.resolve(specRoot, m.to) }));
+    const aiRels = [...(byRepo.get(aiTop) ?? []), ...(todoFile ? [path.relative(ports.aiRoot, todoFile)] : [])];
+    const c2 = commitByPath(ports, aiTop, [...new Set(aiRels)], `${message}: ${todo.todoId} is its release todo`);
+    if (c2.error) {
+        // Why: the product commit is this run's own and not pushed; taking it back leaves the moves in the working
+        // tree, which the undo then resets by path.
+        ports.git(productRepo, ['reset', '-q', 'HEAD~1']);
+        return undoAll('commitFailed', `the commit in ${aiTop} failed (${c2.error}); the commit ${c1.commit} in ${productRepo} was taken back.`);
+    }
+    commits.push({ repository: aiTop, ...c2 });
+    const moves = ((done.moves as Array<{ from: string; to: string }> | undefined) ?? []).map((m) => ({ from: path.resolve(specRoot, m.from), to: path.resolve(specRoot, m.to) }));
     const reopened: string[] = [];
     const moved = ports.mdPanels().flatMap((panel) => {
         const m = moves.find((x) => panel.file === x.from || panel.file.startsWith(x.from + path.sep));
@@ -370,11 +492,76 @@ export async function migrateSpecRoot(ports: RootMigrationPorts, input: RootMigr
         for (const x of moved) { if (ports.exists(x.to)) { ports.openPanel(x.to); reopened.push(x.to); } }
     }
     return {
-        ok: !c1.error && !c2.error, ...(c1.error || c2.error ? { code: 'commitFailed' } : {}),
-        release, folder: folderRel, releaseTodo: todo.todoId, lane, laneRenamed: !plan.shared, ...(plan.shared ? { movedItems: plan.items } : {}),
+        ok: true,
+        release, folder: folderRel, releaseTodo: todo.todoId, lane, laneRenamed: !plan2.shared, ...(plan2.shared ? { movedItems: plan2.items } : {}),
         ...(laneResult.sessionsKept.length ? { sessionsKept: laneResult.sessionsKept } : {}),
-        providers, commits, reopenedPanels: reopened, result,
+        providers, commits, reopenedPanels: reopened, estimate, stages: clock.finish(), result: done,
     };
+}
+
+/** The size of a migration from its dry run's answer. */
+export function estimateOf(plan: Plan): { folders: number; files: number; documents: number; referenceFiles: number; references: number } {
+    const refs = (plan.references as Record<string, unknown[]> | undefined) ?? {};
+    const files = (plan.files as Array<{ from: string }> | undefined) ?? [];
+    const documents = typeof plan.documentCount === 'number'
+        ? plan.documentCount
+        : files.filter((f) => /^documents\/[^/]+\.tomspecs\.yaml$/.test(f.from)).length;
+    return {
+        folders: ((plan.moves as unknown[] | undefined) ?? []).length,
+        files: files.length,
+        documents,
+        referenceFiles: Object.keys(refs).length,
+        references: Object.values(refs).reduce((n, l) => n + (Array.isArray(l) ? l.length : 0), 0),
+    };
+}
+
+/** The stages of `:spec-root-migrate --progress`, in order, with what each is for the user. */
+const MIGRATE_STAGES: Record<string, string> = {
+    before: 'validating the documents before the move',
+    prm: 'writing the release document',
+    references: 'reading the files for references',
+    move: 'moving the files',
+    write: 'writing the release document and the rewritten references',
+    after: 'validating the documents after the move',
+    check: 'checking that no old reference is left',
+    commit: 'committing',
+    relink: 'relinking the links out of the moved folders',
+    done: 'done',
+};
+
+/** A progress line as the notification shows it: `step n of 10: what (done of total)`. */
+export function progressText(p: MigrateProgress): string {
+    const names = Object.keys(MIGRATE_STAGES);
+    const n = names.indexOf(p.stage);
+    const what = MIGRATE_STAGES[p.stage] ?? p.stage;
+    const count = p.total > 0 ? ` (${p.done} of ${p.total}${p.message ? ` ${p.message}` : ''})` : p.message ? ` (${p.message})` : '';
+    return `${n >= 0 ? `step ${n + 1} of ${names.length}: ` : ''}${what}${count}`;
+}
+
+/** How long each stage took: `mark` starts a stage (ending the one before; marking the running one again does nothing). */
+class StageClock {
+    private readonly stages: Array<{ stage: string; ms: number }> = [];
+    private current?: { stage: string; at: number };
+    constructor(private readonly now: () => number) {}
+    mark(stage: string): void {
+        if (this.current?.stage === stage) { return; }
+        this.end();
+        this.current = { stage, at: this.now() };
+    }
+    finish(): Array<{ stage: string; ms: number }> {
+        this.end();
+        return this.stages;
+    }
+    private end(): void {
+        if (this.current) { this.stages.push({ stage: this.current.stage, ms: this.now() - this.current.at }); this.current = undefined; }
+    }
+}
+
+/** A run that did not end with an answer: stopped at its limit, cancelled, or crashed. */
+function answerOfError(e: unknown): Answer {
+    const err = e as Error;
+    const code = err?.name === 'BinaryRunTimedOut' ? 'timedOut' : err?.name === 'BinaryRunCancelled' ? 'cancelled' : 'failed';
+    return { ok: false, outcome: code, code, error: err?.message ?? String(e) };
 }
 
 /** The plan that undoes `plan`. */
@@ -389,7 +576,13 @@ function codeOf(run: SpecJsonRun): string {
 
 /** A run of the command as an answer. */
 function answerOfRun(run: SpecJsonRun): Answer {
+    // Why: `--progress` is the extension's own option; a binary that does not know it was built before it, which is
+    // no usage error of the caller's.
+    if (run.outcome === 'usageError' && run.stderr.some((l) => /option named "?--progress/.test(l))) { return answerOfRun({ ...run, outcome: 'binaryOutdated' }); }
     if (run.outcome === 'clean' || run.outcome === 'findings') { return { ok: run.outcome === 'clean', outcome: run.outcome, result: run.json ?? {} }; }
     if (run.outcome === 'refused') { return { ok: false, outcome: run.outcome, code: codeOf(run), refusal: run.refused, error: run.stderr.join('\n') }; }
+    if (run.outcome === 'binaryOutdated') {
+        return { ok: false, outcome: run.outcome, code: run.outcome, error: `The tomspecs binary is older than this extension (it does not know \`:spec-root-migrate --progress\`): rebuild and reinstall the extension (./compile_and_install.sh), then reload the window. ${run.stderr.join('\n')}`.trim() };
+    }
     return { ok: false, outcome: run.outcome, code: run.outcome, error: run.stderr.join('\n') || `tomspecs :spec-root-migrate ended ${run.outcome}` };
 }

@@ -11,7 +11,7 @@
  *   - tomAi_releaseView      — `:spec-release-view`, written to a scratch folder and opened
  *   - tomAi_defectCheck      — `:spec-derivation-check` / `:spec-suite-check`
  *   - tomAi_defectRedGreen   — `:spec-red-green` of a category F item
- *   - tomAi_migrateSpecRoot  — `:spec-root-migrate --version 1.0.0` (services/specRootMigration.ts)
+ *   - tomAi_migrateSpecRoot  — `:spec-root-migrate --version 1.0.0 --progress` (services/specRootMigration.ts): two-hour limit, progress, undo
  *
  * **Common rules.** A release is `<product>@<version>`, a product its id or `<product>@<quest>`; the folders follow by
  * convention and an agent never passes a path. A product folder whose repository is not cloned here is refused
@@ -731,7 +731,7 @@ export const DEFECT_RED_GREEN_TOOL: SharedToolDefinition<DefectRedGreenInput> = 
 export const MIGRATE_SPEC_ROOT_TOOL: SharedToolDefinition<MigrateSpecRootInput> = {
     name: 'tomAi_migrateSpecRoot',
     displayName: 'Migrate Spec Root',
-    description: 'Move a product\'s spec root into the release layout (tomspecs :spec-root-migrate --version 1.0.0, `--refs` the quest folder, the providers from the quest\'s open `target:` todos) and make the quest\'s tom_specs process todo the release todo of `<product>@1.0.0`: its fields, variables and position, the run `rel-<product>-1_0_0` (the lane renamed; a shared lane keeps its name, only the todo\'s items move), the lease `named://release/<product>@1.x`, MD Browser panels reopened on the new paths, one commit in the product repository and one in `_ai`. Needs a step boundary and clean trees; a failed check undoes everything. Refused: `productWithoutFolder`, `noProcessTodo`, `stateFileRemains`, `positionUnknown`, `notAtStepBoundary`, `dirtyTree`, `held`.' + ASKS,
+    description: 'Move a product\'s spec root into the release layout (tomspecs :spec-root-migrate --version 1.0.0, `--refs` the quest folder, the providers from the quest\'s open `target:` todos) and make the quest\'s tom_specs process todo the release todo of `<product>@1.0.0`: its fields, variables and position, the run `rel-<product>-1_0_0` (the lane renamed; a shared lane keeps its name, only the todo\'s items move), the lease `named://release/<product>@1.x`, MD Browser panels reopened on the new paths, one commit in the product repository and one in `_ai`. Needs a step boundary and clean trees. A dry run first shows its `estimate` (files, documents). The command runs up to two hours, its stages in a cancellable progress notification; `stages` gives each stage\'s time. A timeout (`timedOut`), a cancel (`cancelled`), a crash or a failed check (`migrationFailed`) or a failed later step undoes everything in both repositories (folders back with their ignored files, paths reset to HEAD, `releases/` removed, todo file, lane, lease); `undone` says what. Refused: `productWithoutFolder`, `noProcessTodo`, `stateFileRemains`, `positionUnknown`, `notAtStepBoundary`, `dirtyTree`, `held`.' + ASKS,
     tags: TAGS,
     readOnly: false,
     requiresApproval: false,
