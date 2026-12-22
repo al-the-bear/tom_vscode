@@ -391,6 +391,14 @@ export function detectNatures(dir: string): Nature[] {
         natures.push({ name: 'buildkit', buildkit: { projectId: nonEmpty(cfg.project_id), projectName: nonEmpty(cfg.name), description: nonEmpty(cfg.description), ...(customNatures.length ? { customNatures } : {}) } });
     }
     if (isFile(path.join(dir, 'build.yaml'))) { natures.push({ name: 'build_runner' }); }
+    // The generator natures (tom_build_base generator_folders.dart): D4rt bridge generation and reflection generation
+    // configured, beside the language nature.
+    const buildkitKeys = isFile(path.join(dir, 'buildkit.yaml')) ? Object.keys(readYamlMap(path.join(dir, 'buildkit.yaml')) ?? {}) : [];
+    if (buildkitKeys.includes('d4rtgen')) { natures.push({ name: 'd4rt' }); }
+    if (buildkitKeys.includes('tom_reflection_generator') || buildkitKeys.includes('tom_reflector')
+        || /^\s*tom_reflection\w*\s*:/m.test(readText(path.join(dir, 'build.yaml')) ?? '')) {
+        natures.push({ name: 'reflection' });
+    }
     if (isFile(path.join(dir, 'buildkit_master.yaml'))) { natures.push({ name: 'workspace_root' }); }
     return natures;
 }

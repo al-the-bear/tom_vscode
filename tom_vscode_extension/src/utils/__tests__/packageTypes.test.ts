@@ -8,6 +8,9 @@
  *   PKT-4 a package-bound aspect: for a prompt with packages sent only through the package-types level (its default
  *         and the quest's choice ignored, a higher level refining it); unchanged for a prompt without packages
  *   PKT-5 `package_bound` read from aspect.yaml; a wrong value is a problem
+ *   PKT-6 the generator natures (aog2rt1): a package with the nature `d4rt` (or `reflection`) gets the package-bound
+ *         aspect `d4rt` (or `reflection`) beside its Dart rules; a plain Dart package gets neither, whatever the quest
+ *         default chooses
  */
 
 import test, { describe } from 'node:test';
@@ -15,6 +18,7 @@ import assert from 'node:assert/strict';
 
 import { buildPackageTypes, packageTypeGroups, packageTypesText, withPackageTypeEntry, PACKAGE_TYPES_HEADING } from '../packageTypes.js';
 import { buildAspectSection, resolveAspects, type AspectSection } from '../aspectGuidelines.js';
+import { packageTypesLevel, projectPackageTypes } from '../aspectChainLevels.js';
 
 const DART: AspectSection = {
     id: 'dart', name: 'Dart', label: 'Dart', placement: 'system', defaultOption: 'packages', packageBound: true,
@@ -78,6 +82,25 @@ describe('package-type guidelines', () => {
         assert.deepEqual(one({ questDefault: { dart: 'flutter' }, packageTypes: { dart: ['+packages'] } }, true)[0].options, ['packages'], 'only through the type; the quest\'s choice ignored');
         assert.deepEqual(one({ packageTypes: { dart: ['+packages'] }, todo: { dart: '+flutter' } }, true)[0].options, ['packages', 'flutter'], 'a higher level refines it');
         assert.equal(one({ packageTypes: { dart: ['+packages'] }, todo: { dart: 'remove' } }, true)[0].removed, true);
+    });
+
+    test('PKT-6: the generator natures d4rt and reflection', () => {
+        // As _ai/aspect_guidelines/package_types/package_types.yaml has them.
+        const types = buildPackageTypes({
+            dart: { language: 'dart', label: 'Dart', aspects: { dart: 'packages' } },
+            d4rt: { language: 'dart', label: 'D4rt', aspects: { d4rt: 'rules' } },
+            reflection: { language: 'dart', label: 'Reflection', aspects: { reflection: 'rules' } },
+        }, {}).types;
+        const choicesOf = (t: string) => types.find((x) => x.type === t)?.aspects;
+        const bound = (id: string): AspectSection => ({ id, name: id, label: id, placement: 'system', packageBound: true, options: [{ name: 'rules', text: 'R' }] });
+        const sent = (natures: string[]) => {
+            const level = packageTypesLevel(projectPackageTypes({ language: 'dart', type: 'dart_package', natures: ['dart_package', ...natures] }), choicesOf);
+            return Object.fromEntries(resolveAspects([DART, bound('d4rt'), bound('reflection')], { questDefault: { d4rt: 'rules' }, ...(level.choices ? { packageTypes: level.choices } : {}) }, { packagesNamed: true })
+                .sections.map((x) => [x.section, x.options]));
+        };
+        assert.deepEqual(sent(['buildkit', 'd4rt']), { dart: ['packages'], d4rt: ['rules'], reflection: [] }, 'a D4rt package: its D4rt rules beside its Dart rules');
+        assert.deepEqual(sent(['buildkit', 'reflection']), { dart: ['packages'], d4rt: [], reflection: ['rules'] });
+        assert.deepEqual(sent(['buildkit']), { dart: ['packages'], d4rt: [], reflection: [] }, 'a plain Dart package: neither, the quest default ignored');
     });
 
     test('PKT-5: package_bound in aspect.yaml', () => {

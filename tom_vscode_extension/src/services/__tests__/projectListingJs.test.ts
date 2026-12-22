@@ -22,6 +22,9 @@
  *        WORKSPACE.bazel, WORKSPACE) or Ceedling (a project.yml with a top-level `:project:`) beside C / C++ sources
  *        is `cpp` / `c`; a subdir's meson.build without `project(`, a project.yml without `:project:` and a build file
  *        without sources are no project, and a folder that is none is walked into
+ *   PJ-7 tom_build_base 2.73 (aog2rt1): the generator natures after `build_runner` — `d4rt` where buildkit.yaml has a
+ *        `d4rtgen:` section, `reflection` where it has `tom_reflection_generator:` or `tom_reflector:` or build.yaml
+ *        configures the `tom_reflection` builder; another build.yaml or none gives neither
  */
 
 import test, { after, describe } from 'node:test';
@@ -121,6 +124,28 @@ describe('the JavaScript project listing', () => {
         assert.equal(byPath.get('c')?.type, 'c');
         assert.equal(byPath.has('make_only'), false);
         assert.equal(byPath.has('.'), false, 'the root has no project nature here');
+    });
+
+    test('PJ-7: the generator natures d4rt and reflection', () => {
+        const root = path.join(tmp, 'generators');
+        put('generators/buildkit_master.yaml', '');
+        put('generators/bridged/pubspec.yaml', pubspec('bridged'));
+        put('generators/bridged/buildkit.yaml', 'project_id: BRG\nd4rtgen:\n  modules: []\n');
+        put('generators/reflected/pubspec.yaml', pubspec('reflected'));
+        put('generators/reflected/buildkit.yaml', 'project_id: RFL\ntom_reflection_generator:\n  entry_points: []\n');
+        put('generators/reflector/pubspec.yaml', pubspec('reflector'));
+        put('generators/reflector/buildkit.yaml', 'tom_reflector:\n  x: 1\n');
+        put('generators/builder/pubspec.yaml', pubspec('builder'));
+        put('generators/builder/build.yaml', 'targets:\n  $default:\n    builders:\n      tom_reflection_generator:\n        enabled: true\n');
+        put('generators/other/pubspec.yaml', pubspec('other'));
+        put('generators/other/build.yaml', 'targets:\n  $default:\n    builders:\n      json_serializable:\n        enabled: true\n');
+        put('generators/other/buildkit.yaml', 'natures: [tom-framework]\n');
+        const natures = new Map(listProjectsJs(root).projects.map((p) => [p.path, p.natures]));
+        assert.deepEqual(natures.get('bridged'), ['dart', 'buildkit', 'd4rt']);
+        assert.deepEqual(natures.get('reflected'), ['dart', 'buildkit', 'reflection']);
+        assert.deepEqual(natures.get('reflector'), ['dart', 'buildkit', 'reflection']);
+        assert.deepEqual(natures.get('builder'), ['dart', 'build_runner', 'reflection']);
+        assert.deepEqual(natures.get('other'), ['dart', 'buildkit', 'build_runner', 'tom-framework']);
     });
 
     test('PJ-5: an Electron archive (*.asar) is never a project folder', () => {
