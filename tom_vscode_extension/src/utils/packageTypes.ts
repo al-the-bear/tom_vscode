@@ -37,7 +37,7 @@ export interface PackageType {
 /** The standard types buildkit knows, by the language they belong to (the tab's *Show all known types*). */
 /* eslint-disable @typescript-eslint/naming-convention -- buildkit's nature names */
 export const KNOWN_PACKAGE_TYPES: Readonly<Record<string, string>> = {
-    dart: 'dart', dart_package: 'dart', dart_console: 'dart', flutter: 'dart',
+    dart: 'dart', dart_package: 'dart', dart_console: 'dart', flutter: 'dart', d4rt: 'dart', reflection: 'dart',
     typescript: 'typescript', vscode_extension: 'typescript', javascript: 'javascript',
     python: 'python', java: 'java', go: 'go', rust: 'rust', scala: 'scala', c: 'c', cpp: 'cpp',
 };

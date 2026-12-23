@@ -1398,6 +1398,21 @@ export class PromptQueueManager {
     }
 
     /**
+     * Undo the claim of the todo a walk reached when its leases are not free yet (leasewalk1): its status back to the
+     * one the claim overwrote, its chat variables restored, and it no longer counted as walked (unless it was before
+     * this claim), so the retry after the wait takes the same todo again — nothing was sent for it.
+     */
+    private _unclaimForLeaseWait(item: QueuedPrompt, todoId: string, walkedBefore: boolean): void {
+        this.releaseQuestTodoClaim(item, 'its leases are not free yet; retried after the wait');
+        if (item.todoClaim?.todoId === todoId) { delete item.todoClaim; }
+        if (!walkedBefore && item.walkedTodos?.includes(todoId)) {
+            item.walkedTodos = item.walkedTodos.filter((id) => id !== todoId);
+            if (!item.walkedTodos.length) { delete item.walkedTodos; }
+        }
+        this.persist();
+    }
+
+    /**
      * Whether a sending item holds a live claim on the todo (a walk runs it):
      * the todo writer then leaves the todo's `on_done` to that claim's settle.
      */
@@ -8525,6 +8540,7 @@ export class PromptQueueManager {
             this._failForTodoProfile(item, profileRefusal, 'main prompt');
             return 'paused';
         }
+        const walkedBeforeClaim = plan.mode === 'todo' && item.walkedTodos?.includes(plan.todo.id) === true;
         const iterationTodo = plan.mode === 'todo' && this.claimQuestTodo(item, plan.todo)
             ? plan.todo
             : undefined;
@@ -8541,6 +8557,9 @@ export class PromptQueueManager {
         // hold. A TODO item took its todo's at its start.
         if (iterationTodo && workTypeUnitOf(item).kind !== 'todo' && !item.processRun && !item.processChild && !item.processItem
             && !(await this._leasesForTodo(item, this.activeQuestId() ?? '', iterationTodo.id))) {
+            // Why: the walk picks the next todo that is not yet claimed or walked; a member left claimed while its
+            // leases are awaited would be passed over on the retry and the walk would go on to the next (leasewalk1).
+            this._unclaimForLeaseWait(item, iterationTodo.id, walkedBeforeClaim);
             return 'paused';
         }
         const hasMainToSend = plan.mode === 'counter' || iterationTodo !== undefined;

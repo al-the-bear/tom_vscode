@@ -58,7 +58,7 @@ Map<String, dynamic> _questJson() => {
   'priority': 'high',
   'tags': ['queue'],
   'scope': {
-    'project': 'tom_vscode_extension',
+    'projects': ['tom_vscode_extension'],
     'files': ['src/a.ts'],
   },
   'references': [
@@ -88,6 +88,7 @@ void main() {
       expect(todo.status, TomTodoStatus.decisionNeeded);
       expect(todo.priority, TomTodoPriority.high);
       expect(todo.workflow!.scope!.files, ['src/a.ts']);
+      expect(todo.workflow!.scope!.projects, ['tom_vscode_extension']);
       expect(todo.links.external.single.lines, '1-4');
       expect(todo.blockedBy, ['vex2']);
       expect(todo.workflow!.decisions.single.isOpen, isTrue);

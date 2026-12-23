@@ -835,7 +835,10 @@ flutter:
 
 A type is a package's language (`dart`, `typescript`, …), a standard nature
 buildkit detects (`dart_package`, `dart_console`, `flutter`,
-`vscode_extension`, …) or a custom nature: a name a package declares under
+`vscode_extension`, …; `d4rt` where `buildkit.yaml` configures D4rt bridge
+generation, a `d4rtgen:` section, and `reflection` where it configures
+reflection generation, a `tom_reflection_generator:` or `tom_reflector:`
+section or a `build.yaml` with the `tom_reflection` builder) or a custom nature: a name a package declares under
 `natures:` in its `buildkit.yaml` (a list or one name, e.g. `tom-framework`,
 `tom-flutter`), which the listing answers in `natures` and `customNatures`. A
 type with neither file nor entry sends nothing.
@@ -847,8 +850,13 @@ choices of the levels below that level (quest default, window, run, role,
 process type) are ignored, and the levels above (item, release, group, todo)
 still refine it. A prompt without packages — a chat prompt, a todo that names
 none, a group's own prompt — gets it as any other aspect. In this workspace
-`dart` and `js_ts` are package-bound and `package_types.yaml` carries their
-choices to the types they belong to (`dart`, `flutter`, `vscode_extension`).
+`dart`, `js_ts`, `d4rt` and `reflection` are package-bound and
+`package_types.yaml` carries their choices to the types they belong to
+(`dart`, `flutter`, `vscode_extension`, `d4rt`, `reflection`): a package that
+generates D4rt bridges gets the D4rt rules beside its Dart rules, one with
+reflection generation the reflection rules. A package type is any nature the
+listing names, so a nature a chained tool declares in `buildkit_master.yaml`
+(tom_build_base's declared natures) can carry guidelines as well.
 
 **`guidelines_text`** of the release todo, the group and the todo is sent after
 the aspect guidelines, joined in that order by an empty line, for the levels
