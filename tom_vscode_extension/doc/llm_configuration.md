@@ -854,7 +854,9 @@ none, a group's own prompt — gets it as any other aspect. In this workspace
 `package_types.yaml` carries their choices to the types they belong to
 (`dart`, `flutter`, `vscode_extension`, `d4rt`, `reflection`): a package that
 generates D4rt bridges gets the D4rt rules beside its Dart rules, one with
-reflection generation the reflection rules.
+reflection generation the reflection rules. A package type is any nature the
+listing names, so a nature a chained tool declares in `buildkit_master.yaml`
+(tom_build_base's declared natures) can carry guidelines as well.
 
 **`guidelines_text`** of the release todo, the group and the todo is sent after
 the aspect guidelines, joined in that order by an empty line, for the levels

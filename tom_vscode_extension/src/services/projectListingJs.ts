@@ -18,7 +18,8 @@
  *    (flutter / dart_console / dart_package / dart), vscode_extension,
  *    typescript, javascript, python, java, go, rust, scala (build.sbt),
  *    c / cpp (make, CMake, Meson, Bazel or Ceedling, in that order), buildkit,
- *    build_runner, workspace_root;
+ *    build_runner, the declared natures (declaredNatures.ts: d4rt, reflection
+ *    and those of the nearest `buildkit_master.yaml`), workspace_root;
  *  - the test-project filter: `zom_*` folders are left out;
  *  - the entry (`ListedProject.fromContext`): the primary nature (Flutter,
  *    Dart, TypeScript, JavaScript, Python, Java, Go, Rust, Scala, C++, C) gives the
@@ -39,6 +40,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parse as parseYaml } from 'yaml';
+import { detectDeclaredNatures } from './declaredNatures';
 import type { WorkspaceProject } from './workspaceProjects';
 
 /** tom_build_base's `kAlwaysSkipDirectories`. */
@@ -391,14 +393,9 @@ export function detectNatures(dir: string): Nature[] {
         natures.push({ name: 'buildkit', buildkit: { projectId: nonEmpty(cfg.project_id), projectName: nonEmpty(cfg.name), description: nonEmpty(cfg.description), ...(customNatures.length ? { customNatures } : {}) } });
     }
     if (isFile(path.join(dir, 'build.yaml'))) { natures.push({ name: 'build_runner' }); }
-    // The generator natures (tom_build_base generator_folders.dart): D4rt bridge generation and reflection generation
-    // configured, beside the language nature.
-    const buildkitKeys = isFile(path.join(dir, 'buildkit.yaml')) ? Object.keys(readYamlMap(path.join(dir, 'buildkit.yaml')) ?? {}) : [];
-    if (buildkitKeys.includes('d4rtgen')) { natures.push({ name: 'd4rt' }); }
-    if (buildkitKeys.includes('tom_reflection_generator') || buildkitKeys.includes('tom_reflector')
-        || /^\s*tom_reflection\w*\s*:/m.test(readText(path.join(dir, 'build.yaml')) ?? '')) {
-        natures.push({ name: 'reflection' });
-    }
+    // The declared natures (tom_build_base declared_natures.dart, declaredNatures.ts): built-in (the generator
+    // natures d4rt and reflection) and those of the nearest buildkit_master.yaml, beside the language nature.
+    for (const name of detectDeclaredNatures(dir)) { natures.push({ name }); }
     if (isFile(path.join(dir, 'buildkit_master.yaml'))) { natures.push({ name: 'workspace_root' }); }
     return natures;
 }
@@ -421,7 +418,8 @@ export function listedProject(dir: string, root: string, natures: readonly Natur
         absolutePath: path.normalize(path.resolve(dir)),
         language: primary.project.language,
         type: primary.name,
-        natures: [...natures.map((n) => n.name), ...(buildkit?.customNatures ?? [])],
+        // natureNamesOf: each name once.
+        natures: [...new Set([...natures.map((n) => n.name), ...(buildkit?.customNatures ?? [])])],
         ...(buildkit?.customNatures?.length ? { customNatures: [...buildkit.customNatures] } : {}),
         ...(version !== undefined ? { version } : {}),
         ...(buildkit?.description !== undefined ? { description: buildkit.description } : {}),

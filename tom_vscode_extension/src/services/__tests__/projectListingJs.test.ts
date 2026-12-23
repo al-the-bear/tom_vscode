@@ -25,6 +25,10 @@
  *   PJ-7 tom_build_base 2.73 (aog2rt1): the generator natures after `build_runner` — `d4rt` where buildkit.yaml has a
  *        `d4rtgen:` section, `reflection` where it has `tom_reflection_generator:` or `tom_reflector:` or build.yaml
  *        configures the `tom_reflection` builder; another build.yaml or none gives neither
+ *   PJ-8 tom_build_base 2.75 (chainnat1): declared natures — a nature a chained tool declares in `nested_tools:` of
+ *        buildkit_master.yaml (dependency in pubspec.yaml / pyproject.toml, key in TOML, file and pattern) and the
+ *        workspace's own `natures:` are listed in a Dart, a Python and a Go project, each name once; a workspace
+ *        declaration replaces the built-in `d4rt`; a declaration that does not read is left out
  */
 
 import test, { after, describe } from 'node:test';
@@ -146,6 +150,45 @@ describe('the JavaScript project listing', () => {
         assert.deepEqual(natures.get('reflector'), ['dart', 'buildkit', 'reflection']);
         assert.deepEqual(natures.get('builder'), ['dart', 'build_runner', 'reflection']);
         assert.deepEqual(natures.get('other'), ['dart', 'buildkit', 'build_runner', 'tom-framework']);
+    });
+
+    test('PJ-8: declared natures', () => {
+        const root = path.join(tmp, 'declared');
+        put('declared/buildkit_master.yaml', [
+            'nested_tools:',
+            '  ormgen:',
+            '    binary: ormgen',
+            '    natures:',
+            '      orm:',
+            '        when:',
+            '          - dependency: drift',
+            '          - dependency: sqlalchemy',
+            '          - key: tool.orm',
+            '            in: pyproject.toml',
+            '      bad:',
+            '        when:',
+            '          - key: x',
+            'natures:',
+            '  d4rt:',
+            '    when: [{file: bridges.txt}]',
+            '  schema:',
+            '    when:',
+            '      - file: "schema/*.yaml"',
+            '        pattern: "^entities:"',
+            '',
+        ].join('\n'));
+        put('declared/dartapp/pubspec.yaml', pubspec('dartapp', ['drift']));
+        put('declared/dartapp/buildkit.yaml', 'natures: [orm]\nd4rtgen:\n  modules: []\n');
+        put('declared/pyapp/pyproject.toml', '[project]\nname = "pyapp"\ndependencies = ["SQLAlchemy[asyncio]>=2"]\n');
+        put('declared/goapp/go.mod', 'module example.com/goapp\n');
+        put('declared/goapp/schema/a.yaml', 'entities:\n  - User\n');
+        put('declared/goapp/bridges.txt', '');
+        put('declared/tomlapp/pyproject.toml', '[project]\nname = "tomlapp"\n\n[tool.orm.settings]\nx = 1\n');
+        const natures = new Map(listProjectsJs(root).projects.map((p) => [p.path, p.natures]));
+        assert.deepEqual(natures.get('dartapp'), ['dart', 'buildkit', 'orm'], 'orm once; d4rt redefined by the workspace');
+        assert.deepEqual(natures.get('pyapp'), ['python', 'orm']);
+        assert.deepEqual(natures.get('goapp'), ['go', 'd4rt', 'schema']);
+        assert.deepEqual(natures.get('tomlapp'), ['python', 'orm']);
     });
 
     test('PJ-5: an Electron archive (*.asar) is never a project folder', () => {
