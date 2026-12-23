@@ -5,7 +5,9 @@
  *   1. **The folder** — `tomspecs :spec-release-create` from the base release's folder; a planned release's folder that
  *      holds only its `PRM` is completed (the planned `PRM` kept over the new one), not refused.
  *   2. **The release todo** — `group_kind: release`, `release`, `product`, the title `<product name> <version> (<kind>)`.
- *   3. **The lane** `rel-<product>-<x>_<y>_<z>` (the release start's own flag; its work type locked for the release).
+ *   3. **The lane** `rel-<product>-<x>_<y>_<z>` (the release start's own flag; its work type locked for the release),
+ *      and the release's agent group `<product>@<version>`, supervised by the lane as `release_master` (part of the
+ *      start, confirmed with it: never asked per group; taken down when the release ends or is withdrawn).
  *   4. **The process** — `tom_specs` on the release todo in that lane, at its first position, with `release-version`,
  *      `release-folder`, `release-kind`, `release-line` and `process-subject`; the `PRM`'s status set `inWork` and its
  *      actual start dated. Nothing is queued.
@@ -78,6 +80,10 @@ export interface ReleaseStartPorts {
     deleteReleaseTodo(quest: string, id: string): void;
     createLane(quest: string, run: string): Promise<Step>;
     deleteLane(quest: string, run: string): void;
+    /** The release's agent group, supervised by the lane (tools/agent-collab-tools.ts setUpReleaseGroup). */
+    setUpAgentGroup?(release: string, quest: string, lane: string): void;
+    /** Take the release's agent groups down (the start undone). */
+    takeDownAgentGroups?(release: string): void;
     startProcess(quest: string, todoId: string, run: string, variables: Record<string, string>): Step;
     /** The `PRM`'s release part: status `inWork`, actual start today. */
     markInWork(p: StartProduct, version: string): Promise<Step>;
@@ -187,7 +193,7 @@ export async function startRelease(ports: ReleaseStartPorts, input: StartRelease
     // The ask: an agent's start outside the planning lane, and an agent's emergency or major anywhere.
     const agent = caller.actor === 'agent';
     if (agent && (caller.run !== PLANNING_LANE || kind === 'emergency' || kind === 'major')) {
-        const yes = await ports.ask(`Start the ${kind} release ${release}${base ? ` from ${p.product}@${base}` : ''} on line ${line}? It creates its folder, its release todo, the lane ${lane}, starts tom_specs on it${kind === 'emergency' ? '' : ' and claims the line\'s release lease'}.`);
+        const yes = await ports.ask(`Start the ${kind} release ${release}${base ? ` from ${p.product}@${base}` : ''} on line ${line}? It creates its folder, its release todo, the lane ${lane} (the supervisor of the agent group ${release}), starts tom_specs on it${kind === 'emergency' ? '' : ' and claims the line\'s release lease'}.`);
         if (!yes) { return fail('declined', `Not started: you declined the start of ${release}.`); }
     }
 
@@ -213,6 +219,10 @@ export async function startRelease(ports: ReleaseStartPorts, input: StartRelease
     const ln = await ports.createLane(p.quest, lane);
     if (!ln.ok) { return rollback(ln); }
     undo.push(() => ports.deleteLane(p.quest, lane));
+    if (ports.setUpAgentGroup) {
+        ports.setUpAgentGroup(release, p.quest, lane);
+        undo.push(() => ports.takeDownAgentGroups?.(release));
+    }
     // 4. The process, and the PRM in work.
     const folder = `${p.folder}/releases/${version}`;
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the process's chat variable names

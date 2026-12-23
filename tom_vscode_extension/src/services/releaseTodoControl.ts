@@ -70,6 +70,8 @@ export interface ReleaseControlPorts {
     removePlacement(owner: string, releaseTodo: string, member: string, partner: string): Promise<{ ok: boolean; error?: string }>;
     /** Ask the user (no deadline); true: yes. */
     confirm(question: string, detail: string): Promise<boolean>;
+    /** Take the release's agent groups down, their open exchanges ended with `reason` (tools/agentCollabLive.ts). */
+    takeDownAgentGroups?(release: string, reason: string): void;
     now(): Date;
 }
 
@@ -375,7 +377,8 @@ export function reportHandChanges(ports: ReleaseControlPorts, quest: string): Ar
 
 /**
  * A release withdrawn: its release todo of `quest` aborted (the placements ended and the partners told), then the
- * release todo and its open release phase todos cancelled.
+ * release todo and its open release phase todos cancelled, and the release's agent groups taken down (their open
+ * exchanges end with "release withdrawn").
  */
 export async function withdrawReleaseTodo(ports: ReleaseControlPorts, quest: string, releaseTodo: string): Promise<Json> {
     const abort = await abortReleaseTodo(ports, quest, releaseTodo, { removePartners: true, reason: 'withdrawn' });
@@ -385,5 +388,7 @@ export async function withdrawReleaseTodo(ports: ReleaseControlPorts, quest: str
         if (!DONE.has(pt.status)) { ports.setTodoStatus(quest, pt.id, 'cancelled'); cancelled.push(pt.id); }
     }
     ports.setTodoStatus(quest, releaseTodo, 'cancelled');
+    const release = ports.lookup.record(quest, releaseTodo)?.entry.release;
+    if (typeof release === 'string' && release) { ports.takeDownAgentGroups?.(release, 'release withdrawn'); }
     return { ok: true, action: 'withdraw', releaseTodo, cancelled: [...cancelled, releaseTodo], ...(abort.ok ? { abort } : {}) };
 }

@@ -7,7 +7,8 @@
  *   QLEA-1 the mode and switch table case by case: main with the switch on claims (held while the prompt runs,
  *         released after), off only checks, releasebranch-strict claims with the switch off, releasebranch-free neither
  *   QLEA-2 a GROUP item holds its group's lease from its first member to its last; a member carrying another mode
- *         follows its group's; a member claims only what it adds
+ *         follows its group's; a member claims only what it adds; the lane's current todo (currentTodoOfRun) is the member
+ *         each prompt works on
  *   QLEA-3 a conflict makes the item wait (the waiting display names the holder) and retries; Proceed anyway claims
  *         what is free and notes the rest as not protected
  *   QLEA-4 a package unknown to the listing is reported on the item
@@ -257,8 +258,13 @@ describe('leases in the queue', () => {
         need('g1', [`${R}#g/`]);
         need('m1', [`${R}#g/inner/`, `${R}#m1/`]);
         need('m2', [`${R}#g/x.dart`]);
+        // The todo the lane works on now, as the agent groups read it (relgroups1: a run's worked release).
+        const working: Array<string | undefined> = [];
+        script = (text) => { if (/^Do m\d/.test(text)) { working.push(queue().currentTodoOfRun('r1')); } return agent(text); };
         await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/g1', processChoice: 'none', workType: 'none' });
         await runLane(3000);
+        assert.deepEqual(working, ['m1', 'm2'], 'currentTodoOfRun: the member each prompt works on');
+        assert.equal(queue().currentTodoOfRun('r1'), undefined, 'nothing sends: none');
         assert.deepEqual(calls.filter((c) => c.startsWith('claim')), [`claim group g1 ${R}#g/`, `claim m1 ${R}#m1/`], 'm1 claims (its own mode not applied) only what it adds; m2 adds nothing');
         const duringM1 = seen.find((s) => s.some((x) => x.startsWith('m1:')));
         assert.deepEqual(duringM1, [`group g1: ${R}#g/`, `m1: ${R}#m1/`]);

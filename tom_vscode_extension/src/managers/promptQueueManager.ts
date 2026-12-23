@@ -1413,6 +1413,20 @@ export class PromptQueueManager {
     }
 
     /**
+     * The todo the sending item of lane `run` works on now (agent groups: the release a run works for, a partner run's
+     * home group): the todo a walk or a process loop reached, else the claimed one, else a process item's; undefined
+     * when nothing sends in the lane.
+     */
+    currentTodoOfRun(run: string): string | undefined {
+        const item = this._items.find((i) => i.status === 'sending' && itemRun(i) === run);
+        if (!item) { return undefined; }
+        const processTodo = item.processRun?.todoId ?? (item.process as { todo?: string } | undefined)?.todo;
+        const own = item.leaseWork?.currentTodo ?? (item.todoClaim && !item.todoClaim.released ? item.todoClaim.todoId : undefined) ?? processTodo;
+        // A process item names its todo `<quest>/<id>` when it is another quest's: the home group asks this quest's.
+        return own && own.includes('/') ? own.slice(own.indexOf('/') + 1) : own;
+    }
+
+    /**
      * Whether a sending item holds a live claim on the todo (a walk runs it):
      * the todo writer then leaves the todo's `on_done` to that claim's settle.
      */

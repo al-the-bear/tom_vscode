@@ -359,6 +359,11 @@ export function liveReleaseStartPorts(ask?: (question: string) => Promise<boolea
             return r.ok ? { ok: true } : { ok: false, code: String(r.code ?? 'laneRefused'), error: String(r.error ?? `the lane ${run} was not created`) };
         },
         deleteLane: (_quest, run) => { store()?.deleteRuns([run]); },
+        setUpAgentGroup: (release, quest, lane) => { (require('./agentCollabLive') as typeof import('./agentCollabLive')).setUpReleaseGroupHere(release, quest, lane); },
+        takeDownAgentGroups: (release) => {
+            const live = require('./agentCollabLive') as typeof import('./agentCollabLive');
+            live.takeDownReleaseGroupsHere(release, 'the release start was undone');
+        },
         startProcess: (quest, todoId, run, variables) => {
             const { startProcess } = require('../services/processStartService') as typeof import('../services/processStartService');
             const { liveProcessStartPorts } = require('./process-start-tools') as typeof import('./process-start-tools');

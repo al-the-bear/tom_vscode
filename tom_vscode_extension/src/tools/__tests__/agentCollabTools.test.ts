@@ -15,6 +15,11 @@
  *         marked "answered for the user by …"; another run is still refused; the user first: askGone
  *   ACT-6 losing a supervisor, per group: released, its window gone — the group's open exchanges end with "no
  *         supervisor any more", its other group keeps its supervisor; tomAi_releaseSupervisorRole's refusals
+ *   ACT-8 a release's groups (relgroups1): the release start's group supervised by the release lane (release_master),
+ *         a partner group under it supervised by the partner's quest-master — a collaborator of the release group, so
+ *         the release master and the partner talk without any claim; a partner's run in the partner group talks to its
+ *         supervisor; taking down one partner's group (its placement ended) and then the release's (its end): their open
+ *         exchanges end with the reason, the records go, other releases' groups stay
  */
 
 import test, { after, describe } from 'node:test';
@@ -25,7 +30,8 @@ import * as path from 'path';
 
 import {
     answerAgentImpl, answerForUserImpl, claimSupervisorRoleImpl, closeExchangeImpl, getCollaboratorsImpl, getInboxImpl, loseSupervisor,
-    NO_SUPERVISOR_REASON, releaseSupervisorRoleImpl, sendToAgentImpl, type AgentCollabDeps,
+    NO_SUPERVISOR_REASON, PLACEMENT_ENDED_REASON, RELEASE_ENDED_REASON, releaseSupervisorRoleImpl, sendToAgentImpl, setUpPartnerGroup,
+    setUpReleaseGroup, takeDownReleaseGroups, type AgentCollabDeps,
 } from '../agent-collab-tools';
 import { AgentExchangeStore } from '../../services/agentExchanges';
 import { findGroup, groupsWithGoneSupervisor, type AgentMember, type AgentRunRef } from '../../utils/agentGroups';
@@ -244,5 +250,46 @@ describe('the agent collaboration tools', () => {
         as(w, 'uam', 'quest-keeper');
         w.deps = { ...w.deps, answerAsk: () => false };
         assert.equal((await call(answerForUserImpl(w.deps, { askId: 'q1', answer: 'x' }))).code, 'askGone', 'you answered first');
+    });
+
+    test('ACT-8: a release\'s groups, set up and taken down', async () => {
+        const w = world();
+        const REL = 'tom_uam@1.2.0';
+        const LANE = 'rel-tom_uam-1_2_0';
+        setUpReleaseGroup(w.deps, { release: REL, quest: 'uam', lane: LANE, window: 'w-1', session: `default@${LANE}`, since: '2026-12-23T10:00:00Z' });
+        setUpPartnerGroup(w.deps, { release: REL, owner: 'uam', partner: 'webwork', supervisor: { quest: 'webwork', run: 'quest-master', window: '', session: 'default@quest-master', since: '2026-12-23T10:00:00Z' } });
+        setUpReleaseGroup(w.deps, { release: 'tom_uam@1.3.0', quest: 'uam', lane: 'rel-tom_uam-1_3_0', window: 'w-1', session: 'default@rel-tom_uam-1_3_0', since: '2026-12-23T10:00:00Z' });
+        const release = findGroup(w.store.groups(), 'uam', REL)!;
+        assert.deepEqual([release.supervisor?.run, release.supervisor?.role, release.parent], [LANE, 'release_master', undefined]);
+        const partner = findGroup(w.store.groups(), 'webwork', `${REL}/webwork`)!;
+        assert.deepEqual([partner.quest, partner.parent, partner.supervisor?.run], ['uam', REL, 'quest-master'], 'found from the partner quest too: release groups are named across quests');
+        assert.equal(w.confirmed.length, 0, 'no claim, no confirmation per group');
+        assert.ok(w.events.some((e) => e === `role: uam/${LANE} supervises ${REL} (release_master): set up at the release start`));
+        // The partner's quest master is a collaborator of the release group: it asks the release master; a partner run asks it.
+        w.members = [{ quest: 'uam', run: LANE, group: REL }, { quest: 'webwork', run: 'quest-master', group: 'default' }, { quest: 'webwork', run: 'views', group: `${REL}/webwork` }];
+        as(w, 'webwork', 'quest-master');
+        const up = await call(sendToAgentImpl(w.deps, { to: 'supervisor', kind: 'tell', text: 'the views are queued', group: REL }));
+        assert.equal(up.ok, true, JSON.stringify(up));
+        as(w, 'webwork', 'views');
+        const ask = await call(sendToAgentImpl(w.deps, { to: 'supervisor', kind: 'ask', text: 'which theme?', waitForAnswer: false }));
+        assert.equal(ask.ok, true, JSON.stringify(ask));
+        // The partner's placement ended: its group goes, its open exchange ends; the release group stays.
+        const one = takeDownReleaseGroups(w.deps, REL, PLACEMENT_ENDED_REASON, 'webwork');
+        assert.deepEqual(one.removed, [`${REL}/webwork`]);
+        assert.equal(w.store.exchange(ask.exchangeId)?.state, 'closed');
+        assert.equal(w.store.exchange(ask.exchangeId)?.closed?.reason, PLACEMENT_ENDED_REASON);
+        assert.ok(findGroup(w.store.groups(), 'uam', REL), 'the release group stays');
+        // The release ended: its groups go, the other release's stay.
+        setUpPartnerGroup(w.deps, { release: REL, owner: 'uam', partner: 'webwork', supervisor: { quest: 'webwork', run: 'quest-master', window: '', session: 'default@quest-master', since: 'x' } });
+        as(w, 'uam', LANE);
+        const toPartner = await call(sendToAgentImpl(w.deps, { to: 'webwork/quest-master', kind: 'ask', text: 'status?', group: REL, waitForAnswer: false }));
+        const all = takeDownReleaseGroups(w.deps, REL, RELEASE_ENDED_REASON);
+        assert.deepEqual(all.removed, [REL, `${REL}/webwork`]);
+        assert.equal(toPartner.ok, true, JSON.stringify(toPartner));
+        assert.ok(all.ended.includes(toPartner.exchangeId));
+        assert.equal(w.store.exchange(toPartner.exchangeId)?.closed?.reason, RELEASE_ENDED_REASON);
+        assert.equal(findGroup(w.store.groups(), 'uam', REL), undefined);
+        assert.ok(findGroup(w.store.groups(), 'uam', 'tom_uam@1.3.0'), 'another release\'s group stays');
+        assert.deepEqual(takeDownReleaseGroups(w.deps, REL, RELEASE_ENDED_REASON), { removed: [], ended: [] }, 'nothing left: nothing done');
     });
 });

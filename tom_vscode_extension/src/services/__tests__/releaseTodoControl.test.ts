@@ -17,7 +17,8 @@
  *         the release todo once all its release phase todos are
  *   RTC-7 hand changes: a lane slot removed before it was sent, slots reordered, a member completed while its walk
  *         waits, the process item replaced — each reported once; cleared sent items are no change
- *   RTC-8 withdraw: aborted with the placements ended, the release todo and its release phase todos cancelled
+ *   RTC-8 withdraw: aborted with the placements ended, the release todo and its release phase todos cancelled, the
+ *         release's agent groups taken down ("release withdrawn")
  *   RTC-9 the tool: its refusals, each action by release todo, release and item; its timing
  */
 
@@ -109,6 +110,7 @@ function world(): World {
         messageQuestMaster: (quest, text) => { w.messages.push({ quest, text }); },
         removePlacement: async (_o, _r, member, partner) => { w.log.push(`unplace ${partner}/${member}`); w.placements = w.placements.filter((p) => p.member !== member); return { ok: true }; },
         confirm: async (question) => { w.log.push(`ask: ${question}`); return w.confirmAnswer; },
+        takeDownAgentGroups: (release, reason) => { w.log.push(`groups down ${release}: ${reason}`); },
         now: () => new Date('2026-12-14T10:00:00Z'),
     };
     return w;
@@ -260,6 +262,7 @@ describe('failures, stops and changes of a release todo', () => {
         assert.ok(!w.log.some((l) => l.startsWith('ask:')), 'no question: a withdrawn release ends its placements');
         assert.ok(w.log.includes('unplace webwork/wv'));
         assert.ok(w.messages.some((m) => m.quest === 'webwork' && /was withdrawn/.test(m.text)));
+        assert.ok(w.log.includes(`groups down ${REL}: release withdrawn`), 'the release\'s agent groups taken down (relgroups1)');
     });
 
     test('RTC-9: the tool', async () => {
