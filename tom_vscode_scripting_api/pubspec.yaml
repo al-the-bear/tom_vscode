@@ -14,7 +14,9 @@ environment:
 
 # One dependency: the shared todo model the todo API speaks.
 dependencies:
-  tom_todo_model: ^8.0.0
+  # Both majors until the D4rt consumers move (todomodel8b): tom_d4rt_dcli still takes ^7, and the
+  # packages that take this one by path beside it resolve 7.9; this package does not use what 8.0.0 removed.
+  tom_todo_model: '>=7.9.0 <9.0.0'
 
 dev_dependencies:
   lints: ^6.0.0
