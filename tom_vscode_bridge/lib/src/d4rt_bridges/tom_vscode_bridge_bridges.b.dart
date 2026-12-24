@@ -1,8 +1,9 @@
 // D4rt Bridge - Generated file, do not edit
 // Sources: 34 files
-// Generated: 2026-12-16T07:46:34.083345 by tom_d4rt_generator 1.80.0
+// Generated: 2026-12-24T11:56:36.469108 by tom_d4rt_generator 1.81.0
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
+// ignore_for_file: type=lint, strict_raw_type, inference_failure_on_instance_creation, inference_failure_on_function_invocation
 
 import 'package:tom_d4rt/d4rt.dart';
 import 'package:tom_d4rt/tom_d4rt.dart';
@@ -8356,7 +8357,7 @@ BridgedClass _createAgentQueryBridge() {
       },
       'join': (visitor, target, positional, named, typeArgs) {
         final t = D4.validateTarget<$tom_vscode_scripting_api_7.AgentQuery>(target, 'AgentQuery');
-        final separator = D4.getOptionalArgWithDefault<String>(positional, 0, 'separator', "");
+        final separator = D4.getOptionalArgWithDefault<String>(positional, 0, 'separator', '');
         return t.join(separator);
       },
       'contains': (visitor, target, positional, named, typeArgs) {
@@ -8502,7 +8503,7 @@ BridgedClass _createAgentQueryBridge() {
       'transform': 'Stream<S> transform(StreamTransformer<SdkMessage, S> streamTransformer)',
       'reduce': 'Future<SdkMessage> reduce(SdkMessage Function(SdkMessage previous, SdkMessage element) combine)',
       'fold': 'Future<S> fold(S initialValue, S Function(S previous, SdkMessage element) combine)',
-      'join': 'Future<String> join([String separator = ""])',
+      'join': 'Future<String> join([String separator = \'\'])',
       'contains': 'Future<bool> contains(Object? needle)',
       'forEach': 'Future<void> forEach(void Function(SdkMessage element) action)',
       'every': 'Future<bool> every(bool Function(SdkMessage element) test)',
@@ -9529,7 +9530,6 @@ BridgedClass _createTomTodoScopeBridge() {
     isAssignable: (v) => v is $tom_todo_model_3.TomTodoScope,
     constructors: {
       '': (visitor, positional, named) {
-        final project = D4.getOptionalNamedArg<String?>(named, 'project');
         final projects = named.containsKey('projects') && named['projects'] != null
             ? D4.coerceList<String>(named['projects'], 'projects')
             : const <String>[];
@@ -9539,11 +9539,10 @@ BridgedClass _createTomTodoScopeBridge() {
             ? D4.coerceList<String>(named['files'], 'files')
             : const <String>[];
         final path = D4.getOptionalNamedArg<String?>(named, 'path');
-        return $tom_todo_model_3.TomTodoScope(project: project, projects: projects, module: module, area: area, files: files, path: path);
+        return $tom_todo_model_3.TomTodoScope(projects: projects, module: module, area: area, files: files, path: path);
       },
     },
     getters: {
-      'project': (visitor, target) => D4.validateTarget<$tom_todo_model_3.TomTodoScope>(target, 'TomTodoScope').project,
       'projects': (visitor, target) => D4.validateTarget<$tom_todo_model_3.TomTodoScope>(target, 'TomTodoScope').projects,
       'module': (visitor, target) => D4.validateTarget<$tom_todo_model_3.TomTodoScope>(target, 'TomTodoScope').module,
       'area': (visitor, target) => D4.validateTarget<$tom_todo_model_3.TomTodoScope>(target, 'TomTodoScope').area,
@@ -9552,8 +9551,6 @@ BridgedClass _createTomTodoScopeBridge() {
       'isEmpty': (visitor, target) => D4.validateTarget<$tom_todo_model_3.TomTodoScope>(target, 'TomTodoScope').isEmpty,
     },
     setters: {
-      'project': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_3.TomTodoScope>(target, 'TomTodoScope').project = D4.extractBridgedArgOrNull<String>(value, 'project'),
       'projects': (visitor, target, value) => 
         D4.validateTarget<$tom_todo_model_3.TomTodoScope>(target, 'TomTodoScope').projects = D4.coerceList<String>(value, 'projects'),
       'module': (visitor, target, value) => 
@@ -9583,14 +9580,13 @@ BridgedClass _createTomTodoScopeBridge() {
       },
     },
     constructorSignatures: {
-      '': 'TomTodoScope({String? project, List<String> projects = const [], String? module, String? area, List<String> files = const [], String? path})',
+      '': 'TomTodoScope({List<String> projects = const [], String? module, String? area, List<String> files = const [], String? path})',
     },
     methodSignatures: {
       'copy': 'TomTodoScope copy()',
       'toMap': 'Map<String, Object?> toMap()',
     },
     getterSignatures: {
-      'project': 'String? get project',
       'projects': 'List<String> get projects',
       'module': 'String? get module',
       'area': 'String? get area',
@@ -9599,7 +9595,6 @@ BridgedClass _createTomTodoScopeBridge() {
       'isEmpty': 'bool get isEmpty',
     },
     setterSignatures: {
-      'project': 'set project(dynamic value)',
       'projects': 'set projects(dynamic value)',
       'module': 'set module(dynamic value)',
       'area': 'set area(dynamic value)',
@@ -9765,11 +9760,20 @@ BridgedClass _createTomTodoRepeatBridge() {
         final t = D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat');
         return t.copy();
       },
+      'toRRule': (visitor, target, positional, named, typeArgs) {
+        final t = D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat');
+        return t.toRRule();
+      },
+      'toPairs': (visitor, target, positional, named, typeArgs) {
+        final t = D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat');
+        return t.toPairs();
+      },
     },
     staticGetters: {
       'weekdayNames': (visitor) => $tom_todo_model_4.TomTodoRepeat.weekdayNames,
       'units': (visitor) => $tom_todo_model_4.TomTodoRepeat.units,
       'fields': (visitor) => $tom_todo_model_4.TomTodoRepeat.fields,
+      'rrulePartOrder': (visitor) => $tom_todo_model_4.TomTodoRepeat.rrulePartOrder,
       'nextRepeatRe': (visitor) => $tom_todo_model_4.TomTodoRepeat.nextRepeatRe,
     },
     staticMethods: {
@@ -9777,6 +9781,17 @@ BridgedClass _createTomTodoRepeatBridge() {
         D4.requireMinArgs(positional, 1, 'fromMap');
         final map = D4.getRequiredArg<Map>(positional, 0, 'map', 'fromMap');
         return $tom_todo_model_4.TomTodoRepeat.fromMap(map);
+      },
+      'fromRRule': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 1, 'fromRRule');
+        final rrule = D4.getRequiredArg<String>(positional, 0, 'rrule', 'fromRRule');
+        final time = D4.getOptionalNamedArg<String?>(named, 'time');
+        return $tom_todo_model_4.TomTodoRepeat.fromRRule(rrule, time: time);
+      },
+      'fromPairs': (visitor, positional, named, typeArgs) {
+        D4.requireMinArgs(positional, 1, 'fromPairs');
+        final pairs = D4.getRequiredArg<String>(positional, 0, 'pairs', 'fromPairs');
+        return $tom_todo_model_4.TomTodoRepeat.fromPairs(pairs);
       },
     },
     constructorSignatures: {
@@ -9786,6 +9801,8 @@ BridgedClass _createTomTodoRepeatBridge() {
       'check': 'void check()',
       'toMap': 'Map<String, Object?> toMap()',
       'copy': 'TomTodoRepeat copy()',
+      'toRRule': 'String? toRRule()',
+      'toPairs': 'String toPairs()',
     },
     getterSignatures: {
       'rule': 'TomTodoRepeatRule get rule',
@@ -9819,11 +9836,14 @@ BridgedClass _createTomTodoRepeatBridge() {
     },
     staticMethodSignatures: {
       'fromMap': 'TomTodoRepeat fromMap(Map map)',
+      'fromRRule': 'TomTodoRepeat? fromRRule(String rrule, {String? time})',
+      'fromPairs': 'TomTodoRepeat fromPairs(String pairs)',
     },
     staticGetterSignatures: {
       'weekdayNames': 'Set<String> get weekdayNames',
       'units': 'Set<String> get units',
       'fields': 'Set<String> get fields',
+      'rrulePartOrder': 'List<String> get rrulePartOrder',
       'nextRepeatRe': 'RegExp get nextRepeatRe',
     },
   );

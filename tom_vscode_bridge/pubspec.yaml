@@ -12,9 +12,9 @@ dependencies:
   # 5.0.0: on tom_todo_model 3 (TodoWire reads a todo group);
   # 7.0.0: without the Notes operations and the notes / clarifications folders.
   # 9.1.0: on tom_todo_model 7 (the release model).
-  tom_vscode_scripting_api: ^9.1.0
+  tom_vscode_scripting_api: ^9.2.0
   # The generated scripting-API bridges import the todo model directly.
-  tom_todo_model: ^7.0.0   # the regenerated bridges use the item model: TomItem and its reminder schedule, the todo groups, repeated-todo, id and collaboration fields; a todo's `role`, its `guidelines` (several choices per aspect), `profile` and `chat_variables` are read instead of refused; 7.0.0: the release model (its keys, reference entries, the issue item, `failed`)
+  tom_todo_model: ^8.0.0   # the regenerated bridges use the item model: TomItem and its reminder schedule, the todo groups, repeated-todo, id and collaboration fields; a todo's `role`, its `guidelines` (several choices per aspect), `profile` and `chat_variables` are read instead of refused; the release model (its keys, reference entries, the issue item, `failed`); 8.0.0: no project scope field
   # 1.225.0: `D4rt.loadedSourceModuleCount`, which tom_d4rt_dcli 1.8.0's bridges
   # call although that package still declares `tom_d4rt: ^1.77.0`. A lock frozen
   # below it compiles nothing (seen on legiondary01, 2026-10-27).
