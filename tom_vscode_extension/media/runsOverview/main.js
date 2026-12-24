@@ -65,6 +65,18 @@
             + ' data-open-state="' + esc(r.state || '') + '" data-open-quest="' + esc(w.quest || '') + '" title="' + esc(tip) + '">' + esc(r.state) + '</button>';
     }
 
+    /**
+     * A run waiting for a lease (heldlease1): a button that opens the holder's run, its window to the front and its
+     * queue showing the item that holds the lease (the chip's click handler posts it).
+     */
+    function leaseHolderHtml(h) {
+        if (!h || !h.run) { return ''; }
+        var tip = 'Open the run holding ' + (h.resource || 'the lease') + ': ' + (h.quest || '') + '/' + h.run
+            + (h.item ? ', item ' + h.item : '') + (h.machine ? ' on ' + h.machine : '') + ' (its window comes to the front, its queue opens)';
+        return '<div class="run-sub"><button type="button" class="lease-holder" data-open-run="' + esc(h.run) + '" data-open-window="' + esc(h.window || '')
+            + '" data-open-state="holder" data-open-quest="' + esc(h.quest || '') + '" title="' + esc(tip) + '">Open holder</button></div>';
+    }
+
     function esc(text) {
         return String(text === null || text === undefined ? '' : text).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -104,6 +116,7 @@
             + '<span class="subject">' + esc(r.subject || '') + '</span>'
             + chipHtml(w, r, '') + eye + '</div>'
             + '<div class="run-sub">' + esc(where) + (r.detail ? ' — ' + esc(r.detail) : '') + '</div>'
+            + leaseHolderHtml(r.leaseHolder)
             + processItemHtml(r.processItem)
             // The run's work-type line (05_cex3): this window's runs only, a click opens its picker.
             + (w.isThisWindow && window.TomWorkTypeLine ? window.TomWorkTypeLine.html(workTypeLines[r.run]) : '');

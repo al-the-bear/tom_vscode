@@ -13,10 +13,10 @@
 /// [Options] directly and the bridge relays raw `SDKMessage`s verbatim. It does
 /// not route through profiles, allow-lists, or the convenience sendToChat path.
 ///
-/// The reverse-RPC dependent features (Dart-defined `tool()` handlers,
-/// `canUseTool`) and the `AgentQuery` control methods that need streaming-input
+/// Dart-defined `tool()` handlers and the `canUseTool` callback run over the
+/// bridge's reverse RPC. The SDK's control methods that need streaming input
 /// (`setPermissionMode`, `setModel`, `initializationResult`,
-/// `supportedCommands`) are layered on in later todos (#4–#6).
+/// `supportedCommands`) are not offered.
 library;
 
 import 'dart:async';
@@ -58,7 +58,7 @@ abstract class AgentSdkTransport {
   /// ([VSCodeBridgeAgentSdkTransport]) needs to act on it.
   void registerTools(String streamId, AgentSdkToolRegistry registry) {}
 
-  /// Removes the tool registry for [streamId] (on query completion/cancel).
+  /// Removes the tool registry for [streamId] (when the query completes or is cancelled).
   /// Default: no-op.
   void unregisterTools(String streamId) {}
 
@@ -70,7 +70,7 @@ abstract class AgentSdkTransport {
   /// ([VSCodeBridgeAgentSdkTransport]) needs to act on it.
   void registerCanUseTool(String streamId, CanUseTool callback) {}
 
-  /// Removes the canUseTool callback for [streamId] (on query completion/cancel).
+  /// Removes the canUseTool callback for [streamId] (when the query completes or is cancelled).
   /// Default: no-op.
   void unregisterCanUseTool(String streamId) {}
 }
@@ -137,8 +137,8 @@ class AgentSdkQueryException implements Exception {
 /// A live Agent SDK query: a `Stream<SdkMessage>` plus control methods.
 ///
 /// Mirrors the SDK's `Query` (which extends `AsyncGenerator<SDKMessage>`).
-/// Todo #3 wires the stream and [interrupt]; the streaming-input control
-/// methods (`setPermissionMode`, `setModel`, …) follow in later todos.
+/// It offers the message stream and [interrupt]; the SDK's streaming-input
+/// control methods (`setPermissionMode`, `setModel`, …) are not offered.
 class AgentQuery extends StreamView<SdkMessage> {
   final Future<void> Function() _interrupt;
 

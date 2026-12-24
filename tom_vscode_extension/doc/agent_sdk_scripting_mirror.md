@@ -23,8 +23,6 @@ TypeScript caller gets from the SDK, expressed in Dart types.
 - **Source:** `tom_vscode_scripting_api/lib/src/agent_sdk_*.dart` (Dart half)
   and `tom_vscode_extension/src/services/agent-sdk-bridge.ts` +
   `src/handlers/agent-sdk-transport.ts` (extension half).
-- **Design basis:** `_ai/quests/vscode_extension/agent_sdk_bridge_proposal.md`
-  (finalized) and `agent_sdk_option_audit.md`.
 
 ---
 
@@ -366,7 +364,7 @@ final options = Options(
 ```
 
 The registry is registered on the transport **before** the query starts (so an
-early `agentSdk.toolCall` has a handler) and unregistered on completion/cancel.
+early `agentSdk.toolCall` has a handler) and unregistered when the query completes or is cancelled.
 A single method-keyed `agentSdk.toolCall` handler routes by `streamId`, so
 concurrent queries share the hook while keeping per-query registries.
 
@@ -411,7 +409,7 @@ servers the SDK connects to itself. They are plain data with no Dart-side
 callback — they serialize straight through to `sdk.query()` Options and need no
 reverse RPC. Per-tool permission policies (`McpServerToolPolicy`,
 `always_allow` | `always_ask` | `always_deny`) are carried on the sse/http
-variants. This is the option-fidelity surface backed by `agent_sdk_option_audit.md`.
+variants. Together they carry every option of the SDK's `Options` through to `sdk.query()`.
 
 ---
 

@@ -75,6 +75,18 @@ export interface RunActivityItem {
     process?: { id: string; todo: string };
     /** Why a process item is held. */
     processHold?: { kind: string; text: string };
+    /** Its leases (heldlease1): what it waits for and who holds it, what it gave back while held. */
+    leaseWork?: { wait?: { text: string; holders?: readonly RunLeaseHolder[] }; givenBack?: { resources: readonly string[]; reason: string } };
+}
+
+/** Who holds a lease a run waits for: the holder's machine, window, quest, run and item. */
+export interface RunLeaseHolder {
+    resource: string;
+    machine: string;
+    window: string;
+    quest: string;
+    run: string;
+    item?: string;
 }
 
 /** The process holds the user resolves (a decision, a failed child, a cap): the run waits for the user. */
@@ -105,6 +117,8 @@ export interface RunActivity {
     detail?: string;
     /** Its pending items (process-move markers left out). */
     pending: number;
+    /** It waits for a lease another run holds (heldlease1): the holder, whose run RUNS opens. */
+    leaseHolder?: RunLeaseHolder;
 }
 
 /** One run in the window's state file. */
@@ -170,10 +184,11 @@ export function runActivity(
 
     const asks = interactions.filter((i) => normalizeRun(i.run) === name).map((i) => i.title || 'a question');
     const decisions = [
-        ...own.filter((i) => i.status === 'decision-needed').map((i) => `todo decisions: ${oneLine(i.originalText ?? i.id, 50)}`),
-        // Held because its todo waits for one that is not completed; a process item held for the user.
-        ...own.filter((i) => i.status === 'todo-blocked' && (!i.processHold || USER_PROCESS_HOLDS.has(i.processHold.kind)))
-            .map((i) => (i.processHold ? `process ${i.process?.id ?? ''}: ${oneLine(`${i.processHold.kind}: ${i.processHold.text}`, 80)}` : `blocked: ${oneLine(i.blockedOn ?? i.originalText ?? i.id, 80)}`)),
+        ...own.filter((i) => i.status === 'decision-needed').map((i) => `todo decisions: ${oneLine(i.originalText ?? i.id, 50)}${givenBackNote(i)}`),
+        // Held because its todo waits for one that is not completed; a process item held for the user. A lease wait
+        // goes on by itself (below).
+        ...own.filter((i) => i.status === 'todo-blocked' && !i.leaseWork?.wait && (!i.processHold || USER_PROCESS_HOLDS.has(i.processHold.kind)))
+            .map((i) => (i.processHold ? `process ${i.process?.id ?? ''}: ${oneLine(`${i.processHold.kind}: ${i.processHold.text}`, 80)}` : `blocked: ${oneLine(i.blockedOn ?? i.originalText ?? i.id, 80)}${givenBackNote(i)}`)),
     ];
     if (asks.length || decisions.length) { return { state: 'waiting for user', detail: listOf([...asks, ...decisions]), pending }; }
 
@@ -188,6 +203,13 @@ export function runActivity(
     // A process item held by its lane or its todos (run-busy, a lease, a phase hold, a child's Wait): it goes on by itself.
     const processWait = own.find((i) => i.status === 'todo-blocked' && i.processHold && !USER_PROCESS_HOLDS.has(i.processHold.kind));
     if (processWait?.processHold) { return { state: 'waiting for event', detail: `process ${processWait.process?.id ?? ''}: ${oneLine(`${processWait.processHold.kind}: ${processWait.processHold.text}`, 80)}`, pending }; }
+    // An item waiting for a lease another run holds: retried by itself, with its back-off.
+    const leaseWait = own.find((i) => i.status === 'todo-blocked' && !i.processHold && i.leaseWork?.wait);
+    if (leaseWait?.leaseWork?.wait) {
+        const holder = leaseWait.leaseWork.wait.holders?.[0];
+        const detail = holder ? `waiting for lease ${holder.resource} held by ${leaseHolderText(holder)}` : oneLine(leaseWait.leaseWork.wait.text, 100);
+        return { state: 'waiting for event', detail, pending, ...(holder ? { leaseHolder: holder } : {}) };
+    }
     const event = active.find((i) => i.waitingFor);
     if (event?.waitingFor) { return { state: 'waiting for event', detail: `${event.waitingFor.reason} (until ${event.waitingFor.until})`, pending }; }
     // A control item of the run waits (its wait gate, or the runs its interrupt waits to hold): no model turn is out.
@@ -209,6 +231,17 @@ export function runActivity(
     if (paused) { return { state: 'paused', detail: `${pending} pending`, pending }; }
     if (pending) { return { state: 'running', detail: `${pending} pending, about to be sent`, pending }; }
     return { state: 'idle', pending };
+}
+
+/** A lease's holder as RUNS names it: `<quest>/<run>`, its item, and the machine when it is another. */
+export function leaseHolderText(h: RunLeaseHolder): string {
+    return `${h.quest}/${h.run}${h.item ? ` (item ${h.item.slice(0, 8)})` : ''} on ${h.machine}`;
+}
+
+/** What a held item gave back, appended to its detail. */
+function givenBackNote(i: RunActivityItem): string {
+    const g = i.leaseWork?.givenBack;
+    return g?.resources.length ? ` — gave back leases ${g.resources.join(', ')}, claimed again when it resumes` : '';
 }
 
 /** Whether a turn of run `run` is out and not at a hold point (RunActivity.busy). */

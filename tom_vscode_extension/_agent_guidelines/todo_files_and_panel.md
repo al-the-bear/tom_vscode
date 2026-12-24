@@ -138,6 +138,16 @@ maps `blocked_by` / `dependencies` through the same map (DP-7 – DP-11, MD-5).
 Detail requests thread the todo's `sourceFile` (`qtGetTodo` → `_sendTodoDetail`
 → `_resolveDeleteSourcePath`) so todos in secondary files resolve correctly.
 
+**The detail form while the todo changes on disk.** The form saves itself (`qtAutoSave`, 600 ms after the last
+input; `qtFlushAutoSave` sends it at once when another todo is shown). A field with input counts as unsaved
+(`qtDirtyFields`, by edit generation) until the `qtSaved` of the save that carried it; every `qtSaveTodo` is
+answered by one `qtSaved`, in order (`qtSavesInFlight`). The same todo rendered again (`qtRenderDetail`, whatever
+asked for it) keeps what the user works on: the unsaved fields' values, the focused field with its caret and
+scroll, the pane's scroll, the open decisions, and, while anything is unsaved, the edited tags, scope, references
+and decisions (`qtCaptureFormState` / `qtRestoreFormState`); the other fields take the record's new values. A list
+that lacks the shown todo leaves a form with focus or unsaved input in place (`qtDetailFormBusy`). A save never
+sends an empty title or description the user did not edit (`qtDropUneditedEmpties`). Tests: QTDR-1..5.
+
 ## 2a. List pane — prefix groups
 
 The list pane groups todos by the **prefix of their id**: the leading run of

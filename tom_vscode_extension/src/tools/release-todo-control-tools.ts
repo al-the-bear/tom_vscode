@@ -104,6 +104,7 @@ export function liveReleaseControlPorts(): ReleaseControlPorts {
             const vscode = require('vscode') as typeof import('vscode');
             return (await vscode.window.showWarningMessage(question, { modal: true, detail }, 'Remove')) === 'Remove';
         },
+        takeDownAgentGroups: (release, reason) => { (require('./agentCollabLive') as typeof import('./agentCollabLive')).takeDownReleaseGroupsHere(release, reason); },
         now: () => new Date(),
     };
 }

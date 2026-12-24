@@ -16,6 +16,8 @@
  *        state); the partner deleting the pointer (pointer-removed, an event to the owner, still not walked); the
  *        record deleted (counted as cancelled); the owner removing the placement (the pointer goes with the last one)
  *   PMEM-6 the tools' answers and timings; a retired pointer reaches the listeners with its record
+ *   PMEM-7 the partner agent group (relgroups1): set up at the placement, set again when the partner queues the pointer
+ *        (each release), taken down once the partner has no placement left in the release; a held answer sets none
  */
 
 import test, { describe } from 'node:test';
@@ -46,12 +48,13 @@ interface World {
     queued: Array<{ quest: string; run: string; id: string; kind: string; position?: number }>;
     notified: string[];
     openQuests: string[];
+    groups: string[];
 }
 
 function world(): World {
     const w = {
         todos: new Map<string, Map<string, Rec>>(), deleted: new Map<string, Map<string, Rec>>(), placements: new Map(),
-        inbox: [], items: [], ownerEvents: [], queued: [], notified: [], openQuests: ['uam'],
+        inbox: [], items: [], ownerEvents: [], queued: [], notified: [], openQuests: ['uam'], groups: [],
     } as unknown as World;
     const put = (quest: string, list: Rec[]): void => { w.todos.set(quest, new Map(list.map((t) => [t.id, { ...t }]))); };
     put('uam', [
@@ -117,6 +120,7 @@ function world(): World {
         },
         queueItem: async (quest, run, id, kind, position) => { w.queued.push({ quest, run, id, kind, ...(position !== undefined ? { position } : {}) }); return { ok: true, itemId: `q${w.queued.length}` }; },
         notifyUser: (title, text) => { w.notified.push(`${title}: ${text}`); },
+        partnerGroup: (op, release, owner, partner) => { w.groups.push(`${op} ${release} ${owner} ${partner}`); },
         now: () => new Date('2026-12-11T10:00:00Z'),
     };
     return w;
@@ -281,6 +285,25 @@ describe('partner members', () => {
         assert.equal(r.todos.get('webwork')!.has('wv1'), false);
         assert.deepEqual(partnerPointerRemoved(r.p, 'webwork', 'wv1', 'uam/wv1'), [], 'ended by the owner: no event');
         assert.equal(partnerOfMember(r.placements.get('uam')!, 'wv1'), undefined, 'the owner walks it again');
+    });
+
+    test('PMEM-7: the partner agent group', async () => {
+        const w = world();
+        await place(w, 'wv1');
+        await place(w, 'g1');
+        assert.deepEqual(w.groups, ['set tom_uam@1.2.0 uam webwork', 'set tom_uam@1.2.0 uam webwork'], 'set up at each placement (written once, the same record)');
+        await place(w, 'wv1', 'webwork', 'rel130');
+        assert.equal(w.groups.at(-1), 'set tom_uam@1.3.0 uam webwork', 'another release: its own partner group');
+        w.groups.length = 0;
+        await acceptPartnerMember(w.p, { partner: 'webwork', pointer: 'wv1', action: 'queue', run: 'views' });
+        assert.deepEqual(w.groups, ['set tom_uam@1.2.0 uam webwork', 'set tom_uam@1.3.0 uam webwork'], 'queued: the quest master of this window entered for each release');
+        w.groups.length = 0;
+        await acceptPartnerMember(w.p, { partner: 'webwork', pointer: 'g1', action: 'hold' });
+        assert.deepEqual(w.groups, [], 'held: no group written');
+        await placePartnerMember(w.p, { owner: 'uam', releaseTodo: 'rel120', member: 'wv1', partnerQuest: 'webwork', remove: true });
+        assert.deepEqual(w.groups, [], 'g1 is still placed in 1.2.0: the group stays');
+        await placePartnerMember(w.p, { owner: 'uam', releaseTodo: 'rel120', member: 'g1', partnerQuest: 'webwork', remove: true });
+        assert.deepEqual(w.groups, ['remove tom_uam@1.2.0 uam webwork'], 'the last placement in 1.2.0: taken down');
     });
 
     test('PMEM-6: the tools and the retire listener', async () => {

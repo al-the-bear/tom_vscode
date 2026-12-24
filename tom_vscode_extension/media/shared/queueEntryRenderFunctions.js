@@ -326,6 +326,10 @@ function renderEntry(item, idx) {
   // Leases (06_cex5): waiting for them (with the user's Proceed anyway), or what runs without one.
   var leaseWork = item.leaseWork || null;
   var leaseNotes = [];
+  // What a held item gave back (heldlease1): claimed again before it is sent.
+  if (leaseWork && leaseWork.givenBack && leaseWork.givenBack.resources && leaseWork.givenBack.resources.length) {
+    leaseNotes.push('gave back while held (' + leaseWork.givenBack.reason + '): ' + leaseWork.givenBack.resources.join(', ') + ' — claimed again before it is sent');
+  }
   if (leaseWork && leaseWork.notProtected && leaseWork.notProtected.length) { leaseNotes.push('not protected: ' + leaseWork.notProtected.join(', ')); }
   if (leaseWork && leaseWork.notCoordinated && leaseWork.notCoordinated.length) { leaseNotes.push('not coordinated: ' + leaseWork.notCoordinated.join(', ')); }
   if (leaseWork && leaseWork.unknownPackages && leaseWork.unknownPackages.length) { leaseNotes.push('package(s) ' + leaseWork.unknownPackages.join(', ') + ' not found: not claimed'); }

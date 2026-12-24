@@ -83,6 +83,13 @@ export function livePartnerMemberPorts(): PartnerMemberPorts {
         notifyUser: (title, text) => {
             void (require('./chat-enhancement-tools') as typeof import('./chat-enhancement-tools')).notifyUserLive({ title, message: text, channel: 'vscode' } as never);
         },
+        partnerGroup: (op, release, owner, partner) => {
+            const live = require('./agentCollabLive') as typeof import('./agentCollabLive');
+            if (op === 'set') { live.setUpPartnerGroupHere(release, owner, partner); } else {
+                const { PLACEMENT_ENDED_REASON } = require('./agent-collab-tools') as typeof import('./agent-collab-tools');
+                live.takeDownReleaseGroupsHere(release, PLACEMENT_ENDED_REASON, partner);
+            }
+        },
         now: () => new Date(),
     };
 }

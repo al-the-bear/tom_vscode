@@ -3,11 +3,14 @@
  * handlers/releaseStart-handler.ts).
  *
  *   RTL-1 the version proposal per kind and the base
- *   RTL-2 tomAi_startRelease's steps in order: the folder, the release todo with its title, the lane, tom_specs with
- *         its variables, the PRM in work, the lease, the change set handed over, the selection; a planned folder completed
- *   RTL-3 the undo after a failing step (the lease held, the change set refused, the lane refused)
+ *   RTL-2 tomAi_startRelease's steps in order: the folder, the release todo with its title, the lane, the release's agent
+ *         group supervised by the lane (relgroups1), tom_specs with its variables, the PRM in work, the lease, the change
+ *         set handed over, the selection; a planned folder completed
+ *   RTL-3 the undo after a failing step (the lease held, the change set refused, the lane refused), the agent group
+ *         taken down with it
  *   RTL-4 every refusal, checked before anything is written
- *   RTL-5 the ask: an agent's start outside the planning lane, an agent's emergency or major; yours never asks
+ *   RTL-5 the ask: an agent's start outside the planning lane, an agent's emergency or major; yours never asks; the
+ *         one ask names the release's agent group (no ask per group)
  *   RTL-6 tomAi_listReleases (filters), tomAi_listIncomingRequests (product and direction), tomAi_checkDependencies
  *         (the command's arguments, its result kept), each registered and documented
  *   RTL-7 the view entry points: the command's arguments and its dialog, the RELEASES menus, the DEPENDENCIES button,
@@ -67,6 +70,8 @@ function fakePorts(o: { releases?: StartRelease[]; fail?: string; todo?: string;
         deleteReleaseTodo: (_q, id) => { log.push(`deleteTodo ${id}`); },
         createLane: async (_q, run) => { log.push(`lane ${run}`); return step('lane'); },
         deleteLane: (_q, run) => { log.push(`deleteLane ${run}`); },
+        setUpAgentGroup: (release, quest, lane) => { log.push(`group ${release} ${quest} ${lane}`); },
+        takeDownAgentGroups: (release) => { log.push(`takeDownGroups ${release}`); },
         startProcess: (_q, id, run, vars) => { log.push(`process ${id} ${run} ${JSON.stringify(vars)}`); return step('process'); },
         markInWork: async (_p, v) => { log.push(`inWork ${v}`); return step('inWork'); },
         claimLease: async (product, version, kind) => { log.push(`lease ${product}@${version} ${kind}`); const s = step('lease'); return s.ok ? { ok: true, ...(kind === 'emergency' ? {} : { resource: `named://release/${product}@${version.split('.')[0]}.x` }) } : s; },
@@ -101,6 +106,7 @@ describe('the remaining release tools (10_rcy12)', () => {
             'folder 1.2.0 minor 1.x 1.1.0',
             'todo app@1.2.0 "The App 1.2.0 (minor)"',
             'lane rel-app-1_2_0',
+            'group app@1.2.0 q rel-app-1_2_0',
             `process rel1 rel-app-1_2_0 ${JSON.stringify({ 'release-version': 'app@1.2.0', 'release-folder': '/r/products/app/releases/1.2.0', 'release-kind': 'minor', 'release-line': '1.x', 'process-subject': 'app 1.2.0 (minor)' })}`,
             'inWork 1.2.0',
             'lease app@1.2.0 minor',
@@ -132,10 +138,10 @@ describe('the remaining release tools (10_rcy12)', () => {
         const held = fakePorts({ fail: 'lease' });
         const r: Json = await startRelease(held.ports, { product: 'app', kind: 'minor' }, USER);
         assert.deepEqual([r.ok, r.code, r.undone], [false, 'leaseFailed', true]);
-        assert.deepEqual(held.log.slice(-3), ['deleteLane rel-app-1_2_0', 'deleteTodo rel1', 'removeFolder 1.2.0'], 'the steps before, undone in reverse');
+        assert.deepEqual(held.log.slice(-4), ['takeDownGroups app@1.2.0', 'deleteLane rel-app-1_2_0', 'deleteTodo rel1', 'removeFolder 1.2.0'], 'the steps before, undone in reverse: the agent group too');
         const cs = fakePorts({ fail: 'materialise', changeSet: { id: 'cs1', release: 'app@1.2.0', started: false } });
         await startRelease(cs.ports, { product: 'app', kind: 'minor' }, USER);
-        assert.deepEqual(cs.log.slice(-4), ['releaseLease app@1.x', 'deleteLane rel-app-1_2_0', 'deleteTodo rel1', 'removeFolder 1.2.0'], 'the lease released too');
+        assert.deepEqual(cs.log.slice(-5), ['releaseLease app@1.x', 'takeDownGroups app@1.2.0', 'deleteLane rel-app-1_2_0', 'deleteTodo rel1', 'removeFolder 1.2.0'], 'the lease released too');
         const lane = fakePorts({ fail: 'lane' });
         await startRelease(lane.ports, { product: 'app', kind: 'minor' }, USER);
         assert.deepEqual(lane.log.slice(-2), ['deleteTodo rel1', 'removeFolder 1.2.0']);
@@ -173,12 +179,17 @@ describe('the remaining release tools (10_rcy12)', () => {
             const r: Json = await startRelease(f.ports, { product: 'app', kind }, caller);
             return [r.ok, f.asks.length, f.log.length];
         };
-        assert.deepEqual(await run({ actor: 'agent', run: 'planning' }, 'minor'), [true, 0, 6], 'the planning lane\'s process: no ask');
-        assert.deepEqual(await run({ actor: 'agent', run: 'planning' }, 'emergency'), [true, 1, 6], 'an agent\'s emergency asks');
-        assert.deepEqual(await run({ actor: 'agent', run: 'planning' }, 'major'), [true, 1, 6], 'an agent\'s major asks');
-        assert.deepEqual(await run({ actor: 'agent', run: 'default' }, 'minor'), [true, 1, 6], 'from elsewhere: an ask');
+        assert.deepEqual(await run({ actor: 'agent', run: 'planning' }, 'minor'), [true, 0, 7], 'the planning lane\'s process: no ask');
+        assert.deepEqual(await run({ actor: 'agent', run: 'planning' }, 'emergency'), [true, 1, 7], 'an agent\'s emergency asks');
+        assert.deepEqual(await run({ actor: 'agent', run: 'planning' }, 'major'), [true, 1, 7], 'an agent\'s major asks');
+        assert.deepEqual(await run({ actor: 'agent', run: 'default' }, 'minor'), [true, 1, 7], 'from elsewhere: an ask');
         assert.deepEqual(await run({ actor: 'agent', run: 'default' }, 'minor', false), [false, 1, 0], 'declined: nothing written');
-        assert.deepEqual(await run(USER, 'major'), [true, 0, 6], 'yours: no ask');
+        assert.deepEqual(await run(USER, 'major'), [true, 0, 7], 'yours: no ask');
+        // The one confirmation covers the release's agent group (relgroups1): no ask per group.
+        const asked = fakePorts();
+        await startRelease(asked.ports, { product: 'app', kind: 'minor' }, { actor: 'agent', run: 'default' });
+        assert.equal(asked.asks.length, 1);
+        assert.match(asked.asks[0], /the lane rel-app-1_2_0 \(the supervisor of the agent group app@1\.2\.0\)/);
         const f = fakePorts();
         const t = JSON.parse(await withTiming('tomAi_startRelease:typical', () => startReleaseImpl(f.ports, { product: 'app', kind: 'patch' }, USER)));
         assert.equal(t.release, 'app@1.1.2');

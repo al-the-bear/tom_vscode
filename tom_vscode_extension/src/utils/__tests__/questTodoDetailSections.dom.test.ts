@@ -227,7 +227,9 @@ describe('the todo detail pane\'s sections', () => {
             [cleared.blocked_until, cleared.estimate, cleared.remind_target, cleared.remind_prompt, cleared.claim_hold, cleared.claim_free],
             [null, '', '', '', false, false],
         );
-        // Shown again from the record.
+        // Shown again from the record, once the host has answered the saves (a field with unsaved input keeps it,
+        // todoedit1).
+        posted.filter((m) => m.type === 'qtSaveTodo').forEach(() => w.qtHandleMessage({ type: 'qtSaved', success: true, todoId: BARE.id }));
         w.qtRenderDetail({ ...BARE, blocked_until: ['a >= 1.0.0'], estimate: 'P1D', remind_target: 'q1/r1', claim_free: true });
         assert.deepEqual(
             [d.getElementById('qt-d-blocked-until').value, d.getElementById('qt-d-estimate').value, d.getElementById('qt-d-remind-quest').value, d.getElementById('qt-d-remind-run').value, d.getElementById('qt-d-claim-hold').checked, d.getElementById('qt-d-claim-free').checked],
