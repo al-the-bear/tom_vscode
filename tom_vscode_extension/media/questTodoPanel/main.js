@@ -2390,20 +2390,131 @@ function qtWireTodoAspectButton() {
 }
 
 // ── Autosave helper ──
+// ── The detail form while the todo changes on disk (todoedit1) ──
+// The detail is rendered again whenever its todo arrives (a list refresh, a status change, another session's write).
+// What the user is typing must survive that: the fields with unsaved input keep it, the focused field keeps focus,
+// caret and scroll, the open decisions stay open. A field counts as unsaved from its input until the save that
+// carried it is acknowledged (qtSaved); saves are answered in order, so a FIFO of edit generations matches them.
+
+/** The detail form's field keys with unsaved input: key → the edit generation of the last input. */
+var qtDirtyFields = {};
+/** Every field key the user edited since the todo was shown (a save may send it empty only then). */
+var qtEditedFields = {};
+var qtEditGen = 0;
+/** The edit generation each save in flight carried, oldest first. */
+var qtSavesInFlight = [];
+/** The key (quest and id) of the todo the form shows. */
+var qtFormTodoKey = '';
+
+/** A form field's stable key across renders: its id, or a decision field's index and name; '' for none. */
+function qtFieldKey(el) {
+    if (!el || !el.closest || !el.closest('#qt-detail-pane')) { return ''; }
+    if (el.dataset && el.dataset.qtDecisionField) { return 'decision:' + el.dataset.qtDecisionIdx + ':' + el.dataset.qtDecisionField; }
+    return el.id ? '#' + el.id : '';
+}
+
+/** The field of the rendered form with `key`, or null. */
+function qtFieldByKey(key) {
+    if (key.charAt(0) === '#') { return document.getElementById(key.slice(1)); }
+    var parts = key.split(':');
+    if (parts[0] !== 'decision') { return null; }
+    return document.querySelector('#qt-detail-pane [data-qt-decision-idx="' + parts[1] + '"][data-qt-decision-field="' + parts[2] + '"]');
+}
+
+function qtHasUnsavedInput() {
+    return Object.keys(qtDirtyFields).length > 0 || !!qtAutoSaveTimer || qtSavesInFlight.length > 0;
+}
+
+/** Whether the user is working in the detail form: a field of it has focus, or it has unsaved input. */
+function qtDetailFormBusy() {
+    var active = document.activeElement;
+    return !!qtDetailTodo && (qtHasUnsavedInput() || !!(active && active !== document.body && active.closest && active.closest('#qt-detail-pane .qt-detail-form')));
+}
+
+function qtMarkFieldEdited(e) {
+    if (!qtDetailTodo) { return; }
+    var key = qtFieldKey(e.target);
+    if (!key) { return; }
+    qtEditGen++;
+    qtDirtyFields[key] = qtEditGen;
+    qtEditedFields[key] = true;
+}
+document.addEventListener('input', qtMarkFieldEdited, true);
+document.addEventListener('change', qtMarkFieldEdited, true);
+
+/** A save is acknowledged: the fields it carried are saved, unless typed in again since. */
+function qtSaveAcknowledged(success) {
+    var gen = qtSavesInFlight.shift();
+    if (!success || gen === undefined) { return; }
+    Object.keys(qtDirtyFields).forEach(function(k) { if (qtDirtyFields[k] <= gen) { delete qtDirtyFields[k]; } });
+}
+
+/** What a render of the same todo must keep: the unsaved values, the focus with caret and scroll, the open decisions. */
+function qtCaptureFormState() {
+    var pane = document.getElementById('qt-detail-pane');
+    var active = document.activeElement;
+    var state = {
+        values: {},
+        focus: qtFieldKey(active),
+        selStart: null, selEnd: null, fieldScroll: 0,
+        paneScroll: pane ? pane.scrollTop : 0,
+        unsaved: qtHasUnsavedInput(),
+        decisions: qtFormDecisions, decisionOpen: qtDecisionOpen,
+        tags: qtFormTags, scope: qtFormScope, refs: qtFormRefs,
+    };
+    Object.keys(qtDirtyFields).forEach(function(k) { var el = qtFieldByKey(k); if (el) { state.values[k] = el.value; } });
+    if (state.focus && active) {
+        try { state.selStart = active.selectionStart; state.selEnd = active.selectionEnd; } catch (_e) { /* no selection on this element */ }
+        state.fieldScroll = active.scrollTop || 0;
+    }
+    return state;
+}
+
+/** Put the captured state back into the form rendered again. */
+function qtRestoreFormState(state) {
+    Object.keys(state.values).forEach(function(k) { var el = qtFieldByKey(k); if (el) { el.value = state.values[k]; } });
+    var pane = document.getElementById('qt-detail-pane');
+    if (pane) { pane.scrollTop = state.paneScroll; }
+    var el = state.focus ? qtFieldByKey(state.focus) : null;
+    if (!el || el.disabled) { return; }
+    el.focus();
+    if (state.selStart !== null && typeof el.setSelectionRange === 'function') {
+        try { el.setSelectionRange(state.selStart, state.selEnd); } catch (_e) { /* not a text field */ }
+    }
+    el.scrollTop = state.fieldScroll;
+}
+
+/**
+ * Leave out of a save an empty title or description the user did not edit: only a render can have emptied it,
+ * and writing it would wipe the stored text.
+ */
+function qtDropUneditedEmpties(updates) {
+    [['title', '#qt-d-title'], ['description', '#qt-d-desc']].forEach(function(f) {
+        if (updates[f[0]] === '' && !qtEditedFields[f[1]] && qtDetailTodo && qtDetailTodo[f[0]]) { delete updates[f[0]]; }
+    });
+    return updates;
+}
+
 function qtAutoSave() {
     if (qtAutoSaveTimer) clearTimeout(qtAutoSaveTimer);
-    qtAutoSaveTimer = setTimeout(function() {
-        if (!qtDetailTodo) return;
-        var updates = qtCollectFormData();
-        var saveQuestId = (qtDetailTodo._resolvedQuestId) || qtCurrentQuestId;
-        vscode.postMessage({
-            type: 'qtSaveTodo',
-            questId: saveQuestId,
-            todoId: qtDetailTodo.id,
-            sourceFile: qtDetailTodo && qtDetailTodo._sourceFile ? qtDetailTodo._sourceFile : undefined,
-            updates: updates,
-        });
-    }, 600);
+    qtAutoSaveTimer = setTimeout(qtFlushAutoSave, 600);
+}
+
+/** Send the pending save of the shown todo now (the auto-save's timer, or another todo about to be shown). */
+function qtFlushAutoSave() {
+    if (qtAutoSaveTimer) { clearTimeout(qtAutoSaveTimer); }
+    qtAutoSaveTimer = null;
+    if (!qtDetailTodo) { return; }
+    var updates = qtDropUneditedEmpties(qtCollectFormData());
+    qtSavesInFlight.push(qtEditGen);
+    var saveQuestId = (qtDetailTodo._resolvedQuestId) || qtCurrentQuestId;
+    vscode.postMessage({
+        type: 'qtSaveTodo',
+        questId: saveQuestId,
+        todoId: qtDetailTodo.id,
+        sourceFile: qtDetailTodo && qtDetailTodo._sourceFile ? qtDetailTodo._sourceFile : undefined,
+        updates: updates,
+    });
 }
 
 /**
@@ -2950,6 +3061,18 @@ function qtApplyBlockedUntilVerdicts(msg) {
 }
 
 function qtRenderDetail(todo) {
+    // The same todo rendered again (todoedit1): what the user is working on survives it. Another todo: the shown
+    // one's pending save goes out first, and the new form starts clean.
+    var nextKey = todo ? (todo._resolvedQuestId || '') + '\u0000' + todo.id : '';
+    var kept = null;
+    if (nextKey && nextKey === qtFormTodoKey && qtDetailTodo) {
+        kept = qtCaptureFormState();
+    } else {
+        if (qtAutoSaveTimer) { qtFlushAutoSave(); }
+        qtDirtyFields = {};
+        qtEditedFields = {};
+    }
+    qtFormTodoKey = nextKey;
     qtDetailTodo = todo;
     var pane = document.getElementById('qt-detail-pane');
     if (!pane) return;
@@ -2958,12 +3081,20 @@ function qtRenderDetail(todo) {
     if (todo._pointer) { qtRenderPointerDetail(todo); return; }
     qtRequestReleaseChoices(qtDetailQuestId());
 
-    qtFormTags = (todo.tags || []).slice();
-    qtFormScope = todo.scope ? JSON.parse(JSON.stringify(todo.scope)) : null;
-    qtFormRefs = todo.references ? JSON.parse(JSON.stringify(todo.references)) : [];
-    qtFormDecisions = todo.decisions ? JSON.parse(JSON.stringify(todo.decisions)) : [];
-    // Start collapsed — the point of the summary is to scan the list at a glance.
-    qtDecisionOpen = qtFormDecisions.map(function() { return false; });
+    if (kept && kept.unsaved) {
+        // Unsaved edits of the lists (tags, scope, references, decisions) are the user's: kept over the disk's.
+        qtFormTags = kept.tags;
+        qtFormScope = kept.scope;
+        qtFormRefs = kept.refs;
+        qtFormDecisions = kept.decisions;
+    } else {
+        qtFormTags = (todo.tags || []).slice();
+        qtFormScope = todo.scope ? JSON.parse(JSON.stringify(todo.scope)) : null;
+        qtFormRefs = todo.references ? JSON.parse(JSON.stringify(todo.references)) : [];
+        qtFormDecisions = todo.decisions ? JSON.parse(JSON.stringify(todo.decisions)) : [];
+    }
+    // Start collapsed — the point of the summary is to scan the list at a glance; the same todo keeps what was open.
+    qtDecisionOpen = qtFormDecisions.map(function(_d, i) { return !!(kept && kept.decisionOpen[i]); });
 
     qtBlockedUntilVerdicts = {};
 
@@ -3099,6 +3230,7 @@ function qtRenderDetail(todo) {
 
     vscode.postMessage({ type: 'qtCheckExtApp', questId: qtCurrentQuestId, file: qtCurrentFile });
     if (todo._retired) qtMakeDetailReadOnly(todo);
+    if (kept) { qtRestoreFormState(kept); }
 }
 
 /**
@@ -5109,7 +5241,9 @@ function qtHandleMessage(msg) {
             // or the entry removed externally), revert the detail pane to the
             // empty "pick a todo" state instead of stranding a stale edit form
             // for an entry that no longer exists (Bug 2).
-            if (qtSelectedTodoId && !qtTodoByKey(qtSelectedTodoId)) {
+            // A form the user is working in stays (todoedit1): a list read while the file was being rewritten can
+            // briefly lack the todo, and clearing the form would lose the typed text.
+            if (qtSelectedTodoId && !qtTodoByKey(qtSelectedTodoId) && !qtDetailFormBusy()) {
                 qtSelectedTodoId = '';
                 var dpStale = document.getElementById('qt-detail-pane');
                 if (dpStale) dpStale.innerHTML = '<div class="qt-empty-detail">Select a todo to view details</div>';
@@ -5136,6 +5270,7 @@ function qtHandleMessage(msg) {
             if (msg.todo) qtRenderDetail(msg.todo);
             break;
         case 'qtSaved':
+            qtSaveAcknowledged(!!msg.success);
             if (msg.success) {
                 qtRenderList();
                 // A group todo saved (members added, removed, reordered): its section in the list and the
