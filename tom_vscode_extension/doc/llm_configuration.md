@@ -504,7 +504,7 @@ that lacks a tool-call parser (e.g. a bare vLLM deployment), which omits the
 models) send a tool call's arguments as JSON in a Markdown code fence, with
 text around it, or encoded twice. Both API styles read them through one
 tolerant parser (`src/utils/toolCallArguments.ts`): an object is taken as it
-is, plain JSON as before, a fence (with or without `json`) is removed first, a
+is, plain JSON is parsed, a fence (with or without `json`) is removed first, a
 double-encoded string is decoded once more, and the object is taken out of
 surrounding text. Only arguments none of these reads reach the tool as
 `{ _raw: <text> }`, and the Tom AI Local Log names the tool; a repaired read is
@@ -893,7 +893,7 @@ choices a caller passes in `aspectGuidelineChoices`.
 **The guideline picker** (`media/shared/aspectPicker.js`) sets the window, all
 windows, a run, a queue item and a todo from the Prompt Queue editor and the
 todo editor, and the @CHAT ANTHROPIC/LLM subpanel's sticky choices — the item level of its
-sends — from the @CHAT panel (level `chat` with `panel`, gsel6; user guide
+sends — from the @CHAT panel (level `chat` with `panel`; user guide
 § Aspect guidelines). The pages get the aspects and
 the shared levels from `services/aspectPickerState.ts` and post
 `aspectChoose {level, section, value}` (`''` Don't add, `remove`, a choice),
@@ -907,7 +907,7 @@ data (`qtGetAspects`) a fresh `qtAspects`, the @CHAT panel a fresh
 `chatAspects`. A todo's own choice is in the todo file, whose watcher reloads
 the todo views.
 
-**The @CHAT panel's role** (ANTHROPIC/LLM, gsel6; `utils/chatPanelRole.ts`),
+**The @CHAT panel's role** (ANTHROPIC/LLM; `utils/chatPanelRole.ts`),
 picked in the target flow of each send (`utils/chatTargetFlow.ts`), is the
 item role of the panel's sends: the send runs inside
 `runWithQueueRole({itemRole})`, so its tools, guideline levels and `${role}`
@@ -1125,7 +1125,7 @@ The release master of each release run watches its release between the process s
 
 ### The deputy setting (`deputy`)
 
-Who answers an agent's ask (`tomAi_askUser`, `tomAi_askUserPicker`, `tomAi_askInMdBrowser`) raised while a process runs in the queue — by a process item or an item its steps queued — when you do not (the prompt queue's design and the user guide's *Deputies*). Every other ask (the chat panel, a plain queued prompt, a walk without a process, a step started with Proceed) waits for you as before; tool approvals, plan proposals and process decisions are never covered.
+Who answers an agent's ask (`tomAi_askUser`, `tomAi_askUserPicker`, `tomAi_askInMdBrowser`) raised while a process runs in the queue — by a process item or an item its steps queued — when you do not (the prompt queue's design and the user guide's *Deputies*). Every other ask (the chat panel, a plain queued prompt, a walk without a process, a step started with Proceed) waits for you; tool approvals, plan proposals and process decisions are never covered.
 
 - **The value** `{who, afterMinutes}`: `who` is `user` (wait for me — the default: an ask you forget stays open), `judge` (quality_assurance, as a judge item in the quest keeper's lane), `coordinator` (the release's release master in a release lane, else the quest master) or `questKeeper`; `afterMinutes` (0, 1, 3, 5, 15, 30, 60, 120; 0 at once) is how long you have first.
 - **The levels, innermost winning:** the run (`runs.<run>.deputy` in the queue settings), the quest (`deputy` in `config/extension_config.<quest>.yaml`), the workspace (this file's `deputy`). A process forces every ask of its items to wait for you with `settings: {deputy: user}`.

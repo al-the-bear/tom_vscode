@@ -1,6 +1,6 @@
 # Standalone MCP Server
 
-The extension can publish its shared tool registry as a real [Model Context Protocol](https://modelcontextprotocol.io) server over HTTP, so **external** MCP clients (Claude Desktop, other agents/editors, CLI tools) can call the same tools the in-editor LLM panels use. Full design record: `_ai/quests/vscode_extension/mcp_server_implementation_plan.md`. The other direction — the extension as an MCP **client** of the servers Claude Code is configured with — is [llm_tools.md §4.11c](llm_tools.md#411c-tools-of-external-mcp-servers).
+The extension can publish its shared tool registry as a real [Model Context Protocol](https://modelcontextprotocol.io) server over HTTP, so **external** MCP clients (Claude Desktop, other agents/editors, CLI tools) can call the same tools the in-editor LLM panels use. The other direction — the extension as an MCP **client** of the servers Claude Code is configured with — is [llm_tools.md §4.11c](llm_tools.md#411c-tools-of-external-mcp-servers).
 
 ## 1. Two surfaces, one registry
 
@@ -247,7 +247,6 @@ It does not reach the server of a running window; that stays a live check
 
 ## 9. Related references
 
-- `_ai/quests/vscode_extension/mcp_server_implementation_plan.md` — the full design record (todos 1–23) and the remaining-work list.
 - `anthropic_handler.md` — the in-SDK MCP server used by the Agent SDK transport (§2b there).
 - `llm_tools.md` — the shared tool registry the MCP server exposes.
 - `../_agent_guidelines/tom_status_page.md` — the Status-Page MCP card (controls + Start/Stop wiring).

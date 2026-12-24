@@ -23,8 +23,8 @@ import type { DeliveryHow } from '../utils/agentMessages';
 import { answerForUserRefusal, answerResponseFor, type SupervisedAsk } from '../utils/agentAsks';
 import { answeredMark } from '../utils/deputySetting';
 import {
-    checkSend, claimSupervision, collaboratorsOf, findGroup, groupOfCall, groupsSupervisedBy, isCollaborator, parseRunText,
-    releaseSupervision, runText, sameRun, setGroupParent,
+    checkSend, claimSupervision, collaboratorsOf, findGroup, groupKindOf, groupOfCall, groupsSupervisedBy, isCollaborator, parseRunText,
+    partnerGroupName, releaseGroupName, releaseGroupRecords, releaseSupervision, runText, sameRun, setGroupParent, withGroups, withoutReleaseGroups,
     type AgentGroup, type AgentGroupsFile, type AgentMember, type AgentRuleRefusal, type AgentRunRef, type AgentSupervisor,
 } from '../utils/agentGroups';
 
@@ -104,6 +104,60 @@ export function loseSupervisor(deps: Pick<AgentCollabDeps, 'updateGroups' | 'sto
     }
     deps.event('role', `${runText(sup)} no longer supervises ${group.name}: ${why}`, ended.length ? [`Ended: ${ended.join(', ')}`] : undefined);
     return ended;
+}
+
+// ---------------------------------------------------------------------------
+// A release's groups: set up at its start and each partner placement, taken down at its end or withdrawal
+// ---------------------------------------------------------------------------
+
+/** The reasons a release's groups end their open exchanges with. */
+export const RELEASE_ENDED_REASON = 'release ended';
+export const RELEASE_WITHDRAWN_REASON = 'release withdrawn';
+export const PLACEMENT_ENDED_REASON = 'partner placement ended';
+
+type GroupWriteDeps = Pick<AgentCollabDeps, 'updateGroups' | 'event'>;
+
+/**
+ * The release start (services/releaseStart.ts): the release group `<product>@<version>` of `quest`, supervised by the
+ * release lane in the role `release_master`. Confirmed with the start itself (the user's own start, or the ask an
+ * agent's start answers), never asked per group. A partner group already there keeps its parent.
+ */
+export function setUpReleaseGroup(deps: GroupWriteDeps, o: { release: string; quest: string; lane: string; window: string; session: string; since: string }): AgentGroup {
+    const releaseMaster: AgentSupervisor = { quest: o.quest, run: o.lane, window: o.window, session: o.session, since: o.since, role: 'release_master' };
+    const [record] = releaseGroupRecords({ release: o.release, quest: o.quest, releaseMaster, partners: [] });
+    deps.updateGroups((file) => ({ ok: true, file: withGroups(file, [record]) }));
+    deps.event('role', `${o.quest}/${o.lane} supervises ${record.name} (release_master): set up at the release start`);
+    return record;
+}
+
+/**
+ * A partner placement (services/partnerMembers.ts): the child group `<product>@<version>/<partner>` of the owning
+ * quest, its parent the release group, supervised by `supervisor` (the partner quest's `quest-master` run, which queues
+ * the pointer).
+ */
+export function setUpPartnerGroup(deps: GroupWriteDeps, o: { release: string; owner: string; partner: string; supervisor: AgentSupervisor }): AgentGroup {
+    const record: AgentGroup = { quest: o.owner, name: partnerGroupName(o.release, o.partner), parent: releaseGroupName(o.release), supervisor: o.supervisor };
+    deps.updateGroups((file) => ({ ok: true, file: withGroups(file, [record]) }));
+    deps.event('role', `${runText(o.supervisor)} supervises ${record.name} (partner of ${o.release}): set up at the placement`);
+    return record;
+}
+
+/**
+ * Take a release's groups down (its end or withdrawal; `partner`: only that partner's group, its placement ended):
+ * their open exchanges end with `reason`, the records go. Answers the groups removed and the exchanges ended.
+ */
+export function takeDownReleaseGroups(deps: Pick<AgentCollabDeps, 'groups' | 'updateGroups' | 'store' | 'event'>, release: string, reason: string, partner?: string): { removed: string[]; ended: string[] } {
+    const names = new Set(deps.groups().groups
+        .filter((g) => { const k = groupKindOf(g.name); return partner ? k.kind === 'partner' && k.release === release && k.partnerQuest === partner : (k.kind === 'release' || k.kind === 'partner') && k.release === release; })
+        .map((g) => g.name));
+    if (!names.size) { return { removed: [], ended: [] }; }
+    const ended: string[] = [];
+    for (const x of deps.store.exchanges()) {
+        if (x.state === 'open' && names.has(x.group) && deps.store.close(x.id, reason).ok) { ended.push(x.id); }
+    }
+    deps.updateGroups((file) => ({ ok: true, file: partner ? { ...file, groups: file.groups.filter((g) => !names.has(g.name)) } : withoutReleaseGroups(file, release) }));
+    deps.event('role', `${[...names].join(', ')} taken down: ${reason}`, ended.length ? [`Ended: ${ended.join(', ')}`] : undefined);
+    return { removed: [...names].sort(), ended };
 }
 
 // ---------------------------------------------------------------------------

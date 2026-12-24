@@ -135,7 +135,8 @@ export const REVISE_ISSUE_CANDIDATE_TOOL: SharedToolDefinition<ReviseIssueCandid
         'quest moves the item there (`issuekit :move-issue`), withdraws its candidate and files a new one in that product\'s candidates group; ' +
         '`withdraw: true` withdraws the issue\'s own candidate (it is a duplicate). Refused, nothing changed: a candidate a release has taken ' +
         '(`taken`: a change item), `invalidCategory`, `rootCauseWithoutF`, `invalidRootCause`, `unknownProduct`, `productNeeded`, `archived`, ' +
-        '`unknownIssue`. Answers `{ok, issue, action (revised, filed, moved, withdrawn, unchanged), candidate?, product?, withdrawn?}`.',
+        '`unknownIssue`. Answers `{ok, issue, action (revised, filed, moved, withdrawn, unchanged), candidate?, product?, withdrawn?}`; a move stands ' +
+        'once run: `withdrawError` (the old candidate not withdrawn, nothing filed) or `candidateError` (no new candidate: none is live) says what is left.',
     tags: ['issues', 'tom-ai-chat'],
     readOnly: false,
     inputSchema: {

@@ -256,7 +256,7 @@ Runs with every build of the quest history, over the new turns of each session (
 
 ### Legacy placeholders (removed)
 
-Earlier iterations used `${compactionHistory}`, `${recentHistory}`, `${turnCount}`, `${tokenEstimate}`, `${compactionMode}`, `${turnsDropped}`, `${keptTurnCount}` — these no longer resolve. Any template still referencing them will see an empty string where they used to appear.
+The placeholders `${compactionHistory}`, `${recentHistory}`, `${turnCount}`, `${tokenEstimate}`, `${compactionMode}`, `${turnsDropped}`, `${keptTurnCount}` do not resolve: a template naming one gets an empty string in its place.
 
 ## Writing a placeholder literally
 

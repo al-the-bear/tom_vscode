@@ -181,7 +181,7 @@ A string naming what a lease holds:
 | `<provider>/<owner>/<repo>` | `github/al-the-bear/tom_vscode` | the whole repository |
 | `<provider>/<owner>/<repo>:<unit path>` | `github/al-the-bear/tom_vscode:tom_vscode_extension/src/managers` | one unit of it (§ 3.7) |
 | `infra:<name>` | `infra:vsix-release` | a declared infrastructure resource |
-| `ai:<path>` | `ai:quests/vscode_extension` | a folder of the `_ai` state |
+| `ai:<path>` | `ai:quests/<quest>` | a folder of the `_ai` state |
 
 Repositories are named by identity, never by a path on a machine. Unit paths
 use `/`, are relative to the repository root and carry no leading or trailing

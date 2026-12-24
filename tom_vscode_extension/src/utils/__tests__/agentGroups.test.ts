@@ -8,6 +8,9 @@
  *   AGRP-4 the quest's default group under its quest-master, another quest's default apart; no supervisor refuses
  *   AGRP-5 nesting: a cycle refused with its path, a three-level chain accepted; claiming a supervised group refused;
  *          release; a release's groups removed; the file read back
+ *   AGRP-6 the worked release (relgroups1): a release lane's own release; else the release of the todo the run's item
+ *          works on — this quest's (the release group) or, through a pointer, the owner's (the partner group); none;
+ *          the releases whose groups ended: every release of the quest whose release todo is no longer active, with why
  */
 
 import test, { describe } from 'node:test';
@@ -15,7 +18,7 @@ import assert from 'node:assert/strict';
 
 import {
     agentRoleOf, checkSend, claimSupervision, collaboratorsOf, defaultGroupRecord, emptyAgentGroups, findGroup, groupKindOf,
-    groupOfCall, groupsSupervisedBy, homeGroupOf, parseAgentGroups, parseRunText, releaseGroupRecords, releaseSupervision,
+    endedReleaseGroups, groupOfCall, groupsSupervisedBy, homeGroupOf, workedRelease, parseAgentGroups, parseRunText, releaseGroupRecords, releaseSupervision,
     runText, setGroupParent, withGroups, withoutReleaseGroups, type AgentGroupsFile, type AgentMember, type AgentSupervisor,
 } from '../agentGroups';
 
@@ -121,5 +124,37 @@ describe('agent groups', () => {
         assert.deepEqual(back, release());
         assert.deepEqual(parseAgentGroups('not json'), emptyAgentGroups());
         assert.deepEqual(parseAgentGroups(JSON.stringify({ groups: [{ name: 'x' }, { quest: 'q', name: 'y', supervisor: { quest: 'q' } }] })).groups, [{ quest: 'q', name: 'y' }], 'unreadable records left out');
+    });
+
+    test('AGRP-6: the worked release and the releases that ended', () => {
+        const releases: Record<string, { release: string; quest: string }> = {
+            m1: { release: 'tom_uam@1.2.0', quest: 'uam' },
+            wv1: { release: 'tom_uam@1.2.0', quest: 'uam' },
+        };
+        const releaseOfTodo = (todo: string) => releases[todo];
+        // A release lane: its own release, whatever it works on.
+        assert.deepEqual(workedRelease({ quest: 'uam', laneRelease: 'tom_uam@1.3.0', currentTodo: 'm1', releaseOfTodo }), { release: 'tom_uam@1.3.0', quest: 'uam' });
+        // A run of the owning quest working a member: the release group.
+        const own = workedRelease({ quest: 'uam', currentTodo: 'm1', releaseOfTodo });
+        assert.equal(homeGroupOf({ quest: 'uam', ...(own ? { release: own } : {}) }), 'tom_uam@1.2.0');
+        // A partner's run working the pointer wv1 (its record uam's): the partner group.
+        const partner = workedRelease({ quest: 'webwork', currentTodo: 'wv1', releaseOfTodo });
+        assert.equal(homeGroupOf({ quest: 'webwork', ...(partner ? { release: partner } : {}) }), 'tom_uam@1.2.0/webwork');
+        // Nothing sending, or a todo of no release: default; the variable wins over all.
+        assert.equal(workedRelease({ quest: 'webwork', releaseOfTodo }), undefined);
+        assert.equal(workedRelease({ quest: 'webwork', currentTodo: 'own7', releaseOfTodo }), undefined);
+        assert.equal(homeGroupOf({ quest: 'webwork', variable: 'team-a', ...(partner ? { release: partner } : {}) }), 'team-a');
+
+        let f: AgentGroupsFile = withGroups(emptyAgentGroups(), [
+            ...releaseGroupRecords({ release: 'tom_uam@1.2.0', quest: 'uam', releaseMaster: sup('uam', 'rel-tom_uam-1_2_0'), partners: [{ quest: 'webwork' }] }),
+            ...releaseGroupRecords({ release: 'tom_uam@1.3.0', quest: 'uam', releaseMaster: sup('uam', 'rel-tom_uam-1_3_0'), partners: [] }),
+            ...releaseGroupRecords({ release: 'tom_sqm@2.0.0', quest: 'sqm', releaseMaster: sup('sqm', 'rel-tom_sqm-2_0_0'), partners: [] }),
+            defaultGroupRecord('uam', sup('uam', 'quest-master')),
+        ]);
+        const state = (release: string) => (release === 'tom_uam@1.2.0' ? 'completed' : release === 'tom_uam@1.3.0' ? 'active' : 'withdrawn');
+        assert.deepEqual(endedReleaseGroups(f, 'uam', state), [{ release: 'tom_uam@1.2.0', why: 'completed' }], 'only this quest\'s releases; an active one stays');
+        assert.deepEqual(endedReleaseGroups(f, 'sqm', state), [{ release: 'tom_sqm@2.0.0', why: 'withdrawn' }]);
+        f = withoutReleaseGroups(f, 'tom_uam@1.2.0');
+        assert.deepEqual(endedReleaseGroups(f, 'uam', state), [], 'taken down: nothing left to end');
     });
 });

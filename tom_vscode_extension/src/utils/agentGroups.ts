@@ -7,14 +7,17 @@
  *   {@link findGroup}: a release group by its name alone (`<product>@<version>` names one release), any other within
  *   its quest (every quest has its own `default`).
  * - **A run's home group** ({@link homeGroupOf}): its chat variable `agent-group`, else the release group of the release
- *   it works for (the release run and the runs working for that release: `<product>@<version>`; a partner's run working
- *   a pointer of the release: `<product>@<version>/<partner quest>`), else `default`. Its `agent-role` is `supervisor`
- *   while it supervises a group, else `collaborator` ({@link agentRoleOf}).
- * - **The release groups** ({@link releaseGroupRecords}): `<product>@<version>` holds the release run, whose
+ *   it works for ({@link workedRelease}: the release lane `rel-<product>-<x>_<y>_<z>` and a run whose sending item works
+ *   on a todo of that release: `<product>@<version>`; a partner's run working a pointer of the release, whose record is
+ *   the owning quest's: `<product>@<version>/<partner quest>`), else `default`. Its `agent-role` is `supervisor` while
+ *   it supervises a group, else `collaborator` ({@link agentRoleOf}).
+ * - **The release groups** ({@link releaseGroupRecords}): `<product>@<version>` holds the release lane, whose
  *   `release_master` supervises it; each partner working the release's pointers has the child group
- *   `<product>@<version>/<quest>`, supervised by the partner quest's run that queued the pointer, with the release group
- *   as its parent. Outside a release the quest's `quest-master` run supervises `default` ({@link defaultGroupRecord}).
- *   There are no feature groups.
+ *   `<product>@<version>/<quest>`, supervised by the partner quest's `quest-master` run (which queues the pointer), with
+ *   the release group as its parent. They are set up by the release start and each partner placement and taken down
+ *   when the release ends or is withdrawn ({@link endedReleaseGroups}; tools/agent-collab-tools.ts
+ *   setUpReleaseGroup, setUpPartnerGroup, takeDownReleaseGroups). Outside a release the quest's `quest-master` run
+ *   supervises `default` ({@link defaultGroupRecord}). There are no feature groups.
  * - **Collaborators** of a group ({@link collaboratorsOf}): the runs whose home group it is, and the supervisor of each
  *   of its child groups; the supervisor itself is none.
  * - **The role rules** ({@link checkSend}): a collaborator sends only to its group's supervisor; a supervisor sends to
@@ -139,6 +142,24 @@ export function homeGroupOf(run: { quest: string; variable?: string; release?: {
         return run.release.quest === run.quest ? releaseGroupName(run.release.release) : partnerGroupName(run.release.release, run.quest);
     }
     return DEFAULT_AGENT_GROUP;
+}
+
+/**
+ * The release a run works for, as its home group needs it: the release of its lane when the lane is a release lane;
+ * else the release of the todo its sending item works on (a pointer resolved to its record, whose release is the
+ * owning quest's). Undefined: the run works for no release.
+ */
+export function workedRelease(o: {
+    quest: string;
+    /** `<product>@<version>` of the run's lane when it is a release lane. */
+    laneRelease?: string;
+    /** The todo the run's sending item works on now. */
+    currentTodo?: string;
+    /** The release of a todo of `quest` (through a pointer): the release and the quest of its release todo. */
+    releaseOfTodo(todo: string): { release: string; quest: string } | undefined;
+}): { release: string; quest: string } | undefined {
+    if (o.laneRelease) { return { release: o.laneRelease, quest: o.quest }; }
+    return o.currentTodo ? o.releaseOfTodo(o.currentTodo) : undefined;
 }
 
 /** The groups `run` supervises. */
@@ -289,6 +310,28 @@ export function withGroups(file: AgentGroupsFile, records: readonly AgentGroup[]
 /** Remove a release's groups (its end or withdrawal). */
 export function withoutReleaseGroups(file: AgentGroupsFile, release: string): AgentGroupsFile {
     return { ...file, groups: file.groups.filter((g) => { const k = groupKindOf(g.name); return !((k.kind === 'release' || k.kind === 'partner') && k.release === release); }) };
+}
+
+/** Where a release stands for its groups (its release todo's state, as the release lease reads it). */
+export type ReleaseGroupState = 'active' | 'completed' | 'withdrawn' | 'reset' | 'gone';
+
+/**
+ * The releases of `quest` whose groups are to be taken down: every release group of the quest whose release is no
+ * longer `active` (its release todo completed, withdrawn, reset or gone), with why. A partner group whose release
+ * group is gone already follows its release.
+ */
+export function endedReleaseGroups(file: AgentGroupsFile, quest: string, stateOf: (release: string) => ReleaseGroupState): Array<{ release: string; why: Exclude<ReleaseGroupState, 'active'> }> {
+    const releases = new Set<string>();
+    for (const g of file.groups) {
+        const k = groupKindOf(g.name);
+        if ((k.kind === 'release' || k.kind === 'partner') && g.quest === quest) { releases.add(k.release); }
+    }
+    const out: Array<{ release: string; why: Exclude<ReleaseGroupState, 'active'> }> = [];
+    for (const release of [...releases].sort()) {
+        const why = stateOf(release);
+        if (why !== 'active') { out.push({ release, why }); }
+    }
+    return out;
 }
 
 /** `groups.json` read back: unreadable records left out. */

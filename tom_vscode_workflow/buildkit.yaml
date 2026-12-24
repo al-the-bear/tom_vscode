@@ -3,3 +3,9 @@
 
 project_id: VSWORKFL
 natures: [tom-framework]
+
+checks:
+  settings:
+    # FILE1 and FILE2 are the titles of the flow panel's two note sections.
+    docs.as-is:
+      extraCaps: [FILE]

@@ -6,9 +6,12 @@
  * - {@link placePartnerMember} (the owner's side): checks the member is in the release todo, the partner exists and
  *   does not run `tom_specs` with releases; writes the pointer `{id: <member>, ref: <owner>/<member>}` into the
  *   partner's todo file (one pointer for every release that needs it), records the placement and sends the request to
- *   the partner's quest master. `remove` ends the placement and deletes the pointer once no placement needs it.
+ *   the partner's quest master; sets up the release's partner agent group `<product>@<version>/<partner>` (its parent
+ *   the release group, supervised by the partner's `quest-master` run). `remove` ends the placement, deletes the pointer
+ *   once no placement needs it and takes the partner group down once the partner has no placement left in the release.
  * - {@link acceptPartnerMember} (the partner's side, its quest master): `queue` puts a TODO or GROUP item of the
- *   pointer into a run of the partner quest; `hold` keeps it out and asks the user. Either is written as a dated note
+ *   pointer into a run of the partner quest (and enters this window's quest master in the partner group of each
+ *   release); `hold` keeps it out and asks the user. Either is written as a dated note
  *   on the record and sent to the owner's release as an event.
  * - {@link partnerPointerRemoved}: the partner deleted the pointer — the placement shows `pointer-removed` (the owner
  *   still does not walk the member) and the owner's release is told.
@@ -53,6 +56,8 @@ export interface PartnerMemberPorts {
     queueItem(quest: string, run: string, id: string, kind: 'todo' | 'group', position?: number): Promise<{ ok: true; itemId: string } | { ok: false; error: string }>;
     /** A USER NOTIFICATIONS entry. */
     notifyUser(title: string, text: string): void;
+    /** Set up (`set`) or take down (`remove`) the partner agent group of `release` (tools/agentCollabLive.ts). */
+    partnerGroup?(op: 'set' | 'remove', release: string, owner: string, partner: string): void;
     now(): Date;
 }
 
@@ -121,6 +126,8 @@ export async function placePartnerMember(ports: PartnerMemberPorts, input: Place
         ports.writePlacements(owner, placements);
         // The pointer goes once no release needs it any more.
         const stillNeeded = placements.some((x) => x.member === member && x.partner === partner && placementInForce(x));
+        // The partner group goes once the partner has no placement left in this release.
+        if (!placements.some((x) => x.partner === partner && x.release === release && placementInForce(x))) { ports.partnerGroup?.('remove', release, owner, partner); }
         let pointerDeleted = false;
         if (!stillNeeded && ports.entry(partner, member)?.ref === ref) {
             const del = ports.deletePointer(partner, member);
@@ -152,6 +159,7 @@ export async function placePartnerMember(ports: PartnerMemberPorts, input: Place
     if (!existing) { ports.createPointer(partner, member, ref); }
     const placement: PartnerPlacement = { member, partner, release, releaseTodo, placedAt: ports.now().toISOString(), state: 'placed', ...(input.note?.trim() ? { note: input.note.trim() } : {}) };
     ports.writePlacements(owner, [...placements.filter((p) => p !== again), placement]);
+    ports.partnerGroup?.('set', release, owner, partner);
     // The request: the release, its todo, the member, its phase and the needed-by dates.
     const record = ports.record(owner, member)?.entry ?? {};
     const phase = members.find((m) => m.depth === 1 && m.ref !== ref && isBelow(members, ref, m.ref));
@@ -221,6 +229,7 @@ export async function acceptPartnerMember(ports: PartnerMemberPorts, input: Acce
         const q = await ports.queueItem(partner, run, pointer, isGroupEntry(record.entry) ? 'group' : 'todo', input.position);
         if (!q.ok) { return refuse('queueFailed', `Nothing was queued: ${q.error}`); }
         itemId = q.itemId;
+        for (const release of releases) { ports.partnerGroup?.('set', release, owner, partner); }
     } else {
         ports.notifyUser(`Partner member ${ref} held`, `Quest ${partner} holds ${ref} (release ${releases.join(', ')} of quest ${owner}) out of its queue until you decide${extra}. Queue it with tomAi_acceptPartnerMember {pointer: "${pointer}", action: "queue", run} in quest ${partner}, or tell ${owner} to remove the placement.`);
     }

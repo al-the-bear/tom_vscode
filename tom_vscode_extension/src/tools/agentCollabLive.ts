@@ -4,9 +4,14 @@
  * each item, and the check that takes a group's supervisor away when its window is gone. The store and the delivery
  * are tools/agentMessagesLive.ts's.
  *
- * - **Membership:** a run's home group is its chat variable `agent-group`, else the group of the release its lane
- *   works for (`rel-<product>-<x>_<y>_<z>`: `<product>@<x.y.z>`), else `default` (utils/agentGroups.ts
- *   `homeGroupOf`). This window's runs are read live, the other windows' from their run cards.
+ * - **Membership:** a run's home group is its chat variable `agent-group`, else the group of the release it works for
+ *   (utils/agentGroups.ts `workedRelease`): its release lane's (`rel-<product>-<x>_<y>_<z>`: `<product>@<x.y.z>`), else
+ *   the release of the todo its sending item works on — the release group when the release is this quest's, the
+ *   partner group `<product>@<version>/<quest>` when the todo is a pointer whose record is another quest's — else
+ *   `default` (`homeGroupOf`). This window's runs are read live, the other windows' from their run cards.
+ * - **A release's groups** are set up by the release start and each partner placement and taken down when the release
+ *   ends or is withdrawn ({@link setUpReleaseGroupHere}, {@link setUpPartnerGroupHere},
+ *   {@link takeDownReleaseGroupsHere}, {@link reconcileReleaseGroups} every 30 seconds).
  * - **Open asks:** this window's own (userInteractions), the others' as they publish them, each with its quest and
  *   whether a queued process raised it.
  */
@@ -21,7 +26,10 @@ import { deputyQuestionPrompt } from '../utils/deputyPrompts';
 import { EXTENSION_SENDER } from '../utils/agentMessages';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { hasToolPort, toolPort } from './toolPorts';
-import { loseSupervisor, setAgentCollabDeps, type AgentCollabDeps } from './agent-collab-tools';
+import {
+    loseSupervisor, RELEASE_ENDED_REASON, RELEASE_WITHDRAWN_REASON, setAgentCollabDeps, setUpPartnerGroup, setUpReleaseGroup, takeDownReleaseGroups,
+    type AgentCollabDeps,
+} from './agent-collab-tools';
 import { currentInteractionRun, currentQueueItemId } from '../services/userWaits';
 import { registerAskCancel } from '../services/askOwners';
 import { userInteractions, type OpenInteraction } from '../services/userInteractions';
@@ -29,8 +37,8 @@ import { emitNotifications } from '../services/notificationLog';
 import { listWindowInteractions, sendWindowRequest } from '../services/windowRequests';
 import type { Exchange } from '../services/agentExchanges';
 import {
-    agentRoleChoice, emptyAgentGroups, groupsSupervisedBy, groupsWithGoneSupervisor, homeGroupOf, releaseGroupName, runText,
-    type AgentGroupsFile, type AgentMember, type AgentRoleChoice, type AgentRunRef,
+    agentRoleChoice, emptyAgentGroups, endedReleaseGroups, groupsSupervisedBy, groupsWithGoneSupervisor, homeGroupOf, releaseGroupName, runText,
+    workedRelease, type AgentGroupsFile, type AgentMember, type AgentRoleChoice, type AgentRunRef, type ReleaseGroupState,
 } from '../utils/agentGroups';
 import type { SupervisedAsk } from '../utils/agentAsks';
 import { parseReleaseRunName } from '../utils/processRuns';
@@ -59,10 +67,86 @@ function setRoleSource(source: ((run: string) => string | undefined) | undefined
 }
 /* eslint-enable @typescript-eslint/no-require-imports */
 
+/** The release of a todo of `quest` (through a pointer), cached for a minute: run cards and the role source ask often. */
+const releaseCache = new Map<string, { at: number; value: { release: string; quest: string } | undefined }>();
+function releaseOfTodoHere(quest: string, todo: string): { release: string; quest: string } | undefined {
+    const key = `${quest}/${todo}`;
+    const hit = releaseCache.get(key);
+    if (hit && Date.now() - hit.at < 60_000) { return hit.value; }
+    let value: { release: string; quest: string } | undefined;
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo manager imports the tools' neighbours
+        const r = (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).releaseOfTodo(quest, todo);
+        if (r) { value = { release: r.release, quest: r.releaseTodoId.slice(0, r.releaseTodoId.indexOf('/')) }; }
+    } catch { value = undefined; }
+    releaseCache.set(key, { at: Date.now(), value });
+    return value;
+}
+
 /** The home group of `run` of this window's quest. */
 export function homeGroupHere(run: string): string {
+    const quest = windowQuest();
+    const variable = groupVariable(run);
+    if (variable?.trim()) { return homeGroupOf({ quest, variable }); }
     const rel = parseReleaseRunName(run);
-    return homeGroupOf({ quest: windowQuest(), variable: groupVariable(run), ...(rel ? { release: { release: releaseGroupName(`${rel.product}@${rel.version}`), quest: windowQuest() } } : {}) });
+    const worked = workedRelease({
+        quest,
+        ...(rel ? { laneRelease: releaseGroupName(`${rel.product}@${rel.version}`) } : {}),
+        currentTodo: rel ? undefined : queue()?.currentTodoOfRun(run),
+        releaseOfTodo: (todo) => releaseOfTodoHere(quest, todo),
+    });
+    return homeGroupOf({ quest, ...(worked ? { release: worked } : {}) });
+}
+
+// ---------------------------------------------------------------------------
+// A release's groups (relgroups1)
+// ---------------------------------------------------------------------------
+
+/** The release start: the release group, supervised by the release lane of this window. */
+export function setUpReleaseGroupHere(release: string, quest: string, lane: string): boolean {
+    const deps = liveAgentCollabDeps();
+    if (!deps) { return false; }
+    setUpReleaseGroup(deps, { release, quest, lane, window: deps.windowId(), session: `default@${lane}`, since: new Date().toISOString() });
+    return true;
+}
+
+/**
+ * A partner placement (`owner`'s window) or its acceptance (`partner`'s window): the partner group, supervised by the
+ * partner quest's `quest-master` run — in this window when it is the partner's, else in the partner's open window
+ * (none: no window recorded, so the supervisor is not lost for a closed window).
+ */
+export function setUpPartnerGroupHere(release: string, owner: string, partner: string): boolean {
+    const deps = liveAgentCollabDeps();
+    if (!deps) { return false; }
+    const window = partner === windowQuest() ? deps.windowId() : (otherWindows().find((w) => w.alive && w.quest === partner)?.windowId ?? '');
+    setUpPartnerGroup(deps, { release, owner, partner, supervisor: { quest: partner, run: 'quest-master', window, session: 'default@quest-master', since: new Date().toISOString() } });
+    return true;
+}
+
+/** Take a release's groups down (or only `partner`'s group), their open exchanges ended with `reason`. */
+export function takeDownReleaseGroupsHere(release: string, reason: string, partner?: string): { removed: string[]; ended: string[] } {
+    const deps = liveAgentCollabDeps();
+    return deps ? takeDownReleaseGroups(deps, release, reason, partner) : { removed: [], ended: [] };
+}
+
+/** Where a release of this window's quest stands for its groups: its release todo's state (the release lease's reading). */
+function releaseGroupStateHere(release: string): ReleaseGroupState {
+    /* eslint-disable @typescript-eslint/no-require-imports -- loaded lazily: these import the tools' neighbours */
+    const { liveTodoResolver } = require('../services/todoResolverLive') as typeof import('../services/todoResolverLive');
+    const { liveReleaseTodoState } = require('./leasesLive') as typeof import('./leasesLive');
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    const quest = windowQuest();
+    const todo = liveTodoResolver().liveEntries(quest).find((e) => e.entry.group_kind === 'release' && e.entry.release === release && typeof e.entry.ref !== 'string');
+    return todo ? liveReleaseTodoState(quest, String(todo.entry.id)) : 'gone';
+}
+
+/** The groups of this window's quest's releases that ended or were withdrawn are taken down. Answers the releases. */
+export function reconcileReleaseGroups(): string[] {
+    const deps = liveAgentCollabDeps();
+    if (!deps) { return []; }
+    const ended = endedReleaseGroups(deps.groups(), windowQuest(), releaseGroupStateHere);
+    for (const e of ended) { takeDownReleaseGroups(deps, e.release, e.why === 'withdrawn' ? RELEASE_WITHDRAWN_REASON : `${RELEASE_ENDED_REASON} (${e.why})`); }
+    return ended.map((e) => e.release);
 }
 
 interface CardEntry { run: string; state?: string; detail?: string; position?: string; agent?: { group?: string } & Record<string, unknown> }
@@ -229,6 +313,9 @@ export function registerAgentCollab(log: (text: string) => void = () => undefine
     const timer = setInterval(() => {
         try { const lost = checkLostSupervisors(); if (lost.length) { log(`Agent groups: ${lost.join(', ')} lost their supervisor (window gone)`); } } catch (err) {
             log(`Agent groups: the supervisor check failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        try { const ended = reconcileReleaseGroups(); if (ended.length) { log(`Agent groups: the groups of ${ended.join(', ')} taken down (the release ended)`); } } catch (err) {
+            log(`Agent groups: the release groups check failed: ${err instanceof Error ? err.message : String(err)}`);
         }
         // The deputies' patience (07_cex4): asks and process decisions unanswered too long go back to the user.
         try {

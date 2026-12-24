@@ -5,7 +5,7 @@ Open this file in the MD Browser to see how it shows the reading notation (the D
 ## Blocks
 
 ::: {.provenance label="Where this section came from" source="../README.md"}
-_Extrapolated from the extension's README and the product owner's notes of 2026-11-16._
+*Extrapolated from the extension's README and the product owner's notes of 2026-11-16.*
 :::
 
 Rights scoped to a node apply to its subtree.
@@ -39,10 +39,12 @@ A span may hold other notation: [an aside with a citation (-> FR-54) and **empha
 :::
 
 ::: records
+
 | Id | Given | When | Then |
 | --- | --- | --- | --- |
 | ACE-CRIT-1 | a tenant with two users | one user changes a shared setting | the other user sees the change after a reload |
 | ACE-CRIT-2 | a node with scoped rights | a child node is added | the child inherits the rights of its parent |
+
 :::
 
 ## Nesting and unknown kinds
@@ -68,3 +70,18 @@ not a div
 ```
 
 \::: an escaped fence is text too.
+
+## Data
+
+The entities the references above point to.
+
+| Id | Entity | Meaning |
+| --- | --- | --- |
+| DAENT-ENTI-TENANT | Tenant | an organisation using the product, with its own users and settings |
+| DAENT-ENTI-USER | User | a person signed in to one tenant |
+
+## Rules
+
+| Id | Rule |
+| --- | --- |
+| BIRU-BUSI-DATA-SCOPED-KEYS | Every key of a tenant's data carries the tenant, so no query can read another tenant's rows. |
