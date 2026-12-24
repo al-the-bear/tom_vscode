@@ -29,6 +29,8 @@
  *         nothing; an unknown quest, the same quest, nobody to ask, a cancelled pick and an accepted report refused
  *   IA-18 a reopen whose regression candidate is refused: the move is done, the answer names why the candidate was not
  *         filed (`regressionCandidateError`), and the button's line says so
+ *   IA-19 a product move whose new candidate is refused: the item has moved and its old candidate is withdrawn, and the
+ *         answer says so (`action: moved`, `withdrawn`) with why no candidate was filed (`candidateError`)
  */
 
 import test, { describe } from 'node:test';
@@ -523,5 +525,22 @@ describe('the issue buttons (11_cex2)', () => {
         const line = await runIssueButton({ ports: w.ports, input: async () => undefined }, 'uam', { type: 'move', id, to: 'new' });
         assert.equal(line.ok, true);
         assert.match(line.text, new RegExp(`${id} moved to new; the regression candidate was not filed: `));
+    });
+
+    test('IA-19: a product move whose new candidate is refused names the state it leaves', async () => {
+        const w = issueWorld();
+        const a = await acceptReport(w.ports, { quest: 'uam', report: 'o/uam#17', category: 'F', rootCause: 'F3' });
+        assert.ok(a.ok);
+        // The new candidate's id is taken already: the candidates write path refuses it after the move.
+        const row = issueRow(w, a.issue);
+        const clash = `req_alon-${`${a.issue} in tom_uam_web: ${row.title}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)}`;
+        w.cw.files.uam['todos.uam.todo.yaml'].push({ id: clash, title: 'In the way', status: 'not-started', description: 'x' });
+        const r = await reviseIssueCandidate(w.ports, { quest: 'uam', issue: a.issue, product: 'tom_uam_web' });
+        assert.ok(r.ok, JSON.stringify(r));
+        assert.deepEqual([r.action, r.product, r.withdrawn, r.candidate], ['moved', 'tom_uam_web', a.candidate, undefined]);
+        assert.match(String(r.candidateError), /idRefused|already/, 'why no candidate was filed');
+        assert.match(String(r.candidateError), new RegExp(`moved to tom_uam_web.*${a.candidate}.*withdrawn`), 'the state left behind');
+        assert.deepEqual(w.calls.find((c) => c[0] === ':move-issue'), [':move-issue', a.issue, '--product', 'tom_uam_web'], 'the move is done');
+        assert.equal(flowOf(candidateRecord(w, a.candidate!), 'candidate', 'tom_uam')!.status, 'withdrawn', 'the old candidate is withdrawn');
     });
 });

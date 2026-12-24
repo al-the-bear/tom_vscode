@@ -797,7 +797,13 @@ export interface ReviseCandidateInput {
 }
 
 export type ReviseCandidateResult =
-    | { ok: true; issue: string; action: 'revised' | 'filed' | 'moved' | 'withdrawn' | 'unchanged'; candidate?: string; product?: string; withdrawn?: string }
+    | {
+        ok: true; issue: string; action: 'revised' | 'filed' | 'moved' | 'withdrawn' | 'unchanged'; candidate?: string; product?: string; withdrawn?: string;
+        /** A product move whose old candidate could not be withdrawn: the item has moved, nothing was filed. */
+        withdrawError?: string;
+        /** A product move whose new candidate was refused: the item has moved (its old candidate withdrawn), it has no live candidate. */
+        candidateError?: string;
+    }
     | Refusal;
 
 /**
@@ -808,7 +814,8 @@ export type ReviseCandidateResult =
  *   its candidate is withdrawn and a new one is filed in that product's candidates group;
  * - **withdraw** — the issue's own candidate withdrawn (the issue is a duplicate of another).
  * A new candidate is recorded on the item with `issuekit :link`. A candidate a release has taken (a change item) is
- * refused, nothing changed.
+ * refused, nothing changed. Once a product move has run, it stands: a refused withdrawal (`withdrawError`, nothing
+ * filed, so the item never has two live candidates) or a refused filing (`candidateError`) is answered with the move.
  */
 export async function reviseIssueCandidate(ports: IssueActionPorts, input: ReviseCandidateInput): Promise<ReviseCandidateResult> {
     const row = issueOf(ports, input.quest, input.issue);
@@ -845,15 +852,23 @@ export async function reviseIssueCandidate(ports: IssueActionPorts, input: Revis
         const oldProduct = row.product;
         const moved = await runIssuekit(ports, [':move-issue', row.id, '--product', product]);
         if (isRefusal(moved)) { return moved; }
+        // From here the move stands: what fails after it is answered with it, so the caller sees the state left behind.
+        const movedResult = { ok: true as const, issue: row.id, action: 'moved' as const, product };
         let withdrawn: string | undefined;
         if (live) {
             const w = setCandidateFlow(ports.candidates, { product: `${oldProduct}@${input.quest}`, todo: row.candidate!, status: 'withdrawn', by: 'tool', note: `${row.id} moved to the product ${product}: its candidate there replaces this one.` });
-            if (isRefusal(w)) { return w; }
+            if (isRefusal(w)) {
+                return { ...movedResult, candidate: row.candidate, withdrawError: `${row.id} moved to ${product}, but its candidate ${row.candidate} of ${oldProduct} was not withdrawn, so no new one was filed (${w.code}: ${w.error})` };
+            }
             withdrawn = row.candidate;
         }
         // Its own title (and so its own id): the withdrawn candidate of the old product keeps the plain one.
         const filed = await fileIssueCandidate(ports, { quest: input.quest, product, issue: row.id, title: `${row.id} in ${product}: ${row.title}`, ...proposal });
-        return isRefusal(filed) ? filed : { ok: true, issue: row.id, action: 'moved', product, candidate: filed.candidate, ...(withdrawn ? { withdrawn } : {}) };
+        if (isRefusal(filed)) {
+            const left = withdrawn ? `${row.id} moved to ${product} and its candidate ${withdrawn} was withdrawn` : `${row.id} moved to ${product}`;
+            return { ...movedResult, ...(withdrawn ? { withdrawn } : {}), candidateError: `${left}, but no candidate was filed there: it has no live candidate (${filed.code}: ${filed.error})` };
+        }
+        return { ...movedResult, candidate: filed.candidate, ...(withdrawn ? { withdrawn } : {}) };
     }
     if (!live) {
         const filed = await fileIssueCandidate(ports, { quest: input.quest, product, issue: row.id, ...proposal });
