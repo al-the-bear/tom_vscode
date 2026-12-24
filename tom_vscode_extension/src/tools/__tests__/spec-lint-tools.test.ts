@@ -10,6 +10,9 @@
  *           (npx not on the PATH, or the command refused); `limit` cuts the list, the count stays
  *   SLINT-4 the registration: read-only, selectable, catalogued, documented; the call table names :spec-lint
  *   SLINT-5 a rendition the extension writes turns off MD024 only
+ *   SLINT-6 the typical call, timed (`tomAi_specLint:typical`): the tool with tomspecs' answer recorded (`runLint`), so the
+ *           entry measures the tool, not the start-up of the bundled binary and markdownlint-cli2, which stretches
+ *           under the full suite's load; SLINT-1 runs the binary itself, not timed
  */
 
 import * as fs from 'fs';
@@ -58,7 +61,8 @@ const skip = fs.existsSync(BINARY) ? false : `no tomspecs at ${BINARY} (npm run 
 
 describe('tomAi_specLint (mdblint1)', () => {
     test('SLINT-1: the bundled :spec-lint, a finding and a clean document', { skip }, async () => {
-        const answer: Json = JSON.parse(await withTiming('tomAi_specLint:typical', () => specLintImpl(deps(), { files: [LINT, CLEAN] })));
+        // Not timed: the bundled binary and markdownlint-cli2 start here; SLINT-6 is the timed typical call.
+        const answer: Json = JSON.parse(await specLintImpl(deps(), { files: [LINT, CLEAN] }));
         assert.equal(answer.ok, true, JSON.stringify(answer));
         assert.deepEqual([answer.clean, answer.findingCount, answer.config], [false, 1, '.markdownlint-cli2.yaml']);
         const [lint, clean] = answer.documents;
@@ -120,5 +124,24 @@ describe('tomAi_specLint (mdblint1)', () => {
         const markdown = store.renderInSet(loaded.document, loaded.root, LINT);
         assert.match(markdown, /^<!-- markdownlint-disable MD024 -->$/m);
         assert.doesNotMatch(markdown, /markdownlint-disable MD024 MD033/);
+    });
+    test('SLINT-6: the typical call, timed, with tomspecs\' answer recorded', async () => {
+        // What `tomspecs :spec-lint --json` answers for the two fixtures (SLINT-1 checks the binary gives exactly this).
+        const recorded = { documents: [
+            { file: LINT, values: 1, findings: [{ path: 'SBP/introductionAndScope/content', field: null, line: 3, column: 1, rule: 'MD045/no-alt-text', description: 'Images should have alternate text (alt text)' }] },
+            { file: CLEAN, values: 1, findings: [] },
+        ] };
+        let calls = 0;
+        const answer: Json = JSON.parse(await withTiming('tomAi_specLint:typical', () => specLintImpl(deps({
+            runLint: async () => { calls++; return { exitCode: 1, stdout: JSON.stringify(recorded), stderr: '' }; },
+            env: async () => ({}),
+        }), { files: [LINT, CLEAN] })));
+        assert.equal(calls, 1, 'one :spec-lint run for both documents');
+        assert.equal(answer.ok, true, JSON.stringify(answer));
+        assert.deepEqual([answer.clean, answer.findingCount, answer.config], [false, 1, '.markdownlint-cli2.yaml']);
+        const [lint, clean] = answer.documents;
+        assert.equal(lint.file, 'tom_ai/vscode/tom_vscode_extension/src/tools/__tests__/fixtures/spec-lint/lint.sbp.tomspecs.yaml');
+        assert.deepEqual([lint.values, lint.findingCount, lint.findings[0].rule], [1, 1, 'MD045/no-alt-text']);
+        assert.deepEqual([clean.values, clean.findingCount, clean.findings], [1, 0, []]);
     });
 });

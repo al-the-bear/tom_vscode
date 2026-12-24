@@ -286,7 +286,9 @@ describe('TomSpecs render switches', () => {
         assert.equal(plain.readableHeader, undefined, 'no switch: a plain render');
         assert.match(plain.markdown, /Taken from the kickoff workshop\./);
 
-        const dropped = JSON.parse(await withTiming('tomAi_specRender:switches', () => specRenderImpl(deps, { file, drop: ['provenance', 'editorial'] })));
+        // Not timed: a switch starts the bundled tomspecs, whose start-up stretches under the full suite's load;
+        // `tomAi_specRender:typical` (in-process) is the render's entry of record.
+        const dropped = JSON.parse(await specRenderImpl(deps, { file, drop: ['provenance', 'editorial'] }));
         assert.equal(dropped.ok, true, JSON.stringify(dropped));
         assert.doesNotMatch(dropped.markdown, /kickoff workshop|Check the retention/, 'dropped with their content');
         assert.match(dropped.markdown, /three years/, 'the other kinds stay');

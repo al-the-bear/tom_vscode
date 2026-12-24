@@ -280,6 +280,11 @@ at the top.
 over 5 000 ms as a failure regardless of `expectMaxMs`. If a tool genuinely
 needs more (network-bound, kernel start), the right move is to time a fast
 "typical" case separately and let the slow case be a non-timing assertion.
+A tool that starts a bundled binary (`tomspecs`, `tom_bs`) is such a case: the
+binary's start-up stretches many times over while the full suite loads the
+machine. Time its typical call with the binary's answer recorded through the
+tool's runner port (e.g. `runLint` of `tomAi_specLint`, SLINT-6), and run the
+binary itself in a test without `withTiming`.
 
 ---
 

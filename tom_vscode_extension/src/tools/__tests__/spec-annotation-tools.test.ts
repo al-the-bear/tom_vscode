@@ -20,7 +20,8 @@
  *   SA-8  decideMarks: one mark by id at the marks revision; a stale marks revision is refused; `all`
  *         accepts or rejects every mark under a path
  *   SA-9  tomAi_specRender withoutAnnotations: the document as it reads with every mark accepted and
- *         every comment and question removed; the file unchanged
+ *         every comment and question removed; the file unchanged (not timed: it starts the bundled tomspecs, whose
+ *         start-up stretches under the full suite's load; the render's entry of record is `tomAi_specRender:typical`)
  *   SA-10 tomAi_specApplyEdits runs the annotation ops in one write
  *   SA-11 a Markdown document: the same tools, saved as Markdown
  *   SA-12 the reader is on the MCP read-only floor, every writer needs approval
@@ -300,7 +301,8 @@ describe('TomSpecs annotation tools', () => {
     test('SA-9: rendering without annotations', async () => {
         const file = await annotated();
         const before = read(file);
-        const r = JSON.parse(await withTiming('tomAi_specRender:withoutAnnotations', () => specRenderImpl(deps, { file, withoutAnnotations: true })));
+        // Not timed: this call starts the bundled tomspecs (see the header); `tomAi_specRender:typical` is timed in-process.
+        const r = JSON.parse(await specRenderImpl(deps, { file, withoutAnnotations: true }));
         assert.equal(r.ok, true, JSON.stringify(r));
         assert.match(r.markdown, /Orders are always kept three years\./, 'marks accepted');
         assert.doesNotMatch(r.markdown, /⬆️|❓|\{\+\+|\{~~/, 'no comment, question or mark');
