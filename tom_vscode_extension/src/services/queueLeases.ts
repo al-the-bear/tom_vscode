@@ -41,14 +41,29 @@ export interface LeaseWork {
     notCoordinated?: string[];
     /** Package names the listing does not know (not claimed). */
     unknownPackages?: string[];
-    /** While it waits: since when, the attempt, what it waits for. */
-    wait?: { since: string; attempt: number; text: string };
+    /** While it waits: since when, the attempt, what it waits for, and who holds it (RUNS opens the holder's run). */
+    wait?: { since: string; attempt: number; text: string; resources?: string[]; holders?: LeaseWaitHolder[] };
+    /**
+     * What the item gave back when it was held before its work ran (a blocked todo, an open decision): the leases
+     * are claimed again before it is sent once the hold ends.
+     */
+    givenBack?: { resources: string[]; at: string; reason: string };
     /** The units whose leases were taken (`item`, `group:<id>`, `todo:<id>`, `hold`), so a resend takes none twice. */
     taken?: string[];
     /** The todo whose `todo` scope is held now (a walk, a group member, a process loop). */
     currentTodo?: string;
     /** The group scope is released after this todo (its `claim_free`). */
     freeAfter?: string;
+}
+
+/** Who holds a resource an item waits for: the lease's holder, as far as RUNS needs it. */
+export interface LeaseWaitHolder {
+    resource: string;
+    machine: string;
+    window: string;
+    quest: string;
+    run: string;
+    item?: string;
 }
 
 export interface QueueLeasePorts {
@@ -116,10 +131,14 @@ export async function acquireLeases(p: QueueLeasePorts, work: LeaseWork, req: Ac
         return { go: true };
     };
     if (req.action === 'none' || !req.resources.length) { return done(); }
-    const waitFor = (text: string): AcquireOutcome => {
+    const waitFor = (text: string, conflicts: readonly LeaseConflict[] = []): AcquireOutcome => {
         const attempt = (work.wait?.attempt ?? 0) + 1;
         if (!work.wait) { logResource({ kind: 'wait-start', resources: req.resources, item: req.holder.item ?? undefined, quest: req.holder.quest, run: req.holder.run, detail: text }); }
-        work.wait = { since: work.wait?.since ?? p.now().toISOString(), attempt, text };
+        const holders = conflicts.map((c) => ({
+            resource: c.held, machine: c.lease.holder.machine, window: c.lease.holder.window, quest: c.lease.holder.quest, run: c.lease.holder.run,
+            ...(c.lease.holder.item ? { item: c.lease.holder.item } : {}),
+        }));
+        work.wait = { since: work.wait?.since ?? p.now().toISOString(), attempt, text, resources: [...req.resources], ...(holders.length ? { holders } : {}) };
         return { go: false, wait: text };
     };
     const conflictText = (conflicts: readonly LeaseConflict[]): string => waitingText(conflicts);
@@ -133,7 +152,7 @@ export async function acquireLeases(p: QueueLeasePorts, work: LeaseWork, req: Ac
         noteNotCoordinated(c.notCoordinated);
         if (c.failures.length && !work.proceedAnyway) { return waitFor(failureText(c.failures)); }
         if (c.conflicts.length) {
-            if (!work.proceedAnyway) { return waitFor(conflictText(c.conflicts)); }
+            if (!work.proceedAnyway) { return waitFor(conflictText(c.conflicts), c.conflicts); }
             logProceedAnyway(req, c.conflicts);
             work.notProtected = unique([...(work.notProtected ?? []), ...c.conflicts.map((x) => x.resource)]);
         }
@@ -157,7 +176,7 @@ export async function acquireLeases(p: QueueLeasePorts, work: LeaseWork, req: Ac
     const r = await p.claim(req.resources, req.holder);
     if (r.ok) { record(r); return done(); }
     if (!work.proceedAnyway) {
-        return waitFor(r.conflicts.length ? conflictText(r.conflicts) : failureText(r.failures));
+        return waitFor(r.conflicts.length ? conflictText(r.conflicts) : failureText(r.failures), r.conflicts);
     }
     // Proceed anyway: what another run holds is not taken; the rest is claimed.
     logProceedAnyway(req, r.conflicts);
@@ -198,12 +217,18 @@ export function leaseSummary(work: LeaseWork | undefined): string | undefined {
     if (!work) { return undefined; }
     const parts: string[] = [];
     if (work.wait) { parts.push(`⏳ ${work.wait.text}`); }
+    if (work.givenBack) { parts.push(givenBackText(work.givenBack)); }
     const held = unique(work.held.flatMap((h) => h.resources));
     if (held.length) { parts.push(`leases: ${held.join(', ')}`); }
     if (work.notProtected?.length) { parts.push(`not protected: ${work.notProtected.join(', ')}`); }
     if (work.notCoordinated?.length) { parts.push(`not coordinated: ${work.notCoordinated.join(', ')}`); }
     if (work.unknownPackages?.length) { parts.push(`package${work.unknownPackages.length > 1 ? 's' : ''} ${work.unknownPackages.map((n) => `\`${n}\``).join(', ')} not found: not claimed`); }
     return parts.length ? parts.join(' · ') : undefined;
+}
+
+/** What a held item gave back, as its header and RUNS say it. */
+export function givenBackText(g: { resources: readonly string[]; reason: string }): string {
+    return `gave back leases while held (${g.reason}): ${g.resources.join(', ')} — claimed again before it is sent`;
 }
 
 /** A persisted `lease-work` read back; undefined when it is none. */

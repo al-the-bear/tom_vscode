@@ -23,6 +23,12 @@
  *   QLEA-10 a GROUP walk whose members wait for a lease another run holds (leasewalk1): on each retry the walk tries
  *         the same member again, the member is not left `in-progress` while it waits, and once the lease is free every
  *         member is sent once, in order, before the group end
+ *   QLEA-11 (heldlease1) a GROUP walk whose member is blocked gives its group's leases back while held, another lane's
+ *         item claims them and runs; once the blocker is completed the walk resumes, claims them again and goes on
+ *   QLEA-12 (heldlease1) a lane waiting for a lease never claims its todo (its status is left alone), a todo-file change
+ *         does not send it again (only its own timer, attempt after attempt, retries)
+ *   QLEA-13 (heldlease1) what an agent claimed with tomAi_claimLeases for a walk's todo is released when the walk takes
+ *         its next todo: nothing outlives its turn
  */
 
 import test, { after, describe } from 'node:test';
@@ -135,7 +141,7 @@ function writeTodos(todos: Array<Record<string, unknown>>): void {
 }
 function reset(): void {
     for (const f of fs.readdirSync(QDIR)) { if (/^todos-(archived|deleted)\./.test(f)) { fs.rmSync(path.join(QDIR, f)); } }
-    for (const run of ['r1', 'default']) { queue().setRunAutoSend(run, false, 'test'); }
+    for (const run of ['r1', 'r2', 'default']) { queue().setRunAutoSend(run, false, 'test'); }
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
     script = () => 'done';
@@ -150,6 +156,8 @@ const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
 const R = 'git://github.com/o/app';
 const OTHER: LeaseHolder = { machine: 'bomber', window: 'w-2', quest: 'q2', run: 'r9', item: 'x9', todo: 't9' };
 let table: LeaseTable = emptyLeaseTable();
+/** The attempts the lease waits asked a retry delay for. */
+const retryAttempts: number[] = [];
 let leaseN = 0;
 const calls: string[] = [];
 const needs: Record<string, LeaseNeeds> = {};
@@ -178,7 +186,7 @@ setQueueLeasePorts({
     mode: (quest, unit, run) => liveUnitMode(quest, unit, run).mode,
     holderBase: () => ({ machine: 'mbp', window: 'w-test' }),
     now: () => new Date(),
-    retryDelayMs: () => 150,
+    retryDelayMs: (attempt) => { retryAttempts.push(attempt); return 150; },
 });
 after(() => { setQueueLeasePorts(undefined); });
 setQueueBranchCreator(async (plan) => ({ worktrees: { app: `/w/app@${plan.kind}-${plan.id}` }, refused: [] }));
@@ -206,6 +214,7 @@ function fresh(): void {
     table = emptyLeaseTable();
     calls.length = 0;
     seen.length = 0;
+    retryAttempts.length = 0;
     for (const k of Object.keys(needs)) { delete needs[k]; }
 }
 
@@ -458,6 +467,97 @@ describe('leases in the queue: a waiting walk', () => {
         const sent = turns.map((t) => (/^\*\*Group start\*\*/.test(t) ? 'start' : /^\*\*Group end\*\*/.test(t) ? 'end' : /^Do (w\d)/.exec(t)?.[1] ?? t.slice(0, 40)));
         assert.deepEqual(sent, ['start', 'w1', 'w2', 'w3', 'end'], 'the start once, every member once and in order, the group end last');
         assert.deepEqual(statuses(), { w1: 'completed', w2: 'completed', w3: 'completed' });
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLEA-11: a held GROUP walk gives its leases back; another lane claims them; the walk resumes and claims again', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        queue().setRunQueueSettings('r2', { leases: 'on' });
+        writeTodos([
+            { id: 'hg', title: 'HG', status: 'group', comprised_of: ['h1', 'h2'] },
+            { id: 'h1', status: 'not-started' }, { id: 'h2', status: 'not-started', blocked_by: ['hx'] },
+            { id: 'hx', status: 'not-started' }, { id: 'ot', status: 'not-started' },
+        ]);
+        need('hg', [`${R}#grp/`]);
+        need('ot', [`${R}#grp/x`]);
+        const item = await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/hg', processChoice: 'none', workType: 'none' });
+        await runLane(1500);
+        // h1 ran under the group's lease; h2 waits for hx: the item is held and holds nothing.
+        assert.ok(turns.some((t) => /^Do h1/.test(t)), `h1 was sent: ${turns.join(' | ')}`);
+        assert.equal(live(item).status, 'todo-blocked', 'held at h2');
+        assert.deepEqual(live(item).leaseWork?.held ?? [], [], 'a held item holds no lease');
+        assert.deepEqual(live(item).leaseWork?.givenBack?.resources, [`${R}#grp/`], 'it says what it gave back');
+        assert.equal(table.leases.some((l) => l.holder.group === 'hg'), false, `the group's lease is free: ${held().join(' | ')}`);
+        // Another lane's TODO item claims the resource and runs.
+        const other = await enqueue({ run: 'r2', originalText: 'Do ot', repeatCount: 'todo:q1/ot', processChoice: 'none', workType: 'none' });
+        await runLane(1500, 'r2');
+        assert.ok(calls.some((c) => c === `claim ot ${R}#grp/x`), `the other lane claimed it: ${calls.join(' | ')}`);
+        assert.ok(turns.some((t) => /^Do ot/.test(t)), `the other item was sent: ${turns.join(' | ')}`);
+        assert.equal(live(other).leaseWork?.wait, undefined, 'it did not wait');
+        // The blocker is completed: the walk resumes, claims the group's lease again and finishes h2.
+        const claimsBefore = calls.filter((c) => c.startsWith('claim group hg')).length;
+        updateTodo(QUEST, 'hx', { status: 'completed' });
+        queue().recheckHeldItems();
+        await runLane(2500);
+        assert.ok(calls.filter((c) => c.startsWith('claim group hg')).length > claimsBefore, `claimed again: ${calls.join(' | ')}`);
+        assert.ok(turns.some((t) => /^Do h2/.test(t)), `h2 was sent after the hold: ${turns.join(' | ')}`);
+        assert.equal(live(item)?.leaseWork?.givenBack, undefined, 'the note goes once it holds them again');
+        for (const run of ['r1', 'r2']) { queue().setRunQueueSettings(run, { leases: 'inherit' as never }); }
+    });
+
+    test('QLEA-12: a waiting lane leaves its todo alone and retries only by its own timer', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([{ id: 'wa1', status: 'not-started' }, { id: 'wa2', status: 'not-started' }]);
+        need('wa1', [`${R}#busy/wa1`]);
+        table = occupied(table, new Date());
+        const item = await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'wa*', processChoice: 'none', workType: 'none' });
+        const statusOf = (id: string): string => {
+            const doc = YAML.parse(fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8')) as { todos: Array<{ id: string; status: string; updated?: string }> };
+            return doc.todos.find((t) => t.id === id)!.status;
+        };
+        const fileBefore = fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8');
+        await runLane(250);
+        assert.ok(live(item).leaseWork?.wait, 'it waits');
+        assert.equal(statusOf('wa1'), 'not-started', 'its todo is not claimed while it waits');
+        assert.equal(fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8'), fileBefore, 'the todo file is not written while it waits');
+        // A todo-file change does not send it again: only the timer retries.
+        const claims = calls.filter((c) => c.startsWith('claim wa1')).length;
+        for (let i = 0; i < 5; i++) { queue().recheckHeldItems(); }
+        await wait(20);
+        assert.equal(calls.filter((c) => c.startsWith('claim wa1')).length, claims, 'a recheck sends nothing');
+        assert.equal(live(item).status, 'todo-blocked', 'still waiting');
+        await wait(600);
+        assert.ok(retryAttempts.length >= 2 && retryAttempts.every((a, i) => i === 0 || a > retryAttempts[i - 1]), `the attempts grow: ${retryAttempts.join(',')}`);
+        assert.equal(statusOf('wa1'), 'not-started', 'still not claimed');
+        assert.deepEqual(turns, [], 'nothing sent while it waits');
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLEA-13: what an agent claimed for a walk\'s todo goes when the walk takes the next', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([{ id: 'tk1', status: 'not-started' }, { id: 'tk2', status: 'not-started' }]);
+        const toolHolder: LeaseHolder = { machine: 'mbp', window: 'w-test', quest: QUEST, run: 'r1', item: 'tool', todo: 'tk1-tool' };
+        let itemId = '';
+        const duringTk2: string[][] = [];
+        script = (text) => {
+            if (/^Do tk1/.test(text)) {
+                const r = claimInTable(table, toolHolder, [`${R}#tool/`], 'work', new Date(), `l-tool-${++leaseN}`);
+                assert.ok(r.ok);
+                table = r.table;
+                queue().recordToolLeases(itemId, { scope: 'tool', holder: toolHolder, resources: [`${R}#tool/`], repositories: [R] });
+            }
+            if (/^Do tk2/.test(text)) { duringTk2.push(held()); }
+            completeNamed(text);
+            return 'done';
+        };
+        const item = await enqueue({ originalText: 'Do ${repeatTodoId}\nid: ${repeatTodoId}', repeatCount: 'tk*', processChoice: 'none', workType: 'none' });
+        itemId = item.id;
+        await runLane(2500);
+        assert.equal(duringTk2.length, 1, `tk2 was sent: ${turns.join(' | ')}`);
+        assert.equal(duringTk2[0].some((h) => h.startsWith('tk1-tool')), false, `the tool lease of tk1 is gone during tk2: ${duringTk2[0].join(' | ')}`);
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 });

@@ -1397,20 +1397,6 @@ export class PromptQueueManager {
         return true;
     }
 
-    /**
-     * Undo the claim of the todo a walk reached when its leases are not free yet (leasewalk1): its status back to the
-     * one the claim overwrote, its chat variables restored, and it no longer counted as walked (unless it was before
-     * this claim), so the retry after the wait takes the same todo again — nothing was sent for it.
-     */
-    private _unclaimForLeaseWait(item: QueuedPrompt, todoId: string, walkedBefore: boolean): void {
-        this.releaseQuestTodoClaim(item, 'its leases are not free yet; retried after the wait');
-        if (item.todoClaim?.todoId === todoId) { delete item.todoClaim; }
-        if (!walkedBefore && item.walkedTodos?.includes(todoId)) {
-            item.walkedTodos = item.walkedTodos.filter((id) => id !== todoId);
-            if (!item.walkedTodos.length) { delete item.walkedTodos; }
-        }
-        this.persist();
-    }
 
     /**
      * The todo the sending item of lane `run` works on now (agent groups: the release a run works for, a partner run's
@@ -2463,6 +2449,10 @@ export class PromptQueueManager {
             // A process item (04_cex4) is looked at again by its runner; an open ask waits for its decision.
             if (item.processHold) {
                 if (item.processHold.kind === 'ask-user') { continue; }
+            } else if (item.leaseWork?.wait) {
+                // Why: a lease wait is retried by its own timer, with its back-off. Released here, every todo-file
+                // change (its own claim's among them) would send it again at once (heldlease1).
+                continue;
             } else if (questId) {
                 const block = this._todoBlockOf(item, questId);
                 if (block) {
@@ -2535,6 +2525,37 @@ export class PromptQueueManager {
         if (this._pauseRunOf(item, `item ${item.id} is blocked: ${why}`)) { item.holdPausedRun = true; }
         this.persist();
         this._onDidChange.fire();
+        void this._giveBackLeasesWhileHeld(item, why);
+    }
+
+    /**
+     * A walk, TODO or GROUP item held before its work runs (a blocked todo, an open decision) gives back every lease it
+     * holds, so a hold that lasts days keeps no resource from another run (heldlease1). The leases are claimed again
+     * before it is sent: its group's at the next dispatch, its todo's when the walk takes the todo. A process item keeps
+     * its own (its holds stop a step that is running; its phase hold releases them itself).
+     */
+    private async _giveBackLeasesWhileHeld(item: QueuedPrompt, reason: string): Promise<void> {
+        const p = queueLeasePorts();
+        const work = item.leaseWork;
+        if (!p || !work?.held.length || item.process) { return; }
+        try {
+            const released = await releaseLeases(p, work);
+            const resources = [...new Set(released.flatMap((h) => h.resources))];
+            delete work.currentTodo;
+            delete work.freeAfter;
+            work.givenBack = { resources, at: p.now().toISOString(), reason };
+            logQueue(`Item ${item.id}: held (${reason}) — leases given back: ${resources.join(', ')}; claimed again before it is sent`);
+            const waiting = this._items.filter((o) => o !== item && o.leaseWork?.wait?.resources?.some((r) => resources.some((x) => resourcesOverlap(r, x))));
+            if (waiting.length) {
+                try {
+                    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the tools reach back into the queue
+                    (require('../tools/work-type-tools.js') as typeof import('../tools/work-type-tools')).liveWorkTypePorts()
+                        .notify('Leases given back', `${item.id} is held (${reason}) and gave back ${resources.join(', ')}; waiting for them: ${waiting.map((o) => o.id).join(', ')}.`);
+                } catch { /* no notifications yet: the queue log says it */ }
+            }
+            this.persist();
+            this._onDidChange.fire();
+        } catch (err) { logQueueError(`giving back the leases of held item ${item.id}`, err); }
     }
 
     /**
@@ -8474,6 +8495,7 @@ export class PromptQueueManager {
             if (this._pauseRunOf(item, `walk ${item.id} waits for a decision`)) { item.holdPausedRun = true; }
             this.persist();
             this._onDidChange.fire();
+            void this._giveBackLeasesWhileHeld(item, `a decision is needed on ${waiting}`);
             return 'paused';
         }
         // The walk's stages (04_cex1, walkstages1): a todo's finished prompt directly after it, a GROUP walk's start
@@ -8554,10 +8576,18 @@ export class PromptQueueManager {
             this._failForTodoProfile(item, profileRefusal, 'main prompt');
             return 'paused';
         }
-        const walkedBeforeClaim = plan.mode === 'todo' && item.walkedTodos?.includes(plan.todo.id) === true;
+        // The leases of the todo a walk or a GROUP item reaches (06_cex5), before the todo is claimed (heldlease1): a
+        // lane that waits for them leaves the todo's status alone and retries with its back-off. A TODO item took its
+        // todo's at its start; a todo the walk runs as a process item claims nothing here.
+        const leaseQuest = this.activeQuestId() ?? '';
+        const leaseTodo = plan.mode === 'todo' && workTypeUnitOf(item).kind !== 'todo' && !item.processRun && !item.processChild && !item.processItem
+            && !this._walkTodoProcess(item, plan.todo.id) ? plan.todo : undefined;
+        if (leaseTodo && !(await this._leasesForTodo(item, leaseQuest, leaseTodo.id))) { return 'paused'; }
         const iterationTodo = plan.mode === 'todo' && this.claimQuestTodo(item, plan.todo)
             ? plan.todo
             : undefined;
+        // Not claimed after all (its write did not stick): what it took goes back, nothing is sent for it.
+        if (leaseTodo && !iterationTodo) { await this._releaseTodoLeases(item); }
         // A walk queued with a process (02b_rcy4): the process starts on the todo it reached, as a process item run
         // before the walk goes on; the todo is not sent as the walk's prompt.
         const walkProcess = iterationTodo ? this._walkTodoProcess(item, iterationTodo.id) : undefined;
@@ -8566,15 +8596,6 @@ export class PromptQueueManager {
         // Only a `<prefix>*` walk: the members of a queued group work on the group's branches (DP-502).
         if (iterationTodo && typeof item.repeatCount === 'string' && item.repeatCount.trim().endsWith('*') && !item.processRun && !item.processChild && !item.processItem) {
             await this._prepareBranches(item, { kind: 'todo', quest: this.activeQuestId() ?? '', id: iterationTodo.id });
-        }
-        // The leases of the todo a walk or a GROUP item reached (06_cex5): what it adds to its group's or the walk's
-        // hold. A TODO item took its todo's at its start.
-        if (iterationTodo && workTypeUnitOf(item).kind !== 'todo' && !item.processRun && !item.processChild && !item.processItem
-            && !(await this._leasesForTodo(item, this.activeQuestId() ?? '', iterationTodo.id))) {
-            // Why: the walk picks the next todo that is not yet claimed or walked; a member left claimed while its
-            // leases are awaited would be passed over on the retry and the walk would go on to the next (leasewalk1).
-            this._unclaimForLeaseWait(item, iterationTodo.id, walkedBeforeClaim);
-            return 'paused';
         }
         const hasMainToSend = plan.mode === 'counter' || iterationTodo !== undefined;
         if (isTodoIteration && !hasMainToSend && mainSentCount === 0) {
@@ -9284,8 +9305,8 @@ export class PromptQueueManager {
         item.leaseWork = work;
         if (work.currentTodo === todoId) { return true; }
         if (work.currentTodo) {
-            // Inside a process item what an agent claimed for the todo goes with the todo's own (06_cex6).
-            await releaseLeases(p, work, item.process ? ['todo', 'tool'] : ['todo']);
+            // What an agent claimed for the todo (tomAi_claimLeases) goes with the todo's own: nothing outlives its turn.
+            await releaseLeases(p, work, ['todo', 'tool']);
             if (work.freeAfter === work.currentTodo) {
                 await releaseLeases(p, work, ['group', 'hold']);
                 delete work.freeAfter;
@@ -9321,6 +9342,10 @@ export class PromptQueueManager {
         item.leaseWork = work;
         const outcome = await acquireLeases(p, work, req);
         if (outcome.go) {
+            if (work.givenBack && work.held.length) {
+                logQueue(`Item ${item.id}: leases claimed again after its hold — ${[...new Set(work.held.flatMap((h) => h.resources))].join(', ')}`);
+                delete work.givenBack;
+            }
             this.persist();
             return true;
         }
@@ -9365,6 +9390,16 @@ export class PromptQueueManager {
         } catch (err) { logQueueError(`releasing the leases of ${item.id}`, err); }
         delete work.currentTodo;
         delete work.freeAfter;
+        this.persist();
+    }
+
+    /** Give back the leases `item` took for its current todo (and what an agent claimed for it). */
+    private async _releaseTodoLeases(item: QueuedPrompt): Promise<void> {
+        const p = queueLeasePorts();
+        const work = item.leaseWork;
+        if (!p || !work?.currentTodo) { return; }
+        try { await releaseLeases(p, work, ['todo', 'tool']); } catch (err) { logQueueError(`releasing the todo leases of ${item.id}`, err); }
+        delete work.currentTodo;
         this.persist();
     }
 

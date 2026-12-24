@@ -10,6 +10,8 @@
  *   RA-3 only the run's own items and interactions count; process-move markers are no pending work
  *   RA-4 the heartbeat entry: run, process, position (only with a process), subject, current; every run of the quest
  *   RA-5 tomAi_getQuestWindowStatus answers the window's `runs` as written
+ *   RA-9 (heldlease1) a lane waiting for a lease waits for an event (not for the user), names the resource and its holder
+ *        and carries the holder for RUNS' button; a held item that gave back its leases says so in its detail
  *   RA-6 the RUNS view's grouping: this window first, then alive, then by quest; gone after 90 s, dropped after 10
  *        minutes; other hosts and windows without a heartbeat left out
  */
@@ -128,5 +130,22 @@ describe('the RUNS view', () => {
         ]);
         assert.equal(windows[3].heartbeatAgeSeconds, 120);
         assert.deepEqual(windows[0].runs, runs);
+    });
+});
+
+describe('leases in the run state (heldlease1)', () => {
+    test('RUAC-9: a lease wait and a held item that gave its leases back', () => {
+        const holder = { resource: 'git://github.com/o/app#tac/', machine: 'mbp', window: 'w-9', quest: 'ai_runtime', run: 'default', item: 'e917ee7c-aaaa' };
+        const waiting = runActivity('r1', [item('a', 'todo-blocked', { blockedOn: '⏳ waiting for leases', leaseWork: { wait: { text: 'waiting for leases', holders: [holder] } } })], [], false);
+        assert.equal(waiting.state, 'waiting for event', 'a lease wait goes on by itself');
+        assert.equal(waiting.detail, 'waiting for lease git://github.com/o/app#tac/ held by ai_runtime/default (item e917ee7c) on mbp');
+        assert.deepEqual(waiting.leaseHolder, holder, 'the holder, for the button that opens its run');
+        const noHolder = runActivity('r1', [item('a', 'todo-blocked', { leaseWork: { wait: { text: 'waiting for leases: o/app: offline' } } })], [], false);
+        assert.deepEqual([noHolder.state, noHolder.detail, noHolder.leaseHolder], ['waiting for event', 'waiting for leases: o/app: offline', undefined]);
+        const held = runActivity('r1', [item('b', 'todo-blocked', { blockedOn: 'todo h2 waits for hx', leaseWork: { givenBack: { resources: ['git://github.com/o/app#grp/'], reason: 'todo h2 waits for hx' } } })], [], false);
+        assert.equal(held.state, 'waiting for user');
+        assert.equal(held.detail, 'blocked: todo h2 waits for hx — gave back leases git://github.com/o/app#grp/, claimed again when it resumes');
+        const decision = runActivity('r1', [item('c', 'decision-needed', { leaseWork: { givenBack: { resources: ['x'], reason: 'a decision' } } })], [], false);
+        assert.match(decision.detail ?? '', /gave back leases x/);
     });
 });
