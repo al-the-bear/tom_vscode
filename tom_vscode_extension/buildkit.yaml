@@ -5,3 +5,37 @@ natures: [tom-framework]
 description: >-
   VS Code extension.
 
+
+checks:
+  settings:
+    # The extension works on the `_ai` layout of whichever workspace it runs in:
+    # these folders and files are what it reads and writes there, not citations
+    # of this workspace's documents.
+    docs.no-ai-citations:
+      runtimePaths:
+        - _ai/trail/
+        - _ai/quests/{
+        - _ai/roles
+        - _ai/group_prompts/
+        # The starting quest the workspace template ships.
+        - _ai/quests/tomai_introduction/
+        - _ai/aspect_guidelines/
+        - _ai/processes/
+        - _ai/queue/
+        - _ai/chat_variables/
+        - _ai/schemas/
+        - _ai/workspaces/
+        - _ai/local
+        - _ai/.gitignore
+        - _ai/.gitattributes
+        - _ai/.githooks
+        - _ai/format-version.yaml
+      # The quest memory's default file, a review step's answers and the notes
+      # file are written by the extension's own tools.
+      runtimeNames:
+        - quest.yaml
+        - live-trail.md
+        - facts.md
+        - answers.md
+        - notes.md
+        - quest-notes.md

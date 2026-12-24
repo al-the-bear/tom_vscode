@@ -1,6 +1,6 @@
 # Anthropic Handler — Quick Start
 
-The Anthropic handler drives the ANTHROPIC/LLM subpanel of the bottom panel: Claude models on the direct API or the Agent SDK, VS Code LM models, and Local LLM configurations (Ollama or OpenAI-compatible), each chosen through a profile. Full design is in `_ai/quests/vscode_extension/anthropic_sdk_integration.md`.
+The Anthropic handler drives the ANTHROPIC/LLM subpanel of the bottom panel: Claude models on the direct API or the Agent SDK, VS Code LM models, and Local LLM configurations (Ollama or OpenAI-compatible), each chosen through a profile. The design is in `anthropic_sdk_integration.md` beside this guide.
 
 ## 1. Set the API key
 
@@ -196,7 +196,7 @@ The API runs some tools itself — tool search (**Tool Search (direct)**), web s
 - **Next to a client `tool_use`** (`stop_reason: tool_use`): the API runs the server tool when the round goes on and puts its result at the start of the next response — but only when the user message after it holds the tool results alone. A text block there makes the API refuse the request (`messages.N: … tool use with id … was found without a corresponding …_tool_result block`), so such a round leaves out the parallel-calls reminder.
 - **A paused turn** (`stop_reason: pause_turn`, long server tool work): the request is sent again with the response's content as the last message and no user message; the next response goes on in that assistant message. Each such request is a round of `maxRounds`.
 - **Before a user text** (a Stop hook's or a background command's continuation): every server tool use without a result gets an error result right after it (`error_code: unavailable`); thinking blocks are left as they are — the API accepts the repair next to a signed thinking block.
-- **A refused round**: when the API refuses a round for a server tool use without its result, the conversation is repaired the same way (a result anywhere later in the conversation counts) and the round is sent once more; a second refusal fails the turn as before. The panel's status line and the live trail's `[retry]` line say so.
+- **A refused round**: when the API refuses a round for a server tool use without its result, the conversation is repaired the same way (a result anywhere later in the conversation counts) and the round is sent once more; a second refusal fails the turn. The panel's status line and the live trail's `[retry]` line say so.
 
 The live trail shows each server tool call as a tool call (`<name> (server)`, its input with the query) and its outcome: the tools found, the pages, or the error; a call whose result is still to come is marked *pending*. Tests: `serverToolUses.test.ts` (STU-1..9, a real SDK client for the paused turn and the refused round).
 
@@ -280,6 +280,7 @@ The aggregate `usage` arrives in the wire format's snake_case while `modelUsage`
 The transport therefore reports the difference to the session's previous result (`perPromptUsage`, `src/utils/agentSdkUsage.ts`). It keeps a snapshot of each session's last cumulative figures (`src/services/agentSdkUsageSnapshots.ts`), in memory and in `agent-sdk-usage.json` in the extension's global storage, machine-local like the CLI's own session totals. A model the prompt did not use drops out of the table.
 
 Without a snapshot:
+
 - a new session's first result is its own;
 - a resumed session's first prompt after a restart keeps its per-query tokens and shows the rest on a `- session so far (the resumed session's totals; this prompt's share is not known): …` line (`sessionSoFar`), which the ledger does not count as cost.
 

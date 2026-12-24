@@ -103,10 +103,9 @@ _ai/quests/{quest-id}/
 ```
 
 Archive/delete siblings are derived by suffixing the first dot-segment of the
-source name with `-archived` / `-deleted` (TRA01). Archive accepts only
+source name with `-archived` / `-deleted`. Archive accepts only
 completed todos; delete-to-file accepts only non-completed todos; sibling
-files are terminal (never a move source). This replaces the earlier
-`*.backup.todo.yaml` mechanism (removed in TRA03). Session todos are one file per
+files are terminal (never a move source). Session todos are one file per
 session in its storage root, `history/<host>/sessions/<session>/session-todos.todo.yaml`
 (unversioned, deleted with the session). See
 `_agent_guidelines/todo_files_and_panel.md`.
@@ -188,7 +187,7 @@ interface WindowTodoItem {
 }
 ```
 
-**Lifecycle (current, post-TRA04):**
+**Lifecycle:**
 
 - Stored in the stable per-host session file — NOT cleared when the VS Code window closes
 - On window start: legacy per-window files (if any) are merged into the stable file
@@ -327,7 +326,7 @@ Clicking the wrench icon opens a floating popup panel (VS Code `QuickPick`-style
 
 1. **Queue toggle (🔄)** — Icon button on the compact panel bar (see §3.1)
    - When active (highlighted), the Send button (📤) appends the prompt to the queue instead of sending immediately
-   - When inactive, 📤 sends directly as before
+   - When inactive, 📤 sends directly
 
 2. **Queue editor button (📥)** — Icon button on the compact panel bar
    - Badge shows count: "(3)" or empty when queue is empty

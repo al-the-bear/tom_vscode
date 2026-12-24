@@ -6,3 +6,12 @@ natures: [tom-framework]
 description: >-
   VS Code scripting API.
 license: BSD-3-Clause
+
+checks:
+  settings:
+    # The API reads the `_ai` layout of whichever workspace it runs in (a
+    # quest's saved prompts and trail): no citation of this workspace's files.
+    docs.no-ai-citations:
+      runtimePaths:
+        - _ai/trail/
+        - _ai/quests/{
