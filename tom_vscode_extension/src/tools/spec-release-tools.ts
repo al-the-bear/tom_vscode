@@ -519,10 +519,16 @@ export const IMPACT_FILES = {
 export const RELEASE_EXTRACTS = 'generated-doc/codespecs_extracts';
 export const RELEASE_IR = IR_DIR;
 
+/** Folder arguments: a list, or one path. */
+const folders = (v: string[] | string | undefined): string[] =>
+    (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).map((s) => s.trim()).filter(Boolean);
+
 export interface ReleaseImpactInput {
     release: string;
     write?: boolean;
     rewalk?: boolean;
+    code?: string[] | string;
+    tests?: string[] | string;
     dryRun?: boolean;
 }
 
@@ -551,10 +557,16 @@ export async function releaseImpactImpl(deps: SpecReleaseDeps, input: ReleaseImp
         refuseDirty(deps, [...releaseDocuments(r), r.prm, verdicts, setFile]);
         const walk = at(IMPACT_FILES.walk);
         let walkWritten = false;
-        if (!fs.existsSync(walk) || input.rewalk) {
-            // The walk of the release's own documents, as the impact set reads it (`:spec-impact-walk --json`).
+        const code = folders(input.code);
+        const tests = folders(input.tests);
+        if (!fs.existsSync(walk) || input.rewalk || code.length > 0 || tests.length > 0) {
+            // The walk of the release's own documents, as the impact set reads it (`:spec-impact-walk --json`),
+            // with the code and test folders of the base release's tag for the level it reports.
             fs.mkdirSync(path.dirname(walk), { recursive: true });
-            const walkRun = await runnerOf(deps)('impact-walk', ['--documents', documents, '--json', '--out', walk], r.specRoot);
+            const walkArgs = ['--documents', documents, '--json', '--out', walk];
+            for (const d of code) { walkArgs.push('--code', resolveInput(deps, d)); }
+            for (const d of tests) { walkArgs.push('--tests', resolveInput(deps, d)); }
+            const walkRun = await runnerOf(deps)('impact-walk', walkArgs, r.specRoot);
             if (walkRun.exitCode !== 0 || !fs.existsSync(walk)) {
                 return answerOf(deps, readSpecJsonRun('impact-walk', walkRun), { release: named(r) });
             }
@@ -584,9 +596,6 @@ export interface ReleaseReportInput {
     overwrite?: boolean;
     dryRun?: boolean;
 }
-
-const folders = (v: string[] | string | undefined): string[] =>
-    (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).map((s) => s.trim()).filter(Boolean);
 
 export async function releaseReportImpl(deps: SpecReleaseDeps, input: ReleaseReportInput): Promise<string> {
     try {
@@ -722,7 +731,7 @@ export const RELEASE_IMPACT_TOOL: SharedToolDefinition<ReleaseImpactInput> = {
     name: 'tomAi_releaseImpact',
     displayName: 'TomSpecs: Release Impact',
     description:
-        'A release\'s impact set: without `write`, `impact/impact_set.yaml` read (`exists: false` before it is written). With `write`, tomspecs :spec-impact-set writes it from the release\'s `impact/walk.json` (the walk of its documents; written first by :spec-impact-walk when missing, or again with `rewalk`) and `impact/verdicts.yaml` (the verdicts per subtree), with `impact/evaluation.md` and the `PRM`\'s impact set reference; the extracts (`generated-doc/codespecs_extracts`), `impact/backlinks.json` and `quality/tests_map.yaml` are passed when they exist. Refused on write: `releaseClosed`, `verdictsMissing`, `dirtyInEditor`; the command\'s `missingVerdict` / `walkMismatch` findings write nothing.'
+        'A release\'s impact set: without `write`, `impact/impact_set.yaml` read (`exists: false` before it is written). With `write`, tomspecs :spec-impact-set writes it from the release\'s `impact/walk.json` (the walk of its documents; written first by :spec-impact-walk when missing, or again with `rewalk` or with `code` / `tests`, the code and test folders at the base release\'s tag) and `impact/verdicts.yaml` (the verdicts per subtree), with the generated part of `impact/evaluation.md` (the one evaluation file: the change analyst\'s evaluation below it is kept) and the `PRM`\'s impact set reference; the extracts (`generated-doc/codespecs_extracts`), `impact/backlinks.json` and `quality/tests_map.yaml` are passed when they exist. Refused on write: `releaseClosed`, `verdictsMissing`, `dirtyInEditor`; the command\'s `missingVerdict` / `walkMismatch` findings write nothing.'
         + BY_NAME + RUNS,
     tags: TAGS,
     readOnly: false,
@@ -733,6 +742,8 @@ export const RELEASE_IMPACT_TOOL: SharedToolDefinition<ReleaseImpactInput> = {
             release: RELEASE_PARAM,
             write: { type: 'boolean', description: 'Write the impact set (default false: read it).' },
             rewalk: { type: 'boolean', description: 'With `write`: write impact/walk.json again from the release\'s documents first. Default false (only when missing).' },
+            code: { type: 'array', items: { type: 'string' }, description: 'With `write`: the product\'s code folders at the base release\'s tag (workspace paths, e.g. a worktree of the tag), passed to the walk; the walk is written again.' },
+            tests: { type: 'array', items: { type: 'string' }, description: 'With `write`: the product\'s test folders at the base release\'s tag, passed to the walk; the walk is written again.' },
             dryRun: DRY_RUN,
         },
         required: ['release'],

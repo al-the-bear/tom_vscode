@@ -6,7 +6,8 @@
  *   RELIMPACT-2 `write`: `impact/walk.json` written first by `:spec-impact-walk --documents <release>/documents --json
  *               --out` when missing (and again with `rewalk`), then `:spec-impact-set --walk --verdicts --documents
  *               --out impact/impact_set.yaml --evaluation impact/evaluation.md --prm`, with `--extracts`,
- *               `--backlinks`, `--tests-map` only when the release has them
+ *               `--backlinks`, `--tests-map` only when the release has them; `code` / `tests` pass the folders
+ *               of the base's tag to the walk and write it again
  *   RELIMPACT-3 refused on write: a released release, no verdicts, the PRM dirty in an editor; the command's
  *               findings (exit 1, nothing written) are answered as such
  *   RELIMPACT-4 tomAi_specImpactWalk with `release`: the release's own documents walked, its folder giving the level;
@@ -81,6 +82,12 @@ describe('tomAi_releaseImpact', () => {
             [at('generated-doc/codespecs_extracts'), at('impact/backlinks.json'), at('quality/tests_map.yaml')]);
         await parse(releaseImpactImpl(writingWalk(), { release: 'app@1.1.0', write: true, rewalk: true }));
         assert.equal(fx.calls.at(-2)!.command, 'impact-walk', 'rewalk writes the walk again');
+        fs.mkdirSync(at('../../code/lib'), { recursive: true });
+        fs.mkdirSync(at('../../code/test'), { recursive: true });
+        await parse(releaseImpactImpl(writingWalk(), { release: 'app@1.1.0', write: true, code: [at('../../code/lib')], tests: at('../../code/test') }));
+        const walked = fx.calls.at(-2)!;
+        assert.equal(walked.command, 'impact-walk', 'code and tests write the walk again');
+        assert.deepEqual([argOf(walked.args, '--code'), argOf(walked.args, '--tests')], [path.resolve(at('../../code/lib')), path.resolve(at('../../code/test'))]);
     });
 
     test('RELIMPACT-3: the refusals', async () => {
