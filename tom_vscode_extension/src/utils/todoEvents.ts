@@ -10,8 +10,7 @@
  *
  * An event's actions: `unblock` sets the todo's `on_done.todos` free (as `on_done` does); `notify` sends the event
  * to the quest and run in `filed_by`; `dependency_update` asks for the dependency update of the `PRM` the todo's
- * `source` names (its runner comes with the dependency sync; until then it is sent as a prompt);
- * `instructions` are sent to `quest` / `run`. An event that names neither goes where the release routing sends it
+ * `source` names, at the release that owns it (services/dependencyEvents.ts); `instructions` are sent to `quest` / `run`. An event that names neither goes where the release routing sends it
  * (utils/releaseEventRouting.ts, release_cycles 02b_rcy6): the `release_master` of the todo's release, else the quest
  * master; one that names only its quest, to that quest and the run of the write.
  *
@@ -170,13 +169,15 @@ export interface EventPlan {
     /** The `on_done.todos` to set free (`unblock`), as `[quest, id]`. */
     unblock: Array<[string, string]>;
     sends: EventSend[];
+    /** The raised events whose action is `dependency_update` (services/dependencyEvents.ts routes them by the todo's `source`). */
+    dependencyUpdates: RaisedEvent[];
     /** Why something was not sent, for the log. */
     notes: string[];
 }
 
 /** The plan for `raised`, raised on `todo` of `quest` by a write in run `run`. */
 export function planTodoEvents(quest: string, run: string, todo: EventTodo, raised: RaisedEvent[]): EventPlan {
-    const plan: EventPlan = { unblock: [], sends: [], notes: [] };
+    const plan: EventPlan = { unblock: [], sends: [], dependencyUpdates: [], notes: [] };
     for (const r of raised) {
         const actions = r.event.action === undefined ? [] : Array.isArray(r.event.action) ? r.event.action : [r.event.action];
         if (actions.includes('unblock')) {
@@ -192,12 +193,7 @@ export function planTodoEvents(quest: string, run: string, todo: EventTodo, rais
                 plan.notes.push(`notify on ${quest}/${todo.id}: the todo records no filed-by quest`);
             }
         }
-        if (actions.includes('dependency_update')) {
-            plan.sends.push({
-                ...eventTarget(r.event, quest, run),
-                text: eventPrompt(quest, todo, r, `Run the dependency update for the PRM this todo's \`source\` names${todo.source ? ` (\`${todo.source}\`)` : ' (the todo names no `source`: report that)'}.`),
-            });
-        }
+        if (actions.includes('dependency_update')) { plan.dependencyUpdates.push(r); }
         if (r.event.instructions?.trim()) {
             plan.sends.push({ ...eventTarget(r.event, quest, run), text: eventPrompt(quest, todo, r, r.event.instructions) });
         }

@@ -8,6 +8,7 @@
 
 import { partnerOfMember } from '../utils/releaseTodoMembers';
 import { canUpdateRunningPrompt, sendUpdateToRunningPrompt } from '../services/agentSdkLiveInputs';
+import { mergeDependencyUpdate } from '../services/dependencyEvents';
 import { DEFAULT_RUN, coordinatorRoleOfRun, isStandardRun, normalizeRun, parseReleaseRunName } from '../utils/processRuns';
 import { parseItemProcess, parsePromptOrigin, promptOriginToYaml, promptOriginVariables, type ItemProcess, type PromptOrigin } from '../utils/promptOrigin';
 import { todoChatVariablesPlan, todoProfilesRefusal, type TodoChatVariables } from '../utils/todoRunSettings';
@@ -7409,7 +7410,10 @@ export class PromptQueueManager {
     private _joinEvent(run: string, meta: AgentMessageMeta): QueuedPrompt | undefined {
         const target = eventItemToJoin(this._items.map((i) => ({ id: i.id, run: itemRun(i), status: i.status, agentMessage: i.agentMessage, item: i })), run, meta.release)?.item;
         if (!target?.agentMessage) { return undefined; }
-        const joined = combineEvents({ meta: target.agentMessage, body: target.agentMessage.body ?? '' }, { meta, body: meta.body ?? '' });
+        const waiting = { meta: target.agentMessage, body: target.agentMessage.body ?? '' };
+        const next = { meta, body: meta.body ?? '' };
+        // A dependency update of a PRM the item already holds is one update, listing every todo (services/dependencyEvents.ts).
+        const joined = mergeDependencyUpdate(waiting, next) ?? combineEvents(waiting, next);
         target.agentMessage = { ...joined.meta, body: joined.body };
         target.originalText = messageText(target.agentMessage, joined.body);
         target.expandedText = target.originalText;
