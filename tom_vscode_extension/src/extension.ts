@@ -6,7 +6,8 @@
  * handler files in the handlers/ directory.
  */
 
-import { setManualQueueConfirmer } from './services/manualQueueGuard';
+import { manualQueueConfirmerOf, setManualQueueConfirmer } from './services/manualQueueGuard';
+import { vscodeConfirm } from './handlers/webviewPageHost';
 import { ensureStandardRunLanes } from './services/standardRunLanes';
 import { registerWindowSelection } from './handlers/windowSelection-handler';
 import { startReleaseViewWatcher } from './services/releaseViewWatcher';
@@ -1114,8 +1115,7 @@ export async function activate(context: vscode.ExtensionContext) {
     // The window's process focus (02b_rcy3): Open process, the pin, the focus following the queue, the status bar.
     registerProcessFocus(context);
     // The warnings on manual queuing (02_cex2): the panels ask Queue anyway / Cancel through this modal.
-    setManualQueueConfirmer(async (warning) => (await vscode.window.showWarningMessage(
-        warning.message, { modal: true, detail: 'Queue anyway queues it as asked; Cancel queues nothing.' }, 'Queue anyway')) === 'Queue anyway');
+    setManualQueueConfirmer(manualQueueConfirmerOf(vscodeConfirm));
     context.subscriptions.push({ dispose: () => setManualQueueConfirmer(undefined) });
     // The standard runs' lanes (02_cex1): planning, quest-keeper and quest-master with their role and default session,
     // created when one is missing.

@@ -87,6 +87,12 @@ export interface RenderWebviewHtmlParams {
     extraStyleUrls?: string[];
     /** Extra script URLs to inject as nonce'd `<script src>`. */
     extraScriptUrls?: string[];
+    /**
+     * HTML snippets put first in `<head>`, in this order, before anything else of the head and before any page script
+     * (a remote page's host script and phone stylesheet: the remote control's page composition). Their `<script>`
+     * tags get the nonce like every other. Unset: nothing changes.
+     */
+    headFirst?: string[];
 }
 
 /** Injectable IO for {@link loadWebviewHtml} (defaults hit fs + `vscode`). */
@@ -146,6 +152,11 @@ export function renderWebviewHtml(rawHtml: string, params: RenderWebviewHtmlPara
     // 3. Inject any extra stylesheet <link>s into <head>.
     for (const url of params.extraStyleUrls ?? []) {
         html = injectIntoHead(html, `<link rel="stylesheet" href="${url}">`);
+    }
+
+    // 3b. The snippets that come first in <head> (headFirst), after every other head injection so none precedes them.
+    if (params.headFirst?.length) {
+        html = injectIntoHead(html, params.headFirst.join('\n'));
     }
 
     // 4. Inject any extra <script src> (before init payload) — nonce added in

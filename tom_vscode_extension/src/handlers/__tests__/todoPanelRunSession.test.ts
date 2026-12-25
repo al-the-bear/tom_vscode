@@ -35,6 +35,9 @@
  *   QF-11 the flow for a caller outside the panel (`queueTodoWithFlow`, the Needs-attention action, attnqueue1): the
  *        todo's quest preselected and no "Last: …" even after a queue, the default run preselected in it; another run
  *        picked is where the TODO item goes; Escape queues nothing and answers `cancelled`
+ *   TPRS-12 the same flow through a page host's pickers (`port`, utils/pageHost.ts): the quest, run and session asked
+ *        through the port's pick (the VS Code pick not shown), the port handed to the process step; Escape there
+ *        answers `cancelled`
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -66,7 +69,9 @@ put(`_ai/quests/${QUEST}/todos.${QUEST}.todo.yaml`, [
     // Queued only by TPRS-11 (the Needs-attention action), so the 3 s repeat guard never meets them twice.
     '  - id: n1', '    title: N1', '    description: n one', '    status: not-started', '    priority: medium',
     '  - id: n2', '    title: N2', '    description: n two', '    status: not-started', '    priority: medium',
-    '  - id: n3', '    title: N3', '    description: n three', '    status: not-started', '    priority: medium', '',
+    '  - id: n3', '    title: N3', '    description: n three', '    status: not-started', '    priority: medium',
+    '  - id: n4', '    title: N4', '    description: n four', '    status: not-started', '    priority: medium',
+    '  - id: n5', '    title: N5', '    description: n five', '    status: not-started', '    priority: medium', '',
 ].join('\n'));
 put('_ai/quests/q2/overview.q2.md', '# Q2\n');
 put('_ai/quests/q2/todos.q2.todo.yaml', 'todos:\n  - id: z1\n    title: Z\n    status: not-started\n');
@@ -158,10 +163,10 @@ const originalSend = router.runAnthropicSend;
 const picks: Array<{ title: string; items: Array<TodoPickItem<unknown>> }> = [];
 let answers: Array<string | number | undefined> = [];
 // The process step of the queue flow (02b_rcy4): each call recorded, answered with the next scripted pick, else the work type.
-const processPicks: Array<{ unit: Json; run: string }> = [];
+const processPicks: Array<{ unit: Json; run: string; port?: Json }> = [];
 let processAnswers: Json[] = [];
-__setProcessPickForTests(async (_quest, unit, run) => {
-    processPicks.push({ unit, run });
+__setProcessPickForTests(async (_quest, unit, run, _title, port) => {
+    processPicks.push({ unit, run, ...(port ? { port } : {}) });
     return processAnswers.length ? processAnswers.shift() : { choice: 'workType', remember: false };
 });
 __setTodoTargetPickForTests(async (items, title) => {
@@ -549,5 +554,33 @@ describe('the todo panel\'s queue-target flow', () => {
         answers = ['q1', undefined];
         assert.deepEqual(await queueTodoWithFlow('q1', 'n3', 'r2'), { cancelled: true });
         assert.equal(enqueued.length, before);
+    });
+    test('TPRS-12: the flow through a page host\'s pickers', async () => {
+        picks.length = 0;
+        processPicks.length = 0;
+        const asked: Array<{ title: string; labels: string[] }> = [];
+        let portAnswers: Array<string | undefined> = ['q1', 'r2', 'work@r2'];
+        const port = {
+            pick: async (req: Json) => {
+                asked.push({ title: req.title, labels: req.items.map((i: Json) => i.label) });
+                const a = portAnswers.shift();
+                if (a === undefined) { return undefined; }
+                return req.items.find((i: Json) => !i.separator && (i.label === a || i.label.startsWith(a)));
+            },
+            input: async () => undefined,
+            confirm: async () => true,
+        };
+        const out = await queueTodoWithFlow('q1', 'n4', 'r2', undefined, port);
+        assert.ok('queued' in out && out.queued.run === 'r2', JSON.stringify(out));
+        assert.deepEqual(asked.map((a) => a.title.replace(/ — .*/, '')), ['Queue todo n4 as a TODO item', 'Queue todo n4 as a TODO item', 'Queue todo n4 as a TODO item']);
+        assert.match(asked[0].title, /1\/3 quest/);
+        assert.equal(picks.length, 0, 'the VS Code pick (the test seam) was not asked');
+        assert.equal(processPicks.at(-1)?.port, port, 'the process step gets the port');
+        assert.deepEqual([enqueued.at(-1).todoIdPattern, enqueued.at(-1).run, enqueued.at(-1).session], ['n4', 'r2', 'work@r2']);
+        portAnswers = ['q1', undefined];
+        const before = enqueued.length;
+        assert.deepEqual(await queueTodoWithFlow('q1', 'n5', 'r2', undefined, port), { cancelled: true });
+        assert.equal(asked.length, 5, 'Escape at the port\'s run pick');
+        assert.equal(enqueued.length, before, 'nothing queued');
     });
 });

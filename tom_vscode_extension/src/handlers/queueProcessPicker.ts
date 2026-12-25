@@ -8,10 +8,12 @@
  * fitting processes in a section per category. Each entry of a todo or a group has a button *pick and remember as the
  * todo's work type*, which also writes `work_type` on the todo or group through the todo manager.
  *
- * The QuickPick is the only vscode part ({@link showProcessPicker}); the items and the answer are pure.
+ * The pick goes through a picker port ({@link showProcessPicker}: VS Code's QuickPick by default, a page host's pick
+ * for a remote page); the items and the answer are pure.
  */
 
-import * as vscode from 'vscode';
+import type { PageButton, PickerPort } from '../utils/pageHost';
+import { VSCODE_PICKER_PORT } from './webviewPageHost';
 
 import { choicePin, type ProcessChoice, type ProcessPickerEntry, type ProcessPickerModel, type QueuedUnit } from '../utils/queueProcessChoice';
 import * as questTodo from '../managers/questTodoManager';
@@ -77,35 +79,32 @@ export function processPickerAnswer(model: ProcessPickerModel, key: string, reme
     return { choice: e.choice, ...(process ? { process } : {}), ...(pin ? { pin } : {}), remember: remember && model.remember };
 }
 
-/** Show the picker; undefined when dismissed. */
-export function showProcessPicker(model: ProcessPickerModel, title: string): Promise<QueueProcessPick | undefined> {
-    type Item = vscode.QuickPickItem & { key?: string };
-    const rememberButton: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('save'), tooltip: 'Pick and remember as the todo\'s work type (writes work_type)' };
+/** The id of the row button that picks a process and remembers it as the todo's work type. */
+export const REMEMBER_BUTTON_ID = 'remember';
+
+/**
+ * Show the picker through `port` (default VS Code's QuickPick; a page host's pick for a remote page): the rows, the
+ * preselected one, the remember button on the rows that take it. Undefined when dismissed.
+ */
+export async function showProcessPicker(model: ProcessPickerModel, title: string, port: PickerPort = VSCODE_PICKER_PORT): Promise<QueueProcessPick | undefined> {
+    const remember: PageButton = { id: REMEMBER_BUTTON_ID, icon: 'save', tooltip: 'Pick and remember as the todo\'s work type (writes work_type)' };
     const rows = processPickerRows(model);
-    const items: Item[] = rows.map((r) => (r.separator
-        ? { label: r.label, kind: vscode.QuickPickItemKind.Separator }
-        : { label: r.label, ...(r.description ? { description: r.description } : {}), key: r.key, ...(r.rememberButton ? { buttons: [rememberButton] } : {}) }));
-    const qp = vscode.window.createQuickPick<Item>();
-    qp.title = title;
-    qp.placeholder = 'Which process runs it? none, the work type, or a process (the save button also remembers it as the todo\'s work type)';
-    qp.matchOnDescription = true;
-    qp.items = items;
-    const pre = items.find((i) => i.key === model.preselected);
-    if (pre) { qp.activeItems = [pre]; }
-    return new Promise((resolve) => {
-        let result: QueueProcessPick | undefined;
-        qp.onDidAccept(() => {
-            const key = qp.selectedItems[0]?.key;
-            if (key) { result = processPickerAnswer(model, key, false); }
-            qp.hide();
-        });
-        qp.onDidTriggerItemButton((e) => {
-            if (e.item.key) { result = processPickerAnswer(model, e.item.key, true); }
-            qp.hide();
-        });
-        qp.onDidHide(() => { qp.dispose(); resolve(result); });
-        qp.show();
+    const chosen = await port.pick<string>({
+        title,
+        placeholder: 'Which process runs it? none, the work type, or a process (the save button also remembers it as the todo\'s work type)',
+        matchOnDescription: true,
+        items: rows.map((r) => (r.separator
+            ? { label: r.label, separator: true }
+            : {
+                label: r.label,
+                ...(r.description ? { description: r.description } : {}),
+                value: r.key,
+                ...(r.key === model.preselected ? { active: true } : {}),
+                ...(r.rememberButton ? { buttons: [remember] } : {}),
+            })),
     });
+    if (!chosen?.value) { return undefined; }
+    return processPickerAnswer(model, chosen.value, chosen.button === REMEMBER_BUTTON_ID);
 }
 
 /** Write a remembered choice as the todo's or group's `work_type` (the work type itself: nothing to write). */

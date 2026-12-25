@@ -8,10 +8,14 @@
  * or the quest, then its runs with their state, then the run's free sessions, its default session (**Run default**)
  * and **New session…**. {@link queuePromptInQuest} queues the prompt there: this window's queue for its own quest,
  * the other quest's inbox (its window's queue, or waiting until one opens) otherwise.
+ *
+ * Every pick and text of the flow goes through a picker port (utils/pageHost.ts): VS Code's QuickPicks and input
+ * boxes by default (handlers/webviewPageHost.ts `VSCODE_PICKER_PORT`), a page host's when `port` is given.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
+
 import * as vscode from 'vscode';
 
 import { DEFAULT_RUN } from '../utils/processRuns';
@@ -23,39 +27,32 @@ import {
 } from '../utils/todoQueueTarget';
 import { WsPaths } from '../utils/workspacePaths';
 import { isAnthropicSendInFlight } from './sendToChatState.js';
+import type { PickerPort } from '../utils/pageHost';
+import { VSCODE_PICKER_PORT } from './webviewPageHost';
 
 /** How a pick of the flow is shown: a QuickPick with the active item preselected. A test may stand in. */
 export type QueueTargetPick = <T>(items: TodoPickItem<T>[], title: string, placeholder: string) => Promise<T | undefined>;
 
-const livePick: QueueTargetPick = <T>(items: TodoPickItem<T>[], title: string, placeholder: string): Promise<T | undefined> => {
-    type Item = vscode.QuickPickItem & { value?: T };
-    const qp = vscode.window.createQuickPick<Item>();
-    qp.title = title;
-    qp.placeholder = placeholder;
-    const qpItems: Item[] = items.map((i) => (i.separator
-        ? { label: i.label, kind: vscode.QuickPickItemKind.Separator }
-        : { label: i.label, description: i.description, detail: i.detail, value: i.value }));
-    qp.items = qpItems;
-    const active = items.findIndex((i) => i.active);
-    if (active >= 0) { qp.activeItems = [qpItems[active]]; }
-    return new Promise((resolve) => {
-        let accepted = false;
-        qp.onDidAccept(() => {
-            const chosen = qp.selectedItems[0] ?? qp.activeItems[0];
-            accepted = true;
-            qp.hide();
-            resolve(chosen?.value);
-        });
-        qp.onDidHide(() => { qp.dispose(); if (!accepted) { resolve(undefined); } });
-        qp.show();
-    });
-};
+/** A pick of the flow asked through `port` (VS Code's pickers, or a page host's): the value of the row chosen. */
+export function queueTargetPickOf(port: PickerPort): QueueTargetPick {
+    return async <T>(items: TodoPickItem<T>[], title: string, placeholder: string): Promise<T | undefined> => {
+        const chosen = await port.pick<T>({ title, placeholder, items });
+        return chosen?.value;
+    };
+}
+
+const livePick: QueueTargetPick = queueTargetPickOf(VSCODE_PICKER_PORT);
 
 let pick: QueueTargetPick = livePick;
 
-/** Show one pick of the flow (the QuickPick, or a test's stand-in). */
-export function pickQueueTargetItem<T>(items: TodoPickItem<T>[], title: string, placeholder: string): Promise<T | undefined> {
-    return pick(items, title, placeholder);
+/** The pick of a flow: through `port` when one is given (a page host), else the QuickPick (or a test's stand-in). */
+function pickFor(port: PickerPort | undefined): QueueTargetPick {
+    return port ? queueTargetPickOf(port) : pick;
+}
+
+/** Show one pick of the flow (the QuickPick, or a test's stand-in; `port`: a page host's pick). */
+export function pickQueueTargetItem<T>(items: TodoPickItem<T>[], title: string, placeholder: string, port?: PickerPort): Promise<T | undefined> {
+    return pickFor(port)(items, title, placeholder);
 }
 
 /** Test seam: how a pick of the flow is answered; undefined restores the QuickPick. */
@@ -63,12 +60,19 @@ export function setQueueTargetPickForTests(fn: QueueTargetPick | undefined): voi
     pick = fn ?? livePick;
 }
 
-/** How the name of a new session is asked: an input box that takes a valid session name. */
-const liveAskNewSession = (title: string): Thenable<string | undefined> => vscode.window.showInputBox({
-    title,
-    prompt: 'Its name: letters, digits, "_" and "-", starting with a letter or digit. It is made when the item is sent.',
-    validateInput: (v) => (/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(v.trim()) ? undefined : 'Letters, digits, "_" and "-", starting with a letter or digit.'),
-});
+/** A new session's name: letters, digits, "_" and "-", starting with a letter or digit. */
+const SESSION_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+const SESSION_PROMPT = 'Its name: letters, digits, "_" and "-", starting with a letter or digit. It is made when the item is sent.';
+const sessionNameCheck = (v: string): string | undefined => (SESSION_NAME.test(v.trim()) ? undefined : 'Letters, digits, "_" and "-", starting with a letter or digit.');
+
+/** How the name of a new session is asked through `port` (a page host's): a text input that takes a valid session name. */
+function askNewSessionWith(port: PickerPort, title: string): Promise<string | undefined> {
+    return port.input({ title, prompt: SESSION_PROMPT, validate: sessionNameCheck });
+}
+
+/** VS Code's input box, as always. */
+const liveAskNewSession = (title: string): Thenable<string | undefined> => vscode.window.showInputBox({ title, prompt: SESSION_PROMPT, validateInput: sessionNameCheck });
 let askNewSession: (title: string) => Thenable<string | undefined> = liveAskNewSession;
 
 /** Test seam: how the new session's name is asked; undefined restores the input box. */
@@ -214,6 +218,8 @@ export interface PickRunAndSessionOptions {
     steps?: [string, string];
     /** The target as it was (the answer's run, the last target): its run preselected, and its session in that run. */
     preselect?: { run?: string; session?: string; newSession?: boolean };
+    /** Ask through these pickers (a page host's); default VS Code's. */
+    port?: PickerPort;
 }
 
 /**
@@ -223,6 +229,7 @@ export interface PickRunAndSessionOptions {
  */
 export async function pickRunAndSession(quest: string, opts: PickRunAndSessionOptions): Promise<RunSessionChoice | undefined> {
     const [runStep, sessionStep] = opts.steps ?? ['1/2', '2/2'];
+    const pick = pickFor(opts.port);
     const run = await pick(runPickItems(runChoicesOf(quest), opts.preselect?.run), `${opts.title} — ${runStep} run of ${quest}`, 'The process run whose queue gets it');
     if (!run) { return undefined; }
     const busy = busySessionTest(quest);
@@ -233,7 +240,8 @@ export async function pickRunAndSession(quest: string, opts: PickRunAndSessionOp
         `${opts.title} — ${sessionStep} session in run ${run}`, 'A free session: no item sends in it and no chat send runs in it');
     if (!s) { return undefined; }
     if (!('newSession' in s)) { return { run, ...(s.session ? { session: s.session } : {}) }; }
-    const name = await askNewSession(`${opts.title}: a new session in run ${run}`);
+    const askTitle = `${opts.title}: a new session in run ${run}`;
+    const name = await (opts.port ? askNewSessionWith(opts.port, askTitle) : askNewSession(askTitle));
     if (!name || !name.trim()) { return undefined; }
     return { run, session: runSessionName(name.trim(), run), newSession: true };
 }
@@ -269,6 +277,8 @@ export interface PickPromptTargetOptions {
     askPosition?: boolean;
     /** The place preselected, and the place Send to default takes. Default `end`. */
     position?: TodoQueuePosition;
+    /** Ask through these pickers (a page host's); default VS Code's. */
+    port?: PickerPort;
 }
 
 /**
@@ -284,6 +294,7 @@ export async function pickPromptTarget(defaults: PromptTargetDefaults, title: st
     const own = windowQuest();
     const d: PromptTargetDefaults = { ...defaults, quest: defaults.quest || own };
     const n = opts.askPosition ? 4 : 3;
+    const pick = pickFor(opts.port);
     const place = (p: TodoQueuePosition | undefined): { position?: 'top' | 'next' } => (p === 'top' || p === 'next' ? { position: p } : {});
     const q = await pick(promptQuestPickItems(workspaceQuestIds(), openWindowQuests(), own, d), `${title} — 1/${n} quest`, 'Enter sends to the default; or pick the quest whose queue gets it');
     if (!q) { return undefined; }
@@ -292,7 +303,7 @@ export async function pickPromptTarget(defaults: PromptTargetDefaults, title: st
     }
     if (!q.quest) { return undefined; }
     const preselect = q.quest === d.quest ? { run: d.run || DEFAULT_RUN, ...(d.session ? { session: d.session } : {}) } : undefined;
-    const choice = await pickRunAndSession(q.quest, { title, steps: [`2/${n}`, `3/${n}`], ...(preselect ? { preselect } : {}) });
+    const choice = await pickRunAndSession(q.quest, { title, steps: [`2/${n}`, `3/${n}`], ...(preselect ? { preselect } : {}), ...(opts.port ? { port: opts.port } : {}) });
     if (!choice) { return undefined; }
     if (!opts.askPosition) { return { quest: q.quest, ...choice }; }
     const position = await pick(positionPickItems(opts.position), `${title} — 4/4 place in run ${choice.run}`, 'Where in the run\'s queue it goes');

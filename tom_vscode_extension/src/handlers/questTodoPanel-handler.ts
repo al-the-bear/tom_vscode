@@ -12,7 +12,8 @@
  * All YAML operations use the CST-preserving `questTodoManager`.
  */
 
-import { confirmManualQueue } from '../services/manualQueueGuard';
+import { confirmManualQueue, manualQueueConfirmerOf, type ManualQueueConfirmer } from '../services/manualQueueGuard';
+import type { PickerPort } from '../utils/pageHost';
 import { windowSelection } from '../services/windowSelection';
 import { liveMoveToProductDeps } from '../tools/chat-enhancement-tools';
 import { moveToProductImpl } from '../tools/quest-todo-tools';
@@ -401,6 +402,8 @@ interface TodoQueuePickOptions {
     defaultRun?: string;
     /** The queue place, instead of the queue-place switch (an entry action's `position`, qaactions1). */
     position?: TodoQueuePosition;
+    /** Ask every pick and confirmation through these pickers (a page host's); default VS Code's. */
+    port?: PickerPort;
 }
 
 async function pickTodoQueueTarget(instance: string, todoQuest: string | undefined, what: string, opts: TodoQueuePickOptions = {}): Promise<TodoQueueTarget | undefined> {
@@ -415,7 +418,7 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
     const state = _extensionContext?.workspaceState;
     const last = opts.preselectDefault ? undefined : storedQueueTarget(state?.get(todoPanelLastQueueTargetKey(instance)));
     const title = `Queue ${what}`;
-    const q = await _pickTargetItem(questPickItems(open, defaultTargetQuest(todoQuest, windowQuest, open), windowQuest, last), `${title} — 1/3 quest`, 'The quest whose queue gets it (a quest with an open window)');
+    const q = await _pickTargetItem(questPickItems(open, defaultTargetQuest(todoQuest, windowQuest, open), windowQuest, last), `${title} — 1/3 quest`, 'The quest whose queue gets it (a quest with an open window)', opts.port);
     if (!q) { return undefined; }
     let target: TodoQueueTarget;
     if ('last' in q) {
@@ -426,7 +429,7 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
         const lastHere = last && last.quest === quest ? last : undefined;
         const lastSession = lastHere ? { run: lastHere.run, ...(lastHere.session ? { session: lastHere.session } : {}), ...(lastHere.newSession ? { newSession: true } : {}) }
             : opts.defaultRun && quest === defaultTargetQuest(todoQuest, windowQuest, open) ? { run: opts.defaultRun } : undefined;
-        const picked = await pickRunAndSession(quest, { title, steps: ['2/3', '3/3'], preselect: lastSession });
+        const picked = await pickRunAndSession(quest, { title, steps: ['2/3', '3/3'], preselect: lastSession, ...(opts.port ? { port: opts.port } : {}) });
         if (!picked) { return undefined; }
         const { run } = picked;
         const session = picked.session;
@@ -461,10 +464,10 @@ interface TodoQueueEntry {
  * the target quest's inbox (its window queues them with run, session and position, as TODO / GROUP / plain
  * items). A todo already queued here is offered to be queued again.
  */
-async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQueueEntry[], again = false): Promise<{ added: number; error?: string; held?: string }> {
+async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQueueEntry[], again = false, confirm?: ManualQueueConfirmer): Promise<{ added: number; error?: string; held?: string }> {
     // The warnings on manual queuing (02_cex2): Queue anyway / Cancel once for the whole batch; a group of a running
     // release phase todo among the entries is warned about too (10_cex3).
-    if (entries.length && !(await confirmManualQueue({ quest: target.quest, run: target.run || 'default', origin: 'manual', todos: entries.map((e) => e.todoId).filter(Boolean) }))) {
+    if (entries.length && !(await confirmManualQueue({ quest: target.quest, run: target.run || 'default', origin: 'manual', todos: entries.map((e) => e.todoId).filter(Boolean) }, confirm))) {
         return { added: 0, error: 'Not queued: cancelled at the warning.' };
     }
     // Fresh: each item in a one-prompt session based on the session picked; a new named session is fresh as it is.
@@ -554,14 +557,14 @@ async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQue
 }
 
 /** The process step's picker and check (02b_rcy4); tests answer them with {@link __setProcessPickForTests}. */
-let _processPick = (quest: string, unit: QueuedUnit, run: string, title: string): Promise<QueueProcessPick | undefined> =>
-    showProcessPicker(liveProcessPickerModel(quest, unit, run), title);
+let _processPick = (quest: string, unit: QueuedUnit, run: string, title: string, port?: PickerPort): Promise<QueueProcessPick | undefined> =>
+    showProcessPicker(liveProcessPickerModel(quest, unit, run), title, port);
 let _processRefusal = (quest: string, unit: QueuedUnit, run: string, process: string) => processChoiceRefusalFor(quest, unit, run, process);
 
 /** Tests: answer the process step of the queue flow (the picker, and the refusal check, none by default). */
 // eslint-disable-next-line @typescript-eslint/naming-convention -- a test seam, named like __setTodoTargetPickForTests
 export function __setProcessPickForTests(
-    pick: (quest: string, unit: QueuedUnit, run: string, title: string) => Promise<QueueProcessPick | undefined>,
+    pick: (quest: string, unit: QueuedUnit, run: string, title: string, port?: PickerPort) => Promise<QueueProcessPick | undefined>,
     refusal: typeof _processRefusal = () => undefined,
 ): void {
     _processPick = pick;
@@ -574,7 +577,7 @@ export function __setProcessPickForTests(
  * asked for another quest (its window looks the work type up when the item starts), the `default` lane (it runs no
  * process) or a plain prompt. Undefined when a picker was dismissed: nothing is queued.
  */
-async function pickEntryProcesses(target: TodoQueueTarget, entries: TodoQueueEntry[]): Promise<TodoQueueEntry[] | undefined> {
+async function pickEntryProcesses(target: TodoQueueTarget, entries: TodoQueueEntry[], port?: PickerPort): Promise<TodoQueueEntry[] | undefined> {
     const run = normalizeRun(target.run || DEFAULT_RUN);
     if (target.quest !== _windowQuest() || run === DEFAULT_RUN) { return entries; }
     const out: TodoQueueEntry[] = [];
@@ -582,7 +585,7 @@ async function pickEntryProcesses(target: TodoQueueTarget, entries: TodoQueueEnt
         const unit = queuedUnitOf(e.repeatCount);
         if (!unit) { out.push(e); continue; }
         const what = unit.kind === 'walk' ? `the walk over ${unit.prefix}*` : `${unit.kind} ${unit.id}`;
-        const pick = await _processPick(target.quest, unit, run, `Queue ${what} into lane ${run} — which process runs it?`);
+        const pick = await _processPick(target.quest, unit, run, `Queue ${what} into lane ${run} — which process runs it?`, port);
         if (!pick) { return undefined; }
         const refusal = pick.process ? _processRefusal(target.quest, unit, run, pick.process) : undefined;
         if (refusal) { void vscode.window.showWarningMessage(`Not queued: ${refusal.error}.`); return undefined; }
@@ -612,9 +615,10 @@ async function queueTodoEntriesOutcome(instance: string, todoQuest: string | und
         return { error };
     }
     // The process that runs a todo, a group or a walk queued into this window's lane (02b_rcy4).
-    const picked = await pickEntryProcesses(target, entries);
+    const picked = await pickEntryProcesses(target, entries, opts.port);
     if (!picked) { return { cancelled: true }; }
-    const result = await deliverTodoQueueEntries(target, picked);
+    const port = opts.port;
+    const result = await deliverTodoQueueEntries(target, picked, false, port ? manualQueueConfirmerOf((request) => port.confirm(request)) : undefined);
     if (result.error) {
         void vscode.window.showWarningMessage(`Prompt queue: ${result.error}`);
     } else if (result.held) {
@@ -3938,10 +3942,11 @@ export function groupOutsideBlockers(quest: string, members: readonly questTodo.
  * them (not completed, not ahead in the prompt queue, not earlier in the group), the user is warned and asked
  * whether to queue it all the same. Every member is queued, blocked or not. Answers whether to go on.
  */
-export async function confirmGroupBlockers(quest: string, members: readonly questTodo.QuestTodoItem[], what: string): Promise<boolean> {
+export async function confirmGroupBlockers(quest: string, members: readonly questTodo.QuestTodoItem[], what: string, port?: PickerPort): Promise<boolean> {
     const blockers = blockersNotAhead(groupOutsideBlockers(quest, members));
     if (!blockers.length) { return true; }
     const q = outsideBlockersQuestion(what, blockers);
+    if (port) { return port.confirm({ title: q.message, text: q.detail, confirmLabel: 'Queue anyway' }); }
     const picked = await vscode.window.showWarningMessage(q.message, { modal: true, detail: q.detail }, 'Queue anyway');
     return picked === 'Queue anyway';
 }
@@ -4473,7 +4478,7 @@ async function queueTodoAsItem(questId: string, todoId: string, instance = 'pane
     if (!spec.ok) { void vscode.window.showWarningMessage(spec.error); return { error: spec.error }; }
     if (_isRepeatedTodoAction(`${todoQuest}/${spec.id}`, `queue-${kind}-item`, undefined, `queued: ${kind} item ${spec.id}`)) { return { cancelled: true }; }
     // A group: its members' blockers outside the group first, before anything else is asked.
-    if (kind === 'group' && !await confirmGroupBlockers(todoQuest, groupTodoMembers(todoQuest, todo), `The group ${spec.id}`)) { return { cancelled: true }; }
+    if (kind === 'group' && !await confirmGroupBlockers(todoQuest, groupTodoMembers(todoQuest, todo), `The group ${spec.id}`, opts.port)) { return { cancelled: true }; }
     let text: string;
     let template: string | undefined;
     if (kind === 'todo') {
@@ -4506,10 +4511,11 @@ async function queueTodoAsItem(questId: string, todoId: string, instance = 'pane
  * Queue todo `id` of `quest` as a TODO item (a group todo as a GROUP item) with the todo panel's flow — quest, run,
  * session, the queue-place switch's position (or `position`, an entry action's) — for a caller outside the panel (attnqueue1, qaactions1: the Q&A editor's
  * entry actions): the todo's quest preselected (no "Last" entry), `defaultRun` preselected in it. Answers where it went, or
- * `cancelled` when a picker was dismissed or a warning cancelled (nothing queued), or the error.
+ * `cancelled` when a picker was dismissed or a warning cancelled (nothing queued), or the error. `port`: every pick
+ * and confirmation of the flow through a page host's pickers (default VS Code's).
  */
-export async function queueTodoWithFlow(quest: string, id: string, defaultRun?: string, position?: TodoQueuePosition): Promise<TodoQueueOutcome> {
-    return queueTodoAsItem(quest, id, 'needs-attention', undefined, undefined, { preselectDefault: true, ...(defaultRun ? { defaultRun } : {}), ...(position ? { position } : {}) });
+export async function queueTodoWithFlow(quest: string, id: string, defaultRun?: string, position?: TodoQueuePosition, port?: PickerPort): Promise<TodoQueueOutcome> {
+    return queueTodoAsItem(quest, id, 'needs-attention', undefined, undefined, { preselectDefault: true, ...(defaultRun ? { defaultRun } : {}), ...(position ? { position } : {}), ...(port ? { port } : {}) });
 }
 
 /** A queue outcome in words, `where` it went (queueTargetSentence). */

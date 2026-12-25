@@ -338,3 +338,30 @@ describe('generateNonce', () => {
         assert.equal(seen.size, 100);
     });
 });
+
+describe('renderWebviewHtml headFirst (the remote page composition)', () => {
+    const page = [
+        '<!DOCTYPE html><html><head>',
+        '<meta charset="utf-8"><link rel="stylesheet" href="{{baseUri}}/style.css">',
+        '<script src="{{sharedUri}}/early.js"></script>',
+        '</head><body><div id="app"></div><script src="{{baseUri}}/main.js"></script></body></html>',
+    ].join('\n');
+    const params = { cspSource: 'https://192.168.1.2:19400', nonce: 'N0NCE', baseUri: '/media/qaPanel', sharedUri: '/media/shared', init: { a: 1 }, extraStyleUrls: ['/media/qaPanel/x.css'] };
+
+    test('the snippets come first in <head>, in order, before every page script, nonce\'d', () => {
+        const html = renderWebviewHtml(page, { ...params, headFirst: ['<script src="/media/remote/host.js"></script>', '<link rel="stylesheet" href="/media/remote/phone.css">'] });
+        const head = html.slice(html.indexOf('<head>') + '<head>'.length).trimStart();
+        assert.ok(head.startsWith('<script src="/media/remote/host.js" nonce="N0NCE"></script>\n<link rel="stylesheet" href="/media/remote/phone.css">'), head.slice(0, 160));
+        const host = html.indexOf('/media/remote/host.js');
+        for (const later of ['/media/shared/early.js', '/media/qaPanel/main.js', 'Content-Security-Policy', '/media/qaPanel/x.css', 'window.__INIT__']) {
+            assert.ok(html.indexOf(later) > host, `${later} after the host script`);
+        }
+    });
+
+    test('without headFirst (or with none) nothing changes', () => {
+        const plain = renderWebviewHtml(page, params);
+        assert.equal(renderWebviewHtml(page, { ...params, headFirst: [] }), plain);
+        assert.equal(renderWebviewHtml(page, { ...params, headFirst: undefined }), plain);
+        assert.ok(!plain.includes('/media/remote/'));
+    });
+});

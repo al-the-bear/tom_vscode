@@ -262,13 +262,16 @@ describe('the process of a queued todo, group or walk', () => {
             ['none', 'workType', 'explicit:todo-execution:group_main', 'explicit:todo-execution:todo_alt', 'explicit:todo-execution:todo_main']);
         const picks = (vscodeStub.stub.window as Json).__quickPicks as Json[];
         const shown = (): Json => picks[picks.length - 1];
+        // A row of the QuickPick by its key: the row's label (the picker shows the rows of processPickerRows).
+        const labelOf = (key: string): string => processPickerRows(model).find((r) => r.key === key)!.label;
+        const row = (key: string): Json => shown().items.find((i: Json) => i.label === labelOf(key));
         let answer = showProcessPicker(model, 'Queue todo t1');
-        assert.equal(shown().activeItems[0].key, 'workType', 'the work type preselected');
+        assert.equal(shown().activeItems[0].label, labelOf('workType'), 'the work type preselected');
         assert.equal(shown().items.filter((i: Json) => i.kind === -1).length, 1, 'a separator per category');
-        shown().__accept([shown().items.find((i: Json) => i.key === 'explicit:todo-execution:todo_alt')]);
+        shown().__accept([row('explicit:todo-execution:todo_alt')]);
         assert.deepEqual(await answer, { choice: 'explicit', process: 'todo_alt', pin: 'todo_alt', remember: false });
         answer = showProcessPicker(model, 'Queue todo t1');
-        shown().__button(shown().items.find((i: Json) => i.key === 'explicit:todo-execution:todo_alt'));
+        shown().__button(row('explicit:todo-execution:todo_alt'));
         const remembered = await answer;
         assert.equal(remembered?.remember, true);
         assert.equal(rememberWorkType({ kind: 'todo', quest: QUEST, id: 't1' }, remembered!), 'todo_alt');

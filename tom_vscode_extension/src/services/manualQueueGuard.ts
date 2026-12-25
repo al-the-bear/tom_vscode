@@ -5,11 +5,13 @@
  *   process a run follows. Unset, those warnings never fire.
  * - **The confirmer** a panel shows (**Queue anyway** / **Cancel**): the activation registers VS Code's modal
  *   ({@link setManualQueueConfirmer}); {@link confirmManualQueue} answers true when there is no warning or the user
- *   chose Queue anyway.
+ *   chose Queue anyway. A flow serving a page host passes its own (`confirmer`, {@link manualQueueConfirmerOf}: the
+ *   page host's confirmation with the same texts).
  *
  * vscode-free.
  */
 
+import type { PageConfirmRequest } from '../utils/pageHost';
 import { manualQueueWarning, type QueueWarning, type QueueWarningHooks, type QueueWarningInput } from '../utils/manualQueueWarning';
 
 let hooks: QueueWarningHooks = {};
@@ -39,9 +41,22 @@ export function setManualQueueConfirmer(fn: ManualQueueConfirmer | undefined): v
     confirmer = fn;
 }
 
-/** Whether to queue `input`: no warning, or the user chose Queue anyway. Without a confirmer a warning cancels. */
-export async function confirmManualQueue(input: QueueWarningInput): Promise<boolean> {
+/** The confirming button and the explanation the warning is asked with. */
+export const MANUAL_QUEUE_CONFIRM_LABEL = 'Queue anyway';
+export const MANUAL_QUEUE_CONFIRM_DETAIL = 'Queue anyway queues it as asked; Cancel queues nothing.';
+
+/** A confirmer asking through `confirm` (VS Code's modal, a page host's confirmation): the warning, Queue anyway / Cancel. */
+export function manualQueueConfirmerOf(confirm: (request: PageConfirmRequest) => Promise<boolean>): ManualQueueConfirmer {
+    return (warning) => confirm({ title: warning.message, text: MANUAL_QUEUE_CONFIRM_DETAIL, confirmLabel: MANUAL_QUEUE_CONFIRM_LABEL });
+}
+
+/**
+ * Whether to queue `input`: no warning, or the user chose Queue anyway — asked through `confirm` when given (a page
+ * host's), else the registered confirmer. Without either a warning cancels.
+ */
+export async function confirmManualQueue(input: QueueWarningInput, confirm?: ManualQueueConfirmer): Promise<boolean> {
     const warning = liveQueueWarning(input);
     if (!warning) { return true; }
-    return confirmer ? confirmer(warning, input) : false;
+    const ask = confirm ?? confirmer;
+    return ask ? ask(warning, input) : false;
 }

@@ -10,12 +10,16 @@
  *   group todos they were in; they stay where they are.
  * - **A new group todo** ({@link askNewGroupTodo}, {@link createGroupTodoWith}): its id (the date code appended) and
  *   title asked; created in the quest's own file with the todos as its members.
+ *
+ * A picker asks through `port` when one is given (a page host's pick and text input, utils/pageHost.ts), else through
+ * VS Code's QuickPick and input box.
  */
 
 import * as path from 'path';
 import * as vscode from 'vscode';
 
 import * as questTodo from '../managers/questTodoManager';
+import type { PageTextCheck, PickerPort } from '../utils/pageHost';
 import { isArchivedOrDeletedTodoFile } from '../utils/todoArchiveNames';
 import {
     FINALIZER_INDEX, newGroupTodoId, numberIn, renamesReachFinalizer, todoIdInputError, todoIdPrefix, todoPrefixChoices, todoPrefixPreview,
@@ -37,11 +41,31 @@ function otherIds(questId: string, moving: readonly string[]): { all: questTodo.
     return { all, ids, liveIds };
 }
 
+/** A pick of `choices` (each with its own fields): through `port` when given, else VS Code's QuickPick. */
+async function pickChoice<C extends { label: string; description?: string }>(choices: C[], title: string, placeHolder: string, port?: PickerPort): Promise<C | undefined> {
+    if (!port) { return vscode.window.showQuickPick(choices, { title, placeHolder }); }
+    return (await port.pick<C>({ title, placeholder: placeHolder, items: choices.map((c) => ({ label: c.label, ...(c.description !== undefined ? { description: c.description } : {}), value: c })) }))?.value;
+}
+
+/** A text: through `port` when given, else VS Code's input box. */
+async function askText(opts: { title: string; prompt: string; placeHolder?: string; value?: string; validate(value: string): PageTextCheck }, port?: PickerPort): Promise<string | undefined> {
+    if (port) { return port.input({ title: opts.title, prompt: opts.prompt, ...(opts.placeHolder ? { placeholder: opts.placeHolder } : {}), ...(opts.value !== undefined ? { value: opts.value } : {}), validate: opts.validate }); }
+    return vscode.window.showInputBox({
+        title: opts.title, prompt: opts.prompt, ...(opts.placeHolder ? { placeHolder: opts.placeHolder } : {}), ...(opts.value !== undefined ? { value: opts.value } : {}),
+        validateInput: (value) => {
+            const c = opts.validate(value);
+            if (c === undefined || typeof c === 'string') { return c; }
+            const severity = c.severity === 'info' ? vscode.InputBoxValidationSeverity.Info : c.severity === 'warning' ? vscode.InputBoxValidationSeverity.Warning : vscode.InputBoxValidationSeverity.Error;
+            return { message: c.message, severity };
+        },
+    });
+}
+
 /**
  * Pick the id group `movingIds` are numbered into: one of the quest's groups (not their own, when they all share one)
  * or a prefix typed (`customOnly`: only that, the input box at once). Answers the prefix; undefined when cancelled.
  */
-export async function pickIdGroup(questId: string, movingIds: readonly string[], opts: { customOnly?: boolean } = {}): Promise<string | undefined> {
+export async function pickIdGroup(questId: string, movingIds: readonly string[], opts: { customOnly?: boolean; port?: PickerPort } = {}): Promise<string | undefined> {
     const { ids, liveIds } = otherIds(questId, movingIds);
     const count = countLabel(movingIds);
     let prefix: string | null | undefined;
@@ -50,24 +74,24 @@ export async function pickIdGroup(questId: string, movingIds: readonly string[],
         const groups = todoPrefixChoices(ids, liveIds)
             .filter((o) => o.kind !== 'keep' && !(o.kind === 'group' && ownGroups.size === 1 && ownGroups.has(o.prefix ?? '')));
         const icon = { group: '$(symbol-number)', custom: '$(edit)', keep: '' };
-        const pick = await vscode.window.showQuickPick(
+        const pick = await pickChoice(
             groups.map((o) => ({ label: `${icon[o.kind]} ${o.label}`, description: o.description, option: o })),
-            { title: `Move ${count} to another group of ${questId}`, placeHolder: 'The group they are numbered into, at its end (before its finalizers, 999)' },
+            `Move ${count} to another group of ${questId}`, 'The group they are numbered into, at its end (before its finalizers, 999)', opts.port,
         );
         if (!pick) { return undefined; }
         prefix = pick.option.prefix;
     }
     if (!prefix) {
-        const typed = await vscode.window.showInputBox({
+        const typed = await askText({
             title: `Group prefix for ${count} in quest ${questId}`,
             prompt: 'Each todo gets the prefix and the next free number below 999, keeping the rest of its id.',
             placeHolder: 'e.g. qrm',
-            validateInput: (value) => {
+            validate: (value) => {
                 const error = validateTodoPrefix(value) ?? questTodo.todoIdsRefusal(todoRenames(movingIds, ids, value.trim()).values());
                 if (error) { return error; }
-                return { message: todoPrefixPreview(movingIds, ids, value.trim()), severity: vscode.InputBoxValidationSeverity.Info };
+                return { message: todoPrefixPreview(movingIds, ids, value.trim()), severity: 'info' };
             },
-        });
+        }, opts.port);
         if (typed === undefined) { return undefined; }
         prefix = typed.trim();
     }
@@ -118,15 +142,15 @@ export function placeInIdGroup(questId: string, ids: readonly string[], prefix: 
 }
 
 /** Pick one of the quest's group todos (none of `ids` itself) for `ids` to join; answers its id, undefined when cancelled. */
-export async function pickGroupTodo(questId: string, ids: readonly string[]): Promise<string | undefined> {
+export async function pickGroupTodo(questId: string, ids: readonly string[], port?: PickerPort): Promise<string | undefined> {
     const groups = questTodo.readAllTodos(questId).filter((t) => t.status === GROUP_STATUS && !ids.includes(t.id));
-    const pick = await vscode.window.showQuickPick(
+    const pick = await pickChoice(
         groups.sort((a, b) => String(a.title || a.id).localeCompare(String(b.title || b.id))).map((g) => ({
             label: `$(folder-library) ${g.title || g.id}`,
             description: `${g.id} · ${(g.comprised_of ?? []).length} member${(g.comprised_of ?? []).length === 1 ? '' : 's'}`,
             groupId: g.id,
         })),
-        { title: `Move ${countLabel(ids, true)} to a group todo of ${questId}`, placeHolder: 'The group todo it becomes a member of' },
+        `Move ${countLabel(ids, true)} to a group todo of ${questId}`, 'The group todo it becomes a member of', port,
     );
     return pick?.groupId;
 }
@@ -159,32 +183,32 @@ export function joinGroupTodo(questId: string, groupId: string, ids: readonly st
  * included) or the todo schema refuses is refused. With `askTitle` its title is asked too (prefilled with the typed
  * id); without, the title is the typed id. Undefined when cancelled.
  */
-export async function askNewGroupTodo(questId: string, ids: readonly string[], opts: { askTitle?: boolean } = {}): Promise<{ id: string; title: string } | undefined> {
+export async function askNewGroupTodo(questId: string, ids: readonly string[], opts: { askTitle?: boolean; port?: PickerPort } = {}): Promise<{ id: string; title: string } | undefined> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { buildIdPrefix } = require('../tools/id-prefix-tools.js') as typeof import('../tools/id-prefix-tools');
     const code = buildIdPrefix(new Date());
     const taken = new Set(questTodo.readAllTodosShared(questId, questTodo.ALL_TODO_FILES).map((t) => t.id));
-    const typed = await vscode.window.showInputBox({
+    const typed = await askText({
         title: `New group todo of ${questId} with ${countLabel(ids, true)} as its member${ids.length === 1 ? '' : 's'}`,
         prompt: `Its id; the date code is appended: <id>_${code}`,
         placeHolder: 'e.g. grp1',
-        validateInput: (value) => {
+        validate: (value) => {
             if (!value.trim()) { return 'Enter the id of the new group todo.'; }
             const id = newGroupTodoId(value, code);
             return todoIdInputError(id, '', taken) ?? questTodo.todoIdRefusal(id);
         },
-    });
+    }, opts.port);
     if (!typed || !typed.trim()) { return undefined; }
     const id = newGroupTodoId(typed, code);
     const refused = todoIdInputError(id, '', taken) ?? questTodo.todoIdRefusal(id);
     if (refused) { void vscode.window.showWarningMessage(refused); return undefined; }
     if (!opts.askTitle) { return { id, title: typed.trim() }; }
-    const title = await vscode.window.showInputBox({
+    const title = await askText({
         title: `Title of the new group todo ${id}`,
         prompt: 'What the group is about, in a few words.',
         value: typed.trim(),
-        validateInput: (value) => (value.trim() ? undefined : 'Enter a title.'),
-    });
+        validate: (value) => (value.trim() ? undefined : 'Enter a title.'),
+    }, opts.port);
     if (title === undefined) { return undefined; }
     return { id, title: title.trim() || typed.trim() };
 }
