@@ -38,6 +38,7 @@ import * as path from 'path';
 import { realPathOf, relativeInside } from '../utils/pathCompare';
 import * as questTodo from '../managers/questTodoManager.js';
 import * as YAML from 'yaml';
+import { listGetsProcessBadges, rowProcessBadges, type ProcessBadge } from '../utils/todoProcessBadges';
 import { todoListItem, withResolvedPointers, withTodoGroups, type TodoListItem } from '../utils/todoListItem';
 import { normaliseTodoResources, releaseModelShapeError } from '../utils/todoReleaseModel';
 import { liveTodoResolver } from '../services/todoResolverLive';
@@ -166,8 +167,8 @@ function _ensureQueueMarksListener(): void {
  * The process badges of the window quest's todos (02b_rcy3): per todo with a `processes` entry, each todo process's
  * position text and light; another quest's todos get none (their queue is another window's).
  */
-function _processBadges(questId: string): Map<string, Array<{ process: string; owner: string; text: string; light: string; detail: string }>> {
-    const out = new Map<string, Array<{ process: string; owner: string; text: string; light: string; detail: string }>>();
+function _processBadges(questId: string): Map<string, ProcessBadge[]> {
+    const out = new Map<string, ProcessBadge[]>();
     if (!questId || questId !== WsPaths.getWorkspaceQuestId()) { return out; }
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: see _queueItemsForMarks
@@ -186,14 +187,16 @@ function _withQueueMarks(m: any, webview: vscode.Webview): any {
     if (!m || m.type !== 'qtTodos' || !Array.isArray(m.todos)) { return m; }
     _markedWebviews.add(webview);
     _ensureQueueMarksListener();
-    const marks = todoQueueMarkEntries(_queueItemsForMarks(), m.todos, { walks: m.questId === WsPaths.getWorkspaceQuestId() });
-    const badges = _processBadges(m.questId);
+    const windowQuest = WsPaths.getWorkspaceQuestId() ?? '';
+    const marks = todoQueueMarkEntries(_queueItemsForMarks(), m.todos, { walks: m.questId === windowQuest });
+    // The window quest's process badges: on a list of that quest, and on its rows of a scoped list (02b_rcy3za).
+    const badges = listGetsProcessBadges(m.questId, windowQuest) ? _processBadges(windowQuest) : new Map<string, ProcessBadge[]>();
     if (marks.size === 0 && badges.size === 0) { return m; }
     return {
         ...m,
-        todos: m.todos.map((t: { id: string }) => {
+        todos: m.todos.map((t: { id: string; sourceFile?: string }) => {
             const entries = marks.get(t.id);
-            const processBadges = badges.get(t.id);
+            const processBadges = rowProcessBadges(m.questId, windowQuest, t, badges);
             // `queued`: the numbers as each run's tab of the queue editor shows them; `queuedRuns`: their runs.
             return {
                 ...t,
