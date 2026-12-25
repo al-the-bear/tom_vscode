@@ -1113,14 +1113,15 @@ Runs on this machine talk in agent groups through a supervisor; every message is
 
 ### The release master (`releaseMaster`)
 
-The release master of each release run watches its release between the process steps (the prompt queue's design, § 4.32).
+The release master of each release run watches its release between the process steps (the prompt queue's design, § 4.32) and puts the proposals of the dependency update to you.
 
 - **`quietCheckMinutes`** (default `10`; `0`: off): the minutes without an item for the release master in its release's lane before a **check item** is queued there — one `tomAi_getReleaseState` call, then act or end. It is skipped when nothing is new and nothing overdue, behind an item of the lane in error, and while a check still waits.
-- Set here for the workspace and in a quest's `extension_config.<quest>.yaml` for that quest (the quest winning); a running process's setting `releaseMaster.quietCheckMinutes` wins over both.
+- **`dependencyAskNightMinutes`** (default `45`; `0`: written at once): in night mode, how long a question about a proposal of the dependency update (`tomAi_syncDependencies` with `askProposals`: a changed interface, an added or a deleted todo) waits for an answer before it is written as a question — into the integration specification at the interface section, or into the todo's `decisions`. Attended (night mode off) the question waits for the answer.
+- Set here for the workspace and in a quest's `extension_config.<quest>.yaml` for that quest (the quest winning); a running process's setting `releaseMaster.quietCheckMinutes` wins over both for the quiet check.
 
 ```jsonc
 // .tom/tom_vscode_extension.json
-{ "releaseMaster": { "quietCheckMinutes": 20 } }
+{ "releaseMaster": { "quietCheckMinutes": 20, "dependencyAskNightMinutes": 30 } }
 ```
 
 ### The deputy setting (`deputy`)

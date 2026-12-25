@@ -2,7 +2,8 @@
  * Carries out a todo's raised events (utils/todoEvents.ts) and routes them: an event that names its own quest and run
  * is queued there; one that names no target, and the failure event, go where the release routing sends them
  * (utils/releaseEventRouting.ts) — an event item for the `release_master` of the todo's release, else the quest
- * master. The writes and sends go through ports the activation installs (handlers/todoOnDoneLive.ts), so this module
+ * master; `dependency_update` goes to the release that owns the dependency change (services/dependencyEvents.ts). The
+ * writes and sends go through ports the activation installs (handlers/todoOnDoneLive.ts), so this module
  * runs without VS Code in tests.
  */
 
@@ -10,6 +11,7 @@ import { describeTrigger, failedEventText, failedTransition, planTodoEvents, rai
 import { routedEventText, type RouteTarget } from '../utils/releaseEventRouting';
 import { emitNotifications, type NotificationDraft } from './notificationLog';
 import { followEventDrafts } from './releaseNotifications';
+import { queueDependencyUpdate } from './dependencyEvents';
 
 export interface TodoEventPorts {
     /** The run a write happens in (the walk's item, else the window's). */
@@ -87,6 +89,10 @@ export function raiseTodoEvents(quest: string, before: EventTodo, after: EventTo
         }
         const run = s.run;
         void Promise.resolve(p.send(s.quest, run, s.text)).catch((e) => p.log(`[events] send to ${s.quest}/${run} failed: ${(e as Error).message}`));
+    }
+    for (const r of plan.dependencyUpdates) {
+        void queueDependencyUpdate(p, quest, after, r.trigger)
+            .catch((e) => p.log(`[events] the dependency update of ${quest}/${after.id} failed: ${(e as Error).message}`));
     }
     for (const n of plan.notes) { p.log(`[events] ${n}`); }
     p.log(`[events] ${quest}/${after.id}: ${raised.length} event(s) raised`);

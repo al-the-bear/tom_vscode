@@ -147,6 +147,21 @@ describe('TomSpecs document-set tools', () => {
         ]);
     });
 
+    test('SY-2-C: a release folder as the spec root reads its release document with the set', async () => {
+        put('prod/releases/1.1.0/documents/prod.sbp.tomspecs.yaml', SBP);
+        put('prod/releases/1.1.0/prod.prm.tomspecs.yaml', 'version: 2\ndocument:\n  PRM D14ProductReleaseManagement:\n    content: The release.\n');
+        put('prod/releases/1.1.0/prod.prm.tomspecs.md', '# rendition\n');
+        const r = recorder(() => ok());
+        const answer = await parse(specSyncReportImpl(deps(r.runner), { specRoot: 'prod/releases/1.1.0' }));
+        assert.deepEqual(answer.documents.map((d: Json) => d.file), [
+            'prod/releases/1.1.0/documents/prod.sbp.tomspecs.yaml',
+            'prod/releases/1.1.0/prod.prm.tomspecs.yaml',
+        ], 'the documents, then the release document');
+        assert.ok(r.calls[0].copies.some((c) => c.endsWith('prod.prm.tomspecs.yaml')), 'the PRM is passed to the command');
+        const files = await parse(specSyncReportImpl(deps(r.runner), { files: ['prod/releases/1.1.0/documents/prod.sbp.tomspecs.yaml'] }));
+        assert.deepEqual(files.documents.map((d: Json) => d.name), ['prod.sbp.tomspecs.yaml'], '`files` as given, no PRM added');
+    });
+
     test('SPECSYNC-2: the set', async () => {
         const root = specRoot();
         const r = recorder(() => ok());

@@ -4,9 +4,9 @@
  *
  *   EV-1 the triggers of a write: a status change, a flow status change per process, each added member
  *   EV-2 which events a write raises: `when`, narrowed by `from` / `to` and `flow`
- *   EV-3 the plan: unblock (the on_done targets), notify (the filed-by quest and run), dependency_update and
- *        instructions sent (to the event's quest / run; naming only a quest, that quest and the write's run; naming
- *        neither, left to the release routing)
+ *   EV-3 the plan: unblock (the on_done targets), notify (the filed-by quest and run), instructions sent (to the
+ *        event's quest / run; naming only a quest, that quest and the write's run; naming neither, left to the release
+ *        routing); dependency_update handed to the dependency events (services/dependencyEvents.ts), never sent here
  *   EV-4 the runner: a write to `failed` routes the failure, an event naming no target is routed too (an event item for
  *        each target), one naming its run is sent there; nothing without ports
  */
@@ -56,10 +56,10 @@ describe('todo events', () => {
         const after = { ...base, on_event, status: 'completed' };
         const plan = planTodoEvents('tom_uam', 'default', after, raisedEvents({ ...base, on_event }, after));
         assert.deepEqual(plan.unblock, [['tom_uam', 'b'], ['tom_core', 'c']]);
-        assert.deepEqual(plan.sends.map((s) => [s.quest, s.run]), [['tom_core', 'neg'], ['tom_specs', 'rel'], ['tom_specs', 'rel']]);
+        assert.deepEqual(plan.sends.map((s) => [s.quest, s.run]), [['tom_core', 'neg'], ['tom_specs', 'rel']]);
         assert.match(plan.sends[0].text, /An event of the todo `tom_uam\/w1` — Export was raised \(status in-progress → completed\)/);
-        assert.match(plan.sends[1].text, /dependency update for the PRM .*`prm:tom_uam@1\.1#CHI-ITEM-2`/);
-        assert.match(plan.sends[2].text, /Look\./);
+        assert.match(plan.sends[1].text, /Look\./);
+        assert.deepEqual(plan.dependencyUpdates.map((r) => r.trigger), [{ kind: 'status', from: 'in-progress', to: 'completed' }]);
         const noFiler = planTodoEvents('tom_uam', 'r', { ...after, filed_by: undefined, on_event: [{ when: 'status', action: ['notify'] }] },
             raisedEvents({ ...base, on_event: [{ when: 'status', action: ['notify'] }] }, { ...after, filed_by: undefined, on_event: [{ when: 'status', action: ['notify'] }] }));
         assert.match(noFiler.notes[0], /records no filed-by quest/);

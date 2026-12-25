@@ -121,9 +121,11 @@ export interface SendToChatConfig {
      * The release master (09_cex2, services/releaseWatch.ts): its quiet check — a check item in the release's lane after
      * `quietCheckMinutes` without an item for the release master, skipped when nothing is new. Workspace level here,
      * quest level in `extension_config.<quest>.yaml`; a running process's setting `releaseMaster.quietCheckMinutes` wins.
-     * Unset: 10; 0: off.
+     * Unset: 10; 0: off. `dependencyAskNightMinutes` (services/dependencyProposals.ts): in night mode, how long the
+     * question about a proposal of the dependency update waits for an answer before it is written into the
+     * specification or the todo; attended, the question waits for the answer. Unset: 45; 0: written at once.
      */
-    releaseMaster?: { quietCheckMinutes?: number };
+    releaseMaster?: { quietCheckMinutes?: number; dependencyAskNightMinutes?: number };
     /**
      * The workspace level of the deputy setting (07_cex4, utils/deputySetting.ts): who answers an agent's ask of a
      * queued process when the user does not. Unset: wait for the user.

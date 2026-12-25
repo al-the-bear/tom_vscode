@@ -17,6 +17,12 @@
  *         (`neededByRelease`); a release of another product, an earlier one or a malformed one refused
  *   RDT-5 refused with nothing written: an unknown provider (the providers listed), no change item in a release in work, an unknown change item, a malformed phase
  *   RDT-6 the tools registered, categorised, available, documented
+ *   RDT-7 tomAi_syncDependencies with askProposals: each proposal of the final run put through the proposal ports
+ *         (services/dependencyProposals.ts) and answered in `questions`, the update run again after an applied
+ *         answer; without askProposals nothing is asked
+ *   RDT-8 the live entry writes: refile drops the deleted todo from `spec.generated`, markRefused sets `spec.state`,
+ *         addToEntry records the added todo, newEntry writes the next DEP-<n> — in a release in work as release change
+ *         marks; an interface subtree replaced by the provider's fragment
  */
 
 import { after, describe, test } from 'node:test';
@@ -33,8 +39,11 @@ import { specReleaseOfPrm } from 'tom_som_typescript_runtime';
 import { withTiming } from './_timing.js';
 import { fakesWithQuests, fullPlan } from '../../services/__tests__/_depApplyFakes.js';
 import {
-    RELEASE_DEPENDENCY_TOOLS, addDependencyChangeImpl, fileDependencyChangesImpl, syncDependenciesImpl, type DependencyToolDeps,
+    RELEASE_DEPENDENCY_TOOLS, addDependencyChangeImpl, entriesAfter, fileDependencyChangesImpl, liveDependencyProposalPorts,
+    replaceSubtreeJson, syncDependenciesImpl, type DependencyToolDeps,
 } from '../release-dependency-tools.js';
+import { resolveRelease } from '../spec-release-tools.js';
+import type { ProposalPorts } from '../../services/dependencyProposals.js';
 import type { BinaryRun } from '../../services/dartBinariesStatus.js';
 import type { SpecReleaseCommand } from '../../services/spec-checks.js';
 import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
@@ -226,6 +235,59 @@ describe('the dependency tools', () => {
         assert.equal((await run({ neededBy: { byContract: 'phase9' } })).code, 'usageError');
         assert.equal((await run({ neededBy: {} })).code, 'usageError');
         assert.equal(prmOf('1.2.0'), before, 'nothing written');
+    });
+
+    test('RDT-7: askProposals', async () => {
+        const asked: string[] = [];
+        let reruns = 0;
+        const d = deps(depRunner().answer);
+        d.proposals = (_r, rerun) => ({
+            facts: () => ({ features: [], changeItems: [] }),
+            processRuns: () => true,
+            nightMode: () => false,
+            nightAskMinutes: () => 45,
+            ask: async (p) => { asked.push(`${p.entry} ${p.kind}`); return { option: 'adopt' }; },
+            apply: async () => ({ ok: true, detail: 'written' }),
+            writeQuestion: async () => ({ ok: true, where: 'nowhere' }),
+            rerun: async () => { reruns++; const a = JSON.parse(await rerun()) as Json; return { ok: a.ok === true, findings: (a.findings as unknown[]).length, proposals: (a.proposals as unknown[]).length }; },
+        } satisfies ProposalPorts);
+        const r = JSON.parse(await syncDependenciesImpl(d, { release: 'app@1.2.0', askProposals: true })) as Json;
+        assert.deepEqual(asked, ['DEP-1 interfaceChanged']);
+        assert.deepEqual((r.questions as Json[]).map((q) => [q.entry, q.outcome, q.option]), [['DEP-1', 'applied', 'adopt']]);
+        assert.equal(reruns, 1);
+        assert.deepEqual(r.rerun, { ok: true, findings: 1, proposals: 1 }, 'the update run again, its counts answered');
+        const plain = JSON.parse(await syncDependenciesImpl(d, { release: 'app@1.2.0' })) as Json;
+        assert.equal(plain.questions, undefined);
+        assert.deepEqual(asked, ['DEP-1 interfaceChanged'], 'nothing asked without askProposals');
+    });
+
+    test('RDT-8: the live entry writes', async () => {
+        const list = [{ id: 'DEP-1', title: 'Export API', spec: { provider: 'PRV-PROV-1', form: 'candidate', interface: 'SBP/X', generated: [{ todo: 'core/a' }, { todo: 'core/b' }] } }];
+        assert.deepEqual(entriesAfter(list, 'DEP-1', 'refile', 'core/a')![0].spec!.generated, [{ todo: 'core/b' }]);
+        assert.equal(entriesAfter(list, 'DEP-1', 'markRefused', undefined)![0].spec!.state, 'refused');
+        assert.deepEqual(entriesAfter(list, 'DEP-1', 'addToEntry', 'core/c')![0].spec!.generated, [{ todo: 'core/a' }, { todo: 'core/b' }, { todo: 'core/c' }]);
+        const added = entriesAfter(list, 'DEP-1', 'newEntry', 'core/c', 'The added todo')!;
+        assert.deepEqual([added[1].id, added[1].title, added[1].spec], ['DEP-2', 'The added todo', { provider: 'PRV-PROV-1', form: 'candidate', interface: 'SBP/X', generated: [{ todo: 'core/c' }] }]);
+        assert.equal(entriesAfter(list, 'DEP-1', 'keep', undefined), undefined);
+        assert.throws(() => entriesAfter(list, 'DEP-9', 'refile', 'core/a'), /no dependency change DEP-9/);
+        const view = { content: { 'IIS/a/content': 'keep', 'IIS/x/content': 'old', 'IIS/x/y/content': 'old2' }, headlines: { 'IIS/x': 'Old' } };
+        const fragment = { content: { 'IIS/x/content': 'new', 'IIS/other/content': 'not ours' }, headlines: { 'IIS/x': 'New' } };
+        assert.deepEqual(replaceSubtreeJson(view, fragment, 'IIS/x'), { content: { 'IIS/a/content': 'keep', 'IIS/x/content': 'new' }, headlines: { 'IIS/x': 'New' } });
+        // On the release in work: release change marks for the entry's change item.
+        const d = deps(depRunner().answer);
+        const r = resolveRelease(d, 'app@1.2.0');
+        const live = liveDependencyProposalPorts(d, r, async () => '{}');
+        const before = prmOf('1.2.0');
+        const done = await live.apply({ kind: 'todoDeleted', entry: 'DEP-1', todo: 'tom_core/cand_algs-tenant-export', concerns: 'todo', ours: 'tom_core/cand_algs-tenant-export', theirs: null, options: ['refile', 'markRefused'] }, 'markRefused');
+        assert.equal(done.ok, true, JSON.stringify(done));
+        const after = prmOf('1.2.0');
+        assert.notEqual(after, before);
+        const release = specReleaseOfPrm(d.service.model, loadDocument(d, r.prm).document)!;
+        assert.ok(release.dependencyChanges[0].entry.size > 0);
+        assert.match(after, /\n {12}state: refused\n/, 'the entry marked refused');
+        assert.match(after, /changes:\n\s+- CHI-ITEM-1\n/, 'as a release change of the entry\'s change item');
+        assert.deepEqual(live.facts('DEP-1').features, ['FPE-ITEM-1']);
+        fs.writeFileSync(r.prm, before);
     });
 
     test('RDT-6: registered and documented', () => {
