@@ -219,10 +219,24 @@ interface SyncFinding {
 
 export const SYNC_REPORT_DEFAULT_LIMIT = 200;
 
+/**
+ * The release document of a spec root that is a release folder: its one `*.prm.tomspecs.yaml`, read with the set by
+ * the sync report so the release's own findings (`prmDelivery`, …) can appear; none for `files` or another spec root.
+ */
+export function releasePrmOfSpecRoot(deps: SpecToolDeps, input: { files?: string[]; specRoot?: string }): string[] {
+    if (!input.specRoot || (Array.isArray(input.files) && input.files.length > 0)) { return []; }
+    const root = resolveInput(deps, input.specRoot);
+    if (!fs.existsSync(root)) { return []; }
+    const prms = fs.readdirSync(root, { withFileTypes: true })
+        .filter((e) => e.isFile() && e.name.endsWith('.prm.tomspecs.yaml'))
+        .map((e) => path.join(root, e.name));
+    return prms.length === 1 ? prms : [];
+}
+
 export function specSyncReportImpl(deps: SpecSyncDeps, input: SpecSyncReportInput): Promise<string> {
     return (async () => {
         try {
-            const files = setFiles(deps, input);
+            const files = [...setFiles(deps, input), ...releasePrmOfSpecRoot(deps, input)];
             const outputAbs = input.output ? resolveInput(deps, input.output) : undefined;
             if (outputAbs && fs.existsSync(outputAbs) && deps.store.isDirty(outputAbs)) {
                 throw new SyncInputError('dirtyInEditor', `${path.basename(outputAbs)} has unsaved changes in an editor. Save or revert it there first.`);
@@ -978,7 +992,7 @@ export const SPEC_SYNC_REPORT_TOOL: SharedToolDefinition<SpecSyncReportInput> = 
     name: 'tomAi_specSyncReport',
     displayName: 'TomSpecs: Sync Report',
     description:
-        'The document-set validation (tomspecs :spec-sync-report): the Blueprint against the Phase 3 documents it is detailed in, pair by pair, plus each document\'s own findings. Read-only. The set: `files` or `specRoot`; `pairs` narrows it. Answers `{ok, clean, documents: [{name, file, root, revision, modelVersion, dirty}], notStarted, countsByCode, countsByResolution, findingCount, findings: [{code, pair, blueprint, detail, holder, resolution, info}], documentFindings, truncated, nextOffset}`; `codes` / `resolutions` / `includeInfo` filter the listed findings, `limit` (200) / `offset` page them, the counts cover the whole set. `revision` is the write tools\' `expectedRevision`; `output` writes the full report JSON.'
+        'The document-set validation (tomspecs :spec-sync-report): the Blueprint against the Phase 3 documents it is detailed in, pair by pair, plus each document\'s own findings. Read-only. The set: `files` or `specRoot` (with a release folder\'s `*.prm.tomspecs.yaml`); `pairs` narrows it. Answers `{ok, clean, documents: [{name, file, root, revision, modelVersion, dirty}], notStarted, countsByCode, countsByResolution, findingCount, findings: [{code, pair, blueprint, detail, holder, resolution, info}], documentFindings, truncated, nextOffset}`; `codes` / `resolutions` / `includeInfo` filter the listed findings, `limit` (200) / `offset` page them, the counts cover the whole set. `revision` is the write tools\' `expectedRevision`; `output` writes the full report JSON.'
         + SET_REFUSALS + FIRST_LOOK,
     tags: TAGS,
     readOnly: true,
