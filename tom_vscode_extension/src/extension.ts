@@ -94,6 +94,7 @@ import {
 } from './handlers/mcpServer-handler';
 import { getCliServerStatus } from './handlers/cliServer-handler';
 import { HEARTBEAT_INTERVAL_MS, vscodeVariantOf } from './utils/windowHeartbeat';
+import { registerRemoteServer } from './handlers/remoteServer-handler';
 import { checkBuildStatus, initBuildStatus } from './services/buildStatusService';
 import { currentDartBinariesStatus, setDartBinariesConfigSource, summarizeDartBinaries } from './services/dartBinariesStatus';
 import { projectListingNoticeLine, projectListingNoticeMarkdown, setProjectListingNotifier } from './services/workspaceProjects';
@@ -788,6 +789,9 @@ export async function activate(context: vscode.ExtensionContext) {
     }
     // Cleanup own window state file on deactivation
     context.subscriptions.push({ dispose: () => deleteCurrentWindowState(wsWindowId) });
+    // The remote control's server (handlers/remoteServer-handler.ts): only in the master quest's window; at start only
+    // with remoteControl.enabled and startOnStartup on; its commands tomAi.remoteServer.start / .stop / .restart.
+    registerRemoteServer(context, { windowId: wsWindowId, quest: WsPaths.getWorkspaceQuestId() });
     timeStep('windowStatusView', stepStart);
 
     // Check for test reinstall marker and schedule optional reload prompt send

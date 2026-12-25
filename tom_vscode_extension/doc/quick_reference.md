@@ -218,6 +218,7 @@ Below RELEASES, the selected release (no selection: the releases in work of the 
 - `tomAi.mcpServer.start`
 - `tomAi.mcpServer.stop`
 - `tomAi.mcpServer.restart`
+- `tomAi.remoteServer.start`, `tomAi.remoteServer.stop` (both write `remoteControl.enabled`), `tomAi.remoteServer.restart` — the remote control's server, run in the master quest's window
 - `tomAi.startProcessMonitor`
 
 ## Utility Commands
