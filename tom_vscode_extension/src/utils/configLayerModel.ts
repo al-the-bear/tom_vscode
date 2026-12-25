@@ -36,6 +36,48 @@ export function isWritableConfigLayer(kind: string): kind is WritableConfigLayer
     return (WRITABLE_CONFIG_LAYERS as readonly string[]).includes(kind);
 }
 
+/**
+ * Key paths written to some layers only: a key at or below `prefix` (whole segments) goes into `layers` and nowhere
+ * else, for `reason`. The remote control is set up in the user-global file alone, so every window of the machine reads
+ * one value and agrees on its master (utils/remoteControlSettings.ts).
+ */
+export const KEY_PATH_LAYERS: readonly { prefix: string; layers: readonly WritableConfigLayer[]; reason: string }[] = [
+    {
+        prefix: 'remoteControl',
+        layers: ['userGlobal'],
+        reason: 'the remote control is set up in the user-global file only (one value for every window of this machine)',
+    },
+];
+
+/** A writable layer as a refusal names it. */
+const WRITE_LAYER_NAMES: Readonly<Record<WritableConfigLayer, string>> = {
+    userGlobal: 'the user-global file',
+    root: 'the root\'s file',
+    workspace: 'the workspace folder\'s file',
+    quest: 'the quest\'s file',
+    questHost: 'this host\'s quest file',
+};
+
+function ruleOf(path: readonly string[]): (typeof KEY_PATH_LAYERS)[number] | undefined {
+    const key = path.join('.');
+    return KEY_PATH_LAYERS.find((r) => key === r.prefix || key.startsWith(`${r.prefix}.`));
+}
+
+/** The layers key path `path` may be written to: every writable layer, unless {@link KEY_PATH_LAYERS} narrows it. */
+export function allowedWriteLayers(path: readonly string[]): readonly WritableConfigLayer[] {
+    return ruleOf(path)?.layers ?? WRITABLE_CONFIG_LAYERS;
+}
+
+/**
+ * Why `path` may not be set in `layer` (a set or a take-over), else undefined. Removing such a key from any layer is
+ * allowed: it clears a value written there by hand, which is ignored anyway.
+ */
+export function layerWriteRefusal(layer: string, path: readonly string[]): string | undefined {
+    const rule = ruleOf(path);
+    if (!rule || (rule.layers as readonly string[]).includes(layer)) { return undefined; }
+    return `${path.join('.')} may not be written to ${WRITE_LAYER_NAMES[layer as WritableConfigLayer] ?? `the ${layer} layer`}: ${rule.reason}`;
+}
+
 /** One layer as the model sees it. */
 export interface ConfigLayer {
     kind: ConfigLayerKind;

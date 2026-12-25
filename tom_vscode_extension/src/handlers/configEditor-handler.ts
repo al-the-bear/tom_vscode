@@ -42,11 +42,11 @@ import { compactionPickerState, type CompactionPickerConfig } from '../utils/com
 import { ASSIST_PROMPT_INFO, ASSIST_PROMPT_USES } from '../utils/assistPrompts';
 import { TODO_BUTTON_TEMPLATE_INFO, TODO_BUTTON_TEMPLATE_USES } from '../utils/todoButtonTemplates';
 import { isTelegramPollingActive } from './telegram-commands';
-import { checkConfigWrite, isOwnerCommand, isStructuredKey, overlayOwner, ownerOf, schemaPlaceOf } from '../utils/configKeyOwners';
+import { checkConfigLayerWrite, checkConfigWrite, isOwnerCommand, isStructuredKey, overlayOwner, ownerOf, schemaPlaceOf } from '../utils/configKeyOwners';
 import { storedLlmConfigurations, type LlmConfigurationInput } from '../utils/llmConfigurationsNormalize';
 import { readConfigEditorExternalValues, readQuestSettingSources, saveConfigEditorExternal, writeQuestSettingField } from './configEditorExternal';
 import { describeQuestSetting, overlayFieldWrites, parseQuestSettingPath, QUEST_SETTINGS, questFieldValueRefusal, questSettingRefusal, type QuestSettingId, type QuestSettingSource } from '../utils/questSettingsLayers';
-import { isWritableConfigLayer, type ConfigKeyView, type ConfigLayer, type ConfigLayerEdit, type WritableConfigLayer } from '../utils/configLayerModel';
+import { isWritableConfigLayer, layerWriteRefusal, type ConfigKeyView, type ConfigLayer, type ConfigLayerEdit, type WritableConfigLayer } from '../utils/configLayerModel';
 
 export const CONFIGURATION_EDITOR_COMMAND = 'tomAi.configurationEditor';
 const PANEL_TITLE = 'Tom AI Configuration';
@@ -178,7 +178,7 @@ export function handleConfigEditorMessage(msg: ConfigEditorMessage, model: Confi
                 if (!target) { throw new Error('no layer to write into'); }
                 // A field of the quest's own settings: into the quest's files.
                 if (parseQuestSettingPath(p)) { writeQuestSettingRow(model, target, msg.type, p, msg.value); host.changed?.(); break; }
-                const refused = structureGuard(model.schema(), msg.type, p, msg.value);
+                const refused = (msg.type === 'remove' ? undefined : layerWriteRefusal(target, p)) ?? structureGuard(model.schema(), msg.type, p, msg.value);
                 if (refused) { throw new Error(`Not saved: ${refused}`); }
                 const edit: ConfigLayerEdit = msg.type === 'set' ? { op: 'set', path: p, value: msg.value } : { op: msg.type, path: p };
                 model.write(target, edit);
@@ -278,7 +278,7 @@ function saveOverlay(msg: ConfigEditorMessage, model: ConfigEditorModel, host: C
     if (owner.overlay === 'llmConfigurations') {
         value = storedLlmConfigurations(Array.isArray(value) ? value as LlmConfigurationInput[] : []);
     }
-    const refused = checkConfigWrite(model.schema(), owner.path, value);
+    const refused = checkConfigLayerWrite(model.schema(), target, owner.path, value);
     if (refused) { throw new Error(`Not saved: ${refused}`); }
     model.write(target, { op: 'set', path: owner.path, value });
     return undefined;

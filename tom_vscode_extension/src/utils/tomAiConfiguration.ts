@@ -14,7 +14,7 @@ import { COMPACT_TRAIL_DEFAULT_MAX_ENTRIES } from './compactTrailTrim';
 import { QUEST_CONFIG_SECTION, LEGACY_COMPACTION_SECTION, isWorkspaceOnlyKey, questFolderOf, questLayerFiles, questOverlayOf, readQuestFile, updateQuestFile } from './questConfigLayer';
 import { readConfigFileOnce } from './lockedConfigWrite';
 import {
-    applyLayerEdit, configKeyPaths, describeConfig, isWritableConfigLayer, setAt, valueAt,
+    applyLayerEdit, configKeyPaths, describeConfig, isWritableConfigLayer, layerWriteRefusal, setAt, valueAt,
     type ConfigKeyView, type ConfigLayer, type ConfigLayerEdit, type WritableConfigLayer,
 } from './configLayerModel';
 import { isPlainObject } from './configLayers';
@@ -356,6 +356,9 @@ export class TomAiConfiguration {
      */
     writeLayer(layer: WritableConfigLayer, edit: ConfigLayerEdit): void {
         if (!isWritableConfigLayer(layer)) { throw new Error(`Not saved: the layer ${String(layer)} is not written here.`); }
+        // A key written to some layers only (the remote control: the user-global file alone); a remove still clears it.
+        const refused = edit.op === 'remove' ? undefined : layerWriteRefusal(layer, edit.path);
+        if (refused) { throw new Error(`Not saved: ${refused}.`); }
         const effective = edit.op === 'takeOver' ? valueAt(deepMerge(...this.layers().map((l) => l.content)), edit.path) : { set: false };
         this.editLayer(layer, (content) => applyLayerEdit(content, edit, effective), edit.path);
     }

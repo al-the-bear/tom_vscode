@@ -15,7 +15,7 @@ import { listSource } from './layeredConfigEdit';
 import type { ConfigEditorAction, ConfigEditorChoice, ConfigEditorExtras } from './configEditorExtras';
 import { describeQuestSetting, QUEST_SETTINGS, questFieldSchema, questSettingRefusal, type QuestSettingId, type QuestSettingSource } from './questSettingsLayers';
 import type { ConfigKeyView, ConfigLayer, ConfigLayerKind, WritableConfigLayer } from './configLayerModel';
-import { describeConfigKey, WRITABLE_CONFIG_LAYERS } from './configLayerModel';
+import { describeConfigKey, layerWriteRefusal, WRITABLE_CONFIG_LAYERS } from './configLayerModel';
 
 /** A section of the editor: the key paths it shows (prefixes, by whole segments). */
 export interface ConfigEditorSectionDef {
@@ -65,6 +65,7 @@ export const CONFIG_EDITOR_SECTIONS: readonly ConfigEditorSectionDef[] = [
     { id: 'externalApplications', title: 'External applications', prefixes: ['externalApplications'], statusPage: false },
     { id: 'windowStatus', title: 'Window status', prefixes: ['windowStatus'], statusPage: false },
     { id: 'mcpServer', title: 'MCP server (every quest)', prefixes: ['mcpServer'], statusPage: false },
+    { id: 'remoteControl', title: 'Remote control', prefixes: ['remoteControl'], statusPage: true },
 ];
 
 /**
@@ -102,6 +103,7 @@ export const CONFIG_SECTION_HELP: Readonly<Record<string, string>> = {
     externalApplications: 'Which application opens which file extensions when a file is opened outside VS Code.',
     windowStatus: 'Where each window writes its status (heartbeat) file, which RUNS and the cross-window tools read.',
     mcpServer: 'The standalone MCP server\'s settings for every quest: the networks a client without the API key is served from besides this machine (`keylessNetworks`, CIDR ranges such as a VPN\'s; none by default). The server\'s other settings — on or off, host, port, the API key variable, the tools — are each quest\'s (Status Page, MCP Server Configuration), and a quest\'s own `keylessNetworks` there replaces this list.',
+    remoteControl: 'The remote control of the Tom AI windows from a phone or another computer: on or off, starting with the master window, the master quest (the quest whose window serves), the port (port + 1 serves the certificate authority), the local network and VPN ranges, and the push notifications (on or off, the kinds, the contact address). Set in the user-global file only, so every window of this machine reads one value: the other layers are refused, and a key written there by hand is ignored (Remove clears it).',
 };
 
 /** The help of the Unknown keys section. */
@@ -374,7 +376,8 @@ export function buildConfigEditorState(input: ConfigEditorInput): ConfigEditorSt
     byId.set(UNKNOWN_SECTION_ID, { id: UNKNOWN_SECTION_ID, title: 'Unknown keys', help: UNKNOWN_SECTION_HELP, keys: [], statusPage: false, unknown: true });
     for (const view of input.views) {
         const inTarget = view.values.find((v) => v.layer === target);
-        const blocked = input.blockedIn?.(target, view.path);
+        // A key written to some layers only (the remote control: the user-global file alone), else the caller's rule.
+        const blocked = layerWriteRefusal(target, view.path) ?? input.blockedIn?.(target, view.path);
         const schema = schemaInfoAt(input.schema, view.path);
         // A key the schema does not know is an Unknown key, whatever its prefix (e.g. trail.cleanupDays).
         const section = Object.keys(schema).length ? sectionOf(view.path) : UNKNOWN_SECTION_ID;

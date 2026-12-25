@@ -26,6 +26,48 @@ import type { AssistPromptsSection } from './assistPrompts';
 // Configuration Interface
 // ============================================================================
 
+/** The push kinds of the remote control (one switch each in `remoteControl.push.events`). */
+export type RemotePushKind =
+    | 'question' | 'mdBrowser' | 'processDecision' | 'decisionTodo' | 'attention' | 'failed' | 'checkpoint'
+    | 'queueHeld' | 'answer' | 'message' | 'runFinished';
+
+/** The section `remoteControl` as the user-global file stores it (every key optional; the defaults are compiled). */
+export interface RemoteControlConfig {
+    /** On or off; written by Start and Stop. */
+    enabled?: boolean;
+    /** With `enabled` on: whether the master starts the server when its window starts or reloads. */
+    startOnStartup?: boolean;
+    /** The quest whose window serves. */
+    masterQuest?: string;
+    /** 1024–65534; port + 1 serves the certificate authority over plain HTTP. */
+    port?: number;
+    /** Listeners on the local network addresses (the VPN addresses are served either way). */
+    localNetwork?: boolean;
+    /** Which interface addresses count as the local network (CIDR ranges). */
+    lanRanges?: string[];
+    /** Which interface addresses count as the fleet VPN (CIDR ranges). */
+    vpnRanges?: string[];
+    push?: {
+        enabled?: boolean;
+        /** Push kind → on; a kind left out takes its default. */
+        events?: Partial<Record<RemotePushKind, boolean>>;
+        /** The contact address Apple's push service requires in each push. */
+        contact?: string;
+    };
+}
+
+/** The remote control's settings resolved against the defaults (utils/remoteControlSettings.ts). */
+export interface ResolvedRemoteControlSettings {
+    enabled: boolean;
+    startOnStartup: boolean;
+    masterQuest?: string;
+    port: number;
+    localNetwork: boolean;
+    lanRanges: string[];
+    vpnRanges: string[];
+    push: { enabled: boolean; events: Record<RemotePushKind, boolean>; contact?: string };
+}
+
 export interface SendToChatConfig {
     /**
      * The standalone MCP server's settings that hold for every quest (the rest of `mcpServer` is each quest's,
@@ -126,6 +168,11 @@ export interface SendToChatConfig {
      * specification or the todo; attended, the question waits for the answer. Unset: 45; 0: written at once.
      */
     releaseMaster?: { quietCheckMinutes?: number; dependencyAskNightMinutes?: number };
+    /**
+     * The remote control (utils/remoteControlSettings.ts): read from the user-global layer only, so every window of
+     * the machine agrees on the master; a key set in another layer is ignored and named under Configuration Errors.
+     */
+    remoteControl?: RemoteControlConfig;
     /**
      * The workspace level of the deputy setting (07_cex4, utils/deputySetting.ts): who answers an agent's ask of a
      * queued process when the user does not. Unset: wait for the user.

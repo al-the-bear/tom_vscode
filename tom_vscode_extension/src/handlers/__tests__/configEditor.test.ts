@@ -31,6 +31,10 @@
  *        section, the one on a key row opens it in a row below, a second click closes it, and it stays open across a
  *        refresh; the removed keys are gone from the schema, a layer that still sets one shows it under Unknown keys,
  *        and no code reads them (the migrations that convert older files aside)
+ *   COED-9 the remote control's keys (`remoteControl`), user-global only: the section and its help; every other layer's
+ *        column blocked with the reason; a set or take-over into the root, workspace or quest layer refused with the
+ *        reason (nothing written), a remove allowed (it clears a hand-written key); a set into the
+ *        user-global layer written, checked against the schema first (a port of 80, a range that does not parse)
  */
 
 import test, { describe } from 'node:test';
@@ -47,7 +51,7 @@ import { QUEST_SETTINGS } from '../../utils/questSettingsLayers.js';
 import { rawTrailMaxFiles, RAW_TRAIL_DEFAULT_MAX_FILES } from '../../utils/rawTrailLimit.js';
 import { readdirSync, statSync } from 'node:fs';
 import { configKeyPaths, describeConfig, type ConfigLayer, type ConfigLayerEdit, type WritableConfigLayer } from '../../utils/configLayerModel.js';
-import { CONFIG_KEY_OWNERS, checkConfigWrite, ownerOf, schemaPlaceOf } from '../../utils/configKeyOwners.js';
+import { CONFIG_KEY_OWNERS, checkConfigLayerWrite, checkConfigWrite, ownerOf, schemaPlaceOf } from '../../utils/configKeyOwners.js';
 import { configEditorState, handleConfigEditorMessage, structureGuard, type ConfigEditorHost, type ConfigEditorModel } from '../configEditor-handler.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -565,5 +569,67 @@ describe('the configuration editor', () => {
         assert.doesNotMatch(src('src/services/tool-result-store.ts'), /raw\.toolResultsMax/, 'the tool results\' retention: the trail keys only');
         assert.equal(rawTrailMaxFiles({ maxRawFiles: 5 }), RAW_TRAIL_DEFAULT_MAX_FILES, 'the flat trail.maxRawFiles is not read');
         assert.equal(rawTrailMaxFiles({ raw: { maxRawFiles: 5 } }), 5);
+    });
+    test('COED-9: the remote control keys, user-global only', () => {
+        const real = JSON.parse(src('src/config/tom_vscode_extension.schema.json')) as unknown;
+        const section = CONFIG_EDITOR_SECTIONS.find((x) => x.id === 'remoteControl');
+        assert.deepEqual([section?.title, section?.statusPage], ['Remote control', true]);
+        assert.match(CONFIG_SECTION_HELP.remoteControl ?? '', /user-global file only/);
+        let ls = layers();
+        const writes: Array<[WritableConfigLayer, ConfigLayerEdit]> = [];
+        const model: ConfigEditorModel = {
+            layers: () => ls,
+            describe: () => describeConfig(ls, real),
+            write: (layer, edit) => { writes.push([layer, edit]); },
+            schema: () => real,
+            standalone: () => false,
+        };
+        // The state: the remote keys in their section, blocked in every layer but the user-global one.
+        for (const target of ['root', 'workspace', 'quest', 'questHost'] as const) {
+            const port = configEditorState(model, target).sections.find((x) => x.id === 'remoteControl')!.keys.find((k) => k.key === 'remoteControl.port')!;
+            assert.match(port.blocked ?? '', /user-global file only/, `blocked in ${target}`);
+        }
+        const ug = configEditorState(model, 'userGlobal').sections.find((x) => x.id === 'remoteControl')!;
+        assert.deepEqual(ug.keys.map((k) => k.key), [
+            'remoteControl.enabled', 'remoteControl.startOnStartup', 'remoteControl.masterQuest', 'remoteControl.port', 'remoteControl.localNetwork',
+            'remoteControl.lanRanges', 'remoteControl.vpnRanges', 'remoteControl.push.enabled',
+            ...['question', 'mdBrowser', 'processDecision', 'decisionTodo', 'attention', 'failed', 'checkpoint', 'queueHeld', 'answer', 'message', 'runFinished'].map((k) => `remoteControl.push.events.${k}`),
+            'remoteControl.push.contact',
+        ], 'every key of the section');
+        assert.ok(ug.keys.every((k) => !k.blocked), 'the user-global column is writable');
+        // The messages: refused elsewhere with the reason, nothing written.
+        const posted: Win[] = [];
+        let target: string | undefined = 'root';
+        const host: ConfigEditorHost = { post: (m) => posted.push(m), getTarget: () => target, setTarget: (l) => { target = l; }, runCommand: () => undefined };
+        for (const t of ['root', 'workspace', 'quest', 'questHost']) {
+            target = t;
+            posted.length = 0;
+            handleConfigEditorMessage({ type: 'set', path: ['remoteControl', 'port'], value: 19500 }, model, host);
+            assert.match(posted[0]?.message ?? '', /Not saved: remoteControl\.port may not be written to .*the remote control is set up in the user-global file only/, `refused in ${t}`);
+            handleConfigEditorMessage({ type: 'takeOver', path: ['remoteControl', 'enabled'] }, model, host);
+        }
+        assert.deepEqual(writes, [], 'nothing written outside the user-global layer');
+        // A hand-written key in the root: Remove clears it.
+        ls = layers().map((l) => (l.kind === 'root' ? { ...l, content: { ...l.content, remoteControl: { port: 19500 } } } : l));
+        target = 'root';
+        handleConfigEditorMessage({ type: 'remove', path: ['remoteControl', 'port'] }, model, host);
+        assert.deepEqual(writes.pop(), ['root', { op: 'remove', path: ['remoteControl', 'port'] }]);
+        // The user-global layer: written, checked against the schema first.
+        target = 'userGlobal';
+        handleConfigEditorMessage({ type: 'set', path: ['remoteControl', 'port'], value: 19500 }, model, host);
+        assert.deepEqual(writes.pop(), ['userGlobal', { op: 'set', path: ['remoteControl', 'port'], value: 19500 }]);
+        posted.length = 0;
+        handleConfigEditorMessage({ type: 'set', path: ['remoteControl', 'port'], value: 80 }, model, host);
+        assert.match(posted[0]?.message ?? '', /remoteControl\.port: must be >= 1024/);
+        posted.length = 0;
+        handleConfigEditorMessage({ type: 'set', path: ['remoteControl', 'vpnRanges'], value: ['10.8.0.0/99x'] }, model, host);
+        assert.match(posted[0]?.message ?? '', /remoteControl\.vpnRanges\.0: must match pattern/);
+        handleConfigEditorMessage({ type: 'set', path: ['remoteControl', 'port'], value: 65535 }, model, host);
+        assert.equal(writes.length, 0, 'refused values are not written');
+        // The check every write goes through.
+        assert.match(checkConfigLayerWrite(real, 'quest', ['remoteControl', 'push', 'contact'], 'a@b') ?? '', /the quest's file/);
+        assert.equal(checkConfigLayerWrite(real, 'userGlobal', ['remoteControl', 'push', 'contact'], 'a@b'), undefined);
+        assert.match(checkConfigLayerWrite(real, 'userGlobal', ['remoteControl', 'push', 'contact'], 'nobody') ?? '', /must match pattern/);
+        assert.equal(checkConfigLayerWrite(real, 'quest', ['compaction', 'runEveryNRounds'], 3), undefined, 'other keys: every layer');
     });
 });

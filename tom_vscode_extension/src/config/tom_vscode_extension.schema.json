@@ -729,6 +729,64 @@
                 }
             }
         },
+        "remoteControl": {
+            "title": "Remote control",
+            "type": "object",
+            "description": "The remote control of the Tom AI windows from a phone or another computer. Read from the user-global file only (~/.tom/vscode/tom_vscode_extension.user.yaml), so every window of the machine reads the same values; a key set in another layer is ignored and named under the Status Page's Configuration Errors.",
+            "properties": {
+                "enabled": { "x-help": "On or off. Start and Stop on the Status Page write it, so a Stop holds through reloads and restarts until Start. Off: no lock is taken and nothing listens.", "title": "Enabled", "type": "boolean", "default": false, "description": "Whether the remote control is on." },
+                "startOnStartup": { "x-help": "With Enabled on: whether the master window starts the server by itself when it starts or reloads. Off: the server waits for Start.", "title": "Start with the master window", "type": "boolean", "default": true, "description": "Whether the master starts the server when its window starts or reloads." },
+                "masterQuest": { "x-help": "The quest whose window serves the remote control (one per machine). No default: turning the remote control on in a window while none is set proposes that window's quest.", "title": "Master quest", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$", "description": "The quest id of the window that serves." },
+                "port": { "x-help": "The port the server listens on, 1024 to 65534: port + 1 is the plain-HTTP route that serves only the certificate authority, so 65535 is refused. Changing it means adding the home-screen app and turning on notifications again on every device.", "title": "Port", "type": "integer", "minimum": 1024, "maximum": 65534, "default": 19400, "description": "The listening port (port + 1 serves the certificate authority)." },
+                "localNetwork": { "x-help": "Whether the server also listens on the local network addresses (those in LAN ranges). The VPN addresses and localhost are served either way.", "title": "Serve the local network", "type": "boolean", "default": true, "description": "Listeners on the local network addresses." },
+                "lanRanges": {
+                    "x-help": "Which interface addresses count as the local network (CIDR ranges); the VPN ranges are taken out of them.",
+                    "title": "Local network ranges",
+                    "type": "array",
+                    "items": { "type": "string", "pattern": "^([0-9]{1,3}(\\.[0-9]{1,3}){3}(/[0-9]{1,2})?|[0-9a-fA-F:.]*:[0-9a-fA-F:.]*(/[0-9]{1,3})?)$" },
+                    "default": ["192.168.0.0/16", "172.16.0.0/12", "10.0.0.0/8"],
+                    "description": "CIDR ranges of the local network."
+                },
+                "vpnRanges": {
+                    "x-help": "Which interface addresses count as the fleet VPN (CIDR ranges). The default is the fleet's OpenVPN range; set your own. An address in no VPN range but in a LAN range is served as local network.",
+                    "title": "VPN ranges",
+                    "type": "array",
+                    "items": { "type": "string", "pattern": "^([0-9]{1,3}(\\.[0-9]{1,3}){3}(/[0-9]{1,2})?|[0-9a-fA-F:.]*:[0-9a-fA-F:.]*(/[0-9]{1,3})?)$" },
+                    "default": ["10.8.0.0/16"],
+                    "description": "CIDR ranges of the VPN."
+                },
+                "push": {
+                    "title": "Push notifications",
+                    "type": "object",
+                    "description": "Web Push to the paired devices.",
+                    "properties": {
+                        "enabled": { "x-help": "Off: no push at all, whatever the kinds say.", "title": "Push on", "type": "boolean", "default": true, "description": "Whether pushes are sent." },
+                        "events": {
+                            "x-help": "Which kinds of event send a push: by default only what waits for you (questions, MD Browser asks and reviews, process decisions, decision-needed todos, Needs attention, failures, checkpoints). A kind left out takes its default.",
+                            "title": "Push kinds",
+                            "type": "object",
+                            "properties": {
+                        "question": { "title": "question", "type": "boolean", "default": true, "description": "A question the agent asks you (a question, a picker, a tool approval, a plan)." },
+                        "mdBrowser": { "title": "mdBrowser", "type": "boolean", "default": true, "description": "An MD Browser ask or review a run waits on." },
+                        "processDecision": { "title": "processDecision", "type": "boolean", "default": true, "description": "A run waiting at a decision or a gate." },
+                        "decisionTodo": { "title": "decisionTodo", "type": "boolean", "default": true, "description": "A todo that became decision-needed." },
+                        "attention": { "title": "attention", "type": "boolean", "default": true, "description": "A Needs attention item." },
+                        "failed": { "title": "failed", "type": "boolean", "default": true, "description": "A queue item in error, or a todo that failed." },
+                        "checkpoint": { "title": "checkpoint", "type": "boolean", "default": true, "description": "A checkpoint or a suggested process waiting for your click." },
+                        "queueHeld": { "title": "queueHeld", "type": "boolean", "default": false, "description": "A queue held (decision-needed, blocked, needs attention, paused); the cause usually has its own push." },
+                        "answer": { "title": "answer", "type": "boolean", "default": false, "description": "An answer of the agent (tomAi_answerUser)." },
+                        "message": { "title": "message", "type": "boolean", "default": false, "description": "A message (tomAi_notifyUser), a suggested todo, a user-action todo." },
+                        "runFinished": { "title": "runFinished", "type": "boolean", "default": false, "description": "A run that finished." }
+                            },
+                            "additionalProperties": false
+                        },
+                        "contact": { "x-help": "The contact address Apple's push service requires in each push (an e-mail address). Empty while push is on: no push is sent.", "title": "Contact address", "type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$", "description": "The e-mail address sent as the push contact." }
+                    },
+                    "additionalProperties": false
+                }
+            },
+            "additionalProperties": false
+        },
         "mcpServer": {
             "title": "MCP server (every quest)",
             "type": "object",

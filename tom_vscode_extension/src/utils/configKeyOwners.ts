@@ -16,6 +16,9 @@
  * layer picked; a structure no specialised editor has gets the `structured`
  * overlay, driven by its schema.
  *
+ * A key written to some layers only (the remote control: the user-global file alone) is refused in any other layer
+ * ({@link checkConfigLayerWrite}).
+ *
  * Not configuration keys, so not here: the timer schedule (the timed
  * requests store), Telegram and Chat questions (the quest's own files) are the
  * editor's settings kept elsewhere (configEditorState.ts
@@ -24,7 +27,7 @@
 
 import Ajv from 'ajv';
 
-import type { WritableConfigLayer } from './configLayerModel';
+import { layerWriteRefusal, type WritableConfigLayer } from './configLayerModel';
 import { isPlainObject } from './configLayers';
 
 /** An editor that owns configuration keys, and how the configuration editor opens it. */
@@ -243,4 +246,13 @@ export function checkConfigWrite(schema: unknown, path: readonly string[], value
         : err.keyword === 'enum' ? ` (${(params.allowedValues as unknown[]).map((v) => JSON.stringify(v)).join(', ')})`
             : '';
     return `${where}: ${err.message ?? 'not valid'}${detail}`;
+}
+
+/**
+ * Check a write of `value` at `path` into `layer`: the layers the key may go to (configLayerModel.ts
+ * `layerWriteRefusal`: a `remoteControl` key only into the user-global file), then the schema
+ * ({@link checkConfigWrite}). Undefined: fine; else the reason it is refused.
+ */
+export function checkConfigLayerWrite(schema: unknown, layer: string, path: readonly string[], value: unknown): string | undefined {
+    return layerWriteRefusal(layer, path) ?? checkConfigWrite(schema, path, value);
 }
