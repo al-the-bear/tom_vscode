@@ -258,6 +258,29 @@ describe('TomSpecs validate, render and convert', () => {
         assert.match(read('reviewed.tomspecs.yaml'), /^review:/m, 'the source keeps its review pass');
     });
 
+    test('SV-8b: import takes a rendition that is not canonical and writes its YAML of record', async () => {
+        put('imp/odd.tomspecs.md', MERIDIAN_MD.replace('\n\n## ', '\n\n\n## '));
+        const refused = await run(specConvertImpl, { file: 'imp/odd.tomspecs.md' });
+        assert.equal(refused.code, 'readOnly');
+        const imported = await run(specConvertImpl, { file: 'imp/odd.tomspecs.md', import: true });
+        assert.equal(imported.ok, true, JSON.stringify(imported));
+        assert.equal(imported.written, true);
+        assert.equal(imported.imported, true);
+        assert.equal(imported.target, 'imp/odd.tomspecs.yaml');
+        assert.match(imported.renditionDiffers[0], /rendering the import again does not reproduce the file/);
+        // Rendered again from its YAML, the rendition is canonical and imports faithfully.
+        const again = await run(specConvertImpl, { file: 'imp/odd.tomspecs.yaml', overwrite: true });
+        assert.equal(again.ok, true, JSON.stringify(again));
+        const back = await run(specConvertImpl, { file: 'imp/odd.tomspecs.md', target: 'imp/back.tomspecs.yaml' });
+        assert.equal(back.ok, true, JSON.stringify(back));
+        assert.equal(read('imp/back.tomspecs.yaml'), read('imp/odd.tomspecs.yaml'));
+        // A rendition the parser rejects blocks of is still refused.
+        put('imp/broken.tomspecs.md', `${MERIDIAN_MD}\n# Not a heading of the model\n\nstray\n`);
+        const broken = await run(specConvertImpl, { file: 'imp/broken.tomspecs.md', import: true });
+        assert.equal(broken.code, 'readOnly', JSON.stringify(broken));
+        assert.ok(!fs.existsSync(path.join(ws, 'imp/broken.tomspecs.yaml')));
+    });
+
     test('SV-9: registration', () => {
         const [validate, render, convert] = SPEC_VALIDATE_TOOLS;
         assert.deepEqual([validate.readOnly, render.readOnly, convert.readOnly], [true, true, false]);

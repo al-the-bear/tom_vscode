@@ -196,6 +196,9 @@ const YAML_ROOT_KEY = /^document:\s*\n {2}(\S+) (\S+):/m;
 const YAML_STAMP = /^modelVersion:\s*"?([^"\s]+)"?\s*$/m;
 /** How much of a file peek reads: the header lines and the root heading or key are at the top. */
 const PEEK_BYTES = 16 * 1024;
+
+/** The fidelity problem of a rendition that is not in the canonical form: the one an import takes. */
+const RENDER_DIFFERS = 'rendering the import again does not reproduce the file';
 /** A SOM-rendered Markdown heading: `## <!--[SECTIONID]--> Title`. */
 const SOM_HEADING = /^#{1,6} <!--\[([^\]\s]+)\]-->/m;
 
@@ -327,12 +330,22 @@ export class SomDocumentStore {
     async convert(
         loaded: LoadedSomDocument,
         targetPath: string,
-        options: { overwrite?: boolean; dropReview?: boolean; dryRun?: boolean; upgradeModelVersion?: boolean } = {},
-    ): Promise<{ written: boolean; format: SomDocumentFormat; text: string; revision: string; diff: string; droppedReviewEntries: number }> {
-        if (loaded.readOnlyReason) {
-            throw new SomDocumentError('readOnly', loaded.readOnlyReason);
-        }
+        options: { overwrite?: boolean; dropReview?: boolean; dryRun?: boolean; upgradeModelVersion?: boolean; importRendition?: boolean } = {},
+    ): Promise<{ written: boolean; format: SomDocumentFormat; text: string; revision: string; diff: string; droppedReviewEntries: number; imported: readonly string[] }> {
         const format = formatOf(targetPath);
+        // An import takes a rendition that is not in the canonical form as its
+        // document: allowed only Markdown → YAML, for a document the model may
+        // edit, the parser rejected nothing and the only problem is that
+        // rendering the import again gives other text (no lossy section).
+        const importing = options.importRendition === true && loaded.readOnlyReason !== null
+            && loaded.format === 'markdown' && format === 'yaml'
+            && loaded.rejections.length === 0
+            && this.readOnlyReason(loaded.editability, loaded.stamp, [], []) === null
+            && loaded.fidelityProblems.every((p) => p.startsWith(RENDER_DIFFERS));
+        if (loaded.readOnlyReason && !importing) {
+            throw new SomDocumentError('readOnly', loaded.readOnlyReason
+                + (options.importRendition === true ? ' An import takes a rendition only when its sole problem is that rendering it again gives other text.' : ''));
+        }
         if (format === loaded.format) {
             throw new SomDocumentError('sameFormat', `${path.basename(targetPath)} is ${format} like the source; convert writes the other format.`);
         }
@@ -361,6 +374,7 @@ export class SomDocumentStore {
             revision: sha256(text),
             diff: unifiedDiff(before, text, path.basename(targetPath)),
             droppedReviewEntries: format === 'markdown' ? reviewEntries : 0,
+            imported: importing ? loaded.fidelityProblems : [],
         };
         if (options.dryRun) { return result; }
         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
@@ -608,7 +622,7 @@ export class SomDocumentStore {
         const again = this.render(loaded, { stamp: loaded.stamp });
         if (again !== loaded.text) {
             const firstDiff = unifiedDiff(loaded.text, again, path.basename(loaded.filePath)).split('\n').find((l) => l.startsWith('@@'));
-            problems.push(`rendering the import again does not reproduce the file (${firstDiff ?? 'differs'})`);
+            problems.push(`${RENDER_DIFFERS} (${firstDiff ?? 'differs'})`);
         }
         try {
             yamlEncode(loaded.document, this.service.metaTree(loaded.root.type), null, null);

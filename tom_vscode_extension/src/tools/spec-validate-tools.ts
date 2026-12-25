@@ -74,6 +74,7 @@ export interface SpecConvertInput {
     dropReview?: boolean;
     dryRun?: boolean;
     upgradeModelVersion?: boolean;
+    import?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -240,6 +241,7 @@ export async function specConvertImpl(deps: SpecToolDeps, input: SpecConvertInpu
         const target = resolveInput(deps, input.target ?? defaultConvertTarget(input.file));
         const result = await deps.store.convert(loaded, target, {
             overwrite: input.overwrite, dropReview: input.dropReview, dryRun: input.dryRun, upgradeModelVersion: input.upgradeModelVersion === true,
+            importRendition: input.import === true,
         });
         return json({
             ok: true,
@@ -249,6 +251,7 @@ export async function specConvertImpl(deps: SpecToolDeps, input: SpecConvertInpu
             format: result.format,
             revision: result.revision,
             ...(result.droppedReviewEntries > 0 ? { droppedReviewEntries: result.droppedReviewEntries } : {}),
+            ...(result.imported.length > 0 ? { imported: true, renditionDiffers: result.imported } : {}),
             ...(input.dryRun ? { diff: result.diff } : {}),
         });
     } catch (e) {
@@ -320,6 +323,9 @@ export const SPEC_CONVERT_TOOL: SharedToolDefinition<SpecConvertInput> = {
         + 'rejections, or a model version that cannot be edited), a target in the source\'s format, a target dirty in an '
         + 'editor. Markdown has no review pass: a YAML source with review entries is refused (`reviewWouldBeDropped`) '
         + 'unless `dropReview: true`, and the answer then says how many were left behind (the source keeps them). '
+        + '`import: true` takes a rendition that is not in the canonical form (its only problem: rendering it again gives other '
+        + 'text) as its document and writes its YAML of record (answers `imported`, `renditionDiffers`); render the rendition '
+        + 'again from the new YAML. A rendition with rejected blocks or a lossy section is still refused. '
         + '`dryRun` returns the diff against the target and writes nothing.' + FIRST_LOOK,
     tags: ['tomspecs', 'som', 'docspecs', 'edit', 'tom-ai-chat'],
     readOnly: false,
@@ -333,12 +339,13 @@ export const SPEC_CONVERT_TOOL: SharedToolDefinition<SpecConvertInput> = {
             dropReview: { type: 'boolean', description: 'Convert YAML with review entries to Markdown anyway (they are not carried). Default false.' },
             dryRun: { type: 'boolean', description: 'Return the diff, write nothing. Default false.' },
             upgradeModelVersion: { type: 'boolean', description: 'Stamp the target with the model\'s version. Default false: it keeps the source\'s stamp (SOM §4.2).' },
+            import: { type: 'boolean', description: 'Markdown → YAML only: import a rendition that is not in the canonical form (rendering it again gives other text) as the document of record. Default false.' },
         },
         required: ['file'],
     },
     approvalSummary: (input) =>
         `Convert ${input.file} → ${input.target ?? defaultConvertTarget(input.file)}`
-        + `${input.overwrite ? ' (overwrites it)' : ''}${input.dropReview ? ', dropping review entries' : ''}${input.dryRun ? ' (dry run)' : ''}`,
+        + `${input.overwrite ? ' (overwrites it)' : ''}${input.dropReview ? ', dropping review entries' : ''}${input.import ? ', importing the rendition' : ''}${input.dryRun ? ' (dry run)' : ''}`,
     execute: async (input) => specConvertImpl(liveDeps(), input),
 };
 

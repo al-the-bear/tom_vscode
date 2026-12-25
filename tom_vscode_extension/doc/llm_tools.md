@@ -753,7 +753,7 @@ the 16 MB Tom UAM Blueprint a write tool takes a few seconds.
 | `tomAi_specMoveListItem` | Reorder within a list or move to a list of the same element class; returns the `renamed` map, and YAML review entries follow their items. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specRemoveListItem` | Remove a list item and everything under it. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specClearSection` | Remove every value under a path. | ✅ | ✅ | ⚪ | ✅ |
-| `tomAi_specConvert` | Write the other format (`*.tomspecs.yaml` ↔ `*.tomspecs.md`) beside or over the source. Refuses unfaithful Markdown; a YAML source's review entries need `dropReview`, since Markdown has none. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specConvert` | Write the other format (`*.tomspecs.yaml` ↔ `*.tomspecs.md`) beside or over the source. Refuses unfaithful Markdown unless `import: true` (Markdown → YAML: a rendition whose only problem is that rendering it again gives other text becomes the document of record; answers `imported`, `renditionDiffers`); a YAML source's review entries need `dropReview`, since Markdown has none. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specApplyEdits` | **The preferred way to make more than one change:** up to 200 of the edits above (`{op, …}`), in order, on one document. One approval, one write, one undo step, all or nothing. `addNode` can bind `as: "req"` for later `$req/…` paths; a move re-points bound names and refuses a stale literal path. The approval prompt shows the op counts and paths. | ✅ | ✅ | ⚪ | ✅ |
 
 **Review annotations.** Questions, reviewer comments and inline marks live in
