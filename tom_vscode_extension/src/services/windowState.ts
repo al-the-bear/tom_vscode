@@ -12,7 +12,7 @@ import { debugException, debugLog } from '../utils/debugLogger.js';
 import { WsPaths } from '../utils/workspacePaths.js';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout.js';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig.js';
-import { withHeartbeat, type WindowHeartbeat } from '../utils/windowHeartbeat';
+import { withHeartbeat, type WindowHeartbeat, type WindowRelayEntry, type WindowRemoteFields, type WindowRemoteState } from '../utils/windowHeartbeat';
 import type { WindowActivity } from '../utils/questWindowStatus';
 
 /** File name suffix for window state files */
@@ -38,7 +38,7 @@ export interface SubsystemStatus {
  * Full window state persisted to disk (with the heartbeat: src/utils/windowHeartbeat.ts,
  * and what the window says about itself: src/utils/questWindowStatus.ts WindowActivity)
  */
-export interface WindowStateFile extends WindowHeartbeat, WindowActivity {
+export interface WindowStateFile extends WindowHeartbeat, WindowActivity, WindowRemoteFields {
     /** Unique window identifier: sessionId(8)_machineId(8) */
     windowId: string;
     /** Workspace name or folder label */
@@ -352,7 +352,7 @@ export function writeWindowHeartbeat(
     windowId: string,
     workspace: string,
     activeQuest: string,
-    beat: Required<Pick<WindowHeartbeat, 'pid'>> & Pick<WindowHeartbeat, 'cliServer' | 'mcpServer' | 'build' | 'dartBinaries' | 'workspaceUri'>,
+    beat: Required<Pick<WindowHeartbeat, 'pid'>> & Pick<WindowHeartbeat, 'cliServer' | 'mcpServer' | 'build' | 'dartBinaries' | 'workspaceUri' | 'variant'>,
     activity?: WindowActivity,
 ): void {
     try {
@@ -368,6 +368,44 @@ export function writeWindowHeartbeat(
     } catch (error) {
         debugException('windowState.writeWindowHeartbeat', error, { windowId });
     }
+}
+
+/**
+ * Set (or with `undefined` remove) one of the remote control's fields — the master's `remote` block, a window's
+ * `relay` entry — in window `windowId`'s state file, the other fields kept (created when missing). Answers whether
+ * it was written.
+ */
+function writeRemoteField<K extends keyof WindowRemoteFields>(windowId: string, key: K, value: WindowRemoteFields[K] | undefined, base: { workspace?: string; activeQuest?: string } = {}): boolean {
+    try {
+        const filePath = stateFilePath(windowId);
+        if (!filePath) { return false; }
+        const existing = fs.existsSync(filePath) ? readWindowStateFile(filePath) : undefined;
+        const state: WindowStateFile = { ...(existing ?? { windowId, workspace: base.workspace ?? '', activeQuest: base.activeQuest ?? '', status: [] }) };
+        if (value === undefined) { delete state[key]; } else { state[key] = value as WindowStateFile[K]; }
+        const tempPath = filePath + '.tmp';
+        fs.writeFileSync(tempPath, JSON.stringify(state, null, 2), 'utf-8');
+        fs.renameSync(tempPath, filePath);
+        return true;
+    } catch (error) {
+        debugException(`windowState.write ${String(key)}`, error, { windowId });
+        return false;
+    }
+}
+
+/** Write the remote control's state into the master window's state file; `undefined` removes it (the server stopped for good). */
+export function writeWindowRemote(windowId: string, remote: WindowRemoteState | undefined, base?: { workspace?: string; activeQuest?: string }): boolean {
+    return writeRemoteField(windowId, 'remote', remote, base);
+}
+
+/** Write this window's relay entry (its socket and the hash of its secret); `undefined` removes it. */
+export function writeWindowRelay(windowId: string, relay: WindowRelayEntry | undefined, base?: { workspace?: string; activeQuest?: string }): boolean {
+    return writeRemoteField(windowId, 'relay', relay, base);
+}
+
+/** Window `windowId`'s state file, read again; undefined when it has none. */
+export function readWindowState(windowId: string): WindowStateFile | undefined {
+    const filePath = stateFilePath(windowId);
+    return filePath ? readWindowStateFile(filePath) : undefined;
 }
 
 /**

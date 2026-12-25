@@ -12,6 +12,10 @@
  *   RA-5 tomAi_getQuestWindowStatus answers the window's `runs` as written
  *   RA-9 (heldlease1) a lane waiting for a lease waits for an event (not for the user), names the resource and its holder
  *        and carries the holder for RUNS' button; a held item that gave back its leases says so in its detail
+ *   RA-10 (remote_control) the run entry's `activity` — the item sending now: its title, since when, its todo (a walk's
+ *        current todo, a process item's, a single todo id), the last activity line of its turn shortened — absent
+ *        while nothing sends; `failed` — the run's last failed item with its error; the activity line of each
+ *        live-trail event kind; an entry of an older build without them reads as before
  *   RA-6 the RUNS view's grouping: this window first, then alive, then by quest; gone after 90 s, dropped after 10
  *        minutes; other hosts and windows without a heartbeat left out
  */
@@ -20,8 +24,8 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    GONE_WINDOW_SHOWN_MS, RUN_STATE_PRECEDENCE, runActivity, runActivityEntries, runsOverviewWindows,
-    type RunActivityItem,
+    ACTIVITY_LINE_MAX, GONE_WINDOW_SHOWN_MS, RUN_STATE_PRECEDENCE, activityLineOf, lastFailedItem, runActivity, runActivityEntries, runsOverviewWindows, turnActivity,
+    type RunActivityEntry, type RunActivityItem,
 } from '../runActivity.js';
 import { buildQuestWindowStatus, type WindowStateInput } from '../questWindowStatus.js';
 
@@ -68,7 +72,7 @@ describe('the run state', () => {
         ], [item('a', 'sending')], [], ['default']);
         assert.deepEqual(entries, [
             { run: 'default', state: 'paused', detail: '0 pending', pending: 0 },
-            { run: 'r1', process: 'tom_specs', position: 'phase2 › step3', subject: 'the SBP', current: true, state: 'running', detail: 'prompt a', pending: 0 },
+            { run: 'r1', process: 'tom_specs', position: 'phase2 › step3', subject: 'the SBP', current: true, state: 'running', detail: 'prompt a', pending: 0, activity: { item: 'a', title: 'prompt a' } },
         ]);
     });
 
@@ -147,5 +151,50 @@ describe('leases in the run state (heldlease1)', () => {
         assert.equal(held.detail, 'blocked: todo h2 waits for hx — gave back leases git://github.com/o/app#grp/, claimed again when it resumes');
         const decision = runActivity('r1', [item('c', 'decision-needed', { leaseWork: { givenBack: { resources: ['x'], reason: 'a decision' } } })], [], false);
         assert.match(decision.detail ?? '', /gave back leases x/);
+    });
+});
+
+describe('what a run is doing in detail (remote_control)', () => {
+    test('RUAC-10: activity and failed', () => {
+        const long = 'x'.repeat(300);
+        const items: RunActivityItem[] = [
+            item('old', 'error', { originalText: 'first failure', error: '400 bad request' }),
+            item('s1', 'sending', {
+                originalText: 'Build the parser\nin small steps', sentAt: '2026-12-25T11:58:00.000Z', repeatTodoId: 'gm1_x',
+                lastActivity: { line: `tool ${long}`, at: '2026-12-25T11:59:30.000Z' },
+            }),
+            item('e2', 'error', { originalText: 'the second one', error: 'the transport broke' }),
+            item('p1', 'pending'),
+        ];
+        const activity = turnActivity('r1', items)!;
+        assert.deepEqual({ ...activity, line: undefined }, { item: 's1', title: 'Build the parser in small steps', since: '2026-12-25T11:58:00.000Z', todo: 'gm1_x', line: undefined, lineAt: '2026-12-25T11:59:30.000Z' });
+        assert.equal(activity.line!.length, ACTIVITY_LINE_MAX, 'the line shortened');
+        assert.ok(activity.line!.endsWith('…'));
+        assert.deepEqual(lastFailedItem('r1', items), { item: 'e2', title: 'the second one', reason: 'the transport broke' }, 'the last failed item');
+        // The todo from a process item, a single todo id; none for a walk pattern.
+        assert.equal(turnActivity('r1', [item('a', 'sending', { process: { id: 'todo_main', todo: 't9' } })])?.todo, 't9');
+        assert.equal(turnActivity('r1', [item('a', 'sending', { todoIdPattern: 'n4' })])?.todo, 'n4');
+        assert.equal(turnActivity('r1', [item('a', 'sending', { todoIdPattern: 'gm*' })])?.todo, undefined);
+        assert.equal(turnActivity('r1', [item('a', 'pending')]), undefined, 'nothing sends');
+        assert.equal(turnActivity('r1', [item('a', 'sending', { run: 'r2' })]), undefined, 'another run\'s item');
+        assert.equal(lastFailedItem('r1', [item('a', 'sent')]), undefined);
+        // In the entries.
+        const [entry] = runActivityEntries([{ run: 'r1' }], items, [], []);
+        assert.equal(entry.activity?.item, 's1');
+        assert.deepEqual(entry.failed, { item: 'e2', title: 'the second one', reason: 'the transport broke' });
+        const [idle] = runActivityEntries([{ run: 'r1' }], [item('a', 'sent')], [], []);
+        assert.equal('activity' in idle || 'failed' in idle, false, 'absent when nothing sends and nothing failed');
+        // The activity lines.
+        assert.equal(activityLineOf({ kind: 'toolCall', toolName: 'tomAi_readFile' }), 'tool tomAi_readFile');
+        assert.equal(activityLineOf({ kind: 'assistant', text: 'I read the\nfile first.' }), 'writing: I read the file first.');
+        assert.equal(activityLineOf({ kind: 'thinking' }), 'thinking');
+        assert.equal(activityLineOf({ kind: 'retry', message: 'overloaded' }), 'retry: overloaded');
+        assert.equal(activityLineOf({ kind: 'prompt' }), 'prompt sent');
+        assert.equal(activityLineOf({ kind: 'usage' }), undefined);
+        assert.equal(activityLineOf({ kind: 'assistant', text: '  ' }), undefined);
+        // An entry of an older build reads as before.
+        const old = JSON.parse('{"run":"default","state":"running","detail":"x","pending":0}') as RunActivityEntry;
+        assert.equal(old.activity, undefined);
+        assert.equal(old.failed, undefined);
     });
 });

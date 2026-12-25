@@ -93,7 +93,7 @@ import {
     getMcpServerStatus,
 } from './handlers/mcpServer-handler';
 import { getCliServerStatus } from './handlers/cliServer-handler';
-import { HEARTBEAT_INTERVAL_MS } from './utils/windowHeartbeat';
+import { HEARTBEAT_INTERVAL_MS, vscodeVariantOf } from './utils/windowHeartbeat';
 import { checkBuildStatus, initBuildStatus } from './services/buildStatusService';
 import { currentDartBinariesStatus, setDartBinariesConfigSource, summarizeDartBinaries } from './services/dartBinariesStatus';
 import { projectListingNoticeLine, projectListingNoticeMarkdown, setProjectListingNotifier } from './services/workspaceProjects';
@@ -774,6 +774,8 @@ export async function activate(context: vscode.ExtensionContext) {
                     build: checkBuildStatus(),
                     dartBinaries: summarizeDartBinaries(currentDartBinariesStatus()),
                     ...windowWorkspaceField(),
+                    // The VS Code variant (Stable, Insiders, …): the remote control tells another variant's windows apart.
+                    ...(vscodeVariantOf(vscode.env.uriScheme) ? { variant: vscodeVariantOf(vscode.env.uriScheme) } : {}),
                 }, collectWindowActivity(context));
             } finally {
                 beating = false;

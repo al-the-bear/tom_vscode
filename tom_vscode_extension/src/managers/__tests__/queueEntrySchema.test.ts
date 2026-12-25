@@ -136,6 +136,8 @@ const ITEM: Required<QueuedPrompt> = {
     temporarySession: true,
     // Not written (runtime only, 08_cex13).
     releaseFailure: { phaseTodo: 'ph4', releaseTodo: 'rel1', way: 'manual', member: 'q1/g1' },
+    // In memory only: the writer leaves it out.
+    lastActivity: { line: 'tool tomAi_readFile', at: AT },
 };
 
 /** The entry file's document as the queue writes it, through the YAML round trip of `writeEntry`. */

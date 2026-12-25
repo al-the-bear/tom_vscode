@@ -33,6 +33,13 @@
  * says so in its detail (`paused by <quest>/<run>`); in a silenced window a
  * paused run says `silenced` (services/workspaceSilence.ts).
  *
+ * What a run is doing in detail, for the remote control's run detail and its
+ * run list (the idea remote_control): `activity` — the item sending now (its
+ * title, since when, its todo) and the last activity line of its turn (the
+ * queue manager keeps it from the live trail: the last tool call or line of
+ * text, shortened) — and `failed`, the run's last failed item (its id, title
+ * and error). Readers that do not know a field ignore it.
+ *
  * vscode-free and pure.
  */
 
@@ -76,7 +83,17 @@ export interface RunActivityItem {
     /** Why a process item is held. */
     processHold?: { kind: string; text: string };
     /** Its leases (heldlease1): what it waits for and who holds it, what it gave back while held. */
-    leaseWork?: { wait?: { text: string; holders?: readonly RunLeaseHolder[] }; givenBack?: { resources: readonly string[]; reason: string } };
+    leaseWork?: { wait?: { text: string; holders?: readonly RunLeaseHolder[] }; givenBack?: { resources: readonly string[]; reason: string }; currentTodo?: string };
+    /** When it was sent (ISO). */
+    sentAt?: string;
+    /** The todo a walk's iteration runs. */
+    repeatTodoId?: string;
+    /** The todos it is about (an id, ids, `<prefix>*`). */
+    todoIdPattern?: string;
+    /** Why it failed (status `error`). */
+    error?: string;
+    /** The last activity of its running turn (the queue manager, from the live trail): a short line and when. */
+    lastActivity?: { line: string; at: string };
 }
 
 /** Who holds a lease a run waits for: the holder's machine, window, quest, run and item. */
@@ -121,6 +138,28 @@ export interface RunActivity {
     leaseHolder?: RunLeaseHolder;
 }
 
+/** What the item sending now in a run is doing (RunActivityEntry.activity). */
+export interface RunTurnActivity {
+    /** The item. */
+    item: string;
+    /** Its title: its prompt's first line, shortened. */
+    title: string;
+    /** When it was sent (ISO). */
+    since?: string;
+    /** Its todo (a walk's current todo, a process item's, a single todo it is about). */
+    todo?: string;
+    /** The last activity line of its turn, shortened, and when. */
+    line?: string;
+    lineAt?: string;
+}
+
+/** The run's last failed item (RunActivityEntry.failed). */
+export interface RunFailedItem {
+    item: string;
+    title: string;
+    reason: string;
+}
+
 /** One run in the window's state file. */
 export interface RunActivityEntry extends RunActivity {
     run: string;
@@ -144,6 +183,10 @@ export interface RunActivityEntry extends RunActivity {
      * group from it.
      */
     agent?: RunAgentCard;
+    /** The item sending now and the last activity line of its turn. */
+    activity?: RunTurnActivity;
+    /** The run's last failed item, so a run list can name it and offer Resend. */
+    failed?: RunFailedItem;
 }
 
 /** A run's place among the agents (07_cex3). */
@@ -162,6 +205,69 @@ const ACTIVE = new Set(['sending', 'waiting', 'retry']);
 function oneLine(text: string, max = 80): string {
     const line = text.replace(/\s+/g, ' ').trim();
     return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/** The item's own run is `name`. */
+function inRun(i: RunActivityItem, name: string): boolean {
+    return itemRun({ id: i.id, status: i.status, run: i.run, processRun: i.processRun }) === name;
+}
+
+/** The longest activity line kept. */
+export const ACTIVITY_LINE_MAX = 100;
+
+/** A single todo id the item is about (not `<prefix>*`, not a list). */
+function singleTodo(pattern: string | undefined): string | undefined {
+    const p = pattern?.trim();
+    return p && !p.includes('*') && !p.includes(',') ? p : undefined;
+}
+
+/** What the item sending now in run `run` is doing; undefined when no turn of the run is out. */
+export function turnActivity(run: string, items: readonly RunActivityItem[]): RunTurnActivity | undefined {
+    const name = normalizeRun(run);
+    const sending = items.find((i) => ACTIVE.has(i.status) && !i.control && !i.processMove && inRun(i, name));
+    if (!sending) { return undefined; }
+    const todo = sending.leaseWork?.currentTodo ?? sending.repeatTodoId ?? sending.process?.todo ?? singleTodo(sending.todoIdPattern);
+    return {
+        item: sending.id,
+        title: oneLine(sending.originalText ?? sending.id),
+        ...(sending.sentAt ? { since: sending.sentAt } : {}),
+        ...(todo ? { todo } : {}),
+        ...(sending.lastActivity ? { line: oneLine(sending.lastActivity.line, ACTIVITY_LINE_MAX), lineAt: sending.lastActivity.at } : {}),
+    };
+}
+
+/** The last failed item of run `run` (status `error`, the latest in the queue's order); undefined when none. */
+export function lastFailedItem(run: string, items: readonly RunActivityItem[]): RunFailedItem | undefined {
+    const name = normalizeRun(run);
+    const failed = items.filter((i) => i.status === 'error' && !i.processMove && inRun(i, name));
+    const last = failed[failed.length - 1];
+    return last ? { item: last.id, title: oneLine(last.originalText ?? last.id), reason: oneLine(last.error ?? 'failed', 200) } : undefined;
+}
+
+/** A live-trail event as the activity line reads it (services/live-trail.ts LiveTrailEvent). */
+export type ActivityEvent =
+    | { kind: 'toolCall'; toolName: string }
+    | { kind: 'assistant'; text: string }
+    | { kind: 'thinking' }
+    | { kind: 'retry'; message: string }
+    | { kind: 'notice'; message: string }
+    | { kind: 'prompt' }
+    | { kind: string };
+
+/** The activity line of a live-trail event (a tool call, the start of a text, a retry, a notice); undefined for the rest. */
+export function activityLineOf(event: ActivityEvent): string | undefined {
+    switch (event.kind) {
+        case 'toolCall': return `tool ${(event as { toolName: string }).toolName}`;
+        case 'assistant': {
+            const text = oneLine((event as { text: string }).text, ACTIVITY_LINE_MAX);
+            return text ? `writing: ${text}` : undefined;
+        }
+        case 'thinking': return 'thinking';
+        case 'retry': return oneLine(`retry: ${(event as { message: string }).message}`, ACTIVITY_LINE_MAX);
+        case 'notice': return oneLine((event as { message: string }).message, ACTIVITY_LINE_MAX);
+        case 'prompt': return 'prompt sent';
+        default: return undefined;
+    }
 }
 
 /** Several names in one line: the first ones and how many more. */
@@ -283,6 +389,8 @@ export function runActivityEntries(
         const pi = items.find((i) => i.process && i.status !== 'sent' && i.status !== 'error'
             && itemRun({ id: i.id, status: i.status, run: i.run, processRun: i.processRun }) === name);
         const position = pi ? extras.processPosition?.(pi) : undefined;
+        const turn = turnActivity(name, items);
+        const failed = lastFailedItem(name, items);
         const addition = activity.state === 'paused' && extras.silenced ? `silenced — ${extras.silenced}`
             : (activity.state === 'paused' || activity.state === 'interrupted') && note ? note : undefined;
         return {
@@ -297,6 +405,8 @@ export function runActivityEntries(
             ...(runBusy(name, items) ? { busy: true as const } : {}),
             ...(pi?.process ? { processItem: { item: pi.id, process: pi.process.id, todo: pi.process.todo, ...(position ? { position } : {}), ...(pi.processHold ? { hold: `${pi.processHold.kind}: ${pi.processHold.text}` } : {}) } } : {}),
             ...(extras.agentCard?.(name) ? { agent: extras.agentCard(name) } : {}),
+            ...(turn ? { activity: turn } : {}),
+            ...(failed ? { failed } : {}),
         };
     });
 }

@@ -42,7 +42,8 @@ import {
 } from '../utils/queueControlItems';
 import { barrierFilesOf, readBarrierParticipant, readBarrierParticipants, removeBarrierParticipant, writeBarrierParticipant } from '../services/queueBarriers';
 import { readSilenceRestore, readWorkspaceSilence, writeSilenceRestore, type SilenceRestore, type WorkspaceSilence } from '../services/workspaceSilence';
-import { runActivity, runBusy } from '../utils/runActivity';
+import { activityLineOf, runActivity, runBusy } from '../utils/runActivity';
+import { LiveTrailWriter, type LiveTrailEvent } from '../services/live-trail';
 import { REQUEST_TAKE_LIMIT_MS, type RequestHandle, type RequestReply, type RunControlAction } from '../services/windowRequests';
 
 /** A run of another open window, as a control item sees it (its state file). */
@@ -557,6 +558,12 @@ export interface QueuedPrompt {
      * WAIT_RESUME_NOTE instead of starting afresh.
      */
     resumeAfterWait?: boolean;
+    /**
+     * The last activity of the item's running turn (the remote control's run detail, utils/runActivity.ts): a short
+     * line from its session's live trail — the last tool call, the start of a text, a retry — and when. Kept in
+     * memory only, never written to the queue files; it goes with the item's turn.
+     */
+    lastActivity?: { line: string; at: string };
     /** Continuations a walk iteration of this item gets while its todo is not completed; unset: the queue's (default 2). */
     walkContinuations?: number;
     /**
@@ -1952,6 +1959,9 @@ export class PromptQueueManager {
         // What the walk view reads of the queue: the todos items ahead run, the todos running items claim.
         walkQueueFacts = (item, questId) => m._walkQueueFacts(item, questId);
         PromptQueueManager._readyResolve?.(m);
+        // The running turns' last activity line, from their sessions' live trails (the run detail of the remote control).
+        const stopActivity = LiveTrailWriter.addObserver((event) => m.noteTurnActivity(event));
+        ctx.subscriptions?.push(stopActivity);
         // An open ask is recorded on its item; asks a reload left open are shown again (vscimpb166).
         setOpenAskStore({ record: (itemId, call) => m._recordOpenAsk(itemId, call), clear: (itemId) => m._clearOpenAsk(itemId) });
         ctx.subscriptions?.push({ dispose: () => setOpenAskStore(undefined) });
@@ -4745,6 +4755,22 @@ export class PromptQueueManager {
     }
 
     // ----- busy sessions (src/utils/sessionBusy.ts) --------------------------
+
+    /**
+     * A live-trail event of a queued turn (source `queue`): the item sending in that session gets the event's activity
+     * line (utils/runActivity.ts `activityLineOf`) as its `lastActivity`. In memory only; the window's next heartbeat
+     * writes it into the run's entry. Answers the item updated.
+     */
+    noteTurnActivity(event: LiveTrailEvent, now: Date = new Date()): QueuedPrompt | undefined {
+        if (event.source !== 'queue' || !event.session) { return undefined; }
+        const line = activityLineOf(event);
+        if (!line) { return undefined; }
+        const session = canonicalSessionName(event.session);
+        const item = this._items.find((i) => i.status === 'sending' && !i.control && this.anthropicSessionOf(i) === session);
+        if (!item) { return undefined; }
+        item.lastActivity = { line, at: now.toISOString() };
+        return item;
+    }
 
     /** The session a queue item runs in when it runs on the Anthropic transport, else undefined. */
     private anthropicSessionOf(item: QueuedPrompt): string {
