@@ -403,3 +403,73 @@
 .qt-process-badge.light-running .qt-light { background: var(--vscode-charts-green); }
 .qt-process-badge.light-waiting .qt-light { background: var(--vscode-charts-yellow); }
 .qt-top-bar .icon-btn .qt-candidates-count { font-size: 10px; margin-left: 2px; }
+
+/* The remote (the idea remote_control, part-todos): the desk-only controls hidden, the detail read only. */
+body.qt-remote #qt-session-switch,
+body.qt-remote #qt-btn-dep-cleanup,
+body.qt-remote #qt-btn-open-yaml,
+body.qt-remote #qt-btn-delete-all,
+body.qt-remote #qt-btn-open-ext,
+body.qt-remote #qt-btn-import,
+body.qt-remote #qt-btn-popout,
+body.qt-remote #qt-btn-add-todo,
+body.qt-remote #qt-btn-mass-add,
+body.qt-remote #qt-btn-clear-stack,
+body.qt-remote #qt-btn-archive,
+body.qt-remote #qt-btn-archive-all,
+body.qt-remote #qt-btn-delete-file,
+body.qt-remote #qt-btn-delete-cancelled,
+body.qt-remote #qt-btn-complete,
+body.qt-remote #qt-btn-cancel,
+body.qt-remote #qt-btn-reopen-sel,
+body.qt-remote #qt-btn-move-file,
+body.qt-remote #qt-btn-set-profile,
+body.qt-remote #qt-done-notification,
+body.qt-remote #qt-template-btn,
+body.qt-remote #qt-btn-add-queue-default,
+body.qt-remote #qt-btn-add-queue,
+body.qt-remote #qt-btn-send-chat,
+body.qt-remote #qt-splitter,
+body.qt-remote .qt-trash-btn,
+body.qt-remote .qt-move-btn,
+body.qt-remote .qt-move-ws-btn,
+body.qt-remote .qt-restore-btn,
+body.qt-remote .qt-reopen-btn,
+body.qt-remote .qt-guide-btn,
+body.qt-remote .qt-guide-btns,
+body.qt-remote .qt-release-menu-btn,
+body.qt-remote .qt-group-walk-btn,
+body.qt-remote .qt-todogroup-walk-btn,
+body.qt-remote .qt-group-rename-btn,
+body.qt-remote .qt-group-move-btn,
+body.qt-remote .qt-start-process-btn { display: none !important; }
+
+.qt-remote-detail { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.qt-remote-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.9em; }
+.qt-remote-id { font-family: var(--vscode-editor-font-family, monospace); }
+.qt-remote-status, .qt-remote-priority { padding: 0 6px; border-radius: 3px; border: 1px solid var(--vscode-panel-border); }
+.qt-remote-title { margin: 0; font-size: 1.1em; }
+.qt-remote-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.qt-remote-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 12px; border-radius: 4px; cursor: pointer;
+    border: 1px solid var(--vscode-button-border, transparent); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.qt-remote-status-btn { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.qt-remote-back { display: none; align-self: flex-start; }
+.qt-remote-queue-note { font-style: italic; opacity: 0.85; }
+.qt-remote-section > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.qt-remote-text { white-space: pre-wrap; word-break: break-word; }
+.qt-remote-decision { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.qt-remote-decision-summary { font-weight: 600; }
+.qt-remote-decision-answer { width: 100%; box-sizing: border-box; font: inherit; color: var(--vscode-input-foreground);
+    background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); }
+.qt-remote-refs { margin: 0; padding-left: 18px; }
+
+/* One column under 600 px on the remote: the list fills the page, a todo opens full width with Back over it. */
+@media (max-width: 600px) {
+    body.qt-remote .qt-top-bar { flex-wrap: wrap; }
+    body.qt-remote .qt-split { flex-direction: column; }
+    body.qt-remote .qt-list-pane { width: 100% !important; flex: 1 1 auto !important; }
+    body.qt-remote .qt-detail-pane { display: none; }
+    body.qt-remote.qt-remote-detail-open .qt-list-pane { display: none; }
+    body.qt-remote.qt-remote-detail-open .qt-detail-pane { display: block; width: 100%; }
+    body.qt-remote .qt-remote-back { display: inline-flex; }
+}

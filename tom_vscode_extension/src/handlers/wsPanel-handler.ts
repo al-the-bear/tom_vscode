@@ -27,6 +27,7 @@ import {
     getQuestTodoCss,
     getQuestTodoScript,
     handleQuestTodoMessage,
+    todoPageSessionOf,
     setupQuestTodoWatcher,
     sendQuestTodoRefresh,
     setQuestTodoContext,
@@ -151,7 +152,7 @@ export class WsPanelHandler implements vscode.WebviewViewProvider {
 
         // Quest TODO messages (prefixed with 'qt')
         if (typeof message.type === 'string' && message.type.startsWith('qt')) {
-            await handleQuestTodoMessage(message, webview);
+            await handleQuestTodoMessage(message, todoPageSessionOf(webview));
             return;
         }
 

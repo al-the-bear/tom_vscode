@@ -164,7 +164,7 @@ describe('the todo views: one action, one item', () => {
         const host = fs.readFileSync(path.join(EXT_ROOT, 'src', 'handlers', 'questTodoPanel-handler.ts'), 'utf-8');
         const ws = fs.readFileSync(path.join(EXT_ROOT, 'src', 'handlers', 'wsPanel-handler.ts'), 'utf-8');
         assert.equal((ws.match(/getQuestTodoScript\(\)/g) ?? []).length, 1);
-        assert.equal((host.match(/onDidReceiveMessage\(async \(message\) => \{\s*await handleQuestTodoMessage\(message, webviewView\.webview\);/g) ?? []).length, 1, 'one listener per resolved view');
+        assert.equal((host.match(/onDidReceiveMessage\(async \(message\) => \{\s*await handleQuestTodoMessage\(message, todoPageSessionOf\(webviewView\.webview\)\);/g) ?? []).length, 1, 'one listener per resolved view');
     });
 
     test('TPDS-2: a burst of three messages within 110 ms', async () => {

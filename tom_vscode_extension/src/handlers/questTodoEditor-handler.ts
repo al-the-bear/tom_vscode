@@ -15,6 +15,7 @@ import {
     getQuestTodoHtmlFragment,
     getQuestTodoScript,
     handleQuestTodoMessage,
+    todoPageSessionOf,
     setupQuestTodoWatcher,
     sendQuestTodoRefresh,
 } from './questTodoPanel-handler.js';
@@ -82,7 +83,7 @@ class QuestTodoEditorProvider implements vscode.CustomTextEditorProvider {
         // Route messages through the existing handler
         webviewPanel.webview.onDidReceiveMessage(
             async (message) => {
-                await handleQuestTodoMessage(message, webviewPanel.webview);
+                await handleQuestTodoMessage(message, todoPageSessionOf(webviewPanel.webview));
             },
             undefined,
             this.context.subscriptions,

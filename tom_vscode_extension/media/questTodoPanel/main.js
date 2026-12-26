@@ -1,5 +1,5 @@
 // @ts-nocheck
-/* global vscode, qtViewConfig, qtGroupTodosByPrefix, qtOrderGroupsByStem, qtGroupTodosByQuestPrefix, qtTodoGroupsByQuest, qtTodoGroupsOf, qtTodoPrefix, qtCompareTodoIds, tomMdOverlayShow */
+/* global vscode, qtGroupTodosByPrefix, qtOrderGroupsByStem, qtGroupTodosByQuestPrefix, qtTodoGroupsByQuest, qtTodoGroupsOf, qtTodoPrefix, qtCompareTodoIds, tomMdOverlayShow */
 // Quest TODO panel client script — static body extracted from
 // getQuestTodoScript() in src/handlers/questTodoPanel-handler.ts (Phase B.5
 // webview restructuring). The single config-dependent line
@@ -7,6 +7,18 @@
 // everything here is fully static. Uses the global 'vscode' handle defined by
 // the host wrapper (popout / embedded / accordion), so it does NOT call
 // acquireVsCodeApi() itself.
+
+// The view config: the host's prepended line at the desk; on the remote (its own script) the page's `__INIT__`.
+// eslint-disable-next-line no-use-before-define -- reads the line the desk prepends, else the remote's __INIT__
+var qtViewConfig = (typeof qtViewConfig !== 'undefined' && qtViewConfig) || (window.__INIT__ && window.__INIT__.qtViewConfig) || {};
+if (qtViewConfig.remote) {
+    // The remote shell has no host wrapper: the page listens itself, and marks the body for its layout.
+    window.__tomVscodeApi = vscode;
+    window.addEventListener('message', function(event) { qtHandleMessage(event.data); });
+    if (document.body) { document.body.classList.add('qt-remote'); }
+}
+/** The quests with an open window (the remote's `qtQueueOpen`); null at the desk: every Queue button shown. */
+var qtQueueOpenQuests = null;
 
 var qtCurrentQuestId = '';
 var qtCurrentFile = 'all';
@@ -379,7 +391,7 @@ function qtNavPush(todoId) {
         }
         var sel = qtSelectedTodoEntry();
         if (!sel) return;
-        vscode.postMessage({ type: 'qtCompleteTodo', questId: qtCurrentQuestId, file: qtCurrentFile, todoId: sel.id, sourceFile: sel.sourceFile, completedBy: qtUserName || undefined });
+        vscode.postMessage({ type: 'qtCompleteTodo', questId: qtCurrentQuestId, file: qtCurrentFile, todoId: sel.id, sourceFile: sel.sourceFile, expectStatus: sel.status, completedBy: qtUserName || undefined });
     });
     if (btnCancel) btnCancel.addEventListener('click', function() {
         if (qtStack.length) {
@@ -388,7 +400,7 @@ function qtNavPush(todoId) {
         }
         var sel = qtSelectedTodoEntry();
         if (!sel) return;
-        vscode.postMessage({ type: 'qtCancelTodo', questId: qtCurrentQuestId, file: qtCurrentFile, todoId: sel.id, sourceFile: sel.sourceFile });
+        vscode.postMessage({ type: 'qtCancelTodo', questId: qtCurrentQuestId, file: qtCurrentFile, todoId: sel.id, sourceFile: sel.sourceFile, expectStatus: sel.status });
     });
     // Reopen (set not-started) button — mirrors cancel.
     var btnReopenSel = document.getElementById('qt-btn-reopen-sel');
@@ -399,7 +411,7 @@ function qtNavPush(todoId) {
         }
         var sel = qtSelectedTodoEntry();
         if (!sel) return;
-        vscode.postMessage({ type: 'qtReopenSelectedTodo', questId: qtCurrentQuestId, file: qtCurrentFile, todoId: sel.id, sourceFile: sel.sourceFile });
+        vscode.postMessage({ type: 'qtReopenSelectedTodo', questId: qtCurrentQuestId, file: qtCurrentFile, todoId: sel.id, sourceFile: sel.sourceFile, expectStatus: sel.status });
     });
     // The profile of the stacked todos, else the selected one (vscimpb174): the host asks which.
     var btnSetProfile = document.getElementById('qt-btn-set-profile');
@@ -588,18 +600,22 @@ function qtNavPush(todoId) {
     // Request username from config
     // Send config + request initial data
     vscode.postMessage({ type: 'qtInitConfig', config: qtViewConfig });
-    vscode.postMessage({ type: 'qtGetTemplates' });
-    // The roles under _ai/roles for the Role field (gsel3): the host answers qtRoles.
-    vscode.postMessage({ type: 'qtGetRoles' });
-    // The window's Anthropic profiles for the Profile field (vscimpb174): the host answers qtProfiles.
-    vscode.postMessage({ type: 'qtGetProfiles' });
-    // The guideline picker's sections and levels (gsel5): the host answers qtAspects.
-    vscode.postMessage({ type: 'qtGetAspects' });
+    if (!qtViewConfig.remote) {
+        // The edit form's choices: the remote shows the detail read only, so it asks none of them.
+        vscode.postMessage({ type: 'qtGetTemplates' });
+        // The roles under _ai/roles for the Role field (gsel3): the host answers qtRoles.
+        vscode.postMessage({ type: 'qtGetRoles' });
+        // The window's Anthropic profiles for the Profile field (vscimpb174): the host answers qtProfiles.
+        vscode.postMessage({ type: 'qtGetProfiles' });
+        // The guideline picker's sections and levels (gsel5): the host answers qtAspects.
+        vscode.postMessage({ type: 'qtGetAspects' });
+    }
     // The quest scope (vscimpb137): the host answers qtScope.
     vscode.postMessage({ type: 'qtGetScope' });
     // The Done notification toggle's state: the host answers qtDoneNotification, and again on every change.
     // (Where an item goes is asked per queue add and send, vscimpb139: no run or session in the bar.)
-    vscode.postMessage({ type: 'qtGetDoneNotification' });
+    // On the remote the session posts the queue toggles itself; the Done notification is the desk's.
+    if (!qtViewConfig.remote) { vscode.postMessage({ type: 'qtGetDoneNotification' }); }
     qtApplyQueueToggles();
     var qtDoneNotificationBtn = document.getElementById('qt-done-notification');
     if (qtDoneNotificationBtn) {
@@ -632,6 +648,8 @@ function qtNavPush(todoId) {
     } else {
         vscode.postMessage({ type: 'qtGetQuests' });
     }
+    // A remote page opened on a todo (`?todo=`): the panel's pending-select path opens it.
+    if (qtViewConfig.remote && qtViewConfig.select) { vscode.postMessage({ type: 'qtGetPendingSelect' }); }
 })();
 
 // ── Todo stack helpers ──
@@ -927,6 +945,10 @@ function qtGoToTodoRef(ref, ownQuest) {
     }
     var key = qtScopeMulti ? qtKeyFor(targetQuestId, targetTodoId) : (targetQuestId === qtCurrentQuestId ? targetTodoId : ref);
     var row = qtTodoByKey(key);
+    if (qtViewConfig.remote && !row && targetQuestId && targetQuestId !== qtCurrentQuestId) {
+        vscode.postMessage({ type: 'qtOpenTodoLink', questId: targetQuestId, todoId: targetTodoId });
+        return;
+    }
     if (row) { qtExpandedGroups['#' + qtTodoGroupKey(key)] = true; }
     qtSelectedTodoId = key;
     qtNavPush(key);
@@ -3061,6 +3083,7 @@ function qtApplyBlockedUntilVerdicts(msg) {
 }
 
 function qtRenderDetail(todo) {
+    if (qtViewConfig.remote) { qtRenderRemoteDetail(todo); return; }
     // The same todo rendered again (todoedit1): what the user is working on survives it. Another todo: the shown
     // one's pending save goes out first, and the new form starts clean.
     var nextKey = todo ? (todo._resolvedQuestId || '') + '\u0000' + todo.id : '';
@@ -5335,12 +5358,22 @@ function qtHandleMessage(msg) {
                 if (msg.refreshDetail && qtSelectedTodoId) { qtRequestTodoDetail(qtSelectedTodoId); }
             }
             break;
+        case 'qtQueueOpen':
+            // The remote: the quests with an open window; the Queue button follows them.
+            qtQueueOpenQuests = Array.isArray(msg.quests) ? msg.quests.slice() : [];
+            qtRefreshRemoteQueue();
+            break;
+        case 'qtDecisionBack':
+            // A decision answer the host refused: the field shows the stored text again.
+            if (qtDetailTodo && qtDetailTodo.id === msg.todoId && qtSelectedTodoId) { qtRequestTodoDetail(qtSelectedTodoId); }
+            break;
         case 'qtStatusResult':
             // Complete/cancel/reopen set status in place: refresh the list from
             // the backend and clear the stack after a stack operation. Also
             // re-fetch the open detail so the details pane reflects the new
             // status (fix b) — a single-todo change leaves the selection intact.
-            if (msg.success) {
+            // A refused write because the status changed meanwhile (`stale`) reloads them too.
+            if (msg.success || msg.stale) {
                 if (msg.wasStack) qtClearStack();
                 vscode.postMessage({ type: 'qtGetTodos', questId: qtCurrentQuestId, file: qtCurrentFile });
                 if (!msg.wasStack && qtSelectedTodoId) qtRequestTodoDetail(qtSelectedTodoId);
@@ -5947,4 +5980,167 @@ function qtRenderPointerDetail(todo) {
     document.getElementById('qt-btn-remove-pointer').addEventListener('click', function() {
         vscode.postMessage({ type: 'qtDeleteTodo', questId: todo._resolvedQuestId || qtCurrentQuestId, todoId: todo.id, sourceFile: todo._sourceFile });
     });
+}
+
+// ── The remote (the idea remote_control, part-todos) ──
+// On a paired device the detail is read only: the three status buttons, the decision answer fields with Answer done
+// and Skip, the Queue button (a quest without an open window gets a note instead), the agent answer.
+
+/** The quest a todo of the list belongs to. */
+function qtTodoQuestOf(todo) {
+    if (todo && todo._resolvedQuestId) { return todo._resolvedQuestId; }
+    return qtCurrentQuestId && qtCurrentQuestId.indexOf('__') !== 0 ? qtCurrentQuestId : qtWindowQuestId;
+}
+
+/** The status buttons a todo of `status` offers: Complete, Cancel, Not started — each but the one it is. */
+function qtRemoteStatusActions(status) {
+    var out = [];
+    if (status !== 'completed') { out.push({ type: 'qtCompleteTodo', label: 'Complete', icon: 'check' }); }
+    if (status !== 'cancelled') { out.push({ type: 'qtCancelTodo', label: 'Cancel', icon: 'circle-slash' }); }
+    if (status !== 'not-started') { out.push({ type: 'qtReopenSelectedTodo', label: 'Not started', icon: 'issue-reopened' }); }
+    return out;
+}
+
+/** The Queue button of a todo, or the note for a quest without an open window. */
+function qtRemoteQueueHtml(todo, quest) {
+    if (qtQueueOpenQuests && qtQueueOpenQuests.indexOf(quest) === -1) {
+        return '<div class="qt-remote-queue-note">open a window of ' + qtEsc(quest) + ' to queue</div>';
+    }
+    var group = todo.status === 'group' || (Array.isArray(todo.comprised_of) && todo.comprised_of.length > 0);
+    return '<button type="button" class="qt-remote-btn" id="qt-remote-queue-btn" data-qt-group="' + (group ? '1' : '') + '"><span class="codicon codicon-list-ordered"></span> ' + (group ? 'Queue group' : 'Queue') + '</button>';
+}
+
+/** A text section: open by default for the Description, folded for the others. */
+function qtRemoteTextSection(title, text, open) {
+    if (!text || !String(text).trim()) { return ''; }
+    return '<details class="qt-remote-section"' + (open ? ' open' : '') + '><summary>' + qtEsc(title) + '</summary><div class="qt-remote-text">' + qtEsc(String(text)) + '</div></details>';
+}
+
+/** The decisions: each with its question and an answer field (read only while the todo is in progress or closed). */
+function qtRemoteDecisionsHtml(todo) {
+    var list = Array.isArray(todo.decisions) ? todo.decisions : [];
+    if (!list.length) { return ''; }
+    var locked = ['in-progress', 'completed', 'cancelled'].indexOf(todo.status) !== -1;
+    var rows = list.map(function(d, i) {
+        d = d || {};
+        return '<div class="qt-remote-decision">' +
+            '<div class="qt-remote-decision-summary">' + qtEsc(d.summary || '(unnamed decision)') + '</div>' +
+            (d.decision_needed ? '<div class="qt-remote-text">' + qtEsc(String(d.decision_needed)) + '</div>' : '') +
+            '<textarea class="qt-remote-decision-answer" rows="3" data-qt-decision-index="' + i + '"' + (locked ? ' readonly' : '') + ' placeholder="Your answer">' + qtEsc(d.decision || '') + '</textarea>' +
+            '</div>';
+    }).join('');
+    var buttons = todo.status === 'decision-needed'
+        ? '<div class="qt-remote-row"><button type="button" class="qt-remote-btn" id="qt-remote-answer-done">Answer done</button><button type="button" class="qt-remote-btn" id="qt-remote-skip">Skip</button></div>'
+        : '';
+    return '<details class="qt-remote-section" open><summary>Decisions</summary>' + rows + buttons + '</details>';
+}
+
+/** The references: a file opens on its remote page (a Markdown file) or is the desk's. */
+function qtRemoteRefsHtml(todo) {
+    var refs = Array.isArray(todo.references) ? todo.references : [];
+    if (!refs.length) { return ''; }
+    var items = refs.map(function(r, i) {
+        r = r || {};
+        var label = r.path || r.url || r.description || '';
+        var link = r.path || r.url ? '<a href="#" class="qt-remote-ref" data-qt-ref-index="' + i + '">' + qtEsc(label) + '</a>' : qtEsc(label);
+        return '<li>' + link + (r.description && (r.path || r.url) ? ' — ' + qtEsc(r.description) : '') + '</li>';
+    }).join('');
+    return '<details class="qt-remote-section"><summary>References</summary><ul class="qt-remote-refs">' + items + '</ul></details>';
+}
+
+/** The remote's detail of `todo` (none: the empty pane). */
+function qtRenderRemoteDetail(todo) {
+    qtDetailTodo = todo;
+    var pane = document.getElementById('qt-detail-pane');
+    if (!pane) { return; }
+    if (!todo) {
+        pane.innerHTML = '<div class="qt-empty-detail">Select a todo to view details</div>';
+        document.body.classList.remove('qt-remote-detail-open');
+        return;
+    }
+    document.body.classList.add('qt-remote-detail-open');
+    var quest = qtTodoQuestOf(todo);
+    var status = todo.status || 'not-started';
+    var statusButtons = qtRemoteStatusActions(status).map(function(a) {
+        return '<button type="button" class="qt-remote-btn qt-remote-status-btn" data-qt-status-type="' + a.type + '"><span class="codicon codicon-' + a.icon + '"></span> ' + a.label + '</button>';
+    }).join('');
+    pane.innerHTML = '<div class="qt-remote-detail">' +
+        '<button type="button" class="qt-remote-btn qt-remote-back" id="qt-remote-back"><span class="codicon codicon-arrow-left"></span> Back</button>' +
+        '<div class="qt-remote-head"><span class="qt-remote-id">' + qtEsc(todo.id) + '</span> <span class="qt-remote-status">' + qtEsc(status) + '</span>' +
+        (todo.priority ? ' <span class="qt-remote-priority">' + qtEsc(todo.priority) + '</span>' : '') + '</div>' +
+        '<h3 class="qt-remote-title">' + qtEsc(todo.title || '') + '</h3>' +
+        '<div class="qt-remote-row qt-remote-status-row">' + statusButtons + '</div>' +
+        '<div class="qt-remote-row" id="qt-remote-queue">' + qtRemoteQueueHtml(todo, quest) + '</div>' +
+        qtRemoteDecisionsHtml(todo) +
+        qtRemoteTextSection('Description', todo.description, true) +
+        qtRemoteTextSection('Notes', todo.notes, false) +
+        qtRemoteRefsHtml(todo) +
+        '<div class="qt-remote-row"><button type="button" class="qt-remote-btn" id="qt-remote-agent-answer"><span class="codicon codicon-comment-discussion"></span> Agent answer</button></div>' +
+        '</div>';
+    qtBindRemoteDetail(todo, quest);
+}
+
+/** The Queue block again (the open windows changed), the rest of the detail as it is. */
+function qtRefreshRemoteQueue() {
+    if (!qtViewConfig.remote || !qtDetailTodo) { return; }
+    var box = document.getElementById('qt-remote-queue');
+    if (!box) { return; }
+    var quest = qtTodoQuestOf(qtDetailTodo);
+    box.innerHTML = qtRemoteQueueHtml(qtDetailTodo, quest);
+    qtBindRemoteQueue(qtDetailTodo, quest);
+}
+
+function qtBindRemoteQueue(todo, quest) {
+    var btn = document.getElementById('qt-remote-queue-btn');
+    if (!btn) { return; }
+    btn.addEventListener('click', function() {
+        var type = btn.getAttribute('data-qt-group') ? 'qtQueueTodoGroup' : 'qtQueueAsTodoItem';
+        vscode.postMessage({ type: type, questId: quest, todoId: todo.id, sourceFile: qtSourceFileForId(qtSelectedTodoId) || undefined });
+    });
+}
+
+/** The pending decision answers, sent after a pause in typing. */
+var qtRemoteDecisionTimers = {};
+
+function qtBindRemoteDetail(todo, quest) {
+    var pane = document.getElementById('qt-detail-pane');
+    var sourceFile = qtSourceFileForId(qtSelectedTodoId) || undefined;
+    var back = document.getElementById('qt-remote-back');
+    if (back) { back.addEventListener('click', function() { document.body.classList.remove('qt-remote-detail-open'); }); }
+    pane.querySelectorAll('.qt-remote-status-btn').forEach(function(b) {
+        b.addEventListener('click', function() {
+            vscode.postMessage({
+                type: b.getAttribute('data-qt-status-type'), questId: qtCurrentQuestId, file: qtCurrentFile,
+                todoId: todo.id, sourceFile: sourceFile, expectStatus: todo.status || 'not-started', completedBy: qtUserName || undefined,
+            });
+        });
+    });
+    qtBindRemoteQueue(todo, quest);
+    pane.querySelectorAll('.qt-remote-decision-answer').forEach(function(area) {
+        area.addEventListener('input', function() {
+            var index = Number(area.getAttribute('data-qt-decision-index'));
+            if (qtRemoteDecisionTimers[index]) { clearTimeout(qtRemoteDecisionTimers[index]); }
+            qtRemoteDecisionTimers[index] = setTimeout(function() {
+                delete qtRemoteDecisionTimers[index];
+                vscode.postMessage({ type: 'qtWriteDecision', questId: quest, todoId: todo.id, sourceFile: sourceFile, index: index, text: area.value });
+            }, 600);
+        });
+    });
+    var done = document.getElementById('qt-remote-answer-done');
+    if (done) { done.addEventListener('click', function() { vscode.postMessage({ type: 'qtReleaseDecisions', questId: quest, todoId: todo.id, sourceFile: sourceFile }); }); }
+    var skip = document.getElementById('qt-remote-skip');
+    if (skip) { skip.addEventListener('click', function() { vscode.postMessage({ type: 'qtSkipDecisions', questId: quest, todoId: todo.id, sourceFile: sourceFile }); }); }
+    pane.querySelectorAll('.qt-remote-ref').forEach(function(a) {
+        a.addEventListener('click', function(e) {
+            e.preventDefault();
+            var r = (todo.references || [])[Number(a.getAttribute('data-qt-ref-index'))] || {};
+            vscode.postMessage(r.path ? { type: 'qtOpenInEditor', path: r.path } : { type: 'qtOpenInEditor', url: r.url });
+        });
+    });
+    var answer = document.getElementById('qt-remote-agent-answer');
+    if (answer) {
+        answer.addEventListener('click', function() {
+            vscode.postMessage({ type: 'qtShowAgentAnswer', questId: quest, todoId: todo.id, sourceFile: sourceFile, fallback: todo.last_answer || '' });
+        });
+    }
 }

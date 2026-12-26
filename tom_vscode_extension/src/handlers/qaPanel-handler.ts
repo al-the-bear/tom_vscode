@@ -105,15 +105,14 @@ import {
     type AnswerPromptKind, type AnswerPromptSource,
 } from '../utils/answerPrompts';
 import { WsPaths } from '../utils/workspacePaths';
-import { deleteTodos, findTodoById, listQuestIds, releaseDecisions, updateTodo } from '../managers/questTodoManager';
-import { setDecisionText } from '../utils/todoDecisions';
+import { deleteTodos, findTodoById, listQuestIds } from '../managers/questTodoManager';
 import {
     DEFAULT_QA_FILTER, entriesToDelete, isNewEntry, isOpenEntry, matchesDecisionSearch, newCount, normaliseQaFilter, normaliseQaTab, qaFilterLabel, tabEntries,
     type QaDecisionTodo, type QaFilter, type QaQuestionEntry, type QaTab,
 } from '../utils/qaView';
 import {
     filterQuests, markTabShown, readDecisionTodos, readQaMarker, readQuestionEntries, removeQaEntries, setHeldDecisionsSource, setLiveAsksSource,
-    qaQuestChoiceList, skipDecisionTodo, unskipDecisionTodos,
+    qaQuestChoiceList, unskipDecisionTodos,
 } from '../services/qaPageData';
 import { collectLiveAsks } from '../services/qaLiveAsks';
 import { userInteractions } from '../services/userInteractions';
@@ -1072,36 +1071,9 @@ export async function dismissSuggestion(key: string, host?: PageHost): Promise<b
 /** What saving an answer to a todo decision did. */
 export type SaveDecisionResult = { ok: true; status?: string } | { ok: false; error: string };
 
-/**
- * Write the answer of decision `index` of todo `todoId` of quest `quest` (the
- * Decisions tab, as the user types): straight into that decision's `decision`
- * field of the quest's todo file; an empty text clears it. The status is never
- * changed (pefix1): only Answer done ({@link releaseTodoDecisions}) or an
- * explicit status change takes the todo out of `decision-needed`. Refused for
- * a todo in progress, completed or cancelled (its decisions are read-only).
- */
-export function writeTodoDecision(quest: string, todoId: string, index: number, text: string): { ok: true } | { ok: false; error: string } {
-    const todo = findTodoById(quest, todoId);
-    if (!todo) { return { ok: false, error: `No todo ${todoId} in quest ${quest}.` }; }
-    if (['in-progress', 'completed', 'cancelled'].includes(String(todo.status))) {
-        return { ok: false, error: `Todo ${todoId} is ${todo.status}: its decisions are read-only.` };
-    }
-    const decisions = setDecisionText(todo.decisions, index, text);
-    if (!decisions) { return { ok: false, error: `Todo ${todoId} has no decision ${index + 1}.` }; }
-    const after = updateTodo(quest, todoId, { decisions });
-    return after ? { ok: true } : { ok: false, error: `Todo ${todoId} could not be updated.` };
-}
-
-/** Reset todo / Answer done: todo `todoId` of quest `quest` leaves `decision-needed` (`releaseDecisions`). */
-export function releaseTodoDecisions(quest: string, todoId: string): { ok: true; status: string; changed: boolean } | { ok: false; error: string } {
-    return releaseDecisions(quest, todoId);
-}
-
-/** Skip: todo `todoId` of quest `quest` leaves the Decisions tab and stays as it is; a queue held on it brings it back. */
-export function skipTodoDecisions(quest: string, todoId: string): { ok: true } | { ok: false; error: string } {
-    if (!findTodoById(quest, todoId)) { return { ok: false, error: `Todo ${quest}/${todoId} was not found.` }; }
-    return skipDecisionTodo(`${quest}|${todoId}`) ? { ok: true } : { ok: false, error: 'There is no place to keep it on this machine.' };
-}
+// The answers to a todo's decisions (write, Answer done, Skip) are shared with the todos page: services/todoDecisionAnswers.ts.
+export { releaseTodoDecisions, skipTodoDecisions, writeTodoDecision } from '../services/todoDecisionAnswers';
+import { releaseTodoDecisions, skipTodoDecisions, writeTodoDecision } from '../services/todoDecisionAnswers';
 
 /**
  * Delete todo (the Decisions tab): todo `todoId` of quest `quest` moves to the `-deleted` sibling of its file

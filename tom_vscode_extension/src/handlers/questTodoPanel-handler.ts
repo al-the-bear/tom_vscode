@@ -13,7 +13,7 @@
  */
 
 import { confirmManualQueue, manualQueueConfirmerOf, type ManualQueueConfirmer } from '../services/manualQueueGuard';
-import type { PickerPort } from '../utils/pageHost';
+import type { PageHost, PageNotifyLevel, PickerPort } from '../utils/pageHost';
 import { windowSelection } from '../services/windowSelection';
 import { liveMoveToProductDeps } from '../tools/chat-enhancement-tools';
 import { moveToProductImpl } from '../tools/quest-todo-tools';
@@ -94,11 +94,79 @@ import { TODO_ITEM_TEXT, isGroupTodo, todoQueueItemSpec } from '../utils/todoQue
 import { queuedUnitOf, type ProcessChoice, type QueuedUnit } from '../utils/queueProcessChoice';
 import { liveProcessPickerModel, processChoiceRefusalFor, rememberWorkType, showProcessPicker, type QueueProcessPick } from './queueProcessPicker';
 import { showMultilineInput } from './textInput-handler';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createWebviewPageHost, vscodeNotify } from './webviewPageHost';
+import { releaseTodoDecisions, skipTodoDecisions, writeTodoDecision } from '../services/todoDecisionAnswers';
+import { isQuestQueueEntryFile, questQueueEntryMarks } from '../utils/questQueueEntryMarks';
+import { getQueueFolder } from '../storage/queueFileStorage';
+import { registerRemotePage, type RemotePageRegistration, type RemotePageSession } from './remoteBridge-handler';
+import {
+    inProgressStatusConfirm, QUEST_TODO_NAVIGATE_TYPES, QUEST_TODO_REMOTE_MESSAGES, QUEST_TODO_REMOTE_PANEL, QUEST_TODO_REMOTE_READY_TYPES,
+    questTodoNavigateUrl, questTodoRemoteStart, questTodoRemoteViewConfig, runWorkingOnTodo, type QuestTodoRemoteStart, type TodoForRun,
+} from '../utils/questTodoRemote';
 
 // Module-level state
 let _extensionContext: vscode.ExtensionContext | undefined;
 let _popoutPanel: vscode.WebviewPanel | undefined;
-const _webviewConfigs = new WeakMap<vscode.Webview, QuestTodoViewConfig>();
+
+// ---- Todo page sessions (the idea remote_control, part-todos) ----------------
+// Every todo view is a session: a webview at the desk (on the webview page host), a page on a paired device (on the
+// remote page host). The handler posts, notifies and asks through the session's host; the maps below are keyed by
+// the session. A remote session keeps its own view state, never in the master's workspaceState.
+
+/** A key-value store of a view's state: the master's workspaceState at the desk, a remote session's own. */
+export interface TodoViewStateStore {
+    get<T>(key: string): T | undefined;
+    update(key: string, value: unknown): Thenable<void> | Promise<void>;
+}
+
+/** One todo view: its page host, whether it is on the remote, and the remote's own view state. */
+export interface TodoPageSession {
+    readonly host: PageHost;
+    readonly remote: boolean;
+    /** The remote's view state; undefined at the desk (the master's workspaceState). */
+    readonly state?: TodoViewStateStore;
+    /** What the session fixes in the page's config (`remote`, `scopeInstance`, `questId`, `select`). */
+    readonly fixedConfig?: QuestTodoViewConfig;
+    postMessage(message: unknown): Thenable<boolean> | Promise<boolean> | boolean;
+}
+
+const _webviewSessions = new WeakMap<vscode.Webview, TodoPageSession>();
+
+/** The desk session of a todo view's webview: one per webview, on the webview page host. */
+export function todoPageSessionOf(webview: vscode.Webview): TodoPageSession {
+    let session = _webviewSessions.get(webview);
+    if (!session) {
+        session = { host: createWebviewPageHost({ webview }), remote: false, postMessage: (m) => webview.postMessage(m) };
+        _webviewSessions.set(webview, session);
+    }
+    return session;
+}
+
+/** A remote session's view state: its own values (`own` first), else the desk's stored ones until it writes its own. */
+export function remoteTodoViewState(seed: TodoViewStateStore | undefined, own: Record<string, unknown> = {}): TodoViewStateStore {
+    const values = new Map<string, unknown>(Object.entries(own));
+    return {
+        get: <T>(key: string): T | undefined => (values.has(key) ? values.get(key) as T | undefined : seed?.get<T>(key)),
+        update: async (key: string, value: unknown): Promise<void> => { values.set(key, value); },
+    };
+}
+
+/** The session whose message is handled: the view state, the notifications and the pickers follow it. */
+const _sessionScope = new AsyncLocalStorage<TodoPageSession>();
+
+/** The view state of the session handled (a remote session's own), else the master's workspaceState. */
+function _viewState(): TodoViewStateStore | undefined {
+    return _sessionScope.getStore()?.state ?? _extensionContext?.workspaceState;
+}
+
+/** A note to the user through the handled session's host (a toast on the remote), else VS Code's. */
+function _note(level: PageNotifyLevel, text: string): void {
+    const session = _sessionScope.getStore();
+    if (session) { session.host.notify(level, text); } else { vscodeNotify(level, text); }
+}
+
+const _webviewConfigs = new WeakMap<TodoPageSession, QuestTodoViewConfig>();
 
 // ---- Queued todos (utils/todoQueueMarks.ts) --------------------------------
 // Every todo list posted to a webview carries, on each todo the prompt queue
@@ -108,12 +176,12 @@ const _webviewConfigs = new WeakMap<vscode.Webview, QuestTodoViewConfig>();
 // their list again.
 
 /** The webviews a todo list was posted to. */
-const _markedWebviews = new Set<vscode.Webview>();
+const _markedWebviews = new Set<TodoPageSession>();
 /** Webviews that did not take the last `qtQueueChanged` (hidden at the time): told again on the next queue change or message. */
-const _missedQueueChange = new Set<vscode.Webview>();
+const _missedQueueChange = new Set<TodoPageSession>();
 
 /** Tell `view` the queued todos changed; a view that does not take it now is told again later, a disposed one is dropped. */
-function _postQueueChanged(view: vscode.Webview): void {
+function _postQueueChanged(view: TodoPageSession): void {
     Promise.resolve(view.postMessage({ type: 'qtQueueChanged' })).then(
         (delivered) => { if (delivered === false) { _missedQueueChange.add(view); } else { _missedQueueChange.delete(view); } },
         () => { _markedWebviews.delete(view); _missedQueueChange.delete(view); },
@@ -121,6 +189,25 @@ function _postQueueChanged(view: vscode.Webview): void {
 }
 let _queueMarksSignature = '';
 let _queueMarksListener: { dispose(): void } | undefined;
+
+/**
+ * The queue items of quest `quest` from its queue entry files in the shared queue folder (utils/questQueueEntryMarks.ts):
+ * the marks of a quest whose queue is another window's. None when the folder cannot be read.
+ */
+export function questEntryMarksOf(quest: string, folder: string | undefined = _queueFolderOrUndefined()): QueueItemForMarks[] {
+    if (!folder) { return []; }
+    try {
+        const files = fs.readdirSync(folder).filter((f) => isQuestQueueEntryFile(f, quest))
+            .map((fileName) => ({ fileName, text: fs.readFileSync(path.join(folder, fileName), 'utf8') }));
+        return questQueueEntryMarks(files, quest);
+    } catch {
+        return [];
+    }
+}
+
+function _queueFolderOrUndefined(): string | undefined {
+    try { return getQueueFolder(); } catch { return undefined; }
+}
 
 /** The prompt queue's items, or none when the queue is not up (tests, early start). */
 function _queueItemsForMarks(): QueueItemForMarks[] {
@@ -184,12 +271,15 @@ function _processBadges(questId: string): Map<string, ProcessBadge[]> {
 }
 
 /** `m` with the queue marks and the process badges on its todos when it is a todo list. */
-function _withQueueMarks(m: any, webview: vscode.Webview): any {
+function _withQueueMarks(m: any, webview: TodoPageSession): any {
     if (!m || m.type !== 'qtTodos' || !Array.isArray(m.todos)) { return m; }
     _markedWebviews.add(webview);
     _ensureQueueMarksListener();
     const windowQuest = WsPaths.getWorkspaceQuestId() ?? '';
-    const marks = todoQueueMarkEntries(_queueItemsForMarks(), m.todos, { walks: m.questId === windowQuest });
+    // A list of a quest this window's queue does not serve: the marks from that quest's queue entry files.
+    const listQuest = typeof m.questId === 'string' ? m.questId : '';
+    const otherQuest = !!listQuest && !listQuest.startsWith('__') && listQuest !== windowQuest;
+    const marks = todoQueueMarkEntries(otherQuest ? questEntryMarksOf(listQuest) : _queueItemsForMarks(), m.todos, { walks: m.questId === windowQuest || otherQuest });
     // The window quest's process badges: on a list of that quest, and on its rows of a scoped list (02b_rcy3za).
     const badges = listGetsProcessBadges(m.questId, windowQuest) ? _processBadges(windowQuest) : new Map<string, ProcessBadge[]>();
     if (marks.size === 0 && badges.size === 0) { return m; }
@@ -248,19 +338,19 @@ function _panelStateKey(instance?: string): string {
 }
 
 function _loadPanelState(instance?: string): QtPanelState {
-    return _extensionContext?.workspaceState.get<QtPanelState>(_panelStateKey(instance)) ?? {};
+    return _viewState()?.get<QtPanelState>(_panelStateKey(instance)) ?? {};
 }
 
 function _loadPendingSelectState(): QtPendingSelectState {
-    return _extensionContext?.workspaceState.get<QtPendingSelectState>(QT_PENDING_SELECT_KEY) ?? {};
+    return _viewState()?.get<QtPendingSelectState>(QT_PENDING_SELECT_KEY) ?? {};
 }
 
 async function _clearPendingSelectState(): Promise<void> {
-    await _extensionContext?.workspaceState.update(QT_PENDING_SELECT_KEY, undefined);
+    await _viewState()?.update(QT_PENDING_SELECT_KEY, undefined);
 }
 
 async function _savePanelState(state: QtPanelState, instance?: string): Promise<void> {
-    await _extensionContext?.workspaceState.update(_panelStateKey(instance), state);
+    await _viewState()?.update(_panelStateKey(instance), state);
 }
 
 export interface QuestTodoViewConfig {
@@ -302,17 +392,34 @@ export interface QuestTodoViewConfig {
      * narrowed to its todos — and follows the selection; its toggles (files, order, prefix) are its own.
      */
     followsProductSelection?: boolean;
+    /** The page is served on a paired device (the idea remote_control, part-todos): read-only detail, status and decisions. */
+    remote?: boolean;
+    /** The quest the remote page opens on (`?quest=`, else the window's). */
+    questId?: string;
+    /** The todo the remote page opens (`?todo=`). */
+    select?: string;
 }
 
-/** Call once from extension.ts / wsPanel to store the extension context. */
+/** Call once from extension.ts / wsPanel to store the extension context; registers the remote page once. */
 export function setQuestTodoContext(ctx: vscode.ExtensionContext): void {
     _extensionContext = ctx;
+    if (!_remoteRegistered) {
+        _remoteRegistered = true;
+        ctx.subscriptions.push(registerRemotePage(questTodoRemoteRegistration()));
+    }
+}
+
+let _remoteRegistered = false;
+
+/** The run working on in-progress todo `todo` of quest `quest`: its process lane, else a queue item sending it. */
+function todoRunWorkingOn(todo: TodoForRun, quest: string): string | undefined {
+    return runWorkingOnTodo(todo, quest === _windowQuest() ? _queueItemsForMarks() : questEntryMarksOf(quest));
 }
 
 // ---- The queue-target flow (vscimpb139, utils/todoQueueTarget.ts) ----
 
 /** The views showing the Done notification toggle (every todo panel; one setting per quest). */
-const _doneNotificationViews = new Set<vscode.Webview>();
+const _doneNotificationViews = new Set<TodoPageSession>();
 
 /** Test seam: how a pick of the flow is answered (the shared queue-target picker's, handlers/queueTargetPicker.ts). */
 export function __setTodoTargetPickForTests(fn: QueueTargetPick): void { // eslint-disable-line @typescript-eslint/naming-convention -- a test seam
@@ -340,12 +447,12 @@ let _queueToDefaultTarget = false;
 
 /** The queue-place switch of the todo panels (vscimpb181): where every queue button queues — the end, the top or next. */
 function _todoQueuePosition(): TodoQueuePosition {
-    return todoPanelQueuePosition(_extensionContext?.workspaceState.get(TODO_PANEL_QUEUE_NEXT_KEY));
+    return todoPanelQueuePosition(_viewState()?.get(TODO_PANEL_QUEUE_NEXT_KEY));
 }
 
 /** The Fresh toggle of the todo panels: a queued or sent todo runs in a one-prompt session based on the one picked. */
 function _todoFresh(): boolean {
-    return _extensionContext?.workspaceState.get(TODO_PANEL_FRESH_KEY) === true;
+    return _viewState()?.get(TODO_PANEL_FRESH_KEY) === true;
 }
 
 /**
@@ -412,10 +519,10 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
     if (_queueToDefaultTarget) { return defaultTodoQueueTarget(todoQuest, windowQuest, place); }
     const open = _openQuestsNow();
     if (!open.length) {
-        void vscode.window.showWarningMessage('Queue: no quest has an open window on this machine.');
+        _note('warning', 'Queue: no quest has an open window on this machine.');
         return undefined;
     }
-    const state = _extensionContext?.workspaceState;
+    const state = _viewState();
     const last = opts.preselectDefault ? undefined : storedQueueTarget(state?.get(todoPanelLastQueueTargetKey(instance)));
     const title = `Queue ${what}`;
     const q = await _pickTargetItem(questPickItems(open, defaultTargetQuest(todoQuest, windowQuest, open), windowQuest, last), `${title} — 1/3 quest`, 'The quest whose queue gets it (a quest with an open window)', opts.port);
@@ -550,7 +657,7 @@ async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQue
         const notice = refused.length === 1 ? notices[0] : `Already in the prompt queue, not added again: ${refused.map((r) => r.todoId).join(', ')}.`;
         _offerQueueAgain(notice, async () => {
             const r = await deliverTodoQueueEntries(target, refused, true);
-            if (r.added) { void vscode.window.showInformationMessage(`Queued ${r.added === 1 ? `todo ${refused[0].todoId}` : `${r.added} todos`} again — ${queueTargetSentence(target)}.`); }
+            if (r.added) { _note('info', `Queued ${r.added === 1 ? `todo ${refused[0].todoId}` : `${r.added} todos`} again — ${queueTargetSentence(target)}.`); }
         });
     }
     return { added, ...(held ? { held } : {}) };
@@ -588,9 +695,9 @@ async function pickEntryProcesses(target: TodoQueueTarget, entries: TodoQueueEnt
         const pick = await _processPick(target.quest, unit, run, `Queue ${what} into lane ${run} — which process runs it?`, port);
         if (!pick) { return undefined; }
         const refusal = pick.process ? _processRefusal(target.quest, unit, run, pick.process) : undefined;
-        if (refusal) { void vscode.window.showWarningMessage(`Not queued: ${refusal.error}.`); return undefined; }
+        if (refusal) { _note('warning', `Not queued: ${refusal.error}.`); return undefined; }
         const remembered = rememberWorkType(unit, pick);
-        if (remembered) { void vscode.window.setStatusBarMessage(`$(save) ${what}: work_type ${remembered} remembered`, 5000); }
+        if (remembered) { _note('status', `$(save) ${what}: work_type ${remembered} remembered`); }
         out.push({ ...e, processChoice: pick.choice, ...(pick.pin ? { workType: pick.pin } : {}) });
     }
     return out;
@@ -611,7 +718,7 @@ async function queueTodoEntriesOutcome(instance: string, todoQuest: string | und
     if (!target) { return { cancelled: true }; }
     if (mustBeQuest && target.quest !== mustBeQuest) {
         const error = `${what} walks the todos of quest ${mustBeQuest}: queue it into ${mustBeQuest}, not ${target.quest}.`;
-        void vscode.window.showWarningMessage(error);
+        _note('warning', error);
         return { error };
     }
     // The process that runs a todo, a group or a walk queued into this window's lane (02b_rcy4).
@@ -620,13 +727,13 @@ async function queueTodoEntriesOutcome(instance: string, todoQuest: string | und
     const port = opts.port;
     const result = await deliverTodoQueueEntries(target, picked, false, port ? manualQueueConfirmerOf((request) => port.confirm(request)) : undefined);
     if (result.error) {
-        void vscode.window.showWarningMessage(`Prompt queue: ${result.error}`);
+        _note('warning', `Prompt queue: ${result.error}`);
     } else if (result.held) {
-        void vscode.window.showWarningMessage(`Queued ${what} — ${queueTargetSentence(target)} — but held in error: ${result.held}`);
+        _note('warning', `Queued ${what} — ${queueTargetSentence(target)} — but held in error: ${result.held}`);
     } else if (result.added) {
         const via = target.quest !== _windowQuest() ? ' (through its window\'s inbox)' : '';
         const freshNote = _todoFresh() && !target.newSession ? ', in a fresh one-prompt session based on it' : '';
-        void vscode.window.showInformationMessage(`Queued ${what} — ${queueTargetSentence(target)}${freshNote}${via}.`);
+        _note('info', `Queued ${what} — ${queueTargetSentence(target)}${freshNote}${via}.`);
     }
     if (result.error) { return result.error.startsWith('Not queued: cancelled') ? { cancelled: true } : { error: result.error, target }; }
     return { queued: target, ...(result.held ? { held: result.held } : {}) };
@@ -651,7 +758,7 @@ async function pickTodoSendTarget(instance: string): Promise<TodoSendTarget | un
         void vscode.window.showWarningMessage('Send: every session of this window is busy — a queue item or a chat send runs in each. Queue it instead.');
         return undefined;
     }
-    const state = _extensionContext?.workspaceState;
+    const state = _viewState();
     const last = storedSendTarget(state?.get(todoPanelLastSendTargetKey(instance)));
     const picked = await _pickTargetItem(sendSessionPickItems(free, last), 'Send — the session', 'A free session of this window (no item and no chat send runs in it)');
     if (!picked) { return undefined; }
@@ -753,18 +860,19 @@ function _postDoneNotification(): void {
 }
 
 /** Tell every todo view the Next and Fresh toggles' state (one for all of the window's todo panels). */
-function _postQueueToggles(): void {
-    const message = { type: 'qtQueueToggles', place: _todoQueuePosition(), fresh: _todoFresh() };
-    for (const view of [..._doneNotificationViews]) {
+function _postQueueToggles(only?: TodoPageSession): void {
+    // Each view its own toggles: the desk's views share the window's, a remote session has its own.
+    for (const view of only ? [only] : [..._doneNotificationViews].filter((v) => !v.remote)) {
+        const message = _sessionScope.run(view, () => ({ type: 'qtQueueToggles', place: _todoQueuePosition(), fresh: _todoFresh() }));
         try { void view.postMessage(message); } catch { _doneNotificationViews.delete(view); }
     }
 }
 
 /** Show the toggles' state in `view`, and again when it changes. */
-function _watchDoneNotification(view: vscode.Webview): void {
+function _watchDoneNotification(view: TodoPageSession): void {
     _doneNotificationViews.add(view);
     _postDoneNotification();
-    _postQueueToggles();
+    _postQueueToggles(view);
 }
 
 // ---- Global provider references for cross-module access ----
@@ -884,10 +992,17 @@ export function getQuestTodoScript(config?: QuestTodoViewConfig): string {
  * Handle Quest TODO messages from the webview. Call from WS panel message handler. A message of the default queue
  * buttons (`defaultTarget: true`) queues into the default run's default session without asking (vscimpb151).
  */
-export async function handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promise<boolean> {
-    if (msg?.defaultTarget !== true) { return _handleQuestTodoMessage(msg, webview); }
-    _queueToDefaultTarget = true;
-    try { return await _handleQuestTodoMessage(msg, webview); } finally { _queueToDefaultTarget = false; }
+export async function handleQuestTodoMessage(msg: any, target: vscode.Webview | TodoPageSession): Promise<boolean> {
+    const session = _isTodoPageSession(target) ? target : todoPageSessionOf(target);
+    return _sessionScope.run(session, async () => {
+        if (msg?.defaultTarget !== true) { return _handleQuestTodoMessage(msg, session); }
+        _queueToDefaultTarget = true;
+        try { return await _handleQuestTodoMessage(msg, session); } finally { _queueToDefaultTarget = false; }
+    });
+}
+
+function _isTodoPageSession(target: vscode.Webview | TodoPageSession): target is TodoPageSession {
+    return 'host' in target && 'remote' in target;
 }
 
 /** The command that opens the RELEASE TODOS editor on a release todo (release_cycles 10_rcy5). */
@@ -896,7 +1011,12 @@ export const SHOW_RELEASE_TODOS_COMMAND = 'tomAi.showReleaseTodos';
 export const RELEASE_EXPLORER_OPEN_COMMAND = 'tomAi.showReleaseExplorer';
 export const RELEASE_PLANNING_OPEN_COMMAND = 'tomAi.showReleasePlanning';
 
-async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promise<boolean> {
+async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Promise<boolean> {
+    // On the remote only the allow-listed messages are served (the bridge filters them already; this guards the rest).
+    if (webview.remote && !QUEST_TODO_REMOTE_MESSAGES.includes(String(msg?.type))) {
+        webview.host.notify('warning', 'Not available on the remote.');
+        return true;
+    }
     const post = (m: any) => webview.postMessage(_withQueueMarks(m, webview));
     // A view that missed a queue change (hidden then) and talks again: it loads its list anew.
     if (_missedQueueChange.has(webview) && msg?.type !== 'qtGetTodos') { _postQueueChanged(webview); }
@@ -933,7 +1053,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
 
     switch (msg.type) {
         case 'qtInitConfig':
-            _webviewConfigs.set(webview, msg.config || {});
+            _webviewConfigs.set(webview, { ...(msg.config || {}), ...(webview.fixedConfig ?? {}) });
             return true;
         // The Done notification toggle's state (kept per quest); the run and session left the bar (vscimpb139).
         case 'qtGetDoneNotification':
@@ -950,11 +1070,11 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             // The queue-place switch (end / top / next, vscimpb181) and the Fresh toggle (the bar and a todo's Run row):
             // one state for the window's todo panels.
             if (msg.which === 'fresh') {
-                await _extensionContext?.workspaceState.update(TODO_PANEL_FRESH_KEY, msg.on === true ? true : undefined);
+                await _viewState()?.update(TODO_PANEL_FRESH_KEY, msg.on === true ? true : undefined);
             } else if (msg.which === 'place') {
-                await _extensionContext?.workspaceState.update(TODO_PANEL_QUEUE_NEXT_KEY, storedQueuePlace(todoPanelQueuePosition(msg.place)));
+                await _viewState()?.update(TODO_PANEL_QUEUE_NEXT_KEY, storedQueuePlace(todoPanelQueuePosition(msg.place)));
             }
-            _postQueueToggles();
+            _postQueueToggles(webview.remote ? webview : undefined);
             return true;
         }
         // The quest scope (vscimpb137): which quests and files the panel shows.
@@ -1062,9 +1182,11 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                 }
             }
             let activeQuest = '';
+            // 0. The quest a remote page opens on (`?quest=`, else the window's)
+            if (cfg.questId && quests.indexOf(cfg.questId) >= 0) { activeQuest = cfg.questId; }
             // 1. Check persisted state first
             const saved = _loadPanelState(cfg.scopeInstance);
-            if (saved.questId && quests.indexOf(saved.questId) >= 0) {
+            if (!activeQuest && saved.questId && quests.indexOf(saved.questId) >= 0) {
                 activeQuest = saved.questId;
             }
             // 2. Fall back to workspace file name
@@ -1489,7 +1611,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             const isReopen = msg.type === 'qtReopenSelectedTodo' || msg.type === 'qtReopenStackedTodos';
             const isStack = msg.type === 'qtCompleteStackedTodos' || msg.type === 'qtCancelStackedTodos' || msg.type === 'qtReopenStackedTodos';
             if (isSessionMode) {
-                vscode.window.showErrorMessage('Complete/cancel is not available for session todos yet.');
+                _note('error', 'Complete/cancel is not available for session todos yet.');
                 post({ type: 'qtStatusResult', success: false, wasStack: isStack });
                 return true;
             }
@@ -1498,7 +1620,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                 : [{ todoId: msg.todoId, sourceFile: msg.sourceFile }];
             const validEntries = entries.filter(e => String(e?.todoId || ''));
             if (!validEntries.length) {
-                vscode.window.showErrorMessage(isStack ? 'Todo stack is empty.' : 'No todo selected.');
+                _note('error', isStack ? 'Todo stack is empty.' : 'No todo selected.');
                 post({ type: 'qtStatusResult', success: false, wasStack: isStack });
                 return true;
             }
@@ -1507,23 +1629,41 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             const completedBy = isComplete ? String(msg.completedBy || '') : '';
             // Confirmation: complete always confirms (the timestamp prompt, asked
             // once); cancel confirms only for a stack batch.
-            if (isComplete) {
-                const confirm = await vscode.window.showWarningMessage(
-                    `Mark ${count} todo${count === 1 ? '' : 's'} completed with completion date ${stamp}${completedBy ? ' by ' + completedBy : ''}?`
-                        + ' A repeated todo is not completed: it waits for its next repetition.',
-                    { modal: true },
-                    'Complete',
-                );
-                if (confirm !== 'Complete') return true;
+            // One todo: the status the page showed must still be the file's (`expectStatus`), and a todo a run works on
+            // is completed or cancelled only after a confirmation naming the run (its running turn is not stopped).
+            let confirmedInProgress = false;
+            if (!isStack) {
+                const only = validEntries[0];
+                const onlyId = String(only.todoId);
+                const onlyPath = _resolveArchiveSourcePath(effectiveQuestId(msg.questId), effectiveFile(msg.file), only.sourceFile, isWorkspaceFileMode, workspaceFilePath);
+                const current = onlyPath ? questTodo.findTodoByIdInFile(onlyPath, onlyId) : undefined;
+                const expected = typeof msg.expectStatus === 'string' ? msg.expectStatus : '';
+                if (current && expected && String(current.status ?? '') !== expected) {
+                    _note('warning', `${onlyId} is ${current.status} now — nothing changed`);
+                    post({ type: 'qtStatusResult', success: false, wasStack: false, stale: true });
+                    return true;
+                }
+                if (current && current.status === 'in-progress' && !isReopen) {
+                    const run = todoRunWorkingOn(current, _todoQuestOf(effectiveQuestId(msg.questId), only.sourceFile, onlyId));
+                    const what = isComplete ? `completed with completion date ${stamp}${completedBy ? ' by ' + completedBy : ''}` : 'cancelled';
+                    const ok = await webview.host.confirm(inProgressStatusConfirm(onlyId, run, what, isComplete ? 'Complete' : 'Set Cancelled'));
+                    if (!ok) { return true; }
+                    confirmedInProgress = true;
+                }
+            }
+            if (isComplete && !confirmedInProgress) {
+                const whom = count === 1 ? String(validEntries[0].todoId) : `${count} todos`;
+                const ok = await webview.host.confirm({
+                    title: `Mark ${whom} completed with completion date ${stamp}${completedBy ? ' by ' + completedBy : ''}?`,
+                    text: 'A repeated todo is not completed: it waits for its next repetition.',
+                    confirmLabel: 'Complete',
+                });
+                if (!ok) { return true; }
             } else if (isStack) {
                 const targetLabel = isReopen ? 'not-started' : 'cancelled';
                 const actionLabel = isReopen ? 'Set Not-Started' : 'Set Cancelled';
-                const confirm = await vscode.window.showWarningMessage(
-                    `Set ${count} stacked todo${count === 1 ? '' : 's'} to ${targetLabel}?`,
-                    { modal: true },
-                    actionLabel,
-                );
-                if (confirm !== actionLabel) return true;
+                const ok = await webview.host.confirm({ title: `Set ${count} stacked todo${count === 1 ? '' : 's'} to ${targetLabel}?`, text: '', confirmLabel: actionLabel });
+                if (!ok) { return true; }
             }
             const updates: Partial<Omit<questTodo.QuestTodoItem, 'id' | '_sourceFile'>> = isComplete
                 ? { status: 'completed', completed_date: stamp, completed_by: completedBy || undefined }
@@ -1550,10 +1690,10 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
                 const text = isComplete && waiting.length
                     ? `${done ? `Completed ${done} todo${done === 1 ? '' : 's'}; ` : ''}${waiting.length} repeated todo${waiting.length === 1 ? ' waits' : 's wait'} for the next repetition.`
                     : `${verb} ${updated.length} todo${updated.length === 1 ? '' : 's'}.`;
-                vscode.window.showInformationMessage(text);
+                _note('info', text);
             }
             if (failed.length) {
-                vscode.window.showWarningMessage(`Could not update ${failed.length} todo${failed.length === 1 ? '' : 's'}.`);
+                _note('warning', `Could not update ${failed.length} todo${failed.length === 1 ? '' : 's'}.`);
             }
             post({ type: 'qtStatusResult', success: updated.length > 0, wasStack: isStack });
             return true;
@@ -2101,6 +2241,33 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             vscode.window.showInformationMessage(`Deleted the todos of the session "${SessionTodoStore.instance.shownSession}" (${deletedFiles} file).`);
             return true;
         }
+        // A todo's decisions answered in the page (at the desk and on the remote): services/todoDecisionAnswers.ts.
+        case 'qtWriteDecision': {
+            const todoId = String(msg.todoId || '');
+            const quest = _todoQuestOf(effectiveQuestId(msg.questId), msg.sourceFile, todoId);
+            const res = writeTodoDecision(quest, todoId, Number(msg.index), typeof msg.text === 'string' ? msg.text : '');
+            if (!res.ok) {
+                _note('warning', res.error);
+                post({ type: 'qtDecisionBack', questId: quest, todoId });
+            }
+            return true;
+        }
+        case 'qtReleaseDecisions':
+        case 'qtSkipDecisions': {
+            const todoId = String(msg.todoId || '');
+            const quest = _todoQuestOf(effectiveQuestId(msg.questId), msg.sourceFile, todoId);
+            if (msg.type === 'qtReleaseDecisions') {
+                const res = releaseTodoDecisions(quest, todoId);
+                if (!res.ok) { _note('warning', res.error); return true; }
+                _note('info', res.changed ? `${todoId} is ${res.status} now.` : `${todoId} is ${res.status}: nothing to release.`);
+            } else {
+                const res = skipTodoDecisions(quest, todoId);
+                if (!res.ok) { _note('warning', res.error); return true; }
+                _note('info', `${todoId} left the Decisions list; a queue held on it brings it back.`);
+            }
+            post({ type: 'qtStatusResult', success: true, wasStack: false });
+            return true;
+        }
         case 'qtRenderMarkdown':
             // A todo's description, notes or last_answer as safe HTML for the panel's markdown overlay.
             post({ type: 'qtMarkdownHtml', title: String(msg.title || ''), html: renderQuestLogMarkdown(String(msg.markdown || '')) });
@@ -2474,7 +2641,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
         }
         case 'qtQueueTodoGroup': {
             // A todo group's queue button (its header and its detail view, vscimpb126): a GROUP item.
-            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, 'group', msg.sourceFile);
+            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, 'group', msg.sourceFile, webview.remote ? { port: webview.host } : {});
             return true;
         }
         case 'qtDependencyCleanup': {
@@ -2490,7 +2657,7 @@ async function _handleQuestTodoMessage(msg: any, webview: vscode.Webview): Promi
             // "Queue as todo item" (a tile, the detail view; vscimpb127): a TODO item, a GROUP item for a group todo —
             // except from a group todo's Run row (`asTodo`), whose own group buttons queue the GROUP item: there the
             // group todo itself is queued as a TODO item.
-            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, msg.asTodo === true ? 'todo' : undefined, msg.sourceFile);
+            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, msg.asTodo === true ? 'todo' : undefined, msg.sourceFile, webview.remote ? { port: webview.host } : {});
             return true;
         }
         case 'qtQueueGroupTodoPrompt': {
@@ -2728,7 +2895,7 @@ export function setupQuestTodoWatcher(refreshFn: () => void): vscode.Disposable 
 }
 
 /** Send the full todo list refresh to the webview */
-export function sendQuestTodoRefresh(webview: vscode.Webview): void {
+export function sendQuestTodoRefresh(webview: vscode.Webview | TodoPageSession): void {
     // The panel reloads what it shows (its quest and file, or its scope's quests): a todo file of any
     // quest changed. Sending the window's quest list instead replaced a panel showing another quest.
     void webview.postMessage({ type: 'qtRefreshRequest' });
@@ -3065,7 +3232,7 @@ async function _releaseMenu(quest: string, id: string, scopeProduct: string | un
 
 /** The panel's scope: stored per instance; unset, its own quest (the @WS section's last quest, else the window's). */
 function _scopeOf(instance: string, cfg: QuestTodoViewConfig): TodoPanelScope {
-    const stored = _extensionContext?.workspaceState.get<unknown>(todoPanelScopeKey(instance));
+    const stored = _viewState()?.get<unknown>(todoPanelScopeKey(instance));
     if (cfg.followsProductSelection) {
         const selected = windowSelection()?.getSelection().product;
         const base = normalizeTodoPanelScope(stored, selected?.quest ?? _windowQuest());
@@ -3098,7 +3265,7 @@ async function _pickQuestWithAllEscape(title: string, describe?: (q: string) => 
 }
 
 async function _saveScope(instance: string, scope: TodoPanelScope): Promise<void> {
-    await _extensionContext?.workspaceState.update(todoPanelScopeKey(instance), scope);
+    await _viewState()?.update(todoPanelScopeKey(instance), scope);
 }
 
 /**
@@ -3419,7 +3586,7 @@ function _withTodoGroups(list: TodoListItem[], questId: string): TodoListItem[] 
  * effective selection counts the run it would be queued into).
  */
 /** The todo views that asked for the picker's data (qtGetAspects): told again when a level changes. */
-const _aspectViews = new Set<vscode.Webview>();
+const _aspectViews = new Set<TodoPageSession>();
 
 /**
  * A fresh `qtAspects` to every todo view showing the picker (gsel5b): a level changed in another page, in this
@@ -3966,9 +4133,14 @@ function _isRepeatedTodoAction(text: string, transport: string, template: string
 
 /** The notice for a todo already in the queue, with **Queue again** for a deliberate repeat. */
 function _offerQueueAgain(notice: string, again: () => Promise<void>): void {
-    void Promise.resolve(vscode.window.showWarningMessage(notice, 'Queue again')).then(async (choice) => {
-        if (choice !== 'Queue again') { return; }
-        try { await again(); } catch (e) { vscode.window.showWarningMessage(`Prompt queue: ${(e as Error).message}`); }
+    // On the remote the page asks it (a dialog); at the desk the notice carries the button.
+    const session = _sessionScope.getStore();
+    const asked: PromiseLike<boolean> = session?.remote
+        ? session.host.confirm({ title: 'Already in the prompt queue', text: notice, confirmLabel: 'Queue again' })
+        : Promise.resolve(vscode.window.showWarningMessage(notice, 'Queue again')).then((choice) => choice === 'Queue again');
+    void Promise.resolve(asked).then(async (yes) => {
+        if (!yes) { return; }
+        try { await again(); } catch (e) { _note('warning', `Prompt queue: ${(e as Error).message}`); }
     });
 }
 
@@ -4238,7 +4410,7 @@ function _bindPopoutPanel(ctx: vscode.ExtensionContext, panel: vscode.WebviewPan
 
     panel.webview.onDidReceiveMessage(
         async (message) => {
-            await handleQuestTodoMessage(message, panel.webview);
+            await handleQuestTodoMessage(message, todoPageSessionOf(panel.webview));
         },
         undefined,
         ctx.subscriptions,
@@ -4365,7 +4537,7 @@ export class QuestTodoEmbeddedViewProvider implements vscode.WebviewViewProvider
         webviewView.webview.html = _getEmbeddedQuestTodoHtml(webviewView.webview, this.extensionUri, this.config);
 
         webviewView.webview.onDidReceiveMessage(async (message) => {
-            await handleQuestTodoMessage(message, webviewView.webview);
+            await handleQuestTodoMessage(message, todoPageSessionOf(webviewView.webview));
         }, undefined, this.context.subscriptions);
         this.context.subscriptions.push(wireCompletionMessages(webviewView.webview));
         if (this.config?.questHint) {
@@ -4470,12 +4642,12 @@ export class QuestTodoEmbeddedViewProvider implements vscode.WebviewViewProvider
  * inbox).
  */
 async function queueTodoAsItem(questId: string, todoId: string, instance = 'panel', forceKind?: 'group' | 'todo', sourceFile?: string, opts: TodoQueuePickOptions = {}): Promise<TodoQueueOutcome> {
-    if (!todoId) { void vscode.window.showErrorMessage('Select a todo first.'); return { error: 'no todo' }; }
+    if (!todoId) { _note('error', 'Select a todo first.'); return { error: 'no todo' }; }
     const todoQuest = _todoQuestOf(questId, sourceFile, todoId);
     const todo = todoQuest ? questTodo.findTodoById(todoQuest, todoId) : undefined;
     const kind = forceKind ?? (isGroupTodo(todo) ? 'group' : 'todo');
     const spec = todoQueueItemSpec(kind, todoQuest, todoId, todo);
-    if (!spec.ok) { void vscode.window.showWarningMessage(spec.error); return { error: spec.error }; }
+    if (!spec.ok) { _note('warning', spec.error); return { error: spec.error }; }
     if (_isRepeatedTodoAction(`${todoQuest}/${spec.id}`, `queue-${kind}-item`, undefined, `queued: ${kind} item ${spec.id}`)) { return { cancelled: true }; }
     // A group: its members' blockers outside the group first, before anything else is asked.
     if (kind === 'group' && !await confirmGroupBlockers(todoQuest, groupTodoMembers(todoQuest, todo), `The group ${spec.id}`, opts.port)) { return { cancelled: true }; }
@@ -4487,7 +4659,7 @@ async function queueTodoAsItem(questId: string, todoId: string, instance = 'pane
         const tpl = resolveTodoButtonTemplate(anthropic?.todoButtonTemplates, anthropic?.userMessageTemplates, use);
         if (tpl.missing || !tpl.body) {
             const error = `The Todo buttons template "${tpl.id}" (${TODO_BUTTON_TEMPLATE_INFO[use].label}) is not among the Anthropic templates: choose one in the Configuration editor (Todo buttons).`;
-            void vscode.window.showWarningMessage(error);
+            _note('warning', error);
             return { error };
         }
         text = TODO_ITEM_TEXT;
@@ -4631,4 +4803,128 @@ function pickGroupPrompt(name: string, choices: GroupPromptChoice[], what: strin
         qp.onDidHide(() => { qp.dispose(); resolve(result); });
         qp.show();
     });
+}
+
+// ============================================================================
+// The remote page (the idea remote_control, part-todos)
+// ============================================================================
+
+/** A path as the remote MD Browser page names it (workspace-relative); undefined outside the workspace. */
+function _workspaceRelative(file: string): string | undefined {
+    const wsRoot = layoutWorkspaceFolder();
+    const abs = path.isAbsolute(file) ? file : wsRoot ? path.join(wsRoot, file) : undefined;
+    if (!abs) { return undefined; }
+    const rel = vscode.workspace.asRelativePath(abs, false);
+    return path.isAbsolute(rel) ? undefined : rel.split(path.sep).join('/');
+}
+
+/**
+ * The Quest Todos View's remote page: panel `questTodoPanel`, scope `machine`, the allow-list of
+ * utils/questTodoRemote.ts; the page composed in the bridge's fragment shell (`fragment.html`, `style.css`, the codicons,
+ * the shared scripts as files, `qtViewConfig` from `__INIT__`), started where its URL says (`?quest=`, `?todo=`).
+ */
+export function questTodoRemoteRegistration(deps?: Partial<RemoteTodoSessionDeps>): RemotePageRegistration {
+    return {
+        panelId: QUEST_TODO_REMOTE_PANEL,
+        scope: 'machine',
+        messages: QUEST_TODO_REMOTE_MESSAGES,
+        navigate: Object.fromEntries(QUEST_TODO_NAVIGATE_TYPES.map((t) => [t, (m: Record<string, unknown>) => questTodoNavigateUrl(m, { relativeOf: _workspaceRelative })])),
+        readyTypes: QUEST_TODO_REMOTE_READY_TYPES,
+        compose: (ctx) => ({
+            fragment: readMediaText('questTodoPanel', 'fragment.html'),
+            init: { qtViewConfig: questTodoRemoteViewConfig(questTodoRemoteStart(ctx.page.params, ctx.window?.quest ?? _windowQuest())) },
+            extraStyleUrls: ['/vendor/codicon.css'],
+            extraScriptUrls: ['/media/shared/mdOverlay.js', '/media/shared/aspectPicker.js', '/media/shared/processPicker.js', '/media/questTodoPanel/grouping.js'],
+        }),
+        createSession: (host, ctx) => createRemoteTodoSession(host, questTodoRemoteStart(ctx.page.params, ctx.window?.quest ?? _windowQuest()), deps),
+    };
+}
+
+/** What a remote todo session reads outside itself (injected for the tests). */
+export interface RemoteTodoSessionDeps {
+    /** The quests with an open window now (the Queue buttons follow them). */
+    openQuests(): string[];
+    /** Watch the todo files; the session reloads its list on a change. */
+    watchTodos(onChange: () => void): { dispose(): void } | undefined;
+    /** Run `fn` every `ms`. */
+    every(ms: number, fn: () => void): { dispose(): void };
+    /** What the queue marks of quest `quest` (another window's queue) are now, to notice a change. */
+    entryMarksSignature(quest: string): string;
+    /** The desk's stored view state the remote starts from (the queue-place switch, Fresh). */
+    seed(): TodoViewStateStore | undefined;
+}
+
+const LIVE_REMOTE_TODO_DEPS: RemoteTodoSessionDeps = {
+    openQuests: () => _openQuestsNow(),
+    watchTodos: (onChange) => setupQuestTodoWatcher(onChange),
+    every: (ms, fn) => { const t = setInterval(fn, ms); return { dispose: () => clearInterval(t) }; },
+    entryMarksSignature: (quest) => JSON.stringify(queuedTodoPatterns(questEntryMarksOf(quest))),
+    seed: () => _extensionContext?.workspaceState,
+};
+
+/** How often a remote session looks at the open windows and another quest's queue (ms). */
+const REMOTE_TODO_POLL_MS = 5000;
+
+/**
+ * A remote page's todo session: the panel's dispatch on the remote page host, with its own view state (the desk's
+ * stored values until it writes its own; `?todo=` as its pending select), `qtQueueOpen` on start and whenever the
+ * open windows change, `qtQueueChanged` when the shown quest's queue entry files change, a list reload when a todo
+ * file changes.
+ */
+export function createRemoteTodoSession(host: PageHost, start: QuestTodoRemoteStart, overrides: Partial<RemoteTodoSessionDeps> = {}): RemotePageSession & { readonly session: TodoPageSession } {
+    const deps: RemoteTodoSessionDeps = { ...LIVE_REMOTE_TODO_DEPS, ...overrides };
+    const session: TodoPageSession = {
+        host,
+        remote: true,
+        fixedConfig: questTodoRemoteViewConfig(start) as QuestTodoViewConfig,
+        state: remoteTodoViewState(deps.seed(), { [QT_PENDING_SELECT_KEY]: start.select ? { todoId: start.select, ...(start.questId ? { questId: start.questId } : {}) } : undefined }),
+        postMessage: (m) => Promise.resolve(host.post(m)).then((delivered) => delivered !== false),
+    };
+    let shownQuest = start.questId ?? '';
+    let openSignature = '';
+    let marksSignature = '';
+    const postOpen = (): void => {
+        const quests = deps.openQuests();
+        const signature = JSON.stringify(quests);
+        if (signature === openSignature) { return; }
+        openSignature = signature;
+        void session.postMessage({ type: 'qtQueueOpen', quests });
+    };
+    const poll = (): void => {
+        postOpen();
+        if (!shownQuest || shownQuest === _windowQuest()) { marksSignature = ''; return; }
+        const signature = deps.entryMarksSignature(shownQuest);
+        if (marksSignature && signature !== marksSignature) { void session.postMessage({ type: 'qtQueueChanged' }); }
+        marksSignature = signature;
+    };
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    const watcher = deps.watchTodos(() => {
+        if (refreshTimer) { clearTimeout(refreshTimer); }
+        refreshTimer = setTimeout(() => { refreshTimer = undefined; sendQuestTodoRefresh(session); }, 300);
+    });
+    const timer = deps.every(REMOTE_TODO_POLL_MS, poll);
+    return {
+        session,
+        onMessage: async (message) => {
+            if (message.type === 'qtGetTodos' && typeof message.questId === 'string' && message.questId && !message.questId.startsWith('__')) {
+                shownQuest = message.questId;
+            }
+            await handleQuestTodoMessage(message, session);
+            if (message.type === 'qtInitConfig' || message.type === 'qtGetQuests') {
+                // A page that (re)started: the open quests and its own toggles.
+                openSignature = '';
+                postOpen();
+                _postQueueToggles(session);
+            }
+        },
+        dispose: () => {
+            watcher?.dispose();
+            timer.dispose();
+            if (refreshTimer) { clearTimeout(refreshTimer); }
+            _markedWebviews.delete(session);
+            _missedQueueChange.delete(session);
+            _doneNotificationViews.delete(session);
+            _aspectViews.delete(session);
+        },
+    };
 }
