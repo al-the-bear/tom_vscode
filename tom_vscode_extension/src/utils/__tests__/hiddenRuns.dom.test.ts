@@ -104,7 +104,7 @@ describe('hidden runs and release lanes', () => {
         assert.match(editorHost, /const hiddenRuns = \[\.\.\.runs\]\.filter\(\(run\) => isRunHidden\(run, qm\.runQueueSettings\(run\)\.hidden\)\);/);
         assert.match(src('handlers', 'windowActivity-handler.ts'), /hiddenOf = \(run\) => isRunHidden\(run, PromptQueueManager\.instance\.runQueueSettings\(run\)\.hidden\);/);
         const runsHost = src('handlers', 'runsOverview-handler.ts');
-        assert.match(runsHost, /if \(isReleaseRun\(msg\.run\)\) \{ return; \}\s*[\s\S]*?setRunQueueSettings\(msg\.run, \{ hidden: msg\.hidden === true \}\)/);
+        assert.match(runsHost, /if \(isReleaseRun\(msg\.run\)\) \{ return(?: true)?; \}\s*[\s\S]*?setRunQueueSettings\(msg\.run, \{ hidden: msg\.hidden === true \}\)/);
         assert.match(src('extension.ts'), /ensureStandardRunLanes\(\{/);
         const processHost = src('handlers', 'processPanel-handler.ts');
         assert.match(processHost, /hiddenRuns: hiddenRunsOf\(\[\.\.\.store\.runs\(\)\.map\(\(r\) => r\.run\), \.\.\.lights\.map\(\(l\) => l\.ref\.run\)\], queue\)/);

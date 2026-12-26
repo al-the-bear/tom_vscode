@@ -14,6 +14,12 @@
 // quest-master) are left out unless the tile's "show hidden" is on, or they need the user; the eye on a run of this
 // window hides or shows it (toggleRunHidden). Release lanes (`rel-<product>-<x>_<y>_<z>`) are never hidden and come
 // last, grouped by product.
+// The Start Page part (the idea remote_control, part-start; the same page is the remote Start Page): each tile counts
+// what waits for the user there ("5, 2 new": src/utils/startPageModel.ts), a summary line on top, a folded section
+// "Quests without a window", a Resume button on a paused or interrupted run, and what a run is doing (its activity:
+// the row's tooltip, and the unfolded details). With `remote: true` (the phone) the window's name is a link to its
+// tabs, a chip opens the tab its state points at (the host answers openRun with navigation), a row's tap unfolds its
+// details (runDetail), and the desk-only controls (front icon, eye, work type, reload, select) are left out.
 /* global acquireVsCodeApi, windowFrontIconHtml */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -35,7 +41,7 @@
     var folded = saved.folded && typeof saved.folded === 'object' ? saved.folded : {};
     /** The tiles whose hidden runs are shown, by window id. */
     var showHidden = saved.showHidden && typeof saved.showHidden === 'object' ? saved.showHidden : {};
-    function keepState() { if (vscode.setState) { vscode.setState({ folded: folded, showHidden: showHidden }); } }
+    function keepState() { if (vscode.setState) { vscode.setState({ folded: folded, showHidden: showHidden, questsOpen: !!saved.questsOpen }); } }
     /** Whether a run waits for the user: its state says so. */
     function needsUser(r) { return String(r && r.state || '') === 'waiting for user'; }
     /** Whether the window's tile is expanded: the hand's choice while its need is unchanged, else whether a run needs the user. */
@@ -102,11 +108,86 @@
 
     /** This window's runs' work-type lines, by run (handlers/workTypeLineHost.ts). */
     var workTypeLines = {};
+    /** The remote mode (the Start Page on a phone): taps become navigation, desk-only controls are left out. */
+    var remote = false;
+    /** The machine's summary and the quests without a window (src/utils/startPageModel.ts). */
+    var machine = null;
+    var questsWithout = [];
+
+    /** A waiting count: "5, 2 new" with the new part highlighted; '' for none. */
+    function waitingHtml(total, fresh, title) {
+        if (!total) { return ''; }
+        return '<span class="waiting" title="' + esc(title || 'Waiting for you') + '">' + esc(total)
+            + (fresh ? '<span class="waiting-new">, ' + esc(fresh) + ' new</span>' : '') + '</span>';
+    }
+
+    /** How long since an ISO time, as "3m". */
+    function since(iso) {
+        var t = Date.parse(iso || '');
+        return isNaN(t) ? '' : age(Math.max(0, Math.round((Date.now() - t) / 1000)));
+    }
+
+    /** What a run is doing (its activity), as lines: the sending item, its todo, the process, pending, the last line. */
+    function activityLines(r) {
+        var lines = [];
+        var a = r.activity;
+        if (a) {
+            lines.push('Sending: ' + (a.title || a.item) + (a.since ? ' (' + since(a.since) + ')' : ''));
+            if (a.todo) { lines.push('Todo: ' + a.todo); }
+        }
+        if (r.process) { lines.push('Process: ' + r.process + (r.position ? ' › ' + r.position : '')); }
+        if (r.pending) { lines.push('Pending items: ' + r.pending); }
+        if (a && a.line) { lines.push('Last: ' + a.line + (a.lineAt ? ' (' + since(a.lineAt) + ' ago)' : '')); }
+        if (r.failed) { lines.push('Failed: ' + (r.failed.title || r.failed.item) + ' — ' + r.failed.reason); }
+        return lines;
+    }
+
+    /** The Resume button of a paused or interrupted run (a run-control request to its window). */
+    function resumeHtml(w, r) {
+        var st = String(r.state || '');
+        if (st !== 'paused' && st !== 'interrupted') { return ''; }
+        if (!w.alive || w.reachable === false) { return ''; }
+        return '<button type="button" class="resume-run" data-resume-window="' + esc(w.windowId) + '" data-resume-run="' + esc(r.run) + '" title="Resume the run ' + esc(r.run) + ' in its window">Resume</button>';
+    }
+
+    /** The summary line: what waits on the whole machine, the Needs attention items, the unread notifications. */
+    function summaryHtml() {
+        if (!machine) { return ''; }
+        var parts = [];
+        parts.push(machine.waiting ? 'Waiting for you: ' + waitingHtml(machine.waiting, machine.waitingNew) : 'Nothing waits for you');
+        if (machine.attention) {
+            var att = 'Needs attention: ' + waitingHtml(machine.attention, machine.attentionNew, 'Needs attention items (machine-wide)');
+            parts.push(remote ? '<a href="/w/all/qaPanel?tab=attention">' + att + '</a>' : att);
+        }
+        if (typeof machine.notificationsUnread === 'number') {
+            var note = 'Notifications: ' + esc(machine.notificationsUnread) + ' unread';
+            parts.push(remote ? '<a href="/w/all/userNotifications">' + note + '</a>' : note);
+        }
+        return '<div class="summary" role="status">' + parts.join(' · ') + '</div>';
+    }
+
+    /** The folded section of the quests without an open window, with their counts. */
+    function questsWithoutHtml() {
+        if (!questsWithout.length) { return ''; }
+        var waitingSum = questsWithout.reduce(function (n, q) { return n + (q.total || 0); }, 0);
+        return '<details class="quests-without"' + (saved.questsOpen ? ' open' : '') + '><summary>Quests without a window (' + questsWithout.length + ')'
+            + (waitingSum ? ' ' + waitingHtml(waitingSum, questsWithout.reduce(function (n, q) { return n + (q.new || 0); }, 0)) : '') + '</summary>'
+            + questsWithout.map(function (q) {
+                var counts = (q.decisions ? q.decisions + ' decision' + (q.decisions === 1 ? '' : 's') : '')
+                    + (q.decisions && q.suggested ? ', ' : '') + (q.suggested ? q.suggested + ' suggested' : '');
+                return '<div class="quest-row" data-quest="' + esc(q.quest) + '"><span class="name">' + esc(q.quest) + '</span>'
+                    + '<span class="quest-counts">' + esc(counts || 'nothing waiting') + '</span>'
+                    + (remote ? ' <a class="quest-link" href="' + esc(q.qaUrl) + '">Q&amp;A</a> <a class="quest-link" href="' + esc(q.todosUrl) + '">Todos</a>' : '')
+                    + '</div>';
+            }).join('') + '</details>';
+    }
 
     function runHtml(w, r) {
         var key = w.windowId + ' ' + r.run;
         var where = r.process ? r.process + (r.position ? ' › ' + r.position : '') : 'no process';
-        var tip = w.isThisWindow ? (r.current ? 'The run this window works on' : 'Click to work on this run in this window') : 'Click for its details';
+        var acts = activityLines(r);
+        var tip = (w.isThisWindow ? (r.current ? 'The run this window works on' : 'Click to work on this run in this window') : 'Click for its details')
+            + (acts.length ? '\n' + acts.join('\n') : '');
         // The eye of a run of this window: hide or show it (a release lane is never hidden).
         var eye = w.isThisWindow && !releaseOf(r.run)
             ? '<button type="button" class="run-hide" data-hide-run="' + esc(r.run) + '" data-hidden="' + (r.hidden ? 'true' : 'false') + '" title="' + (r.hidden ? 'Hidden: click to show it in the Runs list and the Prompt Queue' : 'Hide it in the Runs list and the Prompt Queue (it sends as before)') + '" aria-label="' + (r.hidden ? 'Show' : 'Hide') + ' the run ' + esc(r.run) + '"><span class="codicon ' + (r.hidden ? 'codicon-eye-closed' : 'codicon-eye') + '"></span></button>'
@@ -114,7 +195,7 @@
         var html = '<div class="run' + (w.isThisWindow && r.current ? ' current' : '') + (r.hidden ? ' hidden-run' : '') + '" data-window="' + esc(w.windowId) + '" data-run="' + esc(r.run) + '" title="' + esc(tip) + '">'
             + '<div class="run-line"><span class="name">' + esc(r.run) + '</span>'
             + '<span class="subject">' + esc(r.subject || '') + '</span>'
-            + chipHtml(w, r, '') + eye + '</div>'
+            + chipHtml(w, r, '') + resumeHtml(w, r) + eye + '</div>'
             + '<div class="run-sub">' + esc(where) + (r.detail ? ' — ' + esc(r.detail) : '') + '</div>'
             + leaseHolderHtml(r.leaseHolder)
             + processItemHtml(r.processItem)
@@ -127,6 +208,7 @@
                 + (r.subject ? '<div>Subject: ' + esc(r.subject) + '</div>' : '')
                 + '<div>State: ' + esc(r.state) + (r.detail ? ' — ' + esc(r.detail) : '') + '</div>'
                 + '<div>Pending items: ' + esc(r.pending) + '</div>'
+                + acts.filter(function (l) { return l.indexOf('Process: ') !== 0 && l.indexOf('Pending items: ') !== 0; }).map(function (l) { return '<div class="activity">' + esc(l) + '</div>'; }).join('')
                 + (r.current ? '<div>The run that window works on.</div>' : '')
                 + '</div>';
         }
@@ -188,9 +270,11 @@
 
     function render(windows) {
         last = windows || [];
-        if (!last.length) { root.innerHTML = reloadHtml() + silenceHtml() + '<div class="muted">No window of this machine has written its runs yet.</div>'; return; }
-        root.innerHTML = reloadHtml() + silenceHtml() + last.map(function (w) {
-            var tag = w.isThisWindow ? 'this window' : (w.alive ? '' : 'gone, ' + age(w.heartbeatAgeSeconds) + ' ago');
+        document.body.classList.toggle('remote', remote);
+        if (!last.length) { root.innerHTML = reloadHtml() + silenceHtml() + summaryHtml() + '<div class="muted">No window of this machine has written its runs yet.</div>' + questsWithoutHtml(); return; }
+        root.innerHTML = reloadHtml() + silenceHtml() + summaryHtml() + last.map(function (w) {
+            var tag = w.isThisWindow ? 'this window' : (w.alive ? (w.reachable === false && w.unreachable ? w.unreachable : '') : 'gone, ' + age(w.heartbeatAgeSeconds) + ' ago');
+            var waiting = w.waiting || {};
             var expanded = isExpanded(w);
             var runs = !expanded ? ''
                 : (w.runs || []).length
@@ -200,16 +284,22 @@
                 + '<div class="window-head" role="button" tabindex="0" aria-expanded="' + (expanded ? 'true' : 'false') + '" title="' + (expanded ? 'Collapse' : 'Expand to see its runs') + '">'
                 + '<span class="codicon ' + (expanded ? 'codicon-chevron-down' : 'codicon-chevron-right') + ' fold"></span>'
                 // The window icon brings that window to the front (vscimpb172); the rest of the head folds the tile.
-                + windowFrontIconHtml({ icon: 'window', windowId: w.windowId, thisWindow: w.isThisWindow ? w.windowId : '', frontable: w.canFront ? [w.windowId] : [], label: w.quest || w.workspace })
-                + '<span class="name" title="' + esc(w.windowId) + '">' + esc(w.quest || w.workspace || w.windowId) + '</span>'
+                + (remote ? '' : windowFrontIconHtml({ icon: 'window', windowId: w.windowId, thisWindow: w.isThisWindow ? w.windowId : '', frontable: w.canFront ? [w.windowId] : [], label: w.quest || w.workspace }))
+                // On the remote the window's name opens its tabs (a link: the phone's back gesture works).
+                + (remote && w.url
+                    ? '<a class="name tile-link" href="' + esc(w.url) + '" title="Open its tabs">' + esc(w.quest || w.workspace || w.windowId) + '</a>'
+                    : '<span class="name" title="' + esc(w.windowId) + '">' + esc(w.quest || w.workspace || w.windowId) + '</span>')
+                + waitingHtml(waiting.total, waiting.new, (waiting.asks || 0) + ' open question(s), ' + (waiting.decisions || 0) + ' decision-needed todo(s), ' + (waiting.suggested || 0) + ' suggested todo(s)')
                 + (tag ? '<span class="tag">' + esc(tag) + '</span>' : '')
+                + (w.alsoOpenElsewhere ? '<span class="tag" title="Its quest\'s decisions and suggestions are counted on another window of the quest">also open in another window</span>' : '')
+                + (w.reloadNeeded && !w.isThisWindow ? '<span class="tag reload-tag" title="That window runs an older build than the one installed">reload needed at the desk</span>' : '')
                 // Requests from other windows it has not taken for 2 minutes (a control item waits on them).
                 + (w.untaken ? '<span class="tag untaken" title="Requests from other windows (control items, Continue, Resume) have waited more than 2 minutes for this window: is it running? They are carried out when it takes them.">'
                     + esc(w.untaken + (w.untaken === 1 ? ' request' : ' requests') + ' not taken') + '</span>' : '')
                 + (expanded ? '' : '<span class="head-badges">' + headBadges(w) + '</span>')
                 + '</div>'
                 + runs + '</div>';
-        }).join('');
+        }).join('') + questsWithoutHtml();
     }
 
     /** Fold or unfold a window's tile by hand. */
@@ -230,6 +320,14 @@
     });
     root.addEventListener('click', function (ev) {
         if (ev.target.closest('.lift-silence')) { vscode.postMessage({ type: 'liftSilence' }); return; }
+        // A link (remote: a window's tabs, a quest's pages): the browser follows it; the tile does not fold.
+        if (ev.target.closest('a[href]')) { ev.stopPropagation(); return; }
+        var resume = ev.target.closest('[data-resume-run]');
+        if (resume) {
+            ev.stopPropagation();
+            vscode.postMessage({ type: 'resumeRun', windowId: resume.getAttribute('data-resume-window'), run: resume.getAttribute('data-resume-run') });
+            return;
+        }
         if (ev.target.closest('.reload-window')) { vscode.postMessage({ type: 'reloadWindow' }); return; }
         // A work-type field (05_cex3): the host's picker; the row does not react.
         var wt = ev.target.closest('.wt-field');
@@ -275,12 +373,29 @@
         }
         var key = windowId + ' ' + run;
         open[key] = !open[key];
+        // On the remote the session keeps which details are open (a refresh or a reconnect keeps them).
+        if (remote) { vscode.postMessage({ type: 'runDetail', windowId: windowId, run: run }); }
         render(last);
     });
+    root.addEventListener('toggle', function (ev) {
+        if (ev.target && ev.target.classList && ev.target.classList.contains('quests-without')) {
+            saved.questsOpen = ev.target.open;
+            if (vscode.setState) { vscode.setState({ folded: folded, showHidden: showHidden, questsOpen: saved.questsOpen }); }
+        }
+    }, true);
 
     window.addEventListener('message', function (ev) {
         var msg = ev.data || {};
-        if (msg.type === 'runs') { workTypeLines = msg.workTypeLines && typeof msg.workTypeLines === 'object' ? msg.workTypeLines : {}; silence = typeof msg.silence === 'string' ? msg.silence : ''; reload = msg.reload && typeof msg.reload.running === 'string' ? msg.reload : null; render(msg.windows); }
+        if (msg.type === 'runs') {
+            workTypeLines = msg.workTypeLines && typeof msg.workTypeLines === 'object' ? msg.workTypeLines : {};
+            silence = typeof msg.silence === 'string' ? msg.silence : '';
+            reload = msg.reload && typeof msg.reload.running === 'string' ? msg.reload : null;
+            remote = msg.remote === true;
+            machine = msg.machine && typeof msg.machine === 'object' ? msg.machine : null;
+            questsWithout = Array.isArray(msg.quests) ? msg.quests : [];
+            (Array.isArray(msg.openDetails) ? msg.openDetails : []).forEach(function (k) { open[k] = true; });
+            render(msg.windows);
+        }
     });
     vscode.postMessage({ type: 'ready' });
 })();

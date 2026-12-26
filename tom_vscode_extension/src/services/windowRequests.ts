@@ -223,6 +223,11 @@ export function readWindowInteractions(windowId: string): InteractionView[] {
     } catch { return []; }
 }
 
+/** The folder of every window's open asks (`interactions/`), undefined before activation. */
+export function interactionsFolder(): string | undefined {
+    return rootDir ? path.join(rootDir, 'interactions') : undefined;
+}
+
 /** Every other window's published asks (the Q&A editor lists them): one entry per window that wrote any. */
 export function listWindowInteractions(): Array<{ windowId: string; interactions: InteractionView[] }> {
     if (!rootDir) { return []; }

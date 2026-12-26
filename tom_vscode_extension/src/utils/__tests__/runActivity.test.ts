@@ -135,6 +135,19 @@ describe('the RUNS view', () => {
         assert.equal(windows[3].heartbeatAgeSeconds, 120);
         assert.deepEqual(windows[0].runs, runs);
     });
+
+    test('RUAC-11: without thisWindowId (the remote Start Page): no window pinned, variant and reload carried', () => {
+        const now = Date.parse('2026-12-26T12:00:00.000Z');
+        const beat = (ago: number): string => new Date(now - ago).toISOString();
+        const states = [
+            { windowId: 'me_m1', activeQuest: 'z', heartbeat: beat(5_000), variant: 'vscode', build: { reloadNeeded: true } },
+            { windowId: 'a_m1', activeQuest: 'a', heartbeat: beat(10_000) },
+        ];
+        const windows = runsOverviewWindows(states, { nowMs: now, thisHost: 'here', thisMachine: 'm1', staleMs: 90_000 });
+        assert.deepEqual(windows.map((w) => [w.windowId, w.isThisWindow]), [['a_m1', false], ['me_m1', false]], 'ordered by quest, none on top');
+        assert.deepEqual([windows[1].variant, windows[1].reloadNeeded], ['vscode', true]);
+        assert.deepEqual([windows[0].variant, windows[0].reloadNeeded], [undefined, undefined]);
+    });
 });
 
 describe('leases in the run state (heldlease1)', () => {

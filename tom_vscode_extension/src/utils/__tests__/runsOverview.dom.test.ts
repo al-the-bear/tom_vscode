@@ -147,8 +147,90 @@ describe('@TOM › RUNS: the window tiles fold', () => {
         w.close();
         // The host: the line from the build status (as tomAi_getWorkspaceInfo's build.reloadNeeded), and the button's message.
         const host = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'runsOverview-handler.ts'), 'utf-8');
-        assert.match(host, /reload: reloadLine\(currentBuildStatus\(\)\),/);
-        assert.match(host, /if \(msg\.type === 'reloadWindow'\) \{ await vscode\.commands\.executeCommand\('workbench\.action\.reloadWindow'\); return; \}/);
+        assert.match(host, /reload: \(\) => reloadLine\(currentBuildStatus\(\)\),/);
+        assert.match(host, /if \(msg\.type === 'reloadWindow'\) \{ await vscode\.commands\.executeCommand\('workbench\.action\.reloadWindow'\); return true; \}/);
         assert.match(host, /return status\?\.reloadNeeded \? \{ running: buildLabel\(status\.running\), installed: buildLabel\(status\.installed\) \} : null;/);
+    });
+
+    const START = {
+        machine: { waiting: 7, waitingNew: 2, attention: 3, attentionNew: 1 },
+        quests: [{ quest: 'q9', decisions: 2, suggested: 1, total: 3, new: 1, qaUrl: '/w/all/qaPanel?quest=q9', todosUrl: '/w/all/questTodoPanel?quest=q9' }],
+    };
+    const activityRun = (): Record<string, unknown> => ({
+        run: 'r1', state: 'paused', process: 'todo_main', position: 'Work', pending: 2,
+        activity: { item: 'i1', title: 'Build the parser', since: new Date(Date.now() - 180_000).toISOString(), todo: 't7', line: 'tool tomAi_readFile', lineAt: new Date(Date.now() - 20_000).toISOString() },
+    });
+    const startWindows = (): unknown[] => [
+        { windowId: 'me', quest: 'quest-a', workspace: 'wsA', isThisWindow: true, alive: true, waiting: { asks: 3, decisions: 2, suggested: 0, total: 5, new: 2 }, reachable: true, runs: [activityRun()] },
+        { windowId: 'twin', quest: 'quest-a', workspace: 'wsB', isThisWindow: false, alive: true, waiting: { asks: 0, decisions: 0, suggested: 0, total: 0, new: 0 }, reachable: true, alsoOpenElsewhere: true, url: '/w/twin/qaPanel', runs: [run('x', 'interrupted')] },
+    ];
+    const sendStart = (w: Win, extra: Record<string, unknown> = {}): void => {
+        w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'runs', windows: startWindows(), ...START, ...extra } }));
+    };
+
+    test('RUOV-6: the Start Page part at the desk', () => {
+        const { w, posted } = setup({ folded: { me: { expanded: true, needsUser: false }, twin: { expanded: true, needsUser: false } } });
+        sendStart(w);
+        const head = tile(w, 'me').querySelector('.window-head');
+        assert.equal(head.querySelector('.waiting').textContent, '5, 2 new');
+        assert.equal(head.querySelector('.waiting-new').textContent, ', 2 new', 'the new part highlighted');
+        assert.match(tile(w, 'twin').querySelector('.window-head').textContent, /also open in another window/);
+        assert.ok(tile(w, 'me').querySelector('.win-front, .win-front-self'), 'the front icon at the desk');
+        const summary = w.document.querySelector('.summary');
+        assert.match(summary.textContent, /^Waiting for you: 7, 2 new · Needs attention: 3, 1 new$/);
+        assert.equal(summary.querySelector('a'), null, 'no links at the desk');
+        const quests = w.document.querySelector('details.quests-without');
+        assert.ok(quests && !quests.open, 'folded');
+        assert.match(quests.querySelector('summary').textContent, /^Quests without a window \(1\) 3, 1 new$/);
+        assert.match(quests.querySelector('.quest-row').textContent, /q92 decisions, 1 suggested/);
+        assert.equal(quests.querySelector('a'), null);
+        // Resume on the paused and the interrupted run.
+        const resumes = [...w.document.querySelectorAll('.resume-run')].map((b: Win) => [b.getAttribute('data-resume-window'), b.getAttribute('data-resume-run')]);
+        assert.deepEqual(resumes, [['me', 'r1'], ['twin', 'x']]);
+        w.document.querySelector('.resume-run').click();
+        assert.deepEqual(posted.at(-1), { type: 'resumeRun', windowId: 'me', run: 'r1' });
+        assert.ok(tile(w, 'me').classList.contains('expanded'), 'Resume does not fold the tile');
+        // The run's activity in its tooltip.
+        const tip = tile(w, 'me').querySelector('.run').title;
+        assert.match(tip, /Sending: Build the parser \(3m\)/);
+        assert.match(tip, /Todo: t7/);
+        assert.match(tip, /Process: todo_main › Work/);
+        assert.match(tip, /Pending items: 2/);
+        assert.match(tip, /Last: tool tomAi_readFile \(20s ago\)/);
+        // Another window's row: its details with the activity.
+        tile(w, 'twin').querySelector('.run').click();
+        assert.ok(tile(w, 'twin').querySelector('.details'));
+        assert.equal(posted.filter((m: Win) => m.type === 'runDetail').length, 0, 'no runDetail at the desk');
+    });
+
+    test('RUOV-7: the remote mode', () => {
+        const { w, posted } = setup({ folded: { me: { expanded: true, needsUser: false }, twin: { expanded: true, needsUser: false } } });
+        const windows = startWindows().map((x: Win) => ({ ...x, isThisWindow: false, url: `/w/${x.windowId}/qaPanel` }));
+        w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'runs', remote: true, windows, ...START, reload: null, openDetails: ['twin x'] } }));
+        assert.ok(w.document.body.classList.contains('remote'));
+        const link = tile(w, 'me').querySelector('a.tile-link');
+        assert.equal(link.getAttribute('href'), '/w/me/qaPanel', 'the window\'s name opens its tabs');
+        assert.equal(tile(w, 'me').querySelector('.win-front, .win-front-self'), null, 'no front icon');
+        assert.equal(w.document.querySelector('.run-hide'), null, 'no eye');
+        assert.equal(w.document.querySelector('.wt-field'), null, 'no work type');
+        assert.equal(w.document.querySelector('.reload-banner'), null);
+        assert.ok(tile(w, 'twin').querySelector('.details'), 'the open details from the session');
+        const chip = tile(w, 'me').querySelector('[data-open-run]');
+        chip.click();
+        assert.deepEqual(posted.at(-1), { type: 'openRun', windowId: 'me', run: 'r1', state: 'paused', quest: 'quest-a' });
+        posted.length = 0;
+        tile(w, 'me').querySelector('.run').click();
+        assert.deepEqual(posted, [{ type: 'runDetail', windowId: 'me', run: 'r1' }], 'a row\'s tap: its details, no selectRun');
+        assert.match(tile(w, 'me').querySelector('.details').textContent, /Sending: Build the parser/);
+        posted.length = 0;
+        link.click();
+        assert.deepEqual(posted, [], 'a link is followed, nothing posted');
+        assert.ok(tile(w, 'me').classList.contains('expanded'), 'the link does not fold the tile');
+        const summaryLinks = [...w.document.querySelectorAll('.summary a')].map((a: Win) => a.getAttribute('href'));
+        assert.deepEqual(summaryLinks, ['/w/all/qaPanel?tab=attention']);
+        const questLinks = [...w.document.querySelectorAll('.quest-row a')].map((a: Win) => [a.textContent, a.getAttribute('href')]);
+        assert.deepEqual(questLinks, [['Q&A', '/w/all/qaPanel?quest=q9'], ['Todos', '/w/all/questTodoPanel?quest=q9']]);
+        w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'runs', remote: true, windows, ...START, machine: { ...START.machine, notificationsUnread: 4 } } }));
+        assert.match(w.document.querySelector('.summary').textContent, /Notifications: 4 unread/);
     });
 });

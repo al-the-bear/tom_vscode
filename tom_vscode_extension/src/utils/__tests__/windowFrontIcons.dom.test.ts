@@ -161,7 +161,7 @@ describe('an entry\'s icon brings its window to the front', () => {
         const ro = read('src', 'handlers', 'runsOverview-handler.ts');
         assert.match(ro, /canFront: frontable\.has\(w\.windowId\)/);
         for (const host of [un, nt, ro]) {
-            assert.match(host, /if \(await handleBringToFrontMessage\(msg\)\) \{ return; \}/, 'the message is routed');
+            assert.match(host, /if \(await handleBringToFrontMessage\(msg\)\) \{ return(?: true)?; \}/, 'the message is routed');
         }
         for (const p of ['userNotifications', 'notifications', 'runsOverview']) {
             const html = read('media', p, 'index.html');

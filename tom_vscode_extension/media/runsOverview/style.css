@@ -56,3 +56,30 @@ button.chip:hover, button.chip:focus-visible { background: var(--vscode-toolbar-
 
 /* A lane's process item (04_cex5). */
 .run-process .run-process-hold { color: var(--vscode-editorWarning-foreground); }
+
+/* The Start Page part (the idea remote_control, part-start): the counts, the summary line, the quests without a
+   window, Resume and the run detail — in VS Code and on the remote alike. */
+.summary { margin: 4px 0 6px; font-size: 0.95em; }
+.summary a { color: var(--vscode-textLink-foreground); text-decoration: none; }
+.waiting { font-weight: 600; font-size: 0.85em; padding: 0 5px; border-radius: 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); white-space: nowrap; }
+.waiting-new { color: var(--vscode-charts-orange, #d18616); }
+.window-head .reload-tag { color: var(--vscode-editorWarning-foreground); }
+.resume-run { margin-left: 4px; font-size: 0.85em; cursor: pointer; border: 1px solid var(--vscode-button-background); background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-radius: 3px; padding: 0 6px; }
+.details .activity { color: var(--vscode-foreground); }
+.quests-without { margin-top: 8px; }
+.quests-without summary { cursor: pointer; font-weight: 600; }
+.quest-row { display: flex; align-items: center; gap: 6px; padding: 2px 0 2px 12px; }
+.quest-row .name { font-weight: 600; }
+.quest-row .quest-counts { flex: 1 1 auto; color: var(--vscode-descriptionForeground); }
+.quest-link, .tile-link { color: var(--vscode-textLink-foreground); text-decoration: none; }
+
+/* On a phone: one column, touch-sized rows and buttons. */
+@media (max-width: 600px) {
+    body.remote .window-head { flex-wrap: wrap; min-height: 44px; }
+    body.remote .window-head .head-badges { flex-basis: 100%; justify-content: flex-start; }
+    body.remote .run { padding: 8px 0 8px 8px; }
+    body.remote .run-line { flex-wrap: wrap; }
+    body.remote .run-sub { white-space: normal; }
+    body.remote button.chip, body.remote .resume-run, body.remote .lift-silence { min-height: 36px; padding: 0 10px; }
+    body.remote .quest-row { flex-wrap: wrap; padding: 8px 0 8px 8px; }
+}

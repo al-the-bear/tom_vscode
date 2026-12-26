@@ -468,6 +468,10 @@ export interface RunsOverviewState {
     host?: string;
     heartbeat?: string;
     runs?: RunActivityEntry[];
+    /** VS Code's URI scheme of the window (`vscode`, `vscode-insiders`). */
+    variant?: string;
+    /** Its build: a newer one is installed (it shows "reload needed"). */
+    build?: { reloadNeeded?: boolean };
 }
 
 /** One window in the view. */
@@ -480,17 +484,21 @@ export interface RunsOverviewWindow {
     /** Seconds since its last heartbeat. */
     heartbeatAgeSeconds?: number;
     runs: RunActivityEntry[];
+    variant?: string;
+    reloadNeeded?: boolean;
 }
 
 /**
  * The windows of the RUNS view: those of this machine with a heartbeat
  * (`thisHost`, else a window id ending in this machine's id), alive ones
  * first (this window on top), then by quest; a window without a heartbeat
- * for `staleMs` is gone, and after `droppedMs` it is left out.
+ * for `staleMs` is gone, and after `droppedMs` it is left out. Without
+ * `thisWindowId` (the remote Start Page) no window is "this window": none is
+ * pinned on top.
  */
 export function runsOverviewWindows(
     states: readonly RunsOverviewState[],
-    opts: { nowMs: number; thisWindowId: string; thisHost: string; thisMachine: string; staleMs: number; droppedMs?: number },
+    opts: { nowMs: number; thisWindowId?: string; thisHost: string; thisMachine: string; staleMs: number; droppedMs?: number },
 ): RunsOverviewWindow[] {
     const dropped = opts.droppedMs ?? GONE_WINDOW_SHOWN_MS;
     const onThisHost = (s: RunsOverviewState): boolean => (s.host ? s.host === opts.thisHost : s.windowId.endsWith(`_${opts.thisMachine}`));
@@ -498,7 +506,7 @@ export function runsOverviewWindows(
         .filter(onThisHost)
         .map((s): RunsOverviewWindow | undefined => {
             const at = s.heartbeat ? Date.parse(s.heartbeat) : NaN;
-            const isThisWindow = s.windowId === opts.thisWindowId;
+            const isThisWindow = !!opts.thisWindowId && s.windowId === opts.thisWindowId;
             if (!Number.isFinite(at) && !isThisWindow) { return undefined; }
             const age = Number.isFinite(at) ? Math.max(0, opts.nowMs - at) : 0;
             if (!isThisWindow && age > dropped) { return undefined; }
@@ -510,6 +518,8 @@ export function runsOverviewWindows(
                 isThisWindow,
                 ...(Number.isFinite(at) ? { heartbeatAgeSeconds: Math.round(age / 1000) } : {}),
                 runs: s.runs ?? [],
+                ...(s.variant ? { variant: s.variant } : {}),
+                ...(s.build?.reloadNeeded ? { reloadNeeded: true } : {}),
             };
         })
         .filter((w): w is RunsOverviewWindow => !!w)
