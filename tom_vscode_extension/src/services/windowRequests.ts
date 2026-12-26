@@ -35,8 +35,11 @@
  *   of it is open, it is the quest's inbox: its window creates the lane when
  *   it starts) or `remoteRevoke` (a remote-control device revoked in another
  *   window: the master closes its live channels, handlers/remotePairing-handler.ts) or `remoteTestPush` (a test push
- *   from another window's Status Page, sent by the master, handlers/remotePush-handler.ts). The window takes
- *   each file, deletes it and carries it out.
+ *   from another window's Status Page, sent by the master, handlers/remotePush-handler.ts) or `takeProcessDecision`
+ *   (a decision's option taken in the run's window for a paired phone, as Decide… takes it) or `finishReviewRound`
+ *   (Finish review round on a run waiting at a review, for a paired phone: a decision after it is left open and its
+ *   choices come back in the reply's `data`; services/processActionService.ts). The window takes each file, deletes
+ *   it and carries it out.
  * - `requests/_quest/<quest>/<time>-<n>.json` — a request to whichever window
  *   of `<quest>` is open (vscimpb214): what a run of a quest is asked to do
  *   (the control items' requests, resuming a run, passing a checkpoint)
@@ -44,7 +47,7 @@
  *   reloaded window takes what was left for its predecessor. One window takes
  *   each file (the unlink decides); a window never takes its own.
  * - `replies/<id>.json` — the taker's answer to a request sent with `reply`
- *   (`{ok, window, quest, detail?, error?}`): a control item waits for it, so
+ *   (`{ok, window, quest, detail?, error?, data?}`): a control item waits for it, so
  *   its answer says what the other window did, not that a file was written.
  *
  * Each window takes its requests by a sweep every few seconds
@@ -89,11 +92,13 @@ export interface RequestReply {
     quest?: string;
     detail?: string;
     error?: string;
+    /** What the sender reads beside the text (a decision left open: its run and choices). */
+    data?: Record<string, unknown>;
     at: string;
 }
 
 /** What a handler answers: carried out (true), not (false), or with a detail / error; possibly later. */
-export type RequestOutcome = boolean | { ok: boolean; detail?: string; error?: string };
+export type RequestOutcome = boolean | { ok: boolean; detail?: string; error?: string; data?: Record<string, unknown> };
 
 /** What a `controlRun` request does to the run (vscimpb187). */
 export type RunControlAction = 'start' | 'pause' | 'interrupt' | 'resume';
@@ -116,11 +121,18 @@ export type WindowRequest =
     | { type: 'timedRequest'; tool: string; input: Record<string, unknown>; from?: string }
     | { type: 'createLane'; input: Record<string, unknown>; from?: string }
     | { type: 'remoteRevoke'; deviceId: string; from?: string }
-    | { type: 'remoteTestPush'; subscriptionId: string; from?: string };
+    | { type: 'remoteTestPush'; subscriptionId: string; from?: string }
+    | { type: 'takeProcessDecision'; run: string; label: string; from?: string }
+    | { type: 'finishReviewRound'; run: string; from?: string };
 
 /** What a window does with the requests it is sent. */
 export interface WindowRequestHandlers {
     answerAsk(id: string, response: Record<string, unknown>): boolean;
+    /**
+     * A phone's click on an MD Browser ask of this window (`answerAsk` with an `mdButton` response naming the device in
+     * `from`): answered once the click's consequences are known. Unset: `answerAsk` takes it.
+     */
+    answerMdButton?(id: string, response: Record<string, unknown>): Promise<RequestOutcome>;
     /** Bring ask `id` forward where it waits (an MD Browser ask: its panel). */
     revealAsk?(id: string): boolean;
     resumeRun(run: string): boolean;
@@ -152,6 +164,10 @@ export interface WindowRequestHandlers {
     remoteRevoke?(deviceId: string): RequestOutcome;
     /** Another window's Status Page asks the master for a test push to subscription `subscriptionId` (handlers/remotePush-handler.ts). */
     remoteTestPush?(subscriptionId: string): RequestOutcome | Promise<RequestOutcome>;
+    /** A paired phone takes the decision's option `label` of run `run` (services/processActionService.ts). */
+    takeProcessDecision?(run: string, label: string): RequestOutcome | Promise<RequestOutcome>;
+    /** A paired phone finishes the review round of run `run`: a decision after it is left open (`data.decision`). */
+    finishReviewRound?(run: string): RequestOutcome | Promise<RequestOutcome>;
 }
 
 let rootDir: string | undefined;
@@ -351,7 +367,13 @@ function isRunControlAction(value: unknown): value is RunControlAction {
 /** Carry out one request with the window's handlers: its outcome (a promise when the handler answers later). */
 function carryOut(handlers: WindowRequestHandlers, request: WindowRequest): RequestOutcome | Promise<RequestOutcome> {
     switch (request.type) {
-        case 'answerAsk': return handlers.answerAsk(String(request.id), request.response ?? {});
+        case 'answerAsk': {
+            const response = request.response ?? {};
+            if (handlers.answerMdButton && response.type === 'mdButton' && typeof response.from === 'string' && response.from) {
+                return handlers.answerMdButton(String(request.id), response);
+            }
+            return handlers.answerAsk(String(request.id), response);
+        }
         case 'revealAsk': return handlers.revealAsk ? handlers.revealAsk(String(request.id)) : false;
         case 'resumeRun': return handlers.resumeRun(String(request.run));
         case 'setAspectChoice':
@@ -384,6 +406,11 @@ function carryOut(handlers: WindowRequestHandlers, request: WindowRequest): Requ
             return handlers.remoteRevoke && typeof request.deviceId === 'string' && request.deviceId ? handlers.remoteRevoke(request.deviceId) : false;
         case 'remoteTestPush':
             return handlers.remoteTestPush && typeof request.subscriptionId === 'string' && request.subscriptionId ? handlers.remoteTestPush(request.subscriptionId) : false;
+        case 'takeProcessDecision':
+            return handlers.takeProcessDecision && typeof request.run === 'string' && typeof request.label === 'string' && request.label
+                ? handlers.takeProcessDecision(request.run, request.label) : false;
+        case 'finishReviewRound':
+            return handlers.finishReviewRound && typeof request.run === 'string' ? handlers.finishReviewRound(request.run) : false;
         default: return false;
     }
 }
@@ -400,6 +427,7 @@ function writeReply(id: string, outcome: RequestOutcome): void {
     const reply: RequestReply = {
         ok: o.ok, window: ownWindow ?? '', ...(ownQuest ? { quest: ownQuest } : {}), at: new Date().toISOString(),
         ...(o.detail ? { detail: o.detail } : {}),
+        ...('data' in o && o.data ? { data: o.data } : {}),
         ...(o.ok ? {} : { error: o.error ?? 'that window could not carry it out' }),
     };
     try { writeAtomic(file, `${JSON.stringify(reply)}\n`); } catch { /* the sender then waits on */ }

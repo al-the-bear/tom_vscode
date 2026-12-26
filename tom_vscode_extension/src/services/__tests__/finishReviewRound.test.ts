@@ -9,6 +9,9 @@
  *        prompt is queued
  *   FR-3 from the closing item of the step before the review: that step is completed first (its marker's move)
  *   FR-4 the decision case: the next position is a decision — the decision opens, nothing is queued
+ *   FR-8 a click from the phone (`{remote: true}`): no dialog opens; the decision is left open (the state stays at
+ *        it, as the PROCESS view shows it) and the outcome names its choices for the phone; without a decision the
+ *        remote click moves on as the desk's does
  *   FR-5 the next step is the user's again, or the process ends: nothing queued; the summary for the agent
  *   FR-7 the Proceed prompt of a step whose prompt ends with `${finish-review-round}` carries the filled Assist
  *        prompt: the review it leads to, the process, `finishReviewRound: true`, the review document's name
@@ -124,6 +127,19 @@ describe('Finish review round', () => {
         assert.match(finishReviewSummary(await finishReviewRound(dismissed.deps)), /which the user takes in the PROCESS view/);
     });
 
+    test('FR-8: a click from the phone leaves the decision open', async () => {
+        const w = world(at('review2'));
+        w.deps.decisionOptions = () => ['Repeat the step review2', 'Go on'];
+        const outcome = await finishReviewRound(w.deps, { remote: true });
+        assert.deepEqual(outcome, { ok: true, confirmed: 'Confirm done', next: 'decision', where: 'p1 › review2 #1', open: true, options: ['Repeat the step review2', 'Go on'] });
+        assert.deepEqual(w.decided, [], 'no dialog');
+        assert.equal(w.state().decision, true, 'the decision stays open');
+        assert.deepEqual(w.queued, []);
+        assert.equal(finishReviewSummary(outcome), 'The review is confirmed; the process is at a decision (p1 › review2 #1), left open for the phone: Repeat the step review2 / Go on.');
+        const plain = world(at('review'));
+        assert.deepEqual(await finishReviewRound(plain.deps, { remote: true }), { ok: true, confirmed: 'Confirm done', next: 'queued', where: 'p1 › refine' });
+    });
+
     test('FR-5: the user\'s step again, the end, failures', async () => {
         // review2 → decision; at approve (the last step before the gate) a user step leads to the gate's decision.
         const two = world(at('review'));
@@ -151,7 +167,7 @@ describe('Finish review round', () => {
         assert.match(service, /values\['finish-review-round'\] = buildAssistPrompt\(loadSendToChatConfig\(\)\?\.assistPrompts, 'finishReviewRound'/);
         assert.match(service, /export async function decideInDialog\(context\?: vscode\.ExtensionContext, run\?: string\)/);
         assert.match(src('handlers/processPanel-handler.ts'), /const \{ result \} = await decideInDialog\(this\.context\);/, 'the PROCESS view\'s Decide… is the same dialog');
-        assert.match(src('handlers/markdownBrowser-handler.ts'), /unavailable: \(run\) => processActions\(\)\.finishReviewUnavailableNow\(run\),\s*run: \(run\) => processActions\(\)\.runFinishReviewRound\(mdBrowserContext, run\)/);
+        assert.match(src('handlers/markdownBrowser-handler.ts'), /unavailable: \(run\) => processActions\(\)\.finishReviewUnavailableNow\(run\),\s*run: \(run, opts\) => processActions\(\)\.runFinishReviewRound\(mdBrowserContext, run, opts\)/);
         const proc = path.join(EXT, '..', '..', '..', '_ai', 'processes', 'tom_specs');
         if (fs.existsSync(proc)) {
             const yaml = fs.readFileSync(path.join(proc, 'tom_specs.process.yaml'), 'utf8');

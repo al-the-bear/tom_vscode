@@ -109,9 +109,17 @@ import { AGENTS_MD, AGENTS_MD_GROUP_PREFIX, agentsMdGroupDir, agentsMdGroups } f
 import { createWebviewPageHost } from './webviewPageHost.js';
 import type { PageHost } from '../utils/pageHost.js';
 import {
-    MD_BROWSER_REMOTE_CAPABILITIES, mdBrowserFileGuard, mdBrowserImageDataUrl, mdBrowserRemoteMessageClass, mdBrowserRemoteMessagesOf,
-    mdBrowserRemoteNavigateUrl, mdBrowserRemoteSessionMessages, mdBrowserRemoteStart, MD_BROWSER_REMOTE_IMAGE_MAX_BYTES,
+    MD_BROWSER_REMOTE_CAPABILITIES, mdBrowserAsksIndex, mdBrowserFileGuard, mdBrowserImageDataUrl, mdBrowserRemoteLinkUrl, mdBrowserRemoteMessageClass,
+    mdBrowserRemoteMessagesOf, mdBrowserRemoteNavigateUrl, mdBrowserRemoteSessionMessages, mdBrowserRemoteStart, mdReviewPage,
+    MD_BROWSER_REMOTE_IMAGE_MAX_BYTES, type MdAskView, type MdReviewDocument,
 } from '../utils/mdBrowserRemote.js';
+import { RemoteMdAsk, type RemoteAskActOutcome } from './mdBrowserRemoteAsk.js';
+import { userInteractions, type InteractionView } from '../services/userInteractions.js';
+import { listWindowInteractions, readWindowInteractions, windowRequestsOwnWindow, type WindowRequest } from '../services/windowRequests.js';
+import { REMOTE_ALL_WINDOWS } from '../utils/remoteNav.js';
+import { readQaTrail } from '../utils/qaTrail.js';
+import { questionBlockId } from '../services/qaJournal.js';
+import { documentLinks, documentLookup, positionDocuments, type DocumentLookup } from '../utils/processDocuments.js';
 import { fillMdBrowserPageParts } from '../utils/mdBrowserPage.js';
 import { ONLY_AT_DESK, registerRemotePage } from './remoteBridge-handler.js';
 
@@ -282,6 +290,26 @@ export class MdBrowserSession {
             return Promise.resolve(undefined);
         }
         return level === 'warning' ? vscode.window.showWarningMessage(text, ...actions) : vscode.window.showInformationMessage(text, ...actions);
+    }
+
+    /** Show the generated document (no file): read-only, regenerated on reload. */
+    private _sendGenerated(): void {
+        const doc = this._ports.generated?.();
+        if (!doc) { return; }
+        this._sentRaw = undefined;
+        this._post({
+            type: 'mdContent',
+            content: transformMarkdown(doc.markdown, { convertLineBreaks: false }),
+            filePath: `tom-remote:${doc.key}`,
+            relativePath: doc.title,
+            fileName: doc.title,
+            author: reviewMemberId(loadSendToChatConfig()) || currentCommentAuthor(COMMENT_AUTHOR_FORM),
+            memberId: reviewMemberId(loadSendToChatConfig()),
+            liveMode: false,
+            settings: this._settings,
+            crlf: false,
+            lineMap: null,
+        });
     }
 
     /** The page's open in-place editors, as it last reported them. */
@@ -862,7 +890,10 @@ export class MdBrowserSession {
                     const current = this._history.current;
                     const use = msg.use === 'grillMe' || msg.use === 'explainInDetail' ? msg.use : undefined;
                     if (!current || !use || msg.filePath !== current.filePath) { break; }
-                    void runQuestionAssist(liveQuestionAssistDeps(this._context), {
+                    const assistDeps = liveQuestionAssistDeps(this._context);
+                    // From a phone the assist's notices go to the page (its turn runs in this, the master, window).
+                    if (this._remote) { assistDeps.notify = (notice) => { this._host.notify(notice.kind, notice.message); }; }
+                    void runQuestionAssist(assistDeps, {
                         use, filePath: current.filePath, questionId: String(msg.questionId || ''),
                         ...(Number.isInteger(msg.answerLine) ? { answerLine: msg.answerLine } : {}),
                     }).then((outcome) => {
@@ -876,9 +907,15 @@ export class MdBrowserSession {
                     assistProgress.cancel(String(msg.id || ''));
                     break;
                 case 'askAnswer':
+                    if (this._ports.askAnswer) {
+                        await this._ports.askAnswer(String(msg.requestId || ''), String(msg.button || ''), msg.keepFile !== false);
+                        break;
+                    }
                     mdBrowserAskSlot.click(String(msg.requestId || ''), String(msg.button || ''), msg.keepFile !== false);
                     break;
                 case 'askKeepFile':
+                    // On a remote page the checkbox stays in the page: its state goes with the click.
+                    if (this._ports.askAnswer) { break; }
                     mdBrowserAskSlot.setKeepFile(String(msg.requestId || ''), msg.keepFile !== false);
                     break;
                 case 'webviewReady': {
@@ -897,6 +934,8 @@ export class MdBrowserSession {
                         this._navigateToFile(this._pendingInitialFile, 'other', this._pendingInitialAnchor);
                         this._pendingInitialAnchor = undefined;
                         this._pendingInitialFile = undefined;
+                    } else if (!this._history.current && this._ports.generated?.()) {
+                        this._sendGenerated();
                     } else if (!this._history.current && this._startError) {
                         this._post({ type: 'mdContent', content: '', error: this._startError });
                     }
@@ -1042,6 +1081,8 @@ export class MdBrowserSession {
                     const current = this._history.current;
                     if (current && fs.existsSync(current.filePath)) {
                         this._sendFileContent(current.filePath);
+                    } else if (!current && this._ports.generated?.()) {
+                        this._sendGenerated();
                     } else {
                         this._post({
                             type: 'mdContent', content: '', error: 'No file to reload.',
@@ -1378,6 +1419,10 @@ export interface MdBrowserSessionPorts {
     titleChanged?(): void;
     /** The reader changed a setting (the panel's tab record). */
     settingsChanged?(): void;
+    /** A click on the ask bar (a remote page: handlers/mdBrowserRemoteAsk.ts); unset: this window's ask slot. */
+    askAnswer?(requestId: string, button: string, keepFile: boolean): void | Promise<void>;
+    /** A generated read-only document shown when no file is (the remote Asks tab, a review's page). */
+    generated?(): { key: string; title: string; markdown: string } | undefined;
 }
 
 /** What a session reports: the registry entry's fields it changes. */
@@ -1834,12 +1879,14 @@ export const mdBrowserAskDeps: AskInMdBrowserDeps = {
     revealPanel(panelId) { panelById(panelId)?.reveal(); },
     deleteFile(absPath) { fs.unlinkSync(absPath); },
     ceilingMinutes: () => readChatQuestionsConfig().maxWaitMinutes,
+    quest: () => WsPaths.getWorkspaceQuestId(),
     log: (entry) => appendQuestionLogEntry(entry),
     logAsked: (entry) => appendQuestionAsked(entry),
     // Finish review round: the process service, loaded on first use (it pulls in the queue and the stores).
     finishReview: {
+        // A phone's click (`remote`) leaves a decision after the review open for the phone: no dialog here.
         unavailable: (run) => processActions().finishReviewUnavailableNow(run),
-        run: (run) => processActions().runFinishReviewRound(mdBrowserContext, run),
+        run: (run, opts) => processActions().runFinishReviewRound(mdBrowserContext, run, opts),
     },
     // Back to the decision: an advice note's button (the decision helpers).
     reopenDecision: {
@@ -1954,7 +2001,8 @@ export function registerMdBrowserRemote(context: vscode.ExtensionContext): void 
         panelId: 'markdownBrowser',
         scope: 'machine',
         messages: mdBrowserRemoteSessionMessages(),
-        navigate: { ...refused, ...mapped },
+        // A link to a remote page (the Asks index's) opens in the browser; every other link goes to the session (null).
+        navigate: { ...refused, ...mapped, navigateLink: (m: Record<string, unknown>) => mdBrowserRemoteLinkUrl(m) },
         compose: () => ({
             html: fillMdBrowserPageParts(readMediaText('markdownBrowser', 'index.html'), {
                 markedUri: '/vendor/marked.umd.js',
@@ -1964,32 +2012,158 @@ export function registerMdBrowserRemote(context: vscode.ExtensionContext): void 
             }),
             init: { ...mdBrowserInit(MD_BROWSER_REMOTE_CAPABILITIES) },
         }),
-        createSession: (host, ctx) => createRemoteMdBrowserSession(context, host, ctx.page.params),
+        createSession: (host, ctx) => {
+            let ref = 0;
+            const remote = createRemoteMdBrowserSession(context, host, ctx.page.params, {
+                windowId: ctx.page.windowId,
+                ...(ctx.window?.quest ? { windowQuest: ctx.window.quest } : {}),
+                ...(ctx.window?.workspace ? { windowName: ctx.window.workspace } : {}),
+                ownWindowId: ctx.ownWindowId,
+                deviceName: ctx.deviceName,
+                act: (windowId, request) => ctx.act(ref, windowId, request as WindowRequest),
+            });
+            return {
+                onMessage: (message, seq) => { ref = seq; return remote.onMessage(message); },
+                dispose: () => remote.dispose(),
+            };
+        },
     }));
+}
+
+/** Where a remote page is and who it is for (the bridge's page context). */
+export interface RemoteMdPage {
+    /** The page's window (`all`: a machine-wide page). */
+    windowId?: string;
+    windowQuest?: string;
+    windowName?: string;
+    /** The master's own window. */
+    ownWindowId?: string;
+    deviceName?: string;
+    /** Carry a window request to another window with a reply (the bridge's `act`). */
+    act?(windowId: string, request: Record<string, unknown> & { type: string }): Promise<RemoteAskActOutcome>;
+}
+
+/** An MD Browser ask as a window publishes it (or this window holds it). */
+function askViews(views: readonly InteractionView[]): MdAskView[] {
+    return views.filter((v) => v.kind === 'mdBrowser' && !v.proxyOf) as MdAskView[];
+}
+
+/** The outcome the quest's Q&A trail holds for ask `requestId` (the click's journal), once written. */
+function liveJournalOutcome(quest: string | undefined, requestId: string): string | undefined {
+    const folder = quest ? WsPaths.ai('quests', quest) : undefined;
+    if (!folder) { return undefined; }
+    try {
+        const answer = readQaTrail(folder).find((r) => r.id === questionBlockId(requestId))?.answer;
+        return answer ? (answer.outcome || (answer.text ? `Answered: ${answer.text}` : undefined)) : undefined;
+    } catch { return undefined; }
+}
+
+/** The documents of a review position: resolved with the level's inputs and outputs, and the run's variables in the master's quest. */
+function reviewDocuments(quest: string, run: string, process: string, level: import('../utils/processDefinition').ProcessState): MdReviewDocument[] {
+    const store = processStore();
+    const def = store?.entry(process)?.definition ?? null;
+    const root = WsPaths.wsRoot;
+    if (!def || !root) { return []; }
+    const own = quest === (WsPaths.getWorkspaceQuestId() ?? '');
+    const values: Record<string, string> = {};
+    const lookup: DocumentLookup = (name) => {
+        const fromLevel = documentLookup(values, level)(name);
+        if (fromLevel !== undefined || !own) { return fromLevel; }
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const vars = (require('../managers/chatVariablesStore.js') as typeof import('../managers/chatVariablesStore')).ChatVariablesStore.instance;
+            return vars.customOf(run, name.replace(/^custom\./, '')) || undefined;
+        } catch { return undefined; }
+    };
+    return documentLinks(positionDocuments(def, level), lookup, root, (abs) => fs.existsSync(abs))
+        .map((d) => ({ label: d.label, path: d.absPath && !path.isAbsolute(d.path) ? d.path : '', exists: d.exists }));
+}
+
+/** The window's process store (loaded on first use: it pulls in the queue). */
+function processStore(): import('../managers/processStateStore').ProcessStateStore | undefined {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
+    } catch { return undefined; }
 }
 
 /** A remote page's session, started where its URL parameters say; `session` for the tests. */
 export function createRemoteMdBrowserSession(
-    context: vscode.ExtensionContext, host: PageHost, params: Readonly<Record<string, string>>,
-): { session: MdBrowserSession; onMessage(message: Record<string, unknown>): Promise<void>; dispose(): void } {
+    context: vscode.ExtensionContext, host: PageHost, params: Readonly<Record<string, string>>, page: RemoteMdPage = {},
+): { session: MdBrowserSession; ask: RemoteMdAsk; onMessage(message: Record<string, unknown>): Promise<void>; dispose(): void } {
     const start = mdBrowserRemoteStart(params);
+    const ownWindowId = page.ownWindowId ?? windowRequestsOwnWindow() ?? '';
+    const windowId = page.windowId && page.windowId !== REMOTE_ALL_WINDOWS ? page.windowId : undefined;
+    let session: MdBrowserSession | undefined;
+    const ask = new RemoteMdAsk({
+        ownWindowId,
+        deviceName: page.deviceName ?? (host.origin.kind === 'remote' ? host.origin.deviceName : 'a phone'),
+        ownAsks: () => askViews(userInteractions.views()),
+        windowAsks: (w) => askViews(readWindowInteractions(w)),
+        otherAsks: () => listWindowInteractions().map((w) => ({ windowId: w.windowId, interactions: askViews(w.interactions) })),
+        clickOwn: (requestId, buttonId, keepFile) => mdBrowserAskSlot.clickWithOutcome(requestId, buttonId, keepFile, { remote: page.deviceName ?? 'a phone' }),
+        act: (w, request) => (page.act ? page.act(w, request) : Promise.resolve({ state: 'notTaken' as const, text: 'this page cannot reach other windows' })),
+        takeDecisionHere: async (run, label) => processActions().takeProcessDecisionHere(run, label),
+        finishReviewHere: async (run) => processActions().finishReviewRoundHere(context, run),
+        journalOutcome: liveJournalOutcome,
+        page: {
+            showBar: (bar) => session?.showAskBar(bar as AskMdBar),
+            clearBar: (requestId, note) => session?.clearAskBar(requestId, note),
+            notify: (level, text) => host.notify(level, text),
+        },
+    });
     let filePath: string | undefined;
     let error: string | undefined;
-    if (start.file) {
-        const guard = mdBrowserFileGuard(start.file, remoteFileGuardRoots(), (f) => fs.realpathSync(f));
+    let generated: (() => { key: string; title: string; markdown: string } | undefined) | undefined;
+    const guarded = (file: string): void => {
+        const guard = mdBrowserFileGuard(file, remoteFileGuardRoots(), (f) => fs.realpathSync(f));
         if (guard.ok) { filePath = guard.path; } else { error = guard.error; }
+    };
+    if (start.ask) {
+        // An MD Browser ask of any window: its document with its bar, followed while the page is open.
+        const found = ask.open(start.ask);
+        if (found) { guarded(found.file); } else { error = 'This ask is no longer open in any window: it was answered, timed out or cancelled.'; }
+        if (found && !filePath) { error = `${error ?? ''} The ask's document cannot be shown here.`.trim(); }
+    } else if (start.review) {
+        // A run waiting at a review without an open ask: its page with Finish review round.
+        const quest = page.windowQuest ?? WsPaths.getWorkspaceQuestId() ?? '';
+        const runs = processStore()?.reviewWaitingRuns(quest) ?? [];
+        const run = runs.find((r) => r.run === start.review);
+        if (run) {
+            ask.openReview(windowId ?? ownWindowId, run.run, run.position);
+            const docs = reviewDocuments(quest, run.run, run.process, run.level);
+            generated = () => ({ key: `review:${run.run}`, title: `Review — ${run.run}`, markdown: mdReviewPage(run.run, run.position, docs) });
+        } else {
+            error = `The run ${start.review} is not waiting at a review (any more).`;
+        }
+    } else if (start.file) {
+        guarded(start.file);
+    } else if (windowId) {
+        // The window's Asks tab: a generated index of its open MD Browser asks and its runs waiting at a review.
+        generated = () => {
+            const asks = windowId === ownWindowId ? askViews(userInteractions.views()) : askViews(readWindowInteractions(windowId));
+            const quest = page.windowQuest ?? (windowId === ownWindowId ? WsPaths.getWorkspaceQuestId() : undefined);
+            const reviews = quest ? (processStore()?.reviewWaitingRuns(quest) ?? []) : [];
+            return { key: `asks:${windowId}`, title: 'Asks', markdown: mdBrowserAsksIndex(windowId, page.windowName ?? quest ?? windowId, asks, reviews, Date.now()) };
+        };
     } else {
         error = 'No document: open one from a link, or pick one in the menu.';
     }
     // A link's "Open in new MD Browser" (and a section history) opens in place: the remote page is one browser tab.
-    const session: MdBrowserSession = new MdBrowserSession(context, host, remoteSessionPorts((absPath, anchor) => session.navigateTo(absPath, anchor)), {
+    session = new MdBrowserSession(context, host, {
+        ...remoteSessionPorts((absPath, anchor) => session?.navigateTo(absPath, anchor)),
+        askAnswer: (requestId, button, keepFile) => ask.click(requestId, button, keepFile),
+        ...(generated ? { generated } : {}),
+    }, {
         ...(filePath ? { filePath } : {}),
         ...(start.anchor ? { anchor: start.anchor } : {}),
         ...(error ? { error } : {}),
         liveMode: false,
         settings: normalizePanelSettings(context.globalState.get(MD_BROWSER_DEFAULTS_KEY)),
     });
-    return { session, onMessage: (message) => session.onMessage(message), dispose: () => session.dispose() };
+    if (ask.shownBar) { session.showAskBar(ask.shownBar as AskMdBar); }
+    const s = session;
+    return { session: s, ask, onMessage: (message) => s.onMessage(message), dispose: () => { ask.dispose(); s.dispose(); } };
 }
 
 /**

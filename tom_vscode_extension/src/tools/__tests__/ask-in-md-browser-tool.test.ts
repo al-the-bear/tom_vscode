@@ -16,6 +16,10 @@
  *   AM-6 journal (the document as shown, for the Q&A trail), registration and the documentation row
  *   AM-7 Finish review round (i-5): `finishReviewRound` adds the button (id `finish`) when the process is at a review,
  *        refused otherwise; its click closes only that panel and answers what the review's move did
+ *   AM-8 a phone (the idea remote_control, part-mdbrowser): the published ask carries `timeoutAt` and the asking
+ *        `quest`; a click from a phone (`{remote}`, or the `mdButton` response's `from`) runs Finish review round
+ *        with `{remote: true}` and its outcome names the decision left open; Back to the decision from a phone opens
+ *        no dialog (the decision's options go back), from the desk it opens it; the journal names the device
  */
 
 import test, { describe } from 'node:test';
@@ -33,6 +37,7 @@ import {
 } from '../ask-in-md-browser-tool.js';
 import type { QuestionAskedEntry, QuestionLogEntry } from '../../utils/questionsLogFormat.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
+import { userInteractions } from '../../services/userInteractions.js';
 
 const ROOT = '/ws';
 
@@ -296,5 +301,52 @@ describe('tomAi_askInMdBrowser', () => {
         assert.deepEqual(failed.review, { ok: false, error: 'store gone' });
         assert.equal(failed.summary, 'Finish review round failed: store gone');
     });
-});
 
+    test('AM-8: a phone\'s click opens no dialog', async () => {
+        const slot = new MdBrowserAskSlot();
+        const opts: Array<{ remote?: boolean } | undefined> = [];
+        const open = { ok: true as const, confirmed: 'Confirm done', next: 'decision' as const, where: 'p1 › review2 #1', open: true as const, options: ['Go on', 'Repeat'] };
+        const f = fake({ quest: () => 'q1', finishReview: { unavailable: () => undefined, run: async (_run, o) => { opts.push(o); return open; } } });
+        const call = askInMdBrowserImpl(f.deps, { filePath: 'notes/ask.md', finishReviewRound: true, timeoutMinutes: 5 }, slot);
+        await tick();
+        const data = userInteractions.get('req1')?.data as Record<string, unknown>;
+        assert.equal(data.timeoutAt, 1000 + 5 * 60_000, 'the deadline is published');
+        assert.equal(data.quest, 'q1', 'the asking quest is published');
+        const outcome = await slot.clickWithOutcome('req1', 'finish', true, { remote: 'iPhone' });
+        assert.deepEqual([...opts], [{ remote: true }]);
+        assert.deepEqual(outcome, {
+            ok: true,
+            summary: 'The review is confirmed; the process is at a decision (p1 › review2 #1), left open for the phone: Go on / Repeat.',
+            decision: { run: 'default', where: 'p1 › review2 #1', options: ['Go on', 'Repeat'] },
+        });
+        await call;
+        assert.equal(f.logs[0].source, 'remote (iPhone)', 'the journal names the device');
+        assert.equal(await slot.clickWithOutcome('req1', 'finish', true, { remote: 'iPhone' }), undefined, 'closed: nothing to click');
+
+        // Back to the decision: from a phone no dialog, the options go back; from the desk the dialog opens.
+        let reopened = 0;
+        const reopen = { unavailable: () => undefined, run: async () => { reopened++; }, options: () => ['A', 'B'], take: async () => undefined };
+        const g = fake({ reopenDecision: reopen });
+        const phone = askInMdBrowserImpl(g.deps, { filePath: 'notes/ask.md', reopenDecision: true }, slot);
+        await tick();
+        const back = await slot.clickWithOutcome('req1', 'decide', true, { remote: 'iPhone' });
+        await phone;
+        assert.equal(reopened, 0, 'no dialog at the desk');
+        assert.deepEqual(back?.decision, { run: 'default', where: '', options: ['A', 'B'] });
+        const h = fake({ reopenDecision: reopen });
+        const desk = askInMdBrowserImpl(h.deps, { filePath: 'notes/ask.md', reopenDecision: true }, slot);
+        await tick();
+        slot.click('req1', 'decide', true);
+        await desk;
+        await tick();
+        assert.equal(reopened, 1, 'the desk\'s click opens the dialog');
+
+        // The interaction's respond: an mdButton response naming a device is a phone's click.
+        const k = fake({ finishReview: { unavailable: () => undefined, run: async (_run, o) => { opts.push(o); return open; } } });
+        const viaRespond = askInMdBrowserImpl(k.deps, { filePath: 'notes/ask.md', finishReviewRound: true }, slot);
+        await tick();
+        userInteractions.get('req1')?.respond?.({ type: 'mdButton', buttonId: 'finish', from: 'iPad' });
+        await viaRespond;
+        assert.deepEqual(opts.at(-1), { remote: true });
+    });
+});

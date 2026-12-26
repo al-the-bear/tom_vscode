@@ -37,7 +37,9 @@ import {
 import { WsPaths } from '../utils/workspacePaths';
 import { listSource, type LayerAccess } from '../utils/layeredConfigEdit';
 import { valueAt, type WritableConfigLayer } from '../utils/configLayerModel';
-import { finishReviewRound, finishReviewUnavailable, type FinishReviewDeps, type FinishReviewOutcome } from './finishReviewRound';
+import { finishReviewRound, finishReviewUnavailable, type FinishReviewDeps, type FinishReviewOptions, type FinishReviewOutcome } from './finishReviewRound';
+import type { WindowRequestHandlers } from './windowRequests';
+import { finishReviewRoundRequest, takeProcessDecisionRequest, type RemoteProcessDeps, type RemoteProcessOutcome } from './remoteProcessRequests';
 import { gateDecisionOptions, gateDecisionUnavailable, takeGateDecision, type GateDecisionDeps, type GateDecisionOutcome } from './gateDecision';
 import { gateDecisionUse } from './gateJudge';
 import {
@@ -475,6 +477,7 @@ export function liveFinishReviewDeps(store: ProcessStateStore, context?: vscode.
             if (result && !result.ok) { void vscode.window.showWarningMessage(`Process: ${result.error}`); }
             return picked;
         },
+        decisionOptions: () => decisionOptionLabels(run),
         where: (state) => { const def = inRun(store, run, () => store.currentDefinition()); return def ? positionText(def, state) : ''; },
     };
 }
@@ -519,9 +522,12 @@ export function finishReviewUnavailableNow(run?: string): string | undefined {
     return store ? finishReviewUnavailable(liveFinishReviewDeps(store, undefined, run)) : 'the process store is not initialised';
 }
 
-/** The Finish review round click, in `run` (the asking prompt's; default the window's). */
-export async function runFinishReviewRound(context?: vscode.ExtensionContext, run?: string): Promise<FinishReviewOutcome> {
-    return finishReviewRound(liveFinishReviewDeps(await ProcessStateStore.ready, context, run));
+/**
+ * The Finish review round click, in `run` (the asking prompt's; default the window's). `{remote: true}`: a click
+ * from a paired phone — a decision after the review is left open for the phone, no dialog opens.
+ */
+export async function runFinishReviewRound(context?: vscode.ExtensionContext, run?: string, opts: FinishReviewOptions = {}): Promise<FinishReviewOutcome> {
+    return finishReviewRound(liveFinishReviewDeps(await ProcessStateStore.ready, context, run), opts);
 }
 
 /** The options of the decision `run` (default the window's) is at, as the Decide… dialog shows them ([] when at none). */
@@ -537,14 +543,14 @@ export function decisionOptionLabels(run?: string): string[] {
  * that has moved on, or no longer offers the option, is reported and nothing
  * is moved.
  */
-export async function takeDecisionOption(label: string, run?: string): Promise<ProcessActionResult> {
+export async function takeDecisionOption(label: string, run?: string, opts: { notify?: boolean } = {}): Promise<ProcessActionResult> {
     const store = await ProcessStateStore.ready;
     const decide = decisionOf(store, run);
     const option = decide?.options.find((o) => o.label === label);
     const result: ProcessActionResult = option
         ? await confirmProcessAction(option.kind, option.level, '', undefined, option.followUp?.key ?? option.key, run)
         : { ok: false, error: decide ? `the decision no longer offers "${label}"` : 'the process is not at a decision any more' };
-    if (!result.ok) { void vscode.window.showWarningMessage(`Process: ${result.error}`); }
+    if (!result.ok && opts.notify !== false) { void vscode.window.showWarningMessage(`Process: ${result.error}`); }
     return result;
 }
 
@@ -555,4 +561,45 @@ export function reopenDecisionUnavailableNow(run?: string): string | undefined {
     const def = inRun(store, run, () => store.currentDefinition());
     if (!def) { return run && inRun(store, run, () => true) === undefined ? `the quest has no run "${run}"` : 'the quest has no process set'; }
     return decisionOf(store, run) ? undefined : 'the process is not at a decision';
+}
+
+/** The position of `run` (default the window's) for people; '' without a process. */
+function positionNow(store: ProcessStateStore, run?: string): string {
+    return inRun(store, run, () => {
+        const def = store.currentDefinition();
+        return def ? positionText(def, store.state) : '';
+    }) ?? '';
+}
+
+/** The live deps of a phone's process requests (services/remoteProcessRequests.ts): this window's store and moves. */
+function liveRemoteProcessDeps(store: ProcessStateStore, context: vscode.ExtensionContext | undefined): RemoteProcessDeps {
+    return {
+        decisionUnavailable: (run) => reopenDecisionUnavailableNow(run),
+        decisionOptions: (run) => decisionOptionLabels(run),
+        takeDecision: async (label, run) => {
+            const taken = await takeDecisionOption(label, run, { notify: false });
+            return taken.ok ? { ok: true } : taken;
+        },
+        where: (run) => positionNow(store, run),
+        reviewUnavailable: (run) => finishReviewUnavailableNow(run),
+        finishReview: (run) => runFinishReviewRound(context, run, { remote: true }),
+    };
+}
+
+/** `takeProcessDecision {run, label}` from a paired phone, carried out in this window. */
+export async function takeProcessDecisionHere(run: string, label: string): Promise<RemoteProcessOutcome> {
+    return takeProcessDecisionRequest(liveRemoteProcessDeps(await ProcessStateStore.ready, undefined), run, label);
+}
+
+/** `finishReviewRound {run}` from a paired phone, carried out in this window: a decision after it is left open. */
+export async function finishReviewRoundHere(context: vscode.ExtensionContext | undefined, run: string): Promise<RemoteProcessOutcome> {
+    return finishReviewRoundRequest(liveRemoteProcessDeps(await ProcessStateStore.ready, context), run);
+}
+
+/** The process buttons' window requests carried out in this window (registered with the window's request handlers). */
+export function processActionRequestHandlers(context: vscode.ExtensionContext | undefined): Pick<WindowRequestHandlers, 'takeProcessDecision' | 'finishReviewRound'> {
+    return {
+        takeProcessDecision: (run, label) => takeProcessDecisionHere(run, label),
+        finishReviewRound: (run) => finishReviewRoundHere(context, run),
+    };
 }

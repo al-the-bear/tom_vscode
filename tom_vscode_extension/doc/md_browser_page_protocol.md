@@ -55,6 +55,8 @@ Without `navigation` a link into the shown document (`#anchor`) is followed by t
 
 The marks, comments, questions and team colours are always *rendered*; the capabilities decide only whether the reader can act on them.
 
+The remote page's host also uses the ask bar for a run waiting at a review (one Finish review round button, request id `review:<run>`) and for a decision left open for the phone (one button per choice, request id `decision:<run>`); the page treats them as any bar.
+
 A capability added beside the others raises no version: page and host ship together, and an older page that shows a control of a capability its host does not declare gets the host's refusal (the remote page: *only at the desk*).
 
 ## 4. Page → host messages

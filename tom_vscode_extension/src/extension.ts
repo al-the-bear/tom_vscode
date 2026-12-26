@@ -1282,6 +1282,16 @@ export async function activate(context: vscode.ExtensionContext) {
         const stopRequests = startWindowRequests({
             // An ask of this window answered from another (a stand-in, a USER NOTIFICATIONS row): a QuickPick or an interaction.
             answerAsk: (id, response) => answerAskHere(id, response),
+            // A phone's click on an MD Browser ask of this window (the idea remote_control, part-mdbrowser): answered
+            // once its consequences are known (Finish review round's outcome, a decision left open for the phone).
+            answerMdButton: async (id, response) => {
+                const { mdBrowserAskSlot } = await import('./tools/ask-in-md-browser-tool.js');
+                const outcome = await mdBrowserAskSlot.clickWithOutcome(id, String(response.buttonId ?? ''), response.keepFile !== false, { remote: String(response.from ?? 'a phone') });
+                if (!outcome) { return { ok: false, error: 'This ask was already answered or closed.' }; }
+                return outcome.ok
+                    ? { ok: true, detail: outcome.summary, ...(outcome.decision ? { data: { decision: outcome.decision } } : {}) }
+                    : { ok: false, error: outcome.summary };
+            },
             // Another window's USER NOTIFICATIONS asks this one to bring an ask forward (an MD Browser ask's panel).
             revealAsk: (id) => {
                 const interaction = userInteractions.get(id);
@@ -1326,6 +1336,10 @@ export async function activate(context: vscode.ExtensionContext) {
                 const closed = closeRemoteDeviceHere(deviceId);
                 return closed === undefined ? { ok: false, error: 'this window runs no remote control server' } : { ok: true, detail: `${closed} channel(s) closed` };
             },
+            // A paired phone takes a process decision or finishes a review round of a run of this window (03_rmc7).
+            // (services/processActionService.ts, loaded on first use: it pulls in the queue and the stores).
+            takeProcessDecision: async (run, label) => (await import('./services/processActionService.js')).processActionRequestHandlers(context).takeProcessDecision!(run, label),
+            finishReviewRound: async (run) => (await import('./services/processActionService.js')).processActionRequestHandlers(context).finishReviewRound!(run),
             // A test push asked by another window's Status Page: sent by the master (03_rmc5).
             remoteTestPush: async (subscriptionId) => {
                 const service = getRemotePushService();

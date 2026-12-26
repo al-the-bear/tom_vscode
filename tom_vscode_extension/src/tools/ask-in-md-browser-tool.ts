@@ -58,6 +58,22 @@ export interface AskMdBar {
 
 export type AskMdSource = 'click' | 'timeout' | 'closed' | 'cancel';
 
+/**
+ * Where a click came from: a paired phone (`remote`: the device's name; the idea remote_control, part-mdbrowser)
+ * opens no modal dialog in this window — a decision after Finish review round, or Back to the decision, is left open
+ * and its choices go back to the phone (Decisions DP-part-mdbrowser-2).
+ */
+export interface AskClickOrigin {
+    remote?: string;
+}
+
+/** What a click set off, once it has: the summary line, and a decision left open for the phone. */
+export interface AskClickOutcome {
+    ok: boolean;
+    summary: string;
+    decision?: { run: string; where: string; options: string[] };
+}
+
 type TimerHandle = ReturnType<typeof setTimeout>;
 
 /** The MD Browser side and the collaborators of the ask. */
@@ -76,6 +92,8 @@ export interface AskInMdBrowserDeps {
     readFile?(absPath: string): string;
     /** The user's standing ceiling for asks, in minutes (0 / absent: none). */
     ceilingMinutes?(): number | undefined;
+    /** The asking window's quest, published with the ask (a remote page shows it). */
+    quest?(): string | undefined;
     /** The resolved exchange, for the quest's Q&A journal (the answer of the question {@link logAsked} wrote). */
     log?(entry: QuestionLogEntry): void;
     /** The question as it is asked, for the quest's Q&A journal. */
@@ -89,7 +107,7 @@ export interface AskInMdBrowserDeps {
      * offered now, and the click — confirm the review, move the process on,
      * queue the next step's prompt or open the decision.
      */
-    finishReview?: { unavailable(run?: string): string | undefined; run(run?: string): Promise<FinishReviewOutcome> };
+    finishReview?: { unavailable(run?: string): string | undefined; run(run?: string, opts?: { remote?: boolean }): Promise<FinishReviewOutcome> };
     /**
      * Back to the decision (`reopenDecision`): why it cannot be offered now,
      * reopening the decision, the decision's options (one button each, before
@@ -114,7 +132,9 @@ interface OpenAsk {
     timer: TimerHandle | undefined;
     deps: AskInMdBrowserDeps;
     /** Set when the ask carries the Finish review round button. */
-    finishReview?: () => Promise<FinishReviewOutcome>;
+    finishReview?: (opts?: { remote?: boolean }) => Promise<FinishReviewOutcome>;
+    /** The decision's options, read when Back to the decision is clicked on a phone. */
+    decisionLabels?: () => string[];
     /** Set when the ask carries the Back to the decision button. */
     reopenDecision?: () => Promise<void>;
     /** The decision's options on the bar, by button id: the click takes the option. */
@@ -131,6 +151,8 @@ interface OpenAsk {
     unregisterOwner?: () => void;
     /** The process run the asking turn works in (vscimpb81): one open ask per run. */
     run?: string;
+    /** The device a phone's click came from (the journal names it). */
+    clickedFrom?: string;
     /** Takes it out of the Q&A editor's list (services/userInteractions.ts). */
     removeInteraction?: (outcome?: string) => void;
     resolve(answer: string): void;
@@ -189,19 +211,26 @@ export class MdBrowserAskSlot {
         return true;
     }
 
-    click(requestId: string, buttonId: string, keepFile: boolean): boolean {
+    /**
+     * A button of the ask `requestId` clicked (the bar, the queue item's ask panel, a deputy, a phone); answers whether
+     * the ask is open and has the button. `origin.remote`: a phone's click opens no modal here. `onOutcome` hears what
+     * the click set off once it has (the summary, a decision left open for the phone).
+     */
+    click(requestId: string, buttonId: string, keepFile: boolean, origin: AskClickOrigin = {}, onOutcome?: (outcome: AskClickOutcome) => void): boolean {
         const open = this.byRequest(requestId);
         if (!open) { return false; }
         const button = open.bar.buttons.find((b) => b.id === buttonId);
         if (!button) { return false; }
         open.keepFile = keepFile;
+        open.clickedFrom = origin.remote;
+        const report = (outcome: AskClickOutcome): void => { try { onOutcome?.(outcome); } catch { /* the listener's problem */ } };
         if (button.id === FINISH_REVIEW_BUTTON.id && open.finishReview) {
-            this.finishReviewClick(open, button);
+            this.finishReviewClick(open, button, origin, report);
             return true;
         }
         const gateOption = open.gateOptions?.get(button.id);
         if (gateOption !== undefined && open.takeGate) {
-            this.gateDecisionClick(open, button, gateOption);
+            this.gateDecisionClick(open, button, gateOption, report);
             return true;
         }
         const option = open.decisionOptions?.get(button.id);
@@ -211,23 +240,38 @@ export class MdBrowserAskSlot {
             open.decisionTaken = option;
             markDecisionReopened();
             this.finish('click', button, open);
-            void take(option).catch(() => undefined);
+            void take(option).then(() => report({ ok: true, summary: `Decided: ${option}` }), (e: unknown) => report({ ok: false, summary: `The decision could not be taken: ${(e as Error)?.message ?? e}` }));
             return true;
         }
         if (button.id === REOPEN_DECISION_BUTTON.id && open.reopenDecision) {
-            // The advice note stays open beside the dialog; the decision is the user's again.
-            const reopen = open.reopenDecision;
             open.decisionReopened = true;
             markDecisionReopened();
             this.finish('click', button, open);
+            if (origin.remote) {
+                // From a phone no dialog opens at the desk: the decision stays open and its choices go to the phone.
+                const options = open.decisionLabels?.() ?? [...(open.decisionOptions?.values() ?? [])];
+                report({ ok: true, summary: 'Back to the decision: it is left open for the phone.', decision: { run: open.run ?? 'default', where: '', options } });
+                return true;
+            }
+            // The advice note stays open beside the dialog; the decision is the user's again.
+            const reopen = open.reopenDecision;
             void reopen().catch(() => undefined);
+            report({ ok: true, summary: 'Back to the decision: the Decide… dialog opened at the desk.' });
             return true;
         }
         this.finish('click', button, open);
+        report({ ok: true, summary: `Answered: ${button.label}` });
         return true;
     }
 
-    private finishReviewClick(ask: OpenAsk, button: AskMdButton): void {
+    /** {@link click}, answering once the click's consequences are known; undefined when the ask is not open (or lacks the button). */
+    clickWithOutcome(requestId: string, buttonId: string, keepFile: boolean, origin: AskClickOrigin = {}): Promise<AskClickOutcome | undefined> {
+        return new Promise((resolve) => {
+            if (!this.click(requestId, buttonId, keepFile, origin, resolve)) { resolve(undefined); }
+        });
+    }
+
+    private finishReviewClick(ask: OpenAsk, button: AskMdButton, origin: AskClickOrigin, report: (outcome: AskClickOutcome) => void): void {
         this.release(ask);
         const deps = ask.deps;
         if (ask.timer !== undefined) { (deps.clearTimer ?? clearTimeout)(ask.timer); }
@@ -238,8 +282,12 @@ export class MdBrowserAskSlot {
             try { deps.deleteFile(ask.absPath); fileDeleted = true; } catch (e) { deleteError = (e as Error).message; }
         }
         const run = ask.finishReview!;
-        void run().catch((e): FinishReviewOutcome => ({ ok: false, error: (e as Error).message })).then((review) => {
+        void run({ remote: !!origin.remote }).catch((e): FinishReviewOutcome => ({ ok: false, error: (e as Error).message })).then((review) => {
             journal(ask, 'click', button, finishReviewSummary(review));
+            report({
+                ok: review.ok, summary: finishReviewSummary(review),
+                ...(review.ok && review.open ? { decision: { run: ask.run ?? 'default', where: review.where, options: review.options ?? [] } } : {}),
+            });
             ask.resolve(JSON.stringify({
                 button: button.id, keepFile: ask.keepFile, label: button.label, fileDeleted,
                 ...(deleteError ? { deleteError } : {}),
@@ -253,7 +301,7 @@ export class MdBrowserAskSlot {
      * the choice) unless its file is not kept; the gate's step is ended and the
      * choice taken; the answer reports what happened once it has.
      */
-    private gateDecisionClick(ask: OpenAsk, button: AskMdButton, option: string): void {
+    private gateDecisionClick(ask: OpenAsk, button: AskMdButton, option: string, report: (outcome: AskClickOutcome) => void): void {
         this.release(ask);
         const deps = ask.deps;
         if (ask.timer !== undefined) { (deps.clearTimer ?? clearTimeout)(ask.timer); }
@@ -267,6 +315,7 @@ export class MdBrowserAskSlot {
         const take = ask.takeGate!;
         void take(option).catch((e): GateDecisionOutcome => ({ ok: false, error: (e as Error).message })).then((gate) => {
             journal(ask, 'click', button, gateDecisionSummary(gate));
+            report({ ok: gate.ok, summary: gateDecisionSummary(gate) });
             ask.resolve(JSON.stringify({
                 button: button.id, keepFile: ask.keepFile, label: button.label, decisionTaken: option, fileDeleted,
                 ...(deleteError ? { deleteError } : {}),
@@ -377,7 +426,7 @@ function journal(ask: OpenAsk, source: AskMdSource, button?: AskMdButton, outcom
         ask.deps.log({
             ...askedEntry(ask),
             answer: answers[source] + (ask.keepFile ? '' : ' (file not kept)'),
-            source: source === 'click' ? 'vscode' : source === 'closed' ? 'cancel' : source,
+            source: source === 'click' ? (ask.clickedFrom ? `remote (${ask.clickedFrom})` : 'vscode') : source === 'closed' ? 'cancel' : source,
             answeredAt: (ask.deps.now ?? Date.now)(),
             ...(outcome ? { outcome } : {}),
             ...(document ? { document } : {}),
@@ -405,6 +454,11 @@ export interface AskInMdBrowserInput {
 }
 
 const err = (error: string): string => JSON.stringify({ error });
+
+/** The asking quest, when the deps know it ('default' and empty are none). */
+function questOf(deps: AskInMdBrowserDeps): string | undefined {
+    try { const q = deps.quest?.(); return q && q !== 'default' ? q : undefined; } catch { return undefined; }
+}
 
 export async function askInMdBrowserImpl(
     deps: AskInMdBrowserDeps,
@@ -489,8 +543,8 @@ export async function askInMdBrowserImpl(
     return whileWaitingForUser('mdBrowser', () => new Promise<string>((resolve) => {
         const ask: OpenAsk = {
             bar, panelId: '', absPath: abs, file, keepFile: bar.keepFile, askedAt, timer: undefined, deps, resolve, run,
-            ...(finishReview ? { finishReview: () => deps.finishReview!.run(run) } : {}),
-            ...(reopenDecision ? { reopenDecision: () => deps.reopenDecision!.run(run) } : {}),
+            ...(finishReview ? { finishReview: (opts?: { remote?: boolean }) => deps.finishReview!.run(run, opts) } : {}),
+            ...(reopenDecision ? { reopenDecision: () => deps.reopenDecision!.run(run), decisionLabels: () => deps.reopenDecision?.options?.(run) ?? [] } : {}),
             ...(decisionOptions.size && deps.reopenDecision?.take ? { decisionOptions, takeDecision: (label: string) => deps.reopenDecision!.take!(label, run) } : {}),
             ...(gateOptions.size ? { gateOptions, takeGate: (label: string) => deps.gateDecision!.take(label, run) } : {}),
         };
@@ -520,12 +574,18 @@ export async function askInMdBrowserImpl(
             ...(queueItemId ? { queueItemId } : {}),
             createdAt: askedAt,
             title: bar.title ?? file,
-            data: { file, title: bar.title, panelId, requestId: bar.requestId, buttons: bar.buttons, keepFile: bar.keepFile },
+            data: {
+                file, title: bar.title, panelId, requestId: bar.requestId, buttons: bar.buttons, keepFile: bar.keepFile,
+                // A remote page shows the deadline and the asking quest (the idea remote_control, part-mdbrowser).
+                ...(bar.timeoutAt ? { timeoutAt: bar.timeoutAt } : {}),
+                ...(questOf(deps) ? { quest: questOf(deps) } : {}),
+            },
             // The Q&A editor's Show it reveals the document; the queue item's ask panel clicks a button
             // (`{type: 'mdButton', buttonId, keepFile?}`) exactly as the bar in the MD Browser does (vscimpb173).
             respond: (r) => {
                 if (r?.type === 'mdButton') {
-                    slot.click(bar.requestId, String(r.buttonId ?? ''), typeof r.keepFile === 'boolean' ? r.keepFile : ask.keepFile);
+                    // `from`: the device of a phone's click (opens no modal here).
+                    slot.click(bar.requestId, String(r.buttonId ?? ''), typeof r.keepFile === 'boolean' ? r.keepFile : ask.keepFile, typeof r.from === 'string' && r.from ? { remote: r.from } : {});
                     return;
                 }
                 try { deps.revealPanel?.(panelId); } catch { /* the panel is gone */ }

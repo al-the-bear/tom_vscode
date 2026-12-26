@@ -87,6 +87,8 @@ export interface RemotePageContext {
 export interface RemoteActOutcome {
     state: 'done' | 'refused' | 'notTaken';
     text: string;
+    /** The reply's data (a decision left open: its run and choices). */
+    data?: Record<string, unknown>;
 }
 
 /** A page's composition: the page HTML (default its `index.html`), a fragment for the shell, its first-paint data. */
@@ -112,8 +114,11 @@ export interface RemotePageRegistration {
     scope: 'machine' | 'window';
     /** The message types the page may send from the remote. */
     messages: readonly string[];
-    /** Types that open something in VS Code: the URL of the remote page that shows it, or undefined ("only at the desk"). */
-    navigate?: Readonly<Record<string, (message: Record<string, unknown>) => string | undefined>>;
+    /**
+     * Types that open something in VS Code: the URL of the remote page that shows it, undefined ("only at the desk"),
+     * or null (not one of them: the message goes to the session, e.g. an MD Browser link within the document).
+     */
+    navigate?: Readonly<Record<string, (message: Record<string, unknown>) => string | undefined | null>>;
     /** The messages that make the page's handler post its whole state (default `ready`, `webviewReady`). */
     readyTypes?: readonly string[];
     compose?(ctx: Omit<RemotePageContext, 'act'>): RemoteComposition;
@@ -460,8 +465,8 @@ export class RemoteBridge implements RemoteBridgeHook {
         session.recent.push(now);
         const type = message.type;
         const nav = session.registration.navigate?.[type];
-        if (nav) {
-            const url = nav(message);
+        const url = nav ? nav(message) : null;
+        if (url !== null) {
             if (url) { send({ t: 'navigate', url }); } else { send({ t: 'result', ref: seq, ok: false, state: 'refusedHere', text: ONLY_AT_DESK }); }
             return;
         }
@@ -505,7 +510,7 @@ export class RemoteBridge implements RemoteBridgeHook {
                 if (reply) {
                     clearInterval(poll);
                     const outcome: RemoteActOutcome = reply.ok
-                        ? { state: 'done', text: reply.detail ? `done: ${reply.detail}` : 'done' }
+                        ? { state: 'done', text: reply.detail ? `done: ${reply.detail}` : 'done', ...(reply.data ? { data: reply.data } : {}) }
                         : { state: 'refused', text: reply.error ?? 'refused' };
                     result(outcome);
                     if (!answered) { answered = true; resolve(outcome); }

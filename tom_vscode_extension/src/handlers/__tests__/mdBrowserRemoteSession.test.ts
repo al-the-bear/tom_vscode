@@ -15,6 +15,9 @@
  *   MBRS-4 the registration: panel `markdownBrowser`, scope `machine`; the allow-list without the desk-only
  *          messages, which answer "only at the desk"; a todo link mapped to the remote todo view; the page composed
  *          with the vendored libraries and the remote capabilities (no `desk`, no `readableExchange`)
+ *   MBRS-6 the window's Asks tab (`/w/<window>/markdownBrowser`): a generated read-only document, "No open asks in this
+ *          window" without any, regenerated on Reload; `?ask=` of an ask no window lists says so; `?review=` of a run
+ *          not at a review says so; the ask bar's clicks go to the remote ask, never to this window's slot
  *   MBRS-5 the panel in VS Code is unchanged: it declares every capability (`desk` included) and answers
  *          `openInEditor`
  */
@@ -234,7 +237,36 @@ describe('the MD Browser on a remote page', () => {
         assert.match(composed.html ?? '', /\/vendor\/mermaid\.min\.js/);
         assert.match(composed.html ?? '', /id="mdbMenuBtn"/);
         const caps = (composed.init as { capabilities: string[] }).capabilities;
-        assert.deepEqual(caps, ['editing', 'reviewMarks', 'teamReview', 'navigation']);
+        assert.deepEqual(caps, ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation']);
+        // A link to a remote page opens in the browser; any other link goes to the session (null).
+        assert.equal(reg.navigate?.navigateLink?.({ type: 'navigateLink', href: '/w/w1/markdownBrowser?ask=a1' }), '/w/w1/markdownBrowser?ask=a1');
+        assert.equal(reg.navigate?.navigateLink?.({ type: 'navigateLink', href: 'other.md' }), null);
+    });
+
+    test('MBRS-6: the Asks tab, an ask and a review page', async () => {
+        const index = createRemoteMdBrowserSession(context, fakeHost(), {}, { windowId: 'w9', ownWindowId: 'w1', windowName: 'ws' });
+        sessions.push(index);
+        const host = (index.session as unknown as { _host: ReturnType<typeof fakeHost> })._host;
+        await index.onMessage({ type: 'webviewReady', protocolVersion: 1 });
+        const doc = shown(host).at(-1)!;
+        assert.equal(doc.fileName, 'Asks');
+        assert.match(String(doc.content), /No open asks in this window\./);
+        await index.onMessage({ type: 'reload' });
+        assert.equal(shown(host).length, 2, 'regenerated on Reload');
+        // An edit on the generated document is refused (no file behind it).
+        await index.onMessage({ type: 'applyEdit', editId: 'g1', filePath: String(doc.filePath), startLine: 0, endLine: 1, expected: '# Asks — ws', replacement: 'x' });
+        assert.equal(host.posted.find((m) => m.type === 'editResult' && m.editId === 'g1')?.ok, false);
+
+        const gone = open({ ask: 'mdask_none' });
+        await gone.s.onMessage({ type: 'webviewReady', protocolVersion: 1 });
+        assert.match(String(shown(gone.host)[0].error), /no longer open in any window/);
+        // Its bar's clicks go to the remote ask: a closed ask is said closed, the window's own slot is not asked.
+        await gone.s.onMessage({ type: 'askAnswer', requestId: 'mdask_none', button: 'finish', keepFile: true });
+        assert.equal(gone.host.notes.at(-1)![1], 'This ask is closed.');
+
+        const review = open({ review: 'nope' });
+        await review.s.onMessage({ type: 'webviewReady', protocolVersion: 1 });
+        assert.match(String(shown(review.host)[0].error), /not waiting at a review/);
     });
 
     test('MBRS-5: the panel in VS Code keeps every capability', async () => {

@@ -100,6 +100,7 @@ import {
     type NestedKind,
     type ProcessState,
     type ProcessVariableKey,
+    userActionAt,
 } from '../utils/processDefinition';
 
 export class ProcessStateStore {
@@ -419,6 +420,24 @@ export class ProcessStateStore {
         for (const r of listTodoProcesses(this.quest)) {
             const top = topLevel(r.levels);
             if (top.process && top.decision && !top.completed) { out.push({ run: r.run, process: top.process, position: this.positionOf(top), todoId: r.todoId }); }
+        }
+        return out;
+    }
+
+    /**
+     * The todo processes of quest `quest` (default the window's) that wait at a review — a user-action step, not at a
+     * decision —, each with its lane, process, position, todo and level (the remote Asks tab: Finish review round from
+     * the phone, the idea remote_control, part-mdbrowser).
+     */
+    reviewWaitingRuns(quest: string | undefined = this.quest): Array<{ run: string; process: string; position: string; todoId: string; level: ProcessState }> {
+        if (!quest) { return []; }
+        const out: Array<{ run: string; process: string; position: string; todoId: string; level: ProcessState }> = [];
+        for (const r of listTodoProcesses(quest)) {
+            const top = topLevel(r.levels);
+            const def = top.process ? this.entry(top.process)?.definition : undefined;
+            if (def && !top.completed && !top.decision && userActionAt(def, top)) {
+                out.push({ run: r.run, process: top.process, position: this.positionOf(top), todoId: r.todoId, level: top });
+            }
         }
         return out;
     }

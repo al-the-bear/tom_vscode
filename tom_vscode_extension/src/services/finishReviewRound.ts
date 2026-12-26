@@ -13,6 +13,11 @@
  * and the click first completes that step (its marker's move) — the review has
  * begun, so it can be finished.
  *
+ * A click from a paired phone (`{remote: true}`, the idea remote_control, part-mdbrowser, Decisions
+ * DP-part-mdbrowser-2) opens no dialog: a decision after the review is left open — the PROCESS view shows it open,
+ * Decide… still works there — and the outcome names its choices, which the phone offers in place of the ask's bar
+ * (taken through the window request `takeProcessDecision`).
+ *
  * vscode-free: the store, the queue and the dialog come in as {@link FinishReviewDeps}.
  */
 
@@ -29,6 +34,8 @@ export interface FinishReviewDeps {
     proceed(): Promise<{ ok: true; queued: boolean; label: string } | { ok: false; error: string }>;
     /** Open the decision dialog; answers the option picked (undefined: dismissed). */
     decide(): Promise<string | undefined>;
+    /** The options of the decision the process is at, as Decide… shows them (a remote click offers them on the phone). */
+    decisionOptions?(): string[];
     /** A position for people. */
     where(state: ProcessState): string;
 }
@@ -36,8 +43,17 @@ export interface FinishReviewDeps {
 export type FinishReviewNext = 'queued' | 'decision' | 'userAction' | 'finished';
 
 export type FinishReviewOutcome =
-    | { ok: true; confirmed: string; next: FinishReviewNext; where: string; decided?: string }
+    | {
+        ok: true; confirmed: string; next: FinishReviewNext; where: string; decided?: string;
+        /** A remote click reached a decision: it is left open, with these choices for the phone. */
+        open?: true; options?: string[];
+    }
     | { ok: false; error: string };
+
+/** Where the click came from: a paired phone opens no dialog. */
+export interface FinishReviewOptions {
+    remote?: boolean;
+}
 
 /** Why the button cannot be offered now; undefined when it can. */
 export function finishReviewUnavailable(deps: Pick<FinishReviewDeps, 'definition' | 'state' | 'runningStepTarget'>): string | undefined {
@@ -52,7 +68,7 @@ export function finishReviewUnavailable(deps: Pick<FinishReviewDeps, 'definition
 }
 
 /** The click: confirm the review, move on, then queue the next step's prompt or open the decision. */
-export async function finishReviewRound(deps: FinishReviewDeps): Promise<FinishReviewOutcome> {
+export async function finishReviewRound(deps: FinishReviewDeps, opts: FinishReviewOptions = {}): Promise<FinishReviewOutcome> {
     const unavailable = finishReviewUnavailable(deps);
     if (unavailable) { return { ok: false, error: unavailable }; }
     const def = deps.definition()!;
@@ -68,6 +84,10 @@ export async function finishReviewRound(deps: FinishReviewDeps): Promise<FinishR
     const where = (): string => deps.where(deps.state());
     if (after.completed) { return { ok: true, confirmed: confirmed.label, next: 'finished', where: where() }; }
     if (decisionAt(def, after)) {
+        if (opts.remote) {
+            // The decision comes to the phone: no dialog here, the PROCESS view shows it open until it is taken.
+            return { ok: true, confirmed: confirmed.label, next: 'decision', where: where(), open: true, options: deps.decisionOptions?.() ?? [] };
+        }
         const decided = await deps.decide();
         return { ok: true, confirmed: confirmed.label, next: 'decision', where: where(), ...(decided ? { decided } : {}) };
     }
@@ -83,7 +103,9 @@ export function finishReviewSummary(outcome: FinishReviewOutcome): string {
     if (!outcome.ok) { return `Finish review round failed: ${outcome.error}`; }
     switch (outcome.next) {
         case 'queued': return `The review is confirmed; the process is at ${outcome.where} and its prompt is queued.`;
-        case 'decision': return `The review is confirmed; the process is at a decision (${outcome.where})${outcome.decided ? ` and the user chose: ${outcome.decided}` : ', which the user takes in the PROCESS view'}.`;
+        case 'decision':
+            if (outcome.open) { return `The review is confirmed; the process is at a decision (${outcome.where}), left open for the phone: ${(outcome.options ?? []).join(' / ') || 'no choices'}.`; }
+            return `The review is confirmed; the process is at a decision (${outcome.where})${outcome.decided ? ` and the user chose: ${outcome.decided}` : ', which the user takes in the PROCESS view'}.`;
         case 'userAction': return `The review is confirmed; the process is at ${outcome.where}, which is the user's to do.`;
         default: return 'The review is confirmed; the process is finished.';
     }
