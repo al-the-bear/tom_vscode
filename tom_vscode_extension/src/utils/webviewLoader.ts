@@ -93,6 +93,11 @@ export interface RenderWebviewHtmlParams {
      * tags get the nonce like every other. Unset: nothing changes.
      */
     headFirst?: string[];
+    /**
+     * The CSP `<meta>` injected when the document declares none, instead of the standard one ({@link buildCspMeta}):
+     * a remote page's policy, which names the server's own origin and its live channel. Unset: the standard one.
+     */
+    cspMeta?: string;
 }
 
 /** Injectable IO for {@link loadWebviewHtml} (defaults hit fs + `vscode`). */
@@ -146,7 +151,7 @@ export function renderWebviewHtml(rawHtml: string, params: RenderWebviewHtmlPara
 
     // 2. Inject the standard CSP <meta> unless the author already declared one.
     if (!/Content-Security-Policy/i.test(html)) {
-        html = injectIntoHead(html, buildCspMeta(cspSource, nonce));
+        html = injectIntoHead(html, params.cspMeta ?? buildCspMeta(cspSource, nonce));
     }
 
     // 3. Inject any extra stylesheet <link>s into <head>.

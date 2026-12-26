@@ -26,6 +26,9 @@ conformance/**
 # global !**/*.d.ts re-include rule above would otherwise pull them in).
 media/types/**
 
+# The Remote Bridge's test page: registered by its tests only.
+media/remoteTestPage/**
+
 # Test files
 **/*.test.js
 

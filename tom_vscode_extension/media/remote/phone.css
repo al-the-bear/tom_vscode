@@ -1,0 +1,207 @@
+/* The remote pages on a phone (host.js, every remote page): one column under 600 px, touch-sized controls, the
+   disconnected bar, toasts and dialogs. */
+body {
+    background: var(--vscode-editor-background);
+    color: var(--vscode-foreground);
+    font-family: var(--vscode-font-family);
+    font-size: var(--vscode-font-size);
+    -webkit-text-size-adjust: 100%;
+}
+
+@media (max-width: 600px) {
+    body {
+        font-size: 16px;
+    }
+
+    button,
+    select,
+    input,
+    textarea {
+        min-height: 44px;
+        font-size: 16px;
+    }
+
+    .tom-remote-wide,
+    table {
+        display: block;
+        max-width: 100%;
+        overflow-x: auto;
+    }
+}
+
+/* While the connection is down, nothing can be tapped by mistake. */
+body.tom-remote-offline button:not(.tom-remote-keep),
+body.tom-remote-offline [role="button"] {
+    pointer-events: none;
+    opacity: 0.5;
+}
+
+.tom-remote-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 950;
+    padding: 0.6rem 0.9rem calc(0.6rem + env(safe-area-inset-bottom));
+    background: #5a5a5a;
+    color: #ffffff;
+    font-size: 0.9rem;
+}
+
+.tom-remote-bar-link {
+    color: #ffffff;
+    text-decoration: underline;
+}
+
+.tom-toasts {
+    position: fixed;
+    left: 50%;
+    bottom: calc(3.5rem + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 960;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    width: min(92vw, 28rem);
+}
+
+.tom-toast {
+    padding: 0.6rem 0.9rem;
+    border-radius: 8px;
+    background: var(--vscode-editorWidget-background, #333333);
+    color: var(--vscode-editorWidget-foreground, #ffffff);
+    border-left: 4px solid var(--vscode-focusBorder);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.tom-toast-warning {
+    border-left-color: #cca700;
+}
+
+.tom-toast-error {
+    border-left-color: #f14c4c;
+}
+
+.tom-dialog-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 970;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.45);
+}
+
+@media (min-width: 601px) {
+    .tom-dialog-overlay {
+        align-items: center;
+    }
+}
+
+.tom-dialog {
+    width: min(100vw, 32rem);
+    max-height: 85vh;
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+    border-radius: 12px 12px 0 0;
+    background: var(--vscode-editor-background);
+    color: var(--vscode-foreground);
+}
+
+.tom-dialog-title {
+    margin: 0 0 0.5rem;
+    font-size: 1.1rem;
+}
+
+.tom-dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 1rem;
+}
+
+.tom-dialog button,
+.tom-dialog input {
+    min-height: 44px;
+    font: inherit;
+}
+
+.tom-primary {
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    border: 0;
+    border-radius: 6px;
+    padding: 0 1rem;
+}
+
+.tom-secondary {
+    background: transparent;
+    color: var(--vscode-foreground);
+    border: 1px solid var(--vscode-panel-border, #888888);
+    border-radius: 6px;
+    padding: 0 1rem;
+}
+
+.tom-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0 0.6rem;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border, #888888);
+    border-radius: 6px;
+}
+
+.tom-input-error {
+    color: #f14c4c;
+    margin: 0.4rem 0 0;
+}
+
+.tom-pick-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.tom-pick-separator {
+    margin: 0.75rem 0 0.25rem;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    color: var(--vscode-descriptionForeground);
+}
+
+.tom-pick-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.25rem;
+    border-bottom: 1px solid var(--vscode-panel-border, transparent);
+}
+
+.tom-pick-item {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0.5rem 0.25rem;
+    text-align: left;
+    background: transparent;
+    color: var(--vscode-foreground);
+    border: 0;
+}
+
+.tom-pick-active .tom-pick-item {
+    font-weight: 600;
+}
+
+.tom-pick-description,
+.tom-pick-detail {
+    font-size: 0.85em;
+    color: var(--vscode-descriptionForeground);
+}
+
+.tom-pick-button {
+    background: transparent;
+    color: var(--vscode-textLink-foreground);
+    border: 0;
+}

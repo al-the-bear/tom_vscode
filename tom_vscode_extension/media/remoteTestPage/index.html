@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-{{nonce}}'; style-src {{cspSource}};">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Remote test page</title>
+</head>
+<body>
+    <!-- The Remote Bridge's test page (its tests register it; never in the VSIX): ready → state, a counter, an action. -->
+    <h1>Remote test page</h1>
+    <p>State: <span id="rtState">none yet</span></p>
+    <p>Count: <span id="rtCount">0</span></p>
+    <button id="rtIncrement" type="button">Increment</button>
+    <button id="rtAct" type="button">Act in another window</button>
+    <button id="rtRefused" type="button">A message not on the allow-list</button>
+    <button id="rtCopy" type="button">Copy</button>
+    <script src="{{baseUri}}/main.js"></script>
+</body>
+</html>

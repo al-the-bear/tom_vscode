@@ -1,0 +1,88 @@
+/* The remote header bar (nav.js): sticky at the top, one column, touch-sized; the same on the desktop. */
+.tom-nav {
+    position: sticky;
+    top: 0;
+    z-index: 900;
+    background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+    border-bottom: 1px solid var(--vscode-panel-border, transparent);
+    padding: env(safe-area-inset-top) 0 0;
+    font-family: var(--vscode-font-family);
+}
+
+.tom-nav-top {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    min-height: 44px;
+}
+
+.tom-nav-home,
+.tom-nav-elsewhere,
+.tom-nav-tab {
+    color: var(--vscode-textLink-foreground);
+    text-decoration: none;
+}
+
+.tom-nav-home {
+    font-weight: 600;
+}
+
+.tom-nav-title {
+    flex: 1;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tom-nav-workspace {
+    margin-left: 0.5rem;
+    font-weight: normal;
+    color: var(--vscode-descriptionForeground);
+}
+
+.tom-nav-elsewhere {
+    font-size: 0.85em;
+}
+
+.tom-nav-connection {
+    font-size: 0.8em;
+    color: var(--vscode-descriptionForeground);
+}
+
+.tom-nav-tabs {
+    display: flex;
+    overflow-x: auto;
+    gap: 0.25rem;
+    padding: 0 0.5rem;
+}
+
+.tom-nav-tab {
+    padding: 0.6rem 0.75rem;
+    min-height: 44px;
+    box-sizing: border-box;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+}
+
+.tom-nav-tab-active {
+    color: var(--vscode-foreground);
+    border-bottom-color: var(--vscode-focusBorder);
+}
+
+.tom-nav-badge {
+    display: inline-block;
+    margin-left: 0.35rem;
+    padding: 0 0.4rem;
+    border-radius: 0.8rem;
+    font-size: 0.75em;
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+}
+
+.tom-nav-note {
+    padding: 0.35rem 0.75rem;
+    font-size: 0.85em;
+    color: var(--vscode-descriptionForeground);
+}

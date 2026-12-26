@@ -1,0 +1,57 @@
+/* The remote pages' light theme (chosen by prefers-color-scheme: light): the `--vscode-*` variables the pages read.
+   An extension cannot read VS Code's live theme colours, so the remote has its own two themes. */
+:root {
+    color-scheme: light;
+    --vscode-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --vscode-font-size: 14px;
+    --vscode-font-weight: normal;
+    --vscode-editor-font-family: Menlo, Consolas, "SF Mono", monospace;
+    --vscode-editor-font-size: 13px;
+    --vscode-foreground: #3b3b3b;
+    --vscode-descriptionForeground: #717171;
+    --vscode-errorForeground: #e51400;
+    --vscode-editor-background: #ffffff;
+    --vscode-editor-foreground: #3b3b3b;
+    --vscode-editorWidget-background: #f8f8f8;
+    --vscode-editorWidget-foreground: #3b3b3b;
+    --vscode-sideBar-background: #f8f8f8;
+    --vscode-sideBar-foreground: #3b3b3b;
+    --vscode-sideBarSectionHeader-background: #f8f8f8;
+    --vscode-panel-background: #f8f8f8;
+    --vscode-panel-border: #e5e5e5;
+    --vscode-widget-border: #ffffff;
+    --vscode-input-background: #ffffff;
+    --vscode-input-foreground: #3b3b3b;
+    --vscode-input-border: #cecece;
+    --vscode-input-placeholderForeground: #767676;
+    --vscode-dropdown-background: #ffffff;
+    --vscode-dropdown-foreground: #3b3b3b;
+    --vscode-dropdown-border: #cecece;
+    --vscode-checkbox-background: #ffffff;
+    --vscode-checkbox-border: #cecece;
+    --vscode-button-background: #0078d4;
+    --vscode-button-foreground: #ffffff;
+    --vscode-button-hoverBackground: #0258a8;
+    --vscode-button-secondaryBackground: #ffffff;
+    --vscode-button-secondaryForeground: #3b3b3b;
+    --vscode-badge-background: #cccccc;
+    --vscode-badge-foreground: #3b3b3b;
+    --vscode-textLink-foreground: #005fb8;
+    --vscode-textLink-activeForeground: #005fb8;
+    --vscode-textCodeBlock-background: #e5e5e5;
+    --vscode-textBlockQuote-background: #e5e5e5;
+    --vscode-textBlockQuote-border: #cccccc;
+    --vscode-textPreformat-foreground: #3b3b3b;
+    --vscode-focusBorder: #0078d4;
+    --vscode-list-hoverBackground: #f2f2f2;
+    --vscode-list-activeSelectionBackground: #e8e8e8;
+    --vscode-list-activeSelectionForeground: #000000;
+    --vscode-tab-activeBackground: #ffffff;
+    --vscode-tab-inactiveBackground: #f8f8f8;
+    --vscode-charts-green: #388a34;
+    --vscode-charts-yellow: #cca700;
+    --vscode-charts-red: #f14c4c;
+    --vscode-charts-blue: #1a85ff;
+    --vscode-testing-iconPassed: #388a34;
+    --vscode-testing-iconFailed: #f14c4c;
+}

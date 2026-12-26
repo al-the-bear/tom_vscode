@@ -38,7 +38,7 @@ export type RemoteRouteMiss =
     | { kind: 'methodNotAllowed'; status: 405; allow: string };
 
 /** The remote's own files (`GET /remote/<file>`), served from `media/remote/`. */
-export const REMOTE_OWN_FILES = ['host.js', 'phone.css', 'sw.js', 'manifest.webmanifest', 'pair.js', 'pair.css'] as const;
+export const REMOTE_OWN_FILES = ['host.js', 'phone.css', 'nav.js', 'nav.css', 'theme-light.css', 'theme-dark.css', 'sw.js', 'manifest.webmanifest', 'pair.js', 'pair.css'] as const;
 
 /** The remote's own files an unpaired browser needs: the pairing page's script and stylesheet. */
 export const REMOTE_PAIRING_FILES: readonly RemoteOwnFile[] = ['pair.js', 'pair.css'];
