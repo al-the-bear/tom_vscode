@@ -15,7 +15,8 @@
  *   RSV-4 localhost integration: the authority on the main port and on port + 1 (only there), a request without a
  *         device 401, with the pairing hook's device served (the bridge's page, a registered panel's file with the
  *         security headers), a wrong Host 403, an address no longer served 403, a refused path 400, HTTPS verified
- *         against the shipped authority
+ *         against the shipped authority; the service worker with `Service-Worker-Allowed: /`, the manifest naming this
+ *         machine, the icons, the push routes on the push hook (a paired device; a wrong Origin 403)
  *   RSV-5 the live channel: upgraded with the Origin and device checks (wrong Origin 403, no device 401), frames to the
  *         bridge as {deviceId, pageId, message} and back, 10 new channels a minute then 429, revoke closes with 4003,
  *         stop closes with 4001 and frees the ports
@@ -266,6 +267,7 @@ describe('the Remote Server', () => {
                 answerPairing: (_req, res) => { res.writeHead(200); res.end('pairing page'); },
             },
             bridge,
+            push: { answer: (_req, res, ctx) => { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end(`push ${ctx.route.kind} for ${ctx.deviceId}`); } },
             panels: createPanelAllowList(['statusPage']),
         };
         const plan = (lan: string[]): RemoteServerPlan => ({
@@ -326,6 +328,18 @@ describe('the Remote Server', () => {
             assert.equal((await get(`${L}/`, { ...good, host: 'evil.example' })).status, 403, 'a wrong Host header');
             assert.equal((await get(`${L}/`, { ...good, host: `localhost:${port + 7}` })).status, 403, 'a wrong port in the Host header');
             assert.equal((await get(`${L}/live`, good)).status, 426);
+            // Push (part-notifications): the service worker covers every page; the manifest names this machine; the
+            // push routes go to the push hook for a paired device, a subscription only from one of this server's pages.
+            const sw = await get(`${L}/remote/sw.js`, good);
+            assert.deepEqual([sw.status, sw.headers['service-worker-allowed']], [200, '/']);
+            const manifest = await get(`${L}/remote/manifest.webmanifest`, good);
+            assert.equal(JSON.parse(manifest.body).name, `Tom AI Remote — ${os.hostname().replace(/\.local$/, '')}`);
+            assert.match(String(manifest.headers['content-type']), /manifest\+json/);
+            assert.equal((await get(`${L}/remote/icons/icon-192.png`, good)).status, 200);
+            assert.deepEqual([(await get(`${L}/remote/push/key`, good)).body], ['push pushKey for d1']);
+            assert.equal((await get(`${L}/remote/push/key`)).status, 401, 'push needs a paired device');
+            assert.equal((await get(`${L}/remote/push/subscribe`, { ...good, origin: 'https://evil.example' }, 'POST')).status, 403, 'a wrong Origin');
+            assert.deepEqual([(await get(`${L}/remote/push/subscribe`, { ...good, origin: `http://localhost:${port}` }, 'POST')).body], ['push pushSubscribe for d1']);
             const secure = await get(`${S}/`, good);
             assert.deepEqual([secure.status, secure.body], [200, 'page start for d1'], 'HTTPS verified against the shipped authority');
             // An address that is no longer served: 403 before anything else.

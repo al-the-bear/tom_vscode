@@ -243,6 +243,8 @@
             var open = { t: 'open', page: { windowId: page.windowId, panelId: page.panelId, params: page.params || {} } };
             if (sessionId) { open.resume = { sessionId: sessionId, lastSeq: lastSeq }; }
             send(open);
+            // Whether the page is in front (part-notifications: a device with a page in front gets no push).
+            send({ t: 'visible', visible: document.visibilityState === 'visible' });
         };
         ws.onmessage = function (e) {
             var frame;
@@ -275,6 +277,7 @@
     }
 
     document.addEventListener('visibilitychange', function () {
+        send({ t: 'visible', visible: document.visibilityState === 'visible' });
         if (document.visibilityState === 'visible') { reconnectNow(); }
     });
     window.addEventListener('online', reconnectNow);

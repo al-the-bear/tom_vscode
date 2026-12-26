@@ -47,6 +47,9 @@ function attachStatusPanelListeners() {
             if (el.hasAttribute('data-remote-device')) { msgData.deviceId = el.getAttribute('data-remote-device'); }
             if (el.hasAttribute('data-remote-url')) { msgData.url = el.getAttribute('data-remote-url'); }
             if (el.hasAttribute('data-remote-pairing')) { msgData.pairingId = el.getAttribute('data-remote-pairing'); }
+            // A push subscription's switch and test push.
+            if (el.hasAttribute('data-remote-subscription')) { msgData.subscriptionId = el.getAttribute('data-remote-subscription'); }
+            if (el.hasAttribute('data-remote-push-on')) { msgData.on = el.getAttribute('data-remote-push-on') === 'true'; }
             
             if (action === 'updateTrailSettings') {
                 msgData.maxRawFiles = parseInt((document.getElementById('sp-trailMaxRawFiles') || {}).value || '1000');

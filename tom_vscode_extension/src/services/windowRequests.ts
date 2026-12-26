@@ -34,7 +34,8 @@
  *   tomAi_createProcessRun, 05_cex2; left in the quest's folder when no window
  *   of it is open, it is the quest's inbox: its window creates the lane when
  *   it starts) or `remoteRevoke` (a remote-control device revoked in another
- *   window: the master closes its live channels, handlers/remotePairing-handler.ts). The window takes
+ *   window: the master closes its live channels, handlers/remotePairing-handler.ts) or `remoteTestPush` (a test push
+ *   from another window's Status Page, sent by the master, handlers/remotePush-handler.ts). The window takes
  *   each file, deletes it and carries it out.
  * - `requests/_quest/<quest>/<time>-<n>.json` — a request to whichever window
  *   of `<quest>` is open (vscimpb214): what a run of a quest is asked to do
@@ -114,7 +115,8 @@ export type WindowRequest =
     | { type: 'openRun'; run: string; show: 'question' | 'queue'; from?: string }
     | { type: 'timedRequest'; tool: string; input: Record<string, unknown>; from?: string }
     | { type: 'createLane'; input: Record<string, unknown>; from?: string }
-    | { type: 'remoteRevoke'; deviceId: string; from?: string };
+    | { type: 'remoteRevoke'; deviceId: string; from?: string }
+    | { type: 'remoteTestPush'; subscriptionId: string; from?: string };
 
 /** What a window does with the requests it is sent. */
 export interface WindowRequestHandlers {
@@ -148,6 +150,8 @@ export interface WindowRequestHandlers {
     createLane?(input: Record<string, unknown>): RequestOutcome | Promise<RequestOutcome>;
     /** Another window revoked a remote-control device: the master closes its live channels (handlers/remotePairing-handler.ts). */
     remoteRevoke?(deviceId: string): RequestOutcome;
+    /** Another window's Status Page asks the master for a test push to subscription `subscriptionId` (handlers/remotePush-handler.ts). */
+    remoteTestPush?(subscriptionId: string): RequestOutcome | Promise<RequestOutcome>;
 }
 
 let rootDir: string | undefined;
@@ -378,6 +382,8 @@ function carryOut(handlers: WindowRequestHandlers, request: WindowRequest): Requ
             return handlers.createLane ? handlers.createLane(request.input && typeof request.input === 'object' ? request.input : {}) : false;
         case 'remoteRevoke':
             return handlers.remoteRevoke && typeof request.deviceId === 'string' && request.deviceId ? handlers.remoteRevoke(request.deviceId) : false;
+        case 'remoteTestPush':
+            return handlers.remoteTestPush && typeof request.subscriptionId === 'string' && request.subscriptionId ? handlers.remoteTestPush(request.subscriptionId) : false;
         default: return false;
     }
 }

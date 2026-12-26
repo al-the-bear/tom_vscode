@@ -158,6 +158,8 @@ export interface RemoteBridgeDeps {
     readReply(handle: RequestHandle): RequestReply | undefined;
     /** Asks open in other windows (the header bar's badge). */
     waitingElsewhere(): number;
+    /** The open asks and decisions of USER NOTIFICATIONS (the header bar's Notifications link); unset: none shown. */
+    notificationsOpen?(): number;
     /** The relay to other windows (handlers/remoteRelay-handler.ts): their window-bound pages run there. */
     relay?: {
         /** A window's relay target; undefined when it has no working socket. */
@@ -194,6 +196,8 @@ type PageWindow = { ok: true; window?: RemoteWindowInfo; relay?: RelayTarget } |
 /** The Remote Bridge (see the module comment). */
 export class RemoteBridge implements RemoteBridgeHook {
     private readonly sessions = new Map<string, Session>();
+    /** Every open live channel (a page of the master or relayed): its device and whether its page is in front. */
+    private readonly channels = new Map<string, { deviceId: string; visible: boolean }>();
     private readonly goneTimer: NodeJS.Timeout;
 
     constructor(private readonly deps: RemoteBridgeDeps) {
@@ -208,6 +212,14 @@ export class RemoteBridge implements RemoteBridgeHook {
     /** The open and detached sessions. */
     get sessionCount(): number {
         return this.sessions.size;
+    }
+
+    /**
+     * The devices with a remote page in front now: a live channel open and its page's last `visible` frame true (a page
+     * just opened counts as in front). Push skips them: the page shows the change (part-notifications).
+     */
+    devicesInFront(): Set<string> {
+        return new Set([...this.channels.values()].filter((c) => c.visible).map((c) => c.deviceId));
     }
 
     /** The page's window for `windowId` (see the module comment). */
@@ -285,6 +297,7 @@ export class RemoteBridge implements RemoteBridgeHook {
             ...(window ? { window } : {}),
             panelId: page.panelId,
             waitingElsewhere: this.deps.waitingElsewhere(),
+            ...(this.deps.notificationsOpen ? { notificationsOpen: this.deps.notificationsOpen() } : {}),
             ...(page.params.reloaded ? { note: 'The window was reloaded: this is its new window.' } : {}),
         });
         const opts = {
@@ -312,8 +325,14 @@ export class RemoteBridge implements RemoteBridgeHook {
             channel.send(text ?? encodeFrame({ t: 'notify', level: 'error', text: 'A message was too large for the remote.' })!);
         };
         let relayed = false;
+        this.channels.set(channel.id, { deviceId: channel.deviceId, visible: true });
         channel.onMessage((m) => {
-            if (relayed) { return; }
+            if (relayed) {
+                // A relayed page's frames go through unchanged; whether it is in front is still the master's to know.
+                const visible = parsePageFrame(m.message);
+                if (visible.ok && visible.frame.t === 'visible') { this.channels.set(channel.id, { deviceId: channel.deviceId, visible: visible.frame.visible }); }
+                return;
+            }
             const parsed = parsePageFrame(m.message);
             if (!parsed.ok) {
                 this.log(`device ${channel.deviceId}: refused frame (${parsed.error})`);
@@ -321,6 +340,7 @@ export class RemoteBridge implements RemoteBridgeHook {
                 return;
             }
             const frame = parsed.frame;
+            if (frame.t === 'visible') { this.channels.set(channel.id, { deviceId: channel.deviceId, visible: frame.visible }); return; }
             if (frame.t === 'open') {
                 if (session) { send({ t: 'notify', level: 'error', text: 'This connection has a page open already.' }); return; }
                 clearTimeout(openTimer);
@@ -340,6 +360,7 @@ export class RemoteBridge implements RemoteBridgeHook {
             this.message(session, frame.seq, frame.message, send);
         });
         channel.onClose(() => {
+            this.channels.delete(channel.id);
             clearTimeout(openTimer);
             if (session && session.channel === channel) { this.detach(session); }
         });
@@ -557,6 +578,12 @@ export function registerRemoteBridge(context: vscode.ExtensionContext, opts: { w
         postRequest: (target, request) => postWindowRequest(target, request, { reply: true }),
         readReply: (handle) => readRequestReply(handle),
         waitingElsewhere: () => listWindowInteractions().filter((w) => w.windowId !== opts.windowId).reduce((n, w) => n + w.interactions.length, 0),
+        notificationsOpen: () => {
+            try {
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                return (require('./userNotifications-handler') as typeof import('./userNotifications-handler')).currentUserRows().filter((r) => r.state === 'open').length;
+            } catch { return 0; }
+        },
         relay: {
             target: (windowId) => relayTargetOf(windowId),
             connect: (channel, target, openFrame) => relayPageChannel(channel, target, openFrame, opts.log),

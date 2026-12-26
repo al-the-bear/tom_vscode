@@ -44,6 +44,8 @@ export interface RemoteNavModel {
     tabs: Array<RemoteTab & { active: boolean; badge?: number }>;
     /** Asks waiting in the other windows. */
     waitingElsewhere: number;
+    /** The notifications page (beside Home) and its open count (part-notifications). */
+    notifications: { url: string; open: number };
     /** A note shown under the bar ("the window was reloaded"). */
     note?: string;
 }
@@ -110,6 +112,8 @@ export function remoteNavModel(opts: {
     window?: Pick<RemoteWindowInfo, 'windowId' | 'quest' | 'workspace'>;
     panelId: string;
     waitingElsewhere?: number;
+    /** The open asks and decisions of USER NOTIFICATIONS (the Notifications link's count). */
+    notificationsOpen?: number;
     badges?: Partial<Record<RemoteTab['id'], number>>;
     note?: string;
 }): RemoteNavModel {
@@ -122,6 +126,7 @@ export function remoteNavModel(opts: {
         ...(w?.workspace ? { workspace: w.workspace } : {}),
         tabs,
         waitingElsewhere: Math.max(0, opts.waitingElsewhere ?? 0),
+        notifications: { url: machineUrl('userNotifications'), open: Math.max(0, opts.notificationsOpen ?? 0) },
         ...(opts.note ? { note: opts.note } : {}),
     };
 }

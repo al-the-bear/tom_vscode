@@ -19,7 +19,7 @@ import { renderWebviewHtml } from '../webviewLoader.js';
 const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
 const BOOT: RemoteBoot = {
     page: { windowId: 'w1', panelId: 'remoteTestPage', params: { tab: 'x' } },
-    nav: { home: '/', title: 'q1', tabs: [], waitingElsewhere: 0 },
+    nav: { home: '/', title: 'q1', tabs: [], waitingElsewhere: 0, notifications: { url: '/w/all/userNotifications', open: 0 } },
     readyTypes: ['ready'],
 };
 const OPTS = { panelId: 'remoteTestPage', nonce: 'N0nce', host: '192.168.68.52:19400', init: { label: '</script>ü' }, boot: BOOT };

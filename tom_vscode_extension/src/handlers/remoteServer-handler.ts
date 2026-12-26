@@ -119,10 +119,18 @@ export interface RemoteBridgeHook {
     attach(channel: RemoteLiveChannel): void;
 }
 
+/** Web Push (the push todo fills it): the push routes of a paired device. */
+export interface RemotePushHook {
+    /** Answer `GET /remote/push/key`, `POST /remote/push/subscribe`, `POST /remote/push/unsubscribe`. */
+    answer(req: http.IncomingMessage, res: http.ServerResponse, ctx: RemoteRequestContext & { deviceId: string }): void;
+}
+
 /** The hooks a running server consults on every request (read at request time, so a later part can set them). */
 export interface RemoteServerHooks {
     pairing: RemotePairingHook;
     bridge: RemoteBridgeHook;
+    /** The push routes (unset: {@link NO_PUSH}). */
+    push?: RemotePushHook;
     /** The panels whose `media/<panelId>/` files are served; the bridge registers its pages. */
     panels: PanelAllowList;
 }
@@ -146,7 +154,12 @@ export const NO_BRIDGE: RemoteBridgeHook = {
     attach: (channel) => channel.close(1013, 'the remote bridge is not available yet'),
 };
 
-const hooks: RemoteServerHooks = { pairing: NO_PAIRING, bridge: NO_BRIDGE, panels: createPanelAllowList() };
+/** Until push runs in the master: the push routes answer 503. */
+export const NO_PUSH: RemotePushHook = {
+    answer: (_req, res) => answerText(res, 503, 'Push notifications are not available on this machine now.'),
+};
+
+const hooks: RemoteServerHooks = { pairing: NO_PAIRING, bridge: NO_BRIDGE, push: NO_PUSH, panels: createPanelAllowList() };
 
 /** The hooks the server uses (the pairing and bridge parts set theirs). */
 export function getRemoteServerHooks(): RemoteServerHooks {
@@ -154,9 +167,10 @@ export function getRemoteServerHooks(): RemoteServerHooks {
 }
 
 /** Set some of the hooks; `undefined` puts back the stub. */
-export function setRemoteServerHooks(next: { pairing?: RemotePairingHook | null; bridge?: RemoteBridgeHook | null }): void {
+export function setRemoteServerHooks(next: { pairing?: RemotePairingHook | null; bridge?: RemoteBridgeHook | null; push?: RemotePushHook | null }): void {
     if (next.pairing !== undefined) { hooks.pairing = next.pairing ?? NO_PAIRING; }
     if (next.bridge !== undefined) { hooks.bridge = next.bridge ?? NO_BRIDGE; }
+    if (next.push !== undefined) { hooks.push = next.push ?? NO_PUSH; }
 }
 
 // ============================================================================
@@ -253,9 +267,21 @@ export interface RemoteHandlerState {
 /** Serve a file with the security headers, or 404. */
 function serveFile(req: http.IncomingMessage, res: http.ServerResponse, file: string | undefined): void {
     if (!file) { answerText(res, 404, 'Not found.'); return; }
+    // The home-screen app's manifest names this machine ("Tom AI Remote — <host>").
+    if (path.basename(file) === 'manifest.webmanifest') {
+        fs.readFile(file, 'utf8', (err, text) => {
+            if (err) { answerText(res, 404, 'Not found.'); return; }
+            const body = text.replace(/\{\{host\}\}/g, os.hostname().replace(/\.local$/, '').replace(/["\\]/g, ''));
+            res.writeHead(200, { ...remoteSecurityHeaders(), 'Content-Type': remoteContentType(file), 'Content-Length': String(Buffer.byteLength(body)) });
+            res.end(req.method === 'HEAD' ? undefined : body);
+        });
+        return;
+    }
     fs.stat(file, (err, stat) => {
         if (err || !stat.isFile()) { answerText(res, 404, 'Not found.'); return; }
-        res.writeHead(200, { ...remoteSecurityHeaders(), 'Content-Type': remoteContentType(file), 'Content-Length': String(stat.size) });
+        // The service worker covers every page (`/`), not only `/remote/`; it is never cached (a new one takes over).
+        const worker = path.basename(file) === 'sw.js' ? { 'Service-Worker-Allowed': '/', 'Cache-Control': 'no-cache' } : {};
+        res.writeHead(200, { ...remoteSecurityHeaders(), 'Content-Type': remoteContentType(file), 'Content-Length': String(stat.size), ...worker });
         if (req.method === 'HEAD') { res.end(); return; }
         fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
     });
@@ -309,6 +335,13 @@ export function createRemoteRequestHandler(state: RemoteHandlerState, port: numb
                 return;
             case 'live':
                 answerText(res, 426, 'The live channel needs a WebSocket upgrade.', { Upgrade: 'websocket' });
+                return;
+            case 'pushKey':
+            case 'pushSubscribe':
+            case 'pushUnsubscribe':
+                // A subscription is changed only from one of this server's own pages (or its service worker).
+                if (route.kind !== 'pushKey' && !ctx.originAllowed(req.headers.origin)) { answerText(res, 403, 'Wrong Origin header.'); return; }
+                (h.push ?? NO_PUSH).answer(req, res, { ...ctx, deviceId: device.deviceId });
                 return;
             default:
                 serveFile(req, res, remoteStaticFile(state.deps.extensionRoot, route, h.panels));
@@ -695,6 +728,16 @@ export function getRemoteServerStatus(): RemoteServerRuntimeStatus & { note?: st
  * Close a device's live channels in this window (revoke; the window request `remoteRevoke`): how many were closed, or
  * undefined when this window runs no server.
  */
+/** Whether this window runs the Remote Server now (it is the master: only it pushes). */
+export function remoteServerRunsHere(): boolean {
+    return !!activeController?.server;
+}
+
+/** The resolved remote control settings of the user-global file, now. */
+export function readRemoteControlSettingsNow(): ResolvedRemoteControlSettings {
+    return resolveRemoteControlSettings(userGlobalRemoteControl(TomAiConfiguration.instance.layers())).settings;
+}
+
 export function closeRemoteDeviceHere(deviceId: string): number | undefined {
     const server = activeController?.server;
     return server ? server.closeDeviceChannels(deviceId, REMOTE_CLOSE_REVOKED, 'device revoked') : undefined;

@@ -40,7 +40,9 @@ export interface RemotePageRef {
 export type PageFrame =
     | { v?: 1; t: 'open'; page: RemotePageRef; resume?: { sessionId: string; lastSeq: number } }
     | { v?: 1; t: 'msg'; seq: number; message: Record<string, unknown> & { type: string } }
-    | { v?: 1; t: 'reply'; askId: string; value: unknown };
+    | { v?: 1; t: 'reply'; askId: string; value: unknown }
+    /** The page came to the front or left it (`visibilitychange`): a device with a page in front gets no push. */
+    | { v?: 1; t: 'visible'; visible: boolean };
 
 /** The kind of an ask. */
 export type RemoteAskKind = 'confirm' | 'pick' | 'input';
@@ -106,6 +108,9 @@ export function parsePageFrame(text: string): ParsedPageFrame {
         case 'reply':
             if (typeof raw.askId !== 'string' || !raw.askId) { return { ok: false, error: 'reply: askId is needed' }; }
             return { ok: true, frame: { t: 'reply', askId: raw.askId, value: raw.value } };
+        case 'visible':
+            if (typeof raw.visible !== 'boolean') { return { ok: false, error: 'visible: true or false is needed' }; }
+            return { ok: true, frame: { t: 'visible', visible: raw.visible } };
         default:
             return { ok: false, error: `unknown frame "${String(raw.t)}"` };
     }

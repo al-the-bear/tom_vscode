@@ -12,7 +12,7 @@
  *         files 401); POST /pair with a wrong Origin 403; the master's question with the code; Allow → the token cookie,
  *         then pages served, "last seen" noted; Deny and a timeout refuse; over HTTPS the cookie is Secure; the live
  *         channel with the token and the right Origin, refused with a wrong Origin (403) or without a token (401)
- *   RPA-5 revoke: here (the channel closes with 4003 at once, the next request gets the pairing page) and from another
+ *   RPA-5 revoke: here (the channel closes with 4003 at once, its push subscriptions deleted, the next request gets the pairing page) and from another
  *         window (the window request `remoteRevoke` taken by the master closes the channel)
  */
 
@@ -40,6 +40,7 @@ import {
 } from '../remotePairing-handler.js';
 import { REMOTE_CLOSE_REVOKED, startRemoteServer, type RemoteServerPlan } from '../remoteServer-handler.js';
 import { RemoteDeviceStore } from '../../services/remoteDeviceStore.js';
+import { RemotePushStore } from '../../services/remotePushStore.js';
 import { RemoteMasterLock } from '../../services/remoteMasterLock.js';
 import { configureWindowRequests, sendWindowRequest, takeWindowRequests } from '../../services/windowRequests.js';
 import { createPanelAllowList } from '../../utils/remoteRoutes.js';
@@ -256,11 +257,17 @@ describe('pairing per device', () => {
 
             // Revoked here: closed at once.
             const closed = new Promise<number>((resolve) => first.ws!.once('close', (code) => resolve(code)));
+            // Its push subscriptions go with it (part-notifications); another device's stay.
+            const pushStore = new RemotePushStore(path.join(SANDBOX, 'push'));
+            pushStore.add({ deviceId: device.id, deviceName: 'Phone', origin, endpoint: 'https://push.example/1', keys: { p256dh: 'P', auth: 'A' } });
+            pushStore.add({ deviceId: device.id, deviceName: 'Phone', origin, endpoint: 'https://push.example/2', keys: { p256dh: 'P', auth: 'A' } });
+            pushStore.add({ deviceId: 'other-device', deviceName: 'iPad', origin, endpoint: 'https://push.example/3', keys: { p256dh: 'P', auth: 'A' } });
             const here = revokeRemoteDevice(device.id, {
-                store, closeHere: (id) => server.closeDeviceChannels(id), lock: new RemoteMasterLock(path.join(SANDBOX, 'nolock')),
+                store, push: pushStore, closeHere: (id) => server.closeDeviceChannels(id), lock: new RemoteMasterLock(path.join(SANDBOX, 'nolock')),
                 send: () => { throw new Error('not sent'); }, ownWindowId: 'master',
             });
-            assert.deepEqual(here, { removed: true, closed: 1 });
+            assert.deepEqual(here, { removed: true, closed: 1, subscriptions: 2 });
+            assert.deepEqual(pushStore.list().map((p) => p.deviceId), ['other-device'], 'a revoked device\'s subscriptions are deleted');
             assert.equal(await closed, REMOTE_CLOSE_REVOKED);
             assert.match((await request(`${L}/`, { headers: { cookie: `tom_remote=${token}` } })).body, /Pair this device/, 'the next request gets the pairing page');
 
@@ -275,7 +282,7 @@ describe('pairing per device', () => {
             const requests = path.join(SANDBOX, 'windows');
             configureWindowRequests(requests, 'otherW');
             const fromOther = revokeRemoteDevice(second.device.id, { store, closeHere: () => undefined, lock, send: (w, r) => sendWindowRequest(w, r), ownWindowId: 'otherW' });
-            assert.deepEqual(fromOther, { removed: true, closed: 'sent' });
+            assert.deepEqual(fromOther, { removed: true, closed: 'sent', subscriptions: 0 });
             assert.equal(store.findByToken(second.token), undefined, 'removed from the store by the other window');
             configureWindowRequests(requests, 'masterW');
             const taken = takeWindowRequests({

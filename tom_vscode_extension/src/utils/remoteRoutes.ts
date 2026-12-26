@@ -9,6 +9,8 @@
  * - {@link remoteSecurityHeaders}: the headers every response carries (Content-Security-Policy, nosniff,
  *   no-referrer; `Cache-Control: no-store` on pages).
  * - {@link isAuthorityRoute}: the two routes the plain port + 1 serves (`/ca.crt`, `/ca.mobileconfig`).
+ * - {@link isPushRoute}: `GET /remote/push/key`, `POST /remote/push/subscribe`, `POST /remote/push/unsubscribe`
+ *   (part-notifications); the app icons `GET /remote/icons/<file>`.
  *
  * Pure and vscode-free (path joins only). Tested in `__tests__/remoteRoutes.test.ts`.
  */
@@ -24,6 +26,10 @@ export type RemoteRoute =
     | { kind: 'sharedFile'; file: string }
     | { kind: 'vendorFile'; file: string }
     | { kind: 'remoteFile'; file: RemoteOwnFile }
+    | { kind: 'iconFile'; file: string }
+    | { kind: 'pushKey' }
+    | { kind: 'pushSubscribe' }
+    | { kind: 'pushUnsubscribe' }
     | { kind: 'pairPage' }
     | { kind: 'pairPost' }
     | { kind: 'pairWait' }
@@ -38,7 +44,15 @@ export type RemoteRouteMiss =
     | { kind: 'methodNotAllowed'; status: 405; allow: string };
 
 /** The remote's own files (`GET /remote/<file>`), served from `media/remote/`. */
-export const REMOTE_OWN_FILES = ['host.js', 'phone.css', 'nav.js', 'nav.css', 'theme-light.css', 'theme-dark.css', 'sw.js', 'manifest.webmanifest', 'pair.js', 'pair.css'] as const;
+export const REMOTE_OWN_FILES = ['host.js', 'phone.css', 'nav.js', 'nav.css', 'theme-light.css', 'theme-dark.css', 'sw.js', 'manifest.webmanifest', 'push.js', 'pair.js', 'pair.css'] as const;
+
+/** The app icons (`GET /remote/icons/<file>`), served from `media/remote/icons/`. */
+export const REMOTE_ICON_FILES: readonly string[] = ['icon-180.png', 'icon-192.png', 'icon-512.png'];
+
+/** The push routes (part-notifications): the public key, subscribe and unsubscribe; the push hook answers them. */
+export function isPushRoute(route: RemoteRoute): boolean {
+    return route.kind === 'pushKey' || route.kind === 'pushSubscribe' || route.kind === 'pushUnsubscribe';
+}
 
 /** The remote's own files an unpaired browser needs: the pairing page's script and stylesheet. */
 export const REMOTE_PAIRING_FILES: readonly RemoteOwnFile[] = ['pair.js', 'pair.css'];
@@ -138,6 +152,13 @@ export function matchRemoteRoute(method: string | undefined, url: string | undef
         }
         case 'remote': {
             if (rest.length === 1 && (REMOTE_OWN_FILES as readonly string[]).includes(rest[0])) { return get({ kind: 'remoteFile', file: rest[0] as RemoteOwnFile }); }
+            if (rest.length === 2 && rest[0] === 'icons' && REMOTE_ICON_FILES.includes(rest[1])) { return get({ kind: 'iconFile', file: rest[1] }); }
+            if (rest.length === 2 && rest[0] === 'push') {
+                const post = (route: RemoteRoute): RemoteRoute | RemoteRouteMiss => (m === 'POST' ? route : { kind: 'methodNotAllowed', status: 405, allow: 'POST' });
+                if (rest[1] === 'key') { return get({ kind: 'pushKey' }); }
+                if (rest[1] === 'subscribe') { return post({ kind: 'pushSubscribe' }); }
+                if (rest[1] === 'unsubscribe') { return post({ kind: 'pushUnsubscribe' }); }
+            }
             return { kind: 'notFound', status: 404 };
         }
         case 'pair': {
@@ -202,6 +223,7 @@ export function remoteStaticFile(extensionRoot: string, route: RemoteRoute, allo
             return rel ? path.join(extensionRoot, ...rel.split('/')) : undefined;
         }
         case 'remoteFile': folder = path.join(extensionRoot, 'media', 'remote'); file = route.file; break;
+        case 'iconFile': folder = path.join(extensionRoot, 'media', 'remote', 'icons'); file = route.file; break;
         default: return undefined;
     }
     const full = path.resolve(folder, file);

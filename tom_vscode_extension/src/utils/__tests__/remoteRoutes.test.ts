@@ -7,18 +7,22 @@
  *   RRT-3 the panel allow-list: a file of a registered panel served from its folder, an unregistered one not; shared,
  *         vendor (a fixed map) and the remote's own files; never outside the extension's folder
  *   RRT-4 the security headers (CSP with the nonce, nosniff, no-referrer, no-store on pages); the content types
+ *   RRT-5 the push routes (the key, subscribe and unsubscribe: POST only), the app icons, push.js; the shipped browser
+ *         files and the manifest (start URL /, standalone, the icons, the host named by the server)
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
+import * as fs from 'fs';
 import * as path from 'path';
 
 import {
-    REMOTE_VENDOR_FILES, createPanelAllowList, isAuthorityRoute, isOpenRoute, isRemoteRoute, matchRemoteRoute, remoteContentType,
+    REMOTE_VENDOR_FILES, createPanelAllowList, isAuthorityRoute, isOpenRoute, isPushRoute, isRemoteRoute, matchRemoteRoute, remoteContentType,
     remoteSecurityHeaders, remoteStaticFile, type RemoteRoute,
 } from '../remoteRoutes.js';
 
 const ROOT = path.resolve('/ext');
+const EXT = path.resolve(__dirname, '..', '..', '..');
 
 describe('the remote routes', () => {
     test('RRT-1: the routes', () => {
@@ -42,6 +46,27 @@ describe('the remote routes', () => {
         assert.deepEqual(['/ca.crt', '/pair', '/', '/media/shared/x.css'].map(open), [true, true, false, false]);
         assert.equal(isAuthorityRoute(matchRemoteRoute('GET', '/ca.mobileconfig') as RemoteRoute), true);
         assert.equal(isAuthorityRoute(matchRemoteRoute('GET', '/pair') as RemoteRoute), false);
+    });
+
+    test('RRT-5: the push routes and the icons (part-notifications)', () => {
+        assert.deepEqual(matchRemoteRoute('GET', '/remote/push/key'), { kind: 'pushKey' });
+        assert.deepEqual(matchRemoteRoute('POST', '/remote/push/subscribe'), { kind: 'pushSubscribe' });
+        assert.deepEqual(matchRemoteRoute('POST', '/remote/push/unsubscribe'), { kind: 'pushUnsubscribe' });
+        assert.deepEqual(matchRemoteRoute('GET', '/remote/push/subscribe'), { kind: 'methodNotAllowed', status: 405, allow: 'POST' });
+        assert.deepEqual(matchRemoteRoute('GET', '/remote/push/other'), { kind: 'notFound', status: 404 });
+        assert.deepEqual(matchRemoteRoute('GET', '/remote/icons/icon-192.png'), { kind: 'iconFile', file: 'icon-192.png' });
+        assert.deepEqual(matchRemoteRoute('GET', '/remote/icons/other.png'), { kind: 'notFound', status: 404 });
+        assert.deepEqual(matchRemoteRoute('GET', '/remote/push.js'), { kind: 'remoteFile', file: 'push.js' });
+        assert.equal(isPushRoute(matchRemoteRoute('GET', '/remote/push/key') as RemoteRoute), true);
+        assert.equal(isPushRoute(matchRemoteRoute('GET', '/remote/sw.js') as RemoteRoute), false);
+        assert.equal(isOpenRoute(matchRemoteRoute('POST', '/remote/push/subscribe') as RemoteRoute), false, 'push needs a paired device');
+        const allow = createPanelAllowList();
+        assert.equal(remoteStaticFile(ROOT, { kind: 'iconFile', file: 'icon-512.png' }, allow), path.join(ROOT, 'media', 'remote', 'icons', 'icon-512.png'));
+        for (const f of ['icon-180.png', 'icon-192.png', 'icon-512.png']) { assert.ok(fs.existsSync(path.join(EXT, 'media', 'remote', 'icons', f)), `${f} shipped`); }
+        for (const f of ['sw.js', 'push.js', 'manifest.webmanifest']) { assert.ok(fs.existsSync(path.join(EXT, 'media', 'remote', f)), `${f} shipped`); }
+        const manifest = JSON.parse(fs.readFileSync(path.join(EXT, 'media', 'remote', 'manifest.webmanifest'), 'utf8'));
+        assert.deepEqual([manifest.start_url, manifest.display, manifest.icons.map((i: { sizes: string }) => i.sizes)], ['/', 'standalone', ['180x180', '192x192', '512x512']]);
+        assert.match(manifest.name, /^Tom AI Remote — \{\{host\}\}$/, 'the server names the host');
     });
 
     test('RRT-2: refused and unknown paths', () => {

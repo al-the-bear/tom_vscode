@@ -78,9 +78,14 @@ export function remoteHeadFirst(boot: RemoteBoot): string[] {
         '<link rel="stylesheet" href="/remote/theme-dark.css" media="(prefers-color-scheme: dark)">',
         '<link rel="stylesheet" href="/remote/phone.css">',
         '<link rel="stylesheet" href="/remote/nav.css">',
+        // The home-screen app (part-notifications: push reaches an iPhone page only once it is installed).
+        '<link rel="manifest" href="/remote/manifest.webmanifest">',
+        '<link rel="apple-touch-icon" href="/remote/icons/icon-180.png">',
+        '<meta name="apple-mobile-web-app-capable" content="yes">',
         `<script>window.__TOM_REMOTE__ = ${scriptJson(boot)};</script>`,
         '<script src="/remote/host.js"></script>',
         '<script src="/remote/nav.js"></script>',
+        '<script src="/remote/push.js"></script>',
     ];
 }
 

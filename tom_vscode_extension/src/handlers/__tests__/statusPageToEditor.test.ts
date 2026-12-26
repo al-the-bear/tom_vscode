@@ -71,7 +71,7 @@ const STATUS_ACTIONS = new Set([
     // user-global section `remoteControl`, whose keys the editor's section of the same name edits too (statusPage: true).
     'startRemoteServer', 'stopRemoteServer', 'restartRemoteServer', 'revokeRemoteDevice', 'renameRemoteDevice', 'renewRemoteCertificate',
     'showRemoteAuthorityQr', 'copyRemoteUrl', 'openRemoteStartPage', 'saveRemoteAuthorityCertificate', 'saveRemoteControl', 'makeRemoteMaster',
-    'allowRemotePairing', 'denyRemotePairing',
+    'allowRemotePairing', 'denyRemotePairing', 'setRemotePushEnabled', 'sendRemoteTestPush', 'renewRemotePushKey',
 ]);
 
 type Counterpart = { key: string } | { owner: string } | { quest: string } | { external: string } | { action: string } | { none: string };

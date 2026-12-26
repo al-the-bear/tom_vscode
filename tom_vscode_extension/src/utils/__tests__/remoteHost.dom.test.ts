@@ -78,7 +78,8 @@ describe('the remote host script', () => {
         assert.equal(s.url, 'wss://192.168.68.52:19400/live?page=remoteTestPage');
         assert.deepEqual(s.sent, [], 'nothing before the socket opens');
         s.open();
-        assert.deepEqual(s.sent, [{ v: 1, t: 'open', page: { windowId: 'w1', panelId: 'remoteTestPage', params: { tab: 'x' } } }]);
+        // `open`, then whether the page is in front (part-notifications: a device with a page in front gets no push).
+        assert.deepEqual(s.sent, [{ v: 1, t: 'open', page: { windowId: 'w1', panelId: 'remoteTestPage', params: { tab: 'x' } } }, { v: 1, t: 'visible', visible: p.w.document.visibilityState === 'visible' }]);
         assert.deepEqual(s.msgs(), [], 'the ready message waits for opened');
         s.frame({ v: 1, t: 'opened', sessionId: 's1', init: {}, fresh: true, lastSeq: 0 });
         assert.deepEqual(s.msgs(), [{ v: 1, t: 'msg', seq: 1, message: { type: 'ready' } }]);

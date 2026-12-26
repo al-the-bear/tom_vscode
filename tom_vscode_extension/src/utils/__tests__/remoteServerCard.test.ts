@@ -8,10 +8,11 @@
  *         quest the master only elsewhere, Rename and Revoke everywhere; pending pairings only in the master
  *   RSC-3 the URLs with Copy and a QR code, Open on this machine for the localhost URL, the authority's install URL
  *         (port + 1) with its QR code (larger on request), the URLs of the master shown in another window
- *   RSC-4 devices: with their times and address, folded beyond five, subscriptions under their device; a device name
- *         with markup escaped
- *   RSC-5 push: "Push is off: set a contact address"; the authority (fingerprint, constraints) or its error; the
- *         settings form with the current values, the port remembered for the warning, the quests to choose from
+ *   RSC-4 devices: with their times and address, folded beyond five, subscriptions under their device with their switch
+ *         and test push; a device name with markup escaped
+ *   RSC-5 push: "Push is off: set a contact address", the push key, the subscription count, Renew push key; the
+ *         authority (fingerprint, constraints) or its error; the settings form with the current values (the event kinds
+ *         among them), the port remembered for the warning, the quests to choose from
  */
 
 import test, { describe } from 'node:test';
@@ -98,12 +99,17 @@ describe('the remote control card', () => {
 
     test('RSC-4: devices', () => {
         const devices = Array.from({ length: 6 }, (_, i) => ({ id: `d${i}`, name: i === 0 ? '<img src=x onerror=alert(1)>' : `Phone ${i}`, lastAddress: '10.8.0.9', pairedAt: '2026-12-20T10:00:00.000Z', lastSeen: '2026-12-26T09:30:00.000Z' }));
-        const { model, html } = card({ devices, push: { subscriptions: [{ id: 's1', deviceId: 'd1', enabled: true, lastDelivery: '2026-12-26T09:00:00.000Z', endpointHost: 'web.push.apple.com' }] } });
+        const { model, html } = card({ devices, push: { subscriptions: [{ id: 's1', deviceId: 'd1', enabled: true, lastDelivery: '2026-12-26T09:00:00.000Z', endpointHost: 'web.push.apple.com', lastResult: 'sent' }, { id: 's2', deviceId: 'd2', enabled: false, endpointHost: 'fcm.googleapis.com' }] } });
         assert.equal(model.devicesFolded, true, 'more than five fold');
         assert.ok(!html.includes('<img src=x'), 'markup escaped');
         assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
         assert.match(html, /Paired 2026-12-20 10:00, last seen 2026-12-26 09:30 from 10\.8\.0\.9/);
-        assert.match(html, /Push to web\.push\.apple\.com: on, last delivered 2026-12-26 09:00/);
+        assert.match(html, /Push to web\.push\.apple\.com: <strong>on<\/strong>, last delivery 2026-12-26 09:00 \(sent\)/);
+        // Each subscription: its switch and a test push (part-notifications).
+        assert.match(html, /data-status-action="setRemotePushEnabled" data-remote-subscription="s1" data-remote-push-on="false"[^>]*>Switch off</);
+        assert.match(html, /data-status-action="setRemotePushEnabled" data-remote-subscription="s2" data-remote-push-on="true"[^>]*>Switch on</);
+        assert.match(html, /data-status-action="sendRemoteTestPush" data-remote-subscription="s1">Send test push</);
+        assert.match(html, /No push: turn notifications on in the remote app on this device/, 'a device without a subscription');
         assert.match(html, /data-status-action="renameRemoteDevice" data-remote-device="d3"/);
         assert.match(html, /data-status-action="revokeRemoteDevice" data-remote-device="d3"/);
         assert.ok(!html.includes('<details class="sp-remote-device" open>'));
@@ -132,5 +138,11 @@ describe('the remote control card', () => {
         assert.match(html, /data-remote-field="push\.events\.question" checked>/);
         assert.match(html, /Saved to the user-global file only/);
         assert.match(html, /data-section="remoteControl"/);
+        // The push part: the key, the count, Renew push key.
+        const push = card({ push: { subscriptions: [], keyState: 'Push key ready (BPxyz…).' } }).html;
+        assert.match(push, /Push key ready \(BPxyz…\)\./);
+        assert.match(push, /0 subscriptions; a device name's second subscription starts switched off/);
+        assert.match(push, /data-status-action="renewRemotePushKey"/);
+        assert.doesNotMatch(card().html, /renewRemotePushKey/, 'no push store read: no push buttons');
     });
 });

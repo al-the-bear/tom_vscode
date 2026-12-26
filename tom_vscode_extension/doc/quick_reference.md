@@ -220,6 +220,7 @@ Below RELEASES, the selected release (no selection: the releases in work of the 
 - `tomAi.mcpServer.restart`
 - `tomAi.remoteServer.start`, `tomAi.remoteServer.stop` (both write `remoteControl.enabled`), `tomAi.remoteServer.restart` — the remote control's server, run in the master quest's window
 - `tomAi.remoteControl.showSettings` — the Status Page at the remote control's card (state, URLs with QR codes, devices, the certificate authority, the settings)
+- Push to the phone: in the remote app installed on the phone's home screen, **Turn on notifications** in the header bar (on an iPhone only inside the installed app); the master window then pushes what waits for you (questions, MD Browser asks, decisions, decision-needed todos, Needs attention, failures, checkpoints — the kinds are switches in the card's settings, a contact address is required), not while a remote page is in front on that device; a tap opens the entry; the card lists each device's subscriptions with **Switch on/off** and **Send test push** (a device name's second subscription starts off), and **Renew push key** (every device turns notifications on again); revoking a device deletes its subscriptions
 - `tomAi.startProcessMonitor`
 
 ## Utility Commands

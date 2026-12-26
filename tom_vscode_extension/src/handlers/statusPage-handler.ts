@@ -63,9 +63,13 @@ import {
 import { McpServerCardModel, buildMcpServerCardModel, renderMcpServerCard, buildMcpServerConfigFromMessage, withKeptKeylessNetworks } from '../utils/mcpServerCard';
 import { READ_ONLY_TOOLS } from '../tools/tool-executors';
 import { getMcpServerStatus, mcpEffectiveToolCounts, reconcileMcpServerConfig } from './mcpServer-handler';
-import { getRemoteServerSession, getRemoteServerStatus } from './remoteServer-handler';
+import { getRemoteServerSession, getRemoteServerStatus, remoteServerRunsHere } from './remoteServer-handler';
+import { sendWindowRequest } from '../services/windowRequests';
 import { answerRemotePairing, listPendingPairings, renameRemoteDeviceHere, revokeRemoteDeviceHere } from './remotePairing-handler';
 import { buildRemoteServerCardModel, renderRemoteServerCard, type RemoteServerCardModel } from '../utils/remoteServerCard';
+import { RemotePushStore } from '../services/remotePushStore';
+import { readVapidPublicKey, renewVapidKeys } from '../services/remotePushSender';
+import { getRemotePushService } from './remotePush-handler';
 import { REMOTE_CONTROL_SECTION, planRemoteControlSave, remoteKeysOutsideUserGlobal, remoteSettingsFromMessage, resolveRemoteControlSettings, userGlobalRemoteControl } from '../utils/remoteControlSettings';
 import { RemoteMasterLock, remoteLockLive } from '../services/remoteMasterLock';
 import { RemoteDeviceStore } from '../services/remoteDeviceStore';
@@ -627,6 +631,9 @@ export async function handleStatusAction(action: string, message: any): Promise<
         case 'makeRemoteMaster':
         case 'allowRemotePairing':
         case 'denyRemotePairing':
+        case 'setRemotePushEnabled':
+        case 'sendRemoteTestPush':
+        case 'renewRemotePushKey':
             await handleRemoteControlAction(action, message);
             await refreshStatusPage();
             break;
@@ -1526,11 +1533,23 @@ function gatherRemoteControlCard(): RemoteServerCardModel | undefined {
             authority,
             quests: listQuestIds(),
             showAuthorityQr: remoteAuthorityQrLarge,
+            push: remotePushCardInput(),
         });
     } catch (e) {
         console.error(`[Status Page] remote control card: ${(e as Error).message}`);
         return undefined;
     }
+}
+
+/** The card's push part: the subscriptions (any window reads the machine's file) and the push key's state. */
+function remotePushCardInput(): NonNullable<Parameters<typeof buildRemoteServerCardModel>[0]['push']> {
+    const subscriptions = new RemotePushStore().list().map((s) => {
+        let endpointHost = 'a push service';
+        try { endpointHost = new URL(s.endpoint).host; } catch { /* kept */ }
+        return { id: s.id, deviceId: s.deviceId, enabled: s.push, endpointHost, ...(s.lastSentAt ? { lastDelivery: s.lastSentAt } : {}), ...(s.lastResult ? { lastResult: s.lastResult } : {}) };
+    });
+    const key = readVapidPublicKey();
+    return { subscriptions, keyState: key ? `Push key ready (${key.slice(0, 12)}…).` : 'No push key yet: it is made when the first device turns notifications on.' };
 }
 
 /** The card's actions (see the `startRemoteServer` … cases of handleStatusAction). */
@@ -1624,6 +1643,34 @@ async function handleRemoteControlAction(action: string, message: any): Promise<
         case 'denyRemotePairing':
             if (typeof message?.pairingId === 'string') { answerRemotePairing(message.pairingId, action === 'allowRemotePairing' ? 'allow' : 'deny'); }
             return;
+        case 'setRemotePushEnabled': {
+            // The switch is the machine's file: written here, whichever window shows the card.
+            if (typeof message?.subscriptionId === 'string') { new RemotePushStore().setPush(message.subscriptionId, message.on === true || message.on === 'true'); }
+            return;
+        }
+        case 'sendRemoteTestPush': {
+            if (typeof message?.subscriptionId !== 'string') { return; }
+            const service = getRemotePushService();
+            if (service && remoteServerRunsHere()) {
+                const r = await service.testPush(message.subscriptionId);
+                void (r.ok ? vscode.window.showInformationMessage(r.message) : vscode.window.showWarningMessage(r.message));
+                return;
+            }
+            // Another window serves: it sends the test push (the window request remoteTestPush).
+            const lock = new RemoteMasterLock().read();
+            if (!lock || !remoteLockLive(lock)) { void vscode.window.showWarningMessage('The remote control does not run: a test push needs its master window.'); return; }
+            const sent = sendWindowRequest(lock.windowId, { type: 'remoteTestPush', subscriptionId: message.subscriptionId });
+            void (sent ? vscode.window.setStatusBarMessage('Tom AI: the master window sends the test push.', 4000) : vscode.window.showWarningMessage('The request could not be written.'));
+            return;
+        }
+        case 'renewRemotePushKey': {
+            const ok = await vscode.window.showWarningMessage('Renew the push key?', { modal: true, detail: 'Every subscription stops working: each device must turn notifications on again in its remote app.' }, 'Renew push key');
+            if (ok !== 'Renew push key') { return; }
+            renewVapidKeys();
+            const gone = new RemotePushStore().clear();
+            void vscode.window.showInformationMessage(`Push key renewed; ${gone} subscription(s) deleted. Turn notifications on again on each device.`);
+            return;
+        }
         default:
             return;
     }

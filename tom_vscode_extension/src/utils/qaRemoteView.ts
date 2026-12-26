@@ -97,10 +97,13 @@ export interface QaPageStart {
  * The tab, filter and selection of a remote page: `windowId` (`all` on a machine-wide page) with `windowQuest` (the
  * page window's quest) and the URL parameters. `?quest` wins over the window's quest; a page without either shows
  * every quest. `?ask` opens the Questions tab on that ask, `?answer` the Answers tab on that answer, `?todo` the
- * Decisions tab on that todo (of `?quest`, else the window's quest), `?attention` the Needs attention tab; `?tab` names
+ * Decisions tab on that todo (`<quest>/<id>`, or of `?quest`, else the window's quest), `?attention` the Needs attention tab; `?tab` names
  * a tab outright.
  */
 export function qaPageStart(windowId: string, windowQuest: string | undefined, params: Readonly<Record<string, string>>): QaPageStart {
+    // `?todo=<quest>/<id>` (a push's URL) names its quest too.
+    const slash = params.todo ? params.todo.indexOf('/') : -1;
+    if (slash > 0 && !params.quest) { return qaPageStart(windowId, windowQuest, { ...params, quest: params.todo.slice(0, slash), todo: params.todo.slice(slash + 1) }); }
     const quest = params.quest || (windowId !== REMOTE_ALL_WINDOWS && windowQuest && windowQuest !== 'default' ? windowQuest : '');
     const filter: QaFilter = quest ? { scope: 'selected', selected: [quest] } : { scope: 'all', selected: [] };
     const start: QaPageStart = { tab: 'questions', filter };

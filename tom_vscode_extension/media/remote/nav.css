@@ -86,3 +86,12 @@
     font-size: 0.85em;
     color: var(--vscode-descriptionForeground);
 }
+
+/* The Notifications link beside Home, and the push slot (media/remote/push.js). */
+.tom-nav-notifications { text-decoration: none; color: var(--vscode-textLink-foreground, #3794ff); white-space: nowrap; }
+.tom-nav-push { display: inline-flex; align-items: center; }
+.tom-nav-push-btn { min-height: 32px; padding: 4px 10px; border-radius: 4px; border: none; background: var(--vscode-button-background, #0e639c); color: var(--vscode-button-foreground, #fff); cursor: pointer; }
+.tom-nav-push-note { font-size: 0.85em; color: var(--vscode-descriptionForeground, #999); }
+.tom-nav-push[data-state="install"] .tom-nav-push-note,
+.tom-nav-push[data-state="denied"] .tom-nav-push-note,
+.tom-nav-push[data-state="failed"] .tom-nav-push-note { display: block; white-space: normal; }

@@ -94,10 +94,12 @@ import {
 } from './handlers/mcpServer-handler';
 import { getCliServerStatus } from './handlers/cliServer-handler';
 import { HEARTBEAT_INTERVAL_MS, vscodeVariantOf } from './utils/windowHeartbeat';
-import { closeRemoteDeviceHere, registerRemoteServer } from './handlers/remoteServer-handler';
+import { closeRemoteDeviceHere, readRemoteControlSettingsNow, registerRemoteServer, remoteServerRunsHere } from './handlers/remoteServer-handler';
 import { registerRemotePairing } from './handlers/remotePairing-handler';
 import { registerRemoteBridge } from './handlers/remoteBridge-handler';
 import { registerRemoteRelay } from './handlers/remoteRelay-handler';
+import { getRemotePushService, registerRemotePush } from './handlers/remotePush-handler';
+import { RemoteDeviceStore } from './services/remoteDeviceStore';
 import { checkBuildStatus, initBuildStatus } from './services/buildStatusService';
 import { currentDartBinariesStatus, setDartBinariesConfigSource, summarizeDartBinaries } from './services/dartBinariesStatus';
 import { projectListingNoticeLine, projectListingNoticeMarkdown, setProjectListingNotifier } from './services/workspaceProjects';
@@ -803,6 +805,15 @@ export async function activate(context: vscode.ExtensionContext) {
     const remoteBridge = registerRemoteBridge(context, { windowId: wsWindowId, log: remoteSession.log });
     // The relay (handlers/remoteRelay-handler.ts): this window's socket; the master carries this window's window-bound pages to its bridge (02_rmc4).
     registerRemoteRelay(context, { windowId: wsWindowId, attach: (channel) => remoteBridge.attach(channel), log: remoteSession.log });
+    // Web Push to the phone (handlers/remotePush-handler.ts): follows the notification log; pushes only while this window serves (03_rmc5).
+    const pushDevices = new RemoteDeviceStore();
+    registerRemotePush(context, {
+        readSettings: () => readRemoteControlSettingsNow(),
+        runsHere: () => remoteServerRunsHere(),
+        devicesInFront: () => remoteBridge.devicesInFront(),
+        deviceName: (id) => pushDevices.get(id)?.name ?? '',
+        log: remoteSession.log,
+    });
     timeStep('windowStatusView', stepStart);
 
     // Check for test reinstall marker and schedule optional reload prompt send
@@ -1314,6 +1325,13 @@ export async function activate(context: vscode.ExtensionContext) {
             remoteRevoke: (deviceId) => {
                 const closed = closeRemoteDeviceHere(deviceId);
                 return closed === undefined ? { ok: false, error: 'this window runs no remote control server' } : { ok: true, detail: `${closed} channel(s) closed` };
+            },
+            // A test push asked by another window's Status Page: sent by the master (03_rmc5).
+            remoteTestPush: async (subscriptionId) => {
+                const service = getRemotePushService();
+                if (!service || !remoteServerRunsHere()) { return { ok: false, error: 'this window runs no remote control server' }; }
+                const r = await service.testPush(subscriptionId);
+                return r.ok ? { ok: true, detail: r.message } : { ok: false, error: r.message };
             },
         }, () => { refreshUserNotifications(); refreshQaPage(); });
         context.subscriptions.push({ dispose: () => { unpublish(); stopRequests(); publishInteractions([]); } });

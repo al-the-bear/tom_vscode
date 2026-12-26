@@ -13,7 +13,7 @@
  *   routes `GET /pair` (the page), `POST /pair` (`{name}` → `{id, code}`; its Origin must be the server's own) and
  *   `GET /pair/wait?id=` (a long poll; on Allow the answer carries the cookie). The page is `media/remote/pair.html`,
  *   `pair.js`, `pair.css`, rendered by utils/webviewLoader.ts's `renderWebviewHtml`.
- * - {@link revokeRemoteDevice}: removes the device from the store and closes its live channels at once — here when
+ * - {@link revokeRemoteDevice}: removes the device from the store, deletes its push subscriptions and closes its live channels at once — here when
  *   this window runs the server, else through the window request `remoteRevoke {deviceId}` to the master window.
  * - {@link registerRemotePairing}: the activation — the hook set on the server, the notification as the broker's ask.
  *
@@ -28,6 +28,7 @@ import type * as http from 'http';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
+import { RemotePushStore } from '../services/remotePushStore';
 import { RemoteDeviceStore, cleanDeviceName } from '../services/remoteDeviceStore';
 import { RemoteMasterLock, remoteLockLive } from '../services/remoteMasterLock';
 import { sendWindowRequest } from '../services/windowRequests';
@@ -361,6 +362,8 @@ export function createRemotePairingHook(deps: RemotePairingHookDeps): RemotePair
 /** Collaborators of {@link revokeRemoteDevice}. */
 export interface RemoteRevokeDeps {
     store: Pick<RemoteDeviceStore, 'revoke'>;
+    /** The push subscriptions (services/remotePushStore.ts): a revoked device's are deleted. */
+    push?: Pick<RemotePushStore, 'deleteByDevice'>;
     /** Close the device's channels here; undefined when this window runs no server. */
     closeHere: (deviceId: string) => number | undefined;
     lock: Pick<RemoteMasterLock, 'read'>;
@@ -370,16 +373,18 @@ export interface RemoteRevokeDeps {
 }
 
 /**
- * Revoke device `deviceId` from any window: removed from the store (the next request gets the pairing page), and its
- * open live channels closed at once — here when this window serves, else by the master window through `remoteRevoke`.
+ * Revoke device `deviceId` from any window: removed from the store (the next request gets the pairing page), its push
+ * subscriptions deleted (it gets no more pushes), and its open live channels closed at once — here when this window
+ * serves, else by the master window through `remoteRevoke`.
  */
-export function revokeRemoteDevice(deviceId: string, deps: RemoteRevokeDeps): { removed: boolean; closed: number | 'sent' | 'noMaster' } {
+export function revokeRemoteDevice(deviceId: string, deps: RemoteRevokeDeps): { removed: boolean; closed: number | 'sent' | 'noMaster'; subscriptions: number } {
     const removed = deps.store.revoke(deviceId);
+    const subscriptions = deps.push ? deps.push.deleteByDevice(deviceId) : 0;
     const here = deps.closeHere(deviceId);
-    if (here !== undefined) { return { removed, closed: here }; }
+    if (here !== undefined) { return { removed, closed: here, subscriptions }; }
     const lock = deps.lock.read();
-    if (!lock || !remoteLockLive(lock) || lock.windowId === deps.ownWindowId) { return { removed, closed: 'noMaster' }; }
-    return { removed, closed: deps.send(lock.windowId, { type: 'remoteRevoke', deviceId }) ? 'sent' : 'noMaster' };
+    if (!lock || !remoteLockLive(lock) || lock.windowId === deps.ownWindowId) { return { removed, closed: 'noMaster', subscriptions }; }
+    return { removed, closed: deps.send(lock.windowId, { type: 'remoteRevoke', deviceId }) ? 'sent' : 'noMaster', subscriptions };
 }
 
 let activeStore: RemoteDeviceStore | undefined;
@@ -402,9 +407,10 @@ export function renameRemoteDeviceHere(deviceId: string, name: string): boolean 
 let ownWindow = '';
 
 /** Revoke a device from this window (the Status Page card, the Devices page). */
-export function revokeRemoteDeviceHere(deviceId: string): { removed: boolean; closed: number | 'sent' | 'noMaster' } {
+export function revokeRemoteDeviceHere(deviceId: string): { removed: boolean; closed: number | 'sent' | 'noMaster'; subscriptions: number } {
     return revokeRemoteDevice(deviceId, {
         store: activeStore ?? new RemoteDeviceStore(),
+        push: new RemotePushStore(),
         closeHere: closeRemoteDeviceHere,
         lock: new RemoteMasterLock(),
         send: (windowId, request) => sendWindowRequest(windowId, request),

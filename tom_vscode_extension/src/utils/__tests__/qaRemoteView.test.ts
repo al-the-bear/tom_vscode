@@ -57,6 +57,7 @@ describe('the Q&A editor on the remote', () => {
         assert.deepEqual(qaPageStart('w2', 'q2', { ask: 'ask-77', tab: 'answers' }), { tab: 'questions', filter: { scope: 'selected', selected: ['q2'] }, askId: 'ask-77' });
         assert.deepEqual(qaPageStart('all', undefined, { answer: 'a1' }), { tab: 'answers', filter: { scope: 'all', selected: [] }, selectedKey: 'a1' });
         assert.deepEqual(qaPageStart('all', undefined, { quest: 'q1', todo: 'x1' }), { tab: 'decisions', filter: { scope: 'selected', selected: ['q1'] }, selectedKey: 'q1|x1' });
+        assert.deepEqual(qaPageStart('all', undefined, { todo: 'q1/x1' }), { tab: 'decisions', filter: { scope: 'selected', selected: ['q1'] }, selectedKey: 'q1|x1' }, 'a push names <quest>/<id>');
         assert.equal(qaPageStart('all', undefined, { attention: '' }).tab, 'attention');
         assert.equal(qaPageStart('all', undefined, { tab: 'suggested' }).tab, 'suggested');
         assert.equal(qaPageStart('all', undefined, { tab: 'nonsense' }).tab, 'questions');

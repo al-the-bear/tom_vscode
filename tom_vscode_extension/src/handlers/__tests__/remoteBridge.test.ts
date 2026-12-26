@@ -14,6 +14,8 @@
  *         no reply → "not taken", a late reply still sent
  *   RBR-5 `gone` when the page's window closes (with the quest's new window as `next`); serving a page: composed with the
  *         boot data, an unknown page 404, a window page under `/w/all/` 404, a reloaded window redirected
+ *   RBR-7 the devices with a page in front: a channel open counts until its page's `visible` frame says false, again
+ *         with true; a malformed one refused; gone with the channel (part-notifications: no push to them)
  *   RBR-6 localhost integration: the test page served (and its files) for a paired device; over the live channel its
  *         `ready` reaches its session and its posts come back; an action for a second window through the real request
  *         folder comes back as `result`
@@ -196,6 +198,23 @@ describe('the Remote Bridge', () => {
         assert.equal(sessions[0].disposed, true);
     });
 
+    test('RBR-7: the devices with a page in front (the visible frame)', () => {
+        const bridge = bridgeWith();
+        const phone = fakeChannel('d1');
+        bridge.attach(phone.channel);
+        assert.deepEqual([...bridge.devicesInFront()], ['d1'], 'a page just opened is in front');
+        phone.emit(openFrame());
+        phone.emit({ v: 1, t: 'visible', visible: false });
+        assert.deepEqual([...bridge.devicesInFront()], [], 'the phone locked or the app in the background');
+        phone.emit({ v: 1, t: 'visible', visible: true });
+        assert.deepEqual([...bridge.devicesInFront()], ['d1']);
+        phone.emit({ v: 1, t: 'visible', visible: 'yes' });
+        assert.match(phone.of('notify').at(-1).text, /visible: true or false is needed/);
+        phone.drop();
+        assert.deepEqual([...bridge.devicesInFront()], [], 'the channel closed');
+        bridge.disposeAll();
+    });
+
     test('RBR-3: resume, a gap, the keep time', async () => {
         sessions.length = 0;
         const bridge = bridgeWith({ keepMs: 80 });
@@ -292,7 +311,7 @@ describe('the Remote Bridge', () => {
         };
         const ok = serve('/w/all/remoteTestPage?tab=x', { kind: 'windowPage', windowId: 'all', panelId: 'remoteTestPage' });
         assert.equal(ok.status, 200);
-        assert.match(ok.body, /window\.__TOM_REMOTE__ = \{"page":\{"windowId":"all","panelId":"remoteTestPage","params":\{"tab":"x"\}\},"nav":\{"home":"\/","title":"All windows","tabs":\[\],"waitingElsewhere":3\}/);
+        assert.match(ok.body, /window\.__TOM_REMOTE__ = \{"page":\{"windowId":"all","panelId":"remoteTestPage","params":\{"tab":"x"\}\},"nav":\{"home":"\/","title":"All windows","tabs":\[\],"waitingElsewhere":3,"notifications":\{"url":"\/w\/all\/userNotifications","open":0\}\}/);
         assert.match(ok.body, /window\.__INIT__ = \{"label":"first paint"\}/);
         assert.match(ok.headers['Content-Security-Policy'], /connect-src 'self' ws:\/\/localhost:19400 wss:\/\/localhost:19400;/);
         assert.match(ok.headers['Content-Security-Policy'], /; frame-ancestors 'none'$/);

@@ -9,7 +9,11 @@
  *   RSPC-3 `makeRemoteMaster` writes `masterQuest` after its confirmation
  *   RSPC-4 devices renamed and revoked from a window that is not the master (the store is the machine's file)
  *   RSPC-5 the page's listeners: Save posts every form field by its dotted name; a device's, a URL's buttons carry
- *          their ids
+ *          their ids; a subscription's switch carries its id and the new state
+ *   RSPC-6 push (part-notifications): the card lists a device's subscriptions with their switch and test push; the
+ *          switch writes the machine's file from any window; a test push from a window that is not the master goes to
+ *          the master as the window request `remoteTestPush`; Renew push key (confirmed) makes a new key and deletes every
+ *          subscription
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/naming-convention -- the stub; the form's dotted field names */
@@ -45,6 +49,10 @@ import { setExtensionPath } from '../handler_shared.js';
 import { gatherStatusData, getEmbeddedStatusHtml, getStatusPanelListenersScript, handleStatusAction } from '../statusPage-handler.js';
 import { JSDOM } from 'jsdom';
 import { RemoteDeviceStore } from '../../services/remoteDeviceStore.js';
+import { RemotePushStore } from '../../services/remotePushStore.js';
+import { loadOrCreateVapidKeys, readVapidPublicKey } from '../../services/remotePushSender.js';
+import { RemoteMasterLock } from '../../services/remoteMasterLock.js';
+import { configureWindowRequests, takeWindowRequests } from '../../services/windowRequests.js';
 
 setExtensionPath(path.join(__dirname, '..', '..', '..'));
 TomAiConfiguration.init({} as never);
@@ -116,6 +124,44 @@ describe('the remote control card on the Status Page', () => {
         assert.equal(store.get(device.id), undefined, 'revoked');
     });
 
+    test('RSPC-6: push on the card', async () => {
+        const devices = new RemoteDeviceStore();
+        const { device } = devices.pair({ name: 'iPhone', address: '10.8.0.7' });
+        const push = new RemotePushStore();
+        const sub = push.add({ deviceId: device.id, deviceName: 'iPhone', origin: 'https://10.8.0.1:19400', endpoint: 'https://web.push.apple.com/s1', keys: { p256dh: 'P', auth: 'A' } });
+        let html = getEmbeddedStatusHtml(await gatherStatusData());
+        assert.match(html, /Push to web\.push\.apple\.com: <strong>on<\/strong>/);
+        assert.match(html, new RegExp(`data-status-action="sendRemoteTestPush" data-remote-subscription="${sub.id}"`));
+        assert.match(html, /No push key yet: it is made when the first device turns notifications on\./);
+        await handleStatusAction('setRemotePushEnabled', { subscriptionId: sub.id, on: false });
+        assert.equal(new RemotePushStore().get(sub.id)?.push, false, 'switched off in the machine\'s file');
+        html = getEmbeddedStatusHtml(await gatherStatusData());
+        assert.match(html, new RegExp(`data-remote-subscription="${sub.id}" data-remote-push-on="true"`));
+        // A test push from this window (not the master): the master sends it.
+        const lock = new RemoteMasterLock();
+        lock.take({ windowId: 'masterW', pid: process.pid, quest: 'al_the_bear' });
+        const requests = path.join(SANDBOX, 'windows');
+        configureWindowRequests(requests, 'thisW');
+        await handleStatusAction('sendRemoteTestPush', { subscriptionId: sub.id });
+        configureWindowRequests(requests, 'masterW');
+        const asked: string[] = [];
+        assert.equal(takeWindowRequests({ answerAsk: () => false, resumeRun: () => false, remoteTestPush: (id) => { asked.push(id); return { ok: true }; } }), 1);
+        assert.deepEqual(asked, [sub.id]);
+        configureWindowRequests(undefined, undefined);
+        lock.release({ windowId: 'masterW', pid: process.pid });
+        // Renew push key: confirmed, a new key and no subscription left.
+        const before = loadOrCreateVapidKeys().publicKey;
+        answerWarnings(undefined);
+        await handleStatusAction('renewRemotePushKey', {});
+        assert.equal(new RemotePushStore().list().length, 1, 'not confirmed: nothing changes');
+        const asked2 = answerWarnings('Renew push key');
+        await handleStatusAction('renewRemotePushKey', {});
+        assert.equal(asked2[0], 'Renew the push key?');
+        assert.notEqual(readVapidPublicKey(), before);
+        assert.deepEqual(new RemotePushStore().list(), []);
+        devices.revoke(device.id);
+    });
+
     test('RSPC-5: the page\'s listeners', async (t) => {
         const store = new RemoteDeviceStore();
         const { device } = store.pair({ name: 'Tablet', address: '10.8.0.5' });
@@ -139,6 +185,15 @@ describe('the remote control card on the Status Page', () => {
         assert.equal(typeof save.fields['push.contact'], 'string');
         card.querySelector(`[data-status-action="renameRemoteDevice"][data-remote-device="${device.id}"]`).click();
         assert.deepEqual(posted.pop(), { type: 'statusAction', action: 'renameRemoteDevice', deviceId: device.id });
+        // A subscription's switch: its id and the new state.
+        const fake = doc.createElement('button');
+        fake.setAttribute('data-status-action', 'setRemotePushEnabled');
+        fake.setAttribute('data-remote-subscription', 's9');
+        fake.setAttribute('data-remote-push-on', 'false');
+        card.appendChild(fake);
+        w.eval('attachStatusPanelListeners()');
+        fake.click();
+        assert.deepEqual(posted.pop(), { type: 'statusAction', action: 'setRemotePushEnabled', subscriptionId: 's9', on: false });
         store.revoke(device.id);
     });
 });

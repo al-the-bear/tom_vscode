@@ -46,7 +46,7 @@ export interface RemoteCardInput {
     /** The workspace's quests, for the master quest's choice. */
     quests?: readonly string[];
     /** The push store, when the push part exists. */
-    push?: { subscriptions: ReadonlyArray<{ id: string; deviceId: string; enabled: boolean; lastDelivery?: string; endpointHost?: string }>; keyState?: string };
+    push?: { subscriptions: ReadonlyArray<{ id: string; deviceId: string; enabled: boolean; lastDelivery?: string; endpointHost?: string; lastResult?: string }>; keyState?: string };
     /** Show the authority's QR code large. */
     showAuthorityQr?: boolean;
 }
@@ -219,8 +219,12 @@ export function renderRemoteServerCard(m: RemoteServerCardModel): string {
     if (!m.devices.length) { out.push(`<div class="sp-hint">No device is paired yet: open a URL above on the device.</div>`); }
     for (const d of m.devices) {
         const subs = d.subscriptions.length
-            ? `<div class="sp-remote-subs">${d.subscriptions.map((p) => `<div>Push to ${escapeHtml(p.endpointHost ?? 'a push service')}: ${p.enabled ? 'on' : 'off'}${p.lastDelivery ? `, last delivered ${escapeHtml(shortTime(p.lastDelivery))}` : ''}</div>`).join('')}</div>`
-            : '';
+            ? `<div class="sp-remote-subs">${d.subscriptions.map((p) => `<div class="sp-remote-sub" data-remote-sub="${escapeHtml(p.id)}">Push to ${escapeHtml(p.endpointHost ?? 'a push service')}: <strong>${p.enabled ? 'on' : 'off'}</strong>`
+                + `${p.lastDelivery ? `, last delivery ${escapeHtml(shortTime(p.lastDelivery))}${p.lastResult ? ` (${escapeHtml(p.lastResult)})` : ''}` : ''} `
+                + button('setRemotePushEnabled', p.enabled ? 'Switch off' : 'Switch on', { data: { remoteSubscription: p.id, remotePushOn: p.enabled ? 'false' : 'true' }, title: p.enabled ? 'No more pushes to this subscription' : 'Push to this subscription' })
+                + button('sendRemoteTestPush', 'Send test push', { data: { remoteSubscription: p.id } })
+                + '</div>').join('')}</div>`
+            : '<div class="sp-hint">No push: turn notifications on in the remote app on this device.</div>';
         out.push(`<details class="sp-remote-device"${m.devicesFolded ? '' : ' open'}><summary>${escapeHtml(d.name)} <span class="sp-hint">${escapeHtml(d.lastAddress)}</span></summary>`
             + `<div class="sp-remote-row">Paired ${escapeHtml(shortTime(d.pairedAt))}, last seen ${escapeHtml(shortTime(d.lastSeen))} from ${escapeHtml(d.lastAddress)}</div>${subs}`
             + `<div class="sp-controls">${button('renameRemoteDevice', 'Rename', { data: { remoteDevice: d.id } })}${button('revokeRemoteDevice', 'Revoke', { data: { remoteDevice: d.id } })}</div></details>`);
@@ -229,6 +233,11 @@ export function renderRemoteServerCard(m: RemoteServerCardModel): string {
     out.push(`<div class="sp-remote-subtitle">Push notifications</div>`);
     if (m.pushNote) { out.push(`<div class="sp-hint sp-remote-warning">${escapeHtml(m.pushNote)}</div>`); }
     out.push(`<div class="sp-hint">${m.pushAvailable ? escapeHtml(m.pushKeyState ?? 'Push key ready.') : 'Push subscriptions appear here once a device turns notifications on.'}</div>`);
+    if (m.pushAvailable) {
+        const subs = m.devices.reduce((n, d) => n + d.subscriptions.length, 0);
+        out.push(`<div class="sp-hint">${subs} subscription${subs === 1 ? '' : 's'}; a device name's second subscription starts switched off (one pushing app per phone). Which events push: the settings below.</div>`);
+        out.push(`<div class="sp-controls">${button('renewRemotePushKey', 'Renew push key', { title: 'A new push key: every device must turn notifications on again' })}</div>`);
+    }
     // The certificate authority.
     out.push(`<div class="sp-remote-subtitle">Certificate authority</div>`);
     if (m.authority && 'error' in m.authority) {
