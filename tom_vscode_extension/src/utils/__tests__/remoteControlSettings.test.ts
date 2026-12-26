@@ -14,6 +14,8 @@
  *   RCS-5 the master matched against a quest
  *   RCS-6 the form payload in the stored shape (dotted and nested names, texts, ranges as text, empty fields left out)
  *   RCS-7 the layer rule: a `remoteControl` key only into the user-global file, every other key anywhere
+ *   RCS-8 the card's save: an invalid form refused with its problems, the missing contact no refusal, a port change
+ *         flagged for its warning
  */
 
 import test, { describe } from 'node:test';
@@ -22,7 +24,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
-    REMOTE_CONTROL_DEFAULTS, REMOTE_CONTROL_KEYS, REMOTE_PUSH_KIND_DEFAULTS, REMOTE_PUSH_KINDS, isRemoteMasterQuest,
+    REMOTE_CONTROL_DEFAULTS, REMOTE_CONTROL_KEYS, REMOTE_PUSH_KIND_DEFAULTS, REMOTE_PUSH_KINDS, isRemoteMasterQuest, planRemoteControlSave,
     remoteKeysOutsideUserGlobal, remoteSettingsFromMessage, resolveRemoteControlSettings, userGlobalRemoteControl,
 } from '../remoteControlSettings.js';
 import { allowedWriteLayers, layerWriteRefusal, type ConfigLayer } from '../configLayerModel.js';
@@ -161,5 +163,19 @@ describe('remote control settings', () => {
             'remoteControl.port may not be written to the workspace folder\'s file: the remote control is set up in the user-global file only (one value for every window of this machine)');
         for (const layer of ['root', 'quest', 'questHost']) { assert.match(layerWriteRefusal(layer, ['remoteControl', 'enabled']) ?? '', /user-global file only/, layer); }
         assert.equal(layerWriteRefusal('quest', ['compaction', 'disabled']), undefined);
+    });
+
+    test('RCS-8: the card\'s save', () => {
+        const fields = { enabled: true, startOnStartup: true, masterQuest: 'al_the_bear', port: '19400', localNetwork: true, lanRanges: '192.168.0.0/16', vpnRanges: '10.8.0.0/16', 'push.enabled': true, 'push.contact': '' };
+        const ok = planRemoteControlSave(remoteSettingsFromMessage(fields), { port: 19400 });
+        assert.equal(ok.ok, true, 'the missing contact does not refuse the save');
+        assert.equal(ok.ok && ok.portChanged, false);
+        assert.deepEqual(ok.ok && ok.value, { enabled: true, startOnStartup: true, localNetwork: true, masterQuest: 'al_the_bear', port: 19400, lanRanges: ['192.168.0.0/16'], vpnRanges: ['10.8.0.0/16'], push: { enabled: true } });
+        const moved = planRemoteControlSave(remoteSettingsFromMessage({ ...fields, port: '19500' }), { port: 19400 });
+        assert.equal(moved.ok && moved.portChanged, true, 'a port change asks for the warning');
+        const bad = planRemoteControlSave(remoteSettingsFromMessage({ ...fields, port: '80', lanRanges: '192.168.0.0/33' }), { port: 19400 });
+        assert.equal(bad.ok, false);
+        assert.deepEqual(!bad.ok && bad.problems.map((p) => p.split(' ')[0]), ['remoteControl.port', 'remoteControl.lanRanges']);
+        assert.equal(planRemoteControlSave(remoteSettingsFromMessage({ ...fields, port: 'abc' }), { port: 19400 }).ok, false, 'a port that is no number');
     });
 });

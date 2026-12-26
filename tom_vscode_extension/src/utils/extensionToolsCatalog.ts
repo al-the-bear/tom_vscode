@@ -134,6 +134,8 @@ export const EXTENSION_TOOLS: readonly ToolEntry[] = [
         purpose: 'What to do when the provider SDK or the Claude CLI is not installed.' },
     { id: 'statusPage', label: 'Status Page', group: 'trails', icon: 'dashboard', command: 'tomAi.statusPage',
         purpose: 'This page: the extension\'s state and settings, section by section.' },
+    { id: 'remoteControl', label: 'Remote Control', group: 'trails', icon: 'device-mobile', statusSection: 'remoteControl',
+        purpose: 'The remote control\'s card: its state, the master, the URLs with QR codes, the paired devices, the certificate authority and the settings.' },
 ];
 
 /**

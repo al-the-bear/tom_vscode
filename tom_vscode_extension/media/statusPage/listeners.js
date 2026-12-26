@@ -43,6 +43,10 @@ function attachStatusPanelListeners() {
             if (el.hasAttribute('data-tool-id')) { msgData.toolId = el.getAttribute('data-tool-id'); }
             // A Configuration link names the editor section it opens.
             if (el.hasAttribute('data-section')) { msgData.section = el.getAttribute('data-section'); }
+            // The remote control card: the device, URL or pairing a button acts on.
+            if (el.hasAttribute('data-remote-device')) { msgData.deviceId = el.getAttribute('data-remote-device'); }
+            if (el.hasAttribute('data-remote-url')) { msgData.url = el.getAttribute('data-remote-url'); }
+            if (el.hasAttribute('data-remote-pairing')) { msgData.pairingId = el.getAttribute('data-remote-pairing'); }
             
             if (action === 'updateTrailSettings') {
                 msgData.maxRawFiles = parseInt((document.getElementById('sp-trailMaxRawFiles') || {}).value || '1000');
@@ -53,6 +57,17 @@ function attachStatusPanelListeners() {
             } else if (action === 'saveReloadPromptAfterReload') {
                 msgData.enabled = !!((document.getElementById('sp-reloadPromptEnabled') || {}).checked);
                 msgData.prompt = ((document.getElementById('sp-reloadPromptText') || {}).value || '').toString();
+            } else if (action === 'saveRemoteControl') {
+                // The remote control card's settings form: every [data-remote-field] control by its dotted name, a
+                // checkbox as true / false, the rest as its text (remoteSettingsFromMessage reads them on the host).
+                var remoteForm = panel.querySelector('[data-remote-form]');
+                var remoteFields = {};
+                if (remoteForm) {
+                    remoteForm.querySelectorAll('[data-remote-field]').forEach(function(f) {
+                        remoteFields[f.getAttribute('data-remote-field')] = f.type === 'checkbox' ? !!f.checked : f.value;
+                    });
+                }
+                msgData.fields = remoteFields;
             } else if (action === 'saveMcpServer') {
                 // Explicit per-field gather for the standalone MCP server card
                 // (per the localLlm lesson — read each named control, never a

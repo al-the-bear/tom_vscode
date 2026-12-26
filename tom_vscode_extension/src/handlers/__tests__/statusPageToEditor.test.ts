@@ -67,6 +67,11 @@ const STATUS_ACTIONS = new Set([
     'openReusablePromptEditor', 'openChatVariablesEditor', 'openTrailViewer', 'openTimedRequestsEditor', 'openConfigurationEditor', 'openQueueEditor',
     // Issue flow (11_cex1): reads, not configuration — the global test repository is edited in buildkit_master.yaml.
     'readIssueFlow', 'findUnownedRepos', 'editIssuekitSettings',
+    // The remote control card (02_rmc5): the server, its devices, pairings and authority; its settings form writes the
+    // user-global section `remoteControl`, whose keys the editor's section of the same name edits too (statusPage: true).
+    'startRemoteServer', 'stopRemoteServer', 'restartRemoteServer', 'revokeRemoteDevice', 'renameRemoteDevice', 'renewRemoteCertificate',
+    'showRemoteAuthorityQr', 'copyRemoteUrl', 'openRemoteStartPage', 'saveRemoteAuthorityCertificate', 'saveRemoteControl', 'makeRemoteMaster',
+    'allowRemotePairing', 'denyRemotePairing',
 ]);
 
 type Counterpart = { key: string } | { owner: string } | { quest: string } | { external: string } | { action: string } | { none: string };

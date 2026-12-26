@@ -246,6 +246,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.remoteControl.showSettings",
+        "title": "@T: Remote Control Settings",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.startProcessMonitor",
         "title": "@T: Start Tom Process Monitor",
         "category": "@Tom"
@@ -1531,6 +1536,7 @@
     "@typescript-eslint/parser": "^6.0.0",
     "eslint": "^8.0.0",
     "jsdom": "^29.1.1",
+    "jsqr": "^1.4.0",
     "typescript": "^5.3.0"
   },
   "dependencies": {
@@ -1540,6 +1546,7 @@
     "ignore": "^5.3.2",
     "marked": "^14.1.2",
     "mermaid": "^11.14.0",
+    "qrcode-generator": "^2.0.4",
     "telegramify-markdown": "^1.3.3",
     "tom_som_typescript_runtime": "file:vendor/tom_som/tom_som_typescript_runtime.tgz",
     "tom_som_typescript_v0": "file:vendor/tom_som/tom_som_typescript_v0.tgz",

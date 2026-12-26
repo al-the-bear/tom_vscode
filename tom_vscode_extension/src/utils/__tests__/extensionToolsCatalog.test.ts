@@ -63,7 +63,7 @@ describe('the overview of editors and pages', () => {
             .every((id) => toolById(id)?.group === 'quest'));
         assert.ok(['rawTrailViewer', 'summaryTrailViewer', 'mdBrowser', 'openConfig', 'openSettings', 'quickReference', 'help', 'dartBinariesHelp', 'statusPage']
             .every((id) => toolById(id)?.group === 'trails'));
-        const pageSource = read('src', 'handlers', 'statusPage-handler.ts') + read('src', 'utils', 'mcpServerCard.ts') + read('src', 'utils', 'usageSection.ts');
+        const pageSource = read('src', 'handlers', 'statusPage-handler.ts') + read('src', 'utils', 'mcpServerCard.ts') + read('src', 'utils', 'usageSection.ts') + read('src', 'utils', 'remoteServerCard.ts');
         for (const t of EXTENSION_TOOLS) {
             assert.equal([t.command, t.statusSection, t.editorSection].filter(Boolean).length, 1, `${t.id}: a command, a Status Page section or a Configuration editor section`);
             assert.ok(t.purpose && !t.purpose.includes('\n'), `${t.id}: one line`);

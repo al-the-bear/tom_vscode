@@ -794,9 +794,11 @@ export async function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push({ dispose: () => deleteCurrentWindowState(wsWindowId) });
     // The remote control's server (handlers/remoteServer-handler.ts): only in the master quest's window; at start only
     // with remoteControl.enabled and startOnStartup on; its commands tomAi.remoteServer.start / .stop / .restart.
-    const remoteSession = registerRemoteServer(context, { windowId: wsWindowId, quest: WsPaths.getWorkspaceQuestId() });
+    const remoteSession = registerRemoteServer(context, { windowId: wsWindowId, quest: WsPaths.getWorkspaceQuestId(), onStatusChange: () => { void refreshStatusPage(); } });
     // Pairing per device (handlers/remotePairing-handler.ts): the server's pairing hook, Allow / Deny in this window (02_rmc2).
-    registerRemotePairing(context, { windowId: wsWindowId, log: remoteSession.log });
+    registerRemotePairing(context, { windowId: wsWindowId, log: remoteSession.log, onChange: () => { void refreshStatusPage(); } });
+    // The remote control's settings: the Status Page at its card (02_rmc5).
+    context.subscriptions.push(vscode.commands.registerCommand('tomAi.remoteControl.showSettings', () => showStatusPageHandler('remoteControl')));
     // The Remote Bridge (handlers/remoteBridge-handler.ts): the remote pages' sessions and frames; the page handlers register their pages (02_rmc3).
     const remoteBridge = registerRemoteBridge(context, { windowId: wsWindowId, log: remoteSession.log });
     // The relay (handlers/remoteRelay-handler.ts): this window's socket; the master carries this window's window-bound pages to its bridge (02_rmc4).

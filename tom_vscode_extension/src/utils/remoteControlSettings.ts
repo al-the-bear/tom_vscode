@@ -292,3 +292,23 @@ export function remoteSettingsFromMessage(fields: Record<string, unknown>): Remo
     if (Object.keys(push).length) { out.push = push; }
     return out;
 }
+
+/** What a save of the card's settings form does: the value to write, or the problems that refuse it. */
+export type RemoteControlSavePlan =
+    | { ok: true; value: RemoteControlConfig; portChanged: boolean }
+    | { ok: false; problems: string[] };
+
+/**
+ * Check the card form's value (in the stored shape, {@link remoteSettingsFromMessage}) before it is written to the
+ * user-global layer: refused with every problem a resolve finds (an invalid port, a malformed range, …), except the
+ * reminder that push needs a contact address, which is a state, not an error. `portChanged` asks for the warning
+ * first: every installed home-screen app and push subscription belongs to the old port.
+ */
+export function planRemoteControlSave(value: RemoteControlConfig, current: Pick<ResolvedRemoteControlSettings, 'port'>): RemoteControlSavePlan {
+    const problems = resolveRemoteControlSettings(value).problems
+        .filter((p) => !(p.key === `${REMOTE_CONTROL_SECTION}.push.contact` && /is empty while push is on/.test(p.message)))
+        .map((p) => `${p.key} ${p.message}`);
+    if (problems.length) { return { ok: false, problems }; }
+    const port = value.port ?? REMOTE_CONTROL_DEFAULTS.port;
+    return { ok: true, value, portChanged: port !== current.port };
+}

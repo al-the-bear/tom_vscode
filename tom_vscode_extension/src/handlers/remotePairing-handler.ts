@@ -96,6 +96,8 @@ export interface RemotePairingBrokerDeps {
     timeoutMs?: number;
     now?: () => number;
     log?: (line: string) => void;
+    /** A pairing was asked or decided (the Status Page card refreshes). */
+    onChange?: () => void;
 }
 
 /** The pending pairings and their limits (see the module comment). */
@@ -142,17 +144,31 @@ export class RemotePairingBroker {
         this.pairings.set(request.id, pending);
         pending.timer = setTimeout(() => this.decide(request.id, { state: 'timeout' }), this.deps.timeoutMs ?? REMOTE_PAIRING_TIMEOUT_MS);
         this.deps.log?.(`pairing ${request.id}: ${request.name} from ${request.address}, code ${request.code}`);
-        void this.deps.ask(request).then((answer) => {
-            if (answer === 'allow') {
-                const pending2 = this.pairings.get(request.id);
-                if (!pending2 || pending2.outcome) { return; }
-                const { device, token } = this.deps.store.pair({ name: request.name, address: request.address });
-                this.decide(request.id, { state: 'allowed', deviceId: device.id, token });
-            } else if (answer === 'deny') {
-                this.decide(request.id, { state: 'denied' });
-            }
-        }, (e) => this.deps.log?.(`pairing ${request.id}: the question failed: ${(e as Error).message}`));
+        void this.deps.ask(request).then((answer) => { this.answer(request.id, answer); },
+            (e) => this.deps.log?.(`pairing ${request.id}: the question failed: ${(e as Error).message}`));
+        this.deps.onChange?.();
         return { ok: true, id: request.id, code: request.code };
+    }
+
+    /**
+     * Answer pairing `id`: Allow pairs the device, Deny refuses, undefined (dismissed) leaves it waiting. The
+     * notification and the Status Page card's buttons both answer here; the first answer counts. True when it decided.
+     */
+    answer(id: string, answer: RemotePairingAnswer): boolean {
+        const pending = this.pairings.get(id);
+        if (!pending || pending.outcome || answer === undefined) { return false; }
+        if (answer === 'allow') {
+            const { device, token } = this.deps.store.pair({ name: pending.request.name, address: pending.request.address });
+            this.decide(id, { state: 'allowed', deviceId: device.id, token });
+        } else {
+            this.decide(id, { state: 'denied' });
+        }
+        return true;
+    }
+
+    /** The pairings that wait for an answer, oldest first (the card's Pairing requests). */
+    pendingRequests(): RemotePairingRequest[] {
+        return [...this.pairings.values()].filter((p) => !p.outcome).sort((a, b) => a.createdAt - b.createdAt).map((p) => ({ ...p.request }));
     }
 
     /** The state of pairing `id` for a page at `address` (another address learns nothing). */
@@ -195,6 +211,7 @@ export class RemotePairingBroker {
         if (p.timer) { clearTimeout(p.timer); }
         this.deps.log?.(`pairing ${id}: ${outcome.state}`);
         for (const w of p.waiters.splice(0)) { w(); }
+        this.deps.onChange?.();
     }
 
     private prune(): void {
@@ -366,6 +383,22 @@ export function revokeRemoteDevice(deviceId: string, deps: RemoteRevokeDeps): { 
 }
 
 let activeStore: RemoteDeviceStore | undefined;
+let activeBroker: RemotePairingBroker | undefined;
+
+/** The pairings waiting in this window (the master's), for the Status Page card. */
+export function listPendingPairings(): RemotePairingRequest[] {
+    return activeBroker?.pendingRequests() ?? [];
+}
+
+/** Answer a pairing from the Status Page card (Allow / Deny), as the notification's buttons do. */
+export function answerRemotePairing(id: string, answer: 'allow' | 'deny'): boolean {
+    return activeBroker?.answer(id, answer) ?? false;
+}
+
+/** Rename a device in the store (any window: the store is one file of the machine). */
+export function renameRemoteDeviceHere(deviceId: string, name: string): boolean {
+    return (activeStore ?? new RemoteDeviceStore()).rename(deviceId, name);
+}
 let ownWindow = '';
 
 /** Revoke a device from this window (the Status Page card, the Devices page). */
@@ -380,7 +413,7 @@ export function revokeRemoteDeviceHere(deviceId: string): { removed: boolean; cl
 }
 
 /** The activation: the pairing hook on the server, the notification with Allow / Deny as the broker's question. */
-export function registerRemotePairing(context: vscode.ExtensionContext, opts: { windowId: string; log?: (line: string) => void }): { broker: RemotePairingBroker; store: RemoteDeviceStore } {
+export function registerRemotePairing(context: vscode.ExtensionContext, opts: { windowId: string; log?: (line: string) => void; onChange?: () => void }): { broker: RemotePairingBroker; store: RemoteDeviceStore } {
     ownWindow = opts.windowId;
     const log = opts.log ?? (() => { /* quiet */ });
     const store = new RemoteDeviceStore(undefined, (m) => { log(m); void vscode.window.showWarningMessage(`Remote control: ${m}`); });
@@ -388,12 +421,14 @@ export function registerRemotePairing(context: vscode.ExtensionContext, opts: { 
     const broker = new RemotePairingBroker({
         store,
         log,
+        ...(opts.onChange ? { onChange: opts.onChange } : {}),
         ask: async (request) => {
             const answer = await vscode.window.showInformationMessage(pairingNotificationText(request), 'Allow', 'Deny');
             return answer === 'Allow' ? 'allow' : answer === 'Deny' ? 'deny' : undefined;
         },
     });
     setRemoteServerHooks({ pairing: createRemotePairingHook({ extensionRoot: context.extensionPath, store, broker, log }) });
-    context.subscriptions.push({ dispose: () => { broker.dispose(); setRemoteServerHooks({ pairing: null }); activeStore = undefined; } });
+    activeBroker = broker;
+    context.subscriptions.push({ dispose: () => { broker.dispose(); setRemoteServerHooks({ pairing: null }); activeStore = undefined; activeBroker = undefined; } });
     return { broker, store };
 }

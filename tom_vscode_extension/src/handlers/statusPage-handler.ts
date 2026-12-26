@@ -32,6 +32,7 @@ import { TwoTierMemoryService } from '../services/memory-service';
 import { sessionRoot, sessionsWithStorage, sessionTrailFolder } from '../services/sessionStorage';
 import { load as loadRawTurns } from '../services/raw-turns-store';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { escapeHtml, getBridgeClient, getConfigPath, getExtensionPath, loadSendToChatConfig, saveSendToChatConfig } from './handler_shared';
 import { AVAILABLE_LLM_TOOLS } from '../utils/constants';
@@ -62,6 +63,16 @@ import {
 import { McpServerCardModel, buildMcpServerCardModel, renderMcpServerCard, buildMcpServerConfigFromMessage, withKeptKeylessNetworks } from '../utils/mcpServerCard';
 import { READ_ONLY_TOOLS } from '../tools/tool-executors';
 import { getMcpServerStatus, mcpEffectiveToolCounts, reconcileMcpServerConfig } from './mcpServer-handler';
+import { getRemoteServerSession, getRemoteServerStatus } from './remoteServer-handler';
+import { answerRemotePairing, listPendingPairings, renameRemoteDeviceHere, revokeRemoteDeviceHere } from './remotePairing-handler';
+import { buildRemoteServerCardModel, renderRemoteServerCard, type RemoteServerCardModel } from '../utils/remoteServerCard';
+import { REMOTE_CONTROL_SECTION, planRemoteControlSave, remoteKeysOutsideUserGlobal, remoteSettingsFromMessage, resolveRemoteControlSettings, userGlobalRemoteControl } from '../utils/remoteControlSettings';
+import { RemoteMasterLock, remoteLockLive } from '../services/remoteMasterLock';
+import { RemoteDeviceStore } from '../services/remoteDeviceStore';
+import { readRemoteAuthority, remoteAuthorityFolder } from '../services/remoteCertificates';
+import { loadAllWindowStates } from '../services/windowState';
+import { windowRemoteOf } from '../utils/windowHeartbeat';
+import { listQuestIds } from '../managers/questTodoManager';
 
 /**
  * Names of the read-only tool floor, passed to the MCP card so its "Read-only"
@@ -601,6 +612,24 @@ export async function handleStatusAction(action: string, message: any): Promise<
         case 'restartMcpServer':
             await vscode.commands.executeCommand('tomAi.mcpServer.restart');
             break;
+        // The remote control card (utils/remoteServerCard.ts): every action ends in a refresh.
+        case 'startRemoteServer':
+        case 'stopRemoteServer':
+        case 'restartRemoteServer':
+        case 'revokeRemoteDevice':
+        case 'renameRemoteDevice':
+        case 'renewRemoteCertificate':
+        case 'showRemoteAuthorityQr':
+        case 'copyRemoteUrl':
+        case 'openRemoteStartPage':
+        case 'saveRemoteAuthorityCertificate':
+        case 'saveRemoteControl':
+        case 'makeRemoteMaster':
+        case 'allowRemotePairing':
+        case 'denyRemotePairing':
+            await handleRemoteControlAction(action, message);
+            await refreshStatusPage();
+            break;
         // Bridge
         case 'restartBridge':
             await vscode.commands.executeCommand('tomAi.bridge.restart');
@@ -874,6 +903,8 @@ export interface StatusData {
     };
     /** Standalone MCP server card (config + runtime-bound host:port). */
     mcpServer: McpServerCardModel;
+    /** The remote control card (utils/remoteServerCard.ts); undefined when it cannot be read. */
+    remoteControl?: RemoteServerCardModel;
     bridge: {
         connected: boolean;
         currentProfile: string;
@@ -924,6 +955,7 @@ export async function gatherStatusData(): Promise<StatusData> {
         console.error(msg);
     }
     const questId = WsPaths.getWorkspaceQuestId();
+    const remoteCard = gatherRemoteControlCard();
 
     // Queue and timer state
     let queueAutoSend = true;
@@ -992,7 +1024,8 @@ export async function gatherStatusData(): Promise<StatusData> {
             toolResultsMaxAgeDays: configuredToolResultRetention().maxAgeDays,
             toolResultsMaxPerSession: configuredToolResultRetention().maxPerSession,
         },
-        configErrors: [...layoutConfigErrors(), ...generatedSchemaErrors(), ...workspaceAspectErrors(), ...(agentsMdProblem ? [agentsMdProblem] : []), ...strictErrors],
+        configErrors: [...layoutConfigErrors(), ...generatedSchemaErrors(), ...workspaceAspectErrors(), ...remoteControlConfigErrors(), ...(agentsMdProblem ? [agentsMdProblem] : []), ...strictErrors],
+        ...(remoteCard ? { remoteControl: remoteCard } : {}),
         staleSchemaCopies: hasStaleSchemaCopies(),
         missingUseAgentsMdFile: !!agentsMdProblem,
         build: checkBuildStatus(),
@@ -1229,6 +1262,7 @@ export function getEmbeddedStatusHtml(status: StatusData): string {
         </div>
     </div>
 ${renderMcpServerCard(status.mcpServer, AVAILABLE_LLM_TOOLS, getMcpReadOnlyToolNames())}
+${status.remoteControl ? renderRemoteServerCard(status.remoteControl) : ''}
 
     <!-- Bridge Section -->
     <div class="sp-section">
@@ -1439,5 +1473,158 @@ function workspaceAspectErrors(): string[] {
         return liveWorkspaceAspects().problems.map((p) => `Aspect guidelines, workspace level: ${p}`);
     } catch {
         return [];
+    }
+}
+
+// ============================================================================
+// The remote control card (utils/remoteServerCard.ts; the idea remote_control, part-settings)
+// ============================================================================
+
+/** The authority's QR code shown large (the card's Larger QR code). */
+let remoteAuthorityQrLarge = false;
+
+/** The resolved remote control settings of the user-global layer, with their problems. */
+function remoteResolved(): ReturnType<typeof resolveRemoteControlSettings> {
+    return resolveRemoteControlSettings(userGlobalRemoteControl(TomAiConfiguration.instance.layers()));
+}
+
+/** The `remoteControl` keys other layers set (ignored): Configuration Errors lines. */
+function remoteControlConfigErrors(): string[] {
+    try {
+        return remoteKeysOutsideUserGlobal(TomAiConfiguration.instance.layers()).map((k) => k.message);
+    } catch {
+        return [];
+    }
+}
+
+/** The card's model from the settings, the lock, the master's window state, the stores and the controller. */
+function gatherRemoteControlCard(): RemoteServerCardModel | undefined {
+    try {
+        const resolved = remoteResolved();
+        const session = getRemoteServerSession();
+        const lock = new RemoteMasterLock().read();
+        const masterState = lock ? loadAllWindowStates().find((w) => w.windowId === lock.windowId) : undefined;
+        const masterRemote = windowRemoteOf(masterState);
+        let authority: { subject: string; fingerprint256: string; validTo: string } | { error: string };
+        try {
+            const a = readRemoteAuthority(remoteAuthorityFolder(getExtensionPath() ?? ''));
+            authority = { subject: a.subject.replace(/\n/g, ', '), fingerprint256: a.fingerprint256, validTo: a.validTo };
+        } catch (e) {
+            authority = { error: (e as Error).message };
+        }
+        return buildRemoteServerCardModel({
+            ownWindowId: session?.windowId ?? '',
+            ...((session?.quest ?? WsPaths.getWorkspaceQuestId()) ? { ownQuest: session?.quest ?? WsPaths.getWorkspaceQuestId() } : {}),
+            settings: resolved.settings,
+            settingProblems: resolved.problems,
+            ...(lock ? { lock: { ...lock, live: remoteLockLive(lock) } } : {}),
+            ...(masterRemote ? { masterRemote } : {}),
+            ...(masterState?.variant ? { masterVariant: masterState.variant } : {}),
+            status: getRemoteServerStatus(),
+            devices: new RemoteDeviceStore().list().filter((d) => !d.revoked),
+            pending: listPendingPairings(),
+            authority,
+            quests: listQuestIds(),
+            showAuthorityQr: remoteAuthorityQrLarge,
+        });
+    } catch (e) {
+        console.error(`[Status Page] remote control card: ${(e as Error).message}`);
+        return undefined;
+    }
+}
+
+/** The card's actions (see the `startRemoteServer` … cases of handleStatusAction). */
+async function handleRemoteControlAction(action: string, message: any): Promise<void> {
+    const deviceId = typeof message?.deviceId === 'string' ? message.deviceId : '';
+    switch (action) {
+        case 'startRemoteServer':
+            await vscode.commands.executeCommand('tomAi.remoteServer.start');
+            return;
+        case 'stopRemoteServer':
+            await vscode.commands.executeCommand('tomAi.remoteServer.stop');
+            return;
+        case 'restartRemoteServer':
+            await vscode.commands.executeCommand('tomAi.remoteServer.restart');
+            return;
+        case 'revokeRemoteDevice': {
+            const device = new RemoteDeviceStore().get(deviceId);
+            if (!device) { return; }
+            const ok = await vscode.window.showWarningMessage(`Revoke ${device.name}?`, { modal: true, detail: 'Its open pages close at once; the next request from it gets the pairing page.' }, 'Revoke');
+            if (ok !== 'Revoke') { return; }
+            const r = revokeRemoteDeviceHere(deviceId);
+            void vscode.window.showInformationMessage(`${device.name} revoked${typeof r.closed === 'number' ? ` (${r.closed} open page(s) closed)` : r.closed === 'sent' ? ' (the master closes its open pages)' : ''}.`);
+            return;
+        }
+        case 'renameRemoteDevice': {
+            const device = new RemoteDeviceStore().get(deviceId);
+            if (!device) { return; }
+            const name = typeof message?.name === 'string' && message.name.trim()
+                ? message.name
+                : await vscode.window.showInputBox({ title: `Rename ${device.name}`, value: device.name, prompt: 'The device\'s name on the Status Page', ignoreFocusOut: true });
+            if (name?.trim()) { renameRemoteDeviceHere(deviceId, name); }
+            return;
+        }
+        case 'renewRemoteCertificate':
+            await getRemoteServerSession()?.renewCertificate();
+            void vscode.window.showInformationMessage('Remote control: the server certificate was made again.');
+            return;
+        case 'showRemoteAuthorityQr':
+            remoteAuthorityQrLarge = !remoteAuthorityQrLarge;
+            return;
+        case 'copyRemoteUrl':
+            if (typeof message?.url === 'string' && message.url) {
+                await vscode.env.clipboard.writeText(message.url);
+                vscode.window.setStatusBarMessage(`$(check) Copied ${message.url}`, 3000);
+            }
+            return;
+        case 'openRemoteStartPage': {
+            const local = getRemoteServerStatus().urls.find((u) => /^http:\/\/localhost[:/]/.test(u)) ?? `http://localhost:${remoteResolved().settings.port}/`;
+            await vscode.env.openExternal(vscode.Uri.parse(local));
+            return;
+        }
+        case 'saveRemoteAuthorityCertificate': {
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- a filter's label is shown as written
+            const target = await vscode.window.showSaveDialog({ title: 'Save the remote control\'s certificate authority', defaultUri: vscode.Uri.file(path.join(os.homedir(), 'tom-ai-remote-ca.crt')), filters: { Certificate: ['crt', 'pem'] } });
+            if (!target) { return; }
+            fs.copyFileSync(path.join(remoteAuthorityFolder(getExtensionPath() ?? ''), 'ca.crt'), target.fsPath);
+            void vscode.window.showInformationMessage(`Saved ${target.fsPath}`);
+            return;
+        }
+        case 'saveRemoteControl': {
+            const current = remoteResolved().settings;
+            const plan = planRemoteControlSave(remoteSettingsFromMessage(message?.fields && typeof message.fields === 'object' ? message.fields : {}), current);
+            if (!plan.ok) {
+                void vscode.window.showErrorMessage(`Remote control settings not saved: ${plan.problems.join('; ')}`);
+                return;
+            }
+            if (plan.portChanged) {
+                const ok = await vscode.window.showWarningMessage(`Change the remote control's port from ${current.port} to ${plan.value.port}?`, {
+                    modal: true,
+                    detail: 'Every installed home-screen app and every push subscription belongs to the old address and port. The phones keep their pairing and the certificate, but each app must be added to the home screen again and notifications turned on again.',
+                }, 'Change the port');
+                if (ok !== 'Change the port') { return; }
+            }
+            TomAiConfiguration.instance.writeLayer('userGlobal', { op: 'set', path: [REMOTE_CONTROL_SECTION], value: plan.value as any });
+            void vscode.window.showInformationMessage('Remote control settings saved (user-global file).');
+            return;
+        }
+        case 'makeRemoteMaster': {
+            const quest = getRemoteServerSession()?.quest ?? WsPaths.getWorkspaceQuestId();
+            if (!quest || quest === 'default') { return; }
+            const current = remoteResolved().settings.masterQuest;
+            const ok = await vscode.window.showWarningMessage(`Make ${quest} the remote control's master quest?`, {
+                modal: true,
+                detail: current ? `The master now is ${current}: its window stops serving, and this quest's window serves instead.` : 'No master quest is set yet.',
+            }, 'Make it the master');
+            if (ok !== 'Make it the master') { return; }
+            TomAiConfiguration.instance.writeLayer('userGlobal', { op: 'set', path: [REMOTE_CONTROL_SECTION, 'masterQuest'], value: quest });
+            return;
+        }
+        case 'allowRemotePairing':
+        case 'denyRemotePairing':
+            if (typeof message?.pairingId === 'string') { answerRemotePairing(message.pairingId, action === 'allowRemotePairing' ? 'allow' : 'deny'); }
+            return;
+        default:
+            return;
     }
 }

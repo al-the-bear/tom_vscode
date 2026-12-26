@@ -52,7 +52,7 @@ import {
     type OpensslInfo, type OpensslMissing, type RemoteAuthority,
 } from '../services/remoteCertificates';
 import { RemoteMasterLock, REMOTE_LOCK_HEARTBEAT_MS, remoteFolder, type RemoteLockOwner } from '../services/remoteMasterLock';
-import { writeWindowRemote } from '../services/windowState';
+import { getLocalFolder, writeWindowRemote } from '../services/windowState';
 import { REMOTE_CONTROL_SECTION, resolveRemoteControlSettings, userGlobalRemoteControl } from '../utils/remoteControlSettings';
 import { TomAiConfiguration } from '../utils/tomAiConfiguration';
 
@@ -723,6 +723,8 @@ export interface RemoteServerWiring {
     log: (line: string) => void;
     /** Tell the user (a command's result). */
     inform: (message: string, level?: 'info' | 'warning' | 'error') => void;
+    /** The server's state changed (the Status Page card refreshes). */
+    onStatusChange?: () => void;
     /** Overrides for the tests. */
     lock?: RemoteMasterLock;
     controller?: RemoteServerController;
@@ -734,6 +736,10 @@ export interface RemoteServerSession {
     readonly controller: RemoteServerController;
     /** The server's log line writer (the output channel "Tom AI: Remote Server"). */
     readonly log: (line: string) => void;
+    readonly windowId: string;
+    readonly quest: string | undefined;
+    /** Make the server certificate again (the card's Renew the server certificate); no-op when stopped. */
+    renewCertificate(): Promise<void>;
     /** Bring the server in line with the settings (`startIfOff`: a stopped server is started when everything allows it). */
     reconcile(opts?: { startIfOff?: boolean }): Promise<void>;
     startCommand(): Promise<void>;
@@ -762,9 +768,10 @@ export function createRemoteServerSession(w: RemoteServerWiring): RemoteServerSe
         // Why: the window state file is deleted when the window closes; a write after that would bring it back.
         if (disposed) { return; }
         const isMaster = !!settings.masterQuest && settings.masterQuest === w.quest;
-        if (!isMaster) { w.writeRemoteBlock(undefined); return; }
+        if (!isMaster) { w.writeRemoteBlock(undefined); w.onStatusChange?.(); return; }
         const problems = [...status.problems, ...(masterNote && !status.running ? [masterNote] : [])];
         w.writeRemoteBlock({ running: status.running, urls: status.urls, ...(problems.length ? { problem: problems.join('; ') } : {}) });
+        w.onStatusChange?.();
     };
     const controller = w.controller ?? new RemoteServerController({
         plan: createRemotePlanner({ extensionRoot: w.extensionRoot, log: w.log }),
@@ -827,6 +834,11 @@ export function createRemoteServerSession(w: RemoteServerWiring): RemoteServerSe
     const session: RemoteServerSession = {
         controller,
         log: w.log,
+        windowId: w.windowId,
+        quest: w.quest,
+        async renewCertificate(): Promise<void> {
+            await controller.refresh(w.readSettings(), { force: true });
+        },
         async reconcile(opts = {}): Promise<void> {
             if (disposed) { return; }
             const previous = settings;
@@ -895,6 +907,31 @@ export function createRemoteServerSession(w: RemoteServerWiring): RemoteServerSe
     return session;
 }
 
+let activeSession: RemoteServerSession | undefined;
+
+/** This window's remote control session (the Status Page card's actions). */
+export function getRemoteServerSession(): RemoteServerSession | undefined {
+    return activeSession;
+}
+
+/** Watch a folder's files (`filter` by name); `onChange` debounced. Nothing when the folder cannot be watched. */
+export function watchFolder(folder: string, onChange: () => void, filter: (name: string) => boolean = () => true, debounceMs = 300): { dispose(): void } {
+    let timer: NodeJS.Timeout | undefined;
+    let watcher: fs.FSWatcher | undefined;
+    if (folder) {
+        try {
+            fs.mkdirSync(folder, { recursive: true });
+            watcher = fs.watch(folder, (_event, name) => {
+                if (name && !filter(name.toString())) { return; }
+                if (timer) { clearTimeout(timer); }
+                timer = setTimeout(onChange, debounceMs);
+            });
+            watcher.on('error', () => { /* folder gone */ });
+        } catch { /* not watchable */ }
+    }
+    return { dispose: () => { if (timer) { clearTimeout(timer); } watcher?.close(); } };
+}
+
 /** Watch a file through its folder (it may not exist yet, and editors replace it); `onChange` debounced. */
 export function watchSettingsFile(file: string, onChange: () => void, debounceMs = 300): { dispose(): void } {
     let timer: NodeJS.Timeout | undefined;
@@ -917,7 +954,7 @@ export function watchSettingsFile(file: string, onChange: () => void, debounceMs
  * Activation: the session for this window, its commands, the settings watcher; at start the server comes up only when
  * `enabled` and `startOnStartup` are on and this window's quest is the master quest.
  */
-export function registerRemoteServer(context: vscode.ExtensionContext, opts: { windowId: string; quest: string | undefined }): RemoteServerSession {
+export function registerRemoteServer(context: vscode.ExtensionContext, opts: { windowId: string; quest: string | undefined; onStatusChange?: () => void }): RemoteServerSession {
     const channel = vscode.window.createOutputChannel('Tom AI: Remote Server');
     context.subscriptions.push(channel);
     const log = (line: string): void => { channel.appendLine(`${new Date().toISOString()} ${line}`); };
@@ -932,6 +969,7 @@ export function registerRemoteServer(context: vscode.ExtensionContext, opts: { w
         settingsFile: config.userGlobalConfigPath,
         writeRemoteBlock: (remote) => { writeWindowRemote(opts.windowId, remote); },
         log,
+        ...(opts.onStatusChange ? { onStatusChange: opts.onStatusChange } : {}),
         inform: (message, level = 'info') => {
             if (level === 'error') { void vscode.window.showErrorMessage(message); } else if (level === 'warning') { void vscode.window.showWarningMessage(message); } else { void vscode.window.showInformationMessage(message); }
         },
@@ -943,7 +981,12 @@ export function registerRemoteServer(context: vscode.ExtensionContext, opts: { w
         vscode.commands.registerCommand('tomAi.remoteServer.start', run('start', () => session.startCommand())),
         vscode.commands.registerCommand('tomAi.remoteServer.stop', run('stop', () => session.stopCommand())),
         vscode.commands.registerCommand('tomAi.remoteServer.restart', run('restart', () => session.restartCommand())),
-        watchSettingsFile(config.userGlobalConfigPath, () => { void session.reconcile().catch((e) => log(`reconcile failed: ${(e as Error).message}`)); }),
+        watchSettingsFile(config.userGlobalConfigPath, () => {
+            void session.reconcile().catch((e) => log(`reconcile failed: ${(e as Error).message}`)).finally(() => opts.onStatusChange?.());
+        }),
+        // The card's stores (the lock, the devices, the push subscriptions) and the window state files (the master's
+        // `remote` block): the Status Page refreshes, debounced; it does nothing while closed.
+        ...(opts.onStatusChange ? [watchFolder(remoteFolder(), () => opts.onStatusChange!()), watchFolder(getLocalFolder() ?? '', () => opts.onStatusChange!(), (name) => name.endsWith('.window-state.json'))] : []),
         { dispose: () => { void session.dispose(); } },
     );
     const initial = readSettings();
@@ -952,5 +995,7 @@ export function registerRemoteServer(context: vscode.ExtensionContext, opts: { w
     } else if (initial.masterQuest && initial.masterQuest === opts.quest) {
         writeWindowRemote(opts.windowId, { running: false, urls: [], ...(initial.enabled ? { problem: 'not started at window start (startOnStartup is off)' } : {}) });
     }
+    activeSession = session;
+    context.subscriptions.push({ dispose: () => { if (activeSession === session) { activeSession = undefined; } } });
     return session;
 }
