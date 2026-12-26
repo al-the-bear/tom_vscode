@@ -353,3 +353,8 @@ body.queue-editor-page > .queue-scroll { flex: 1 1 auto; min-height: 0; overflow
 .process-tree .pt-hold, .process-tree .pt-k-hold-member { color: var(--vscode-editorWarning-foreground); }
 .process-tree .pt-prompt { padding: 0 2px; }
 .process-tree .pt-settings { font-size: 0.9em; opacity: 0.85; }
+  /* The run bar in the run's context row (part-queue): Pause / Resume, Proceed, Resend of the tab's run. */
+  .run-bar-buttons { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .run-bar-btn { padding: 1px 8px; border: 1px solid var(--border); background: var(--btnBg); color: var(--btnFg); cursor: pointer; border-radius: 3px; font-size: 0.95em; }
+  .run-bar-btn:hover { filter: brightness(1.15); }
+  .qe-menu-btn { display: none; }

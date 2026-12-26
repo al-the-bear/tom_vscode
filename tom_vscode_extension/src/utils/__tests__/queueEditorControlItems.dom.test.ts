@@ -127,6 +127,6 @@ describe('Prompt Queue editor — control items', () => {
         assert.deepEqual(JSON.parse(JSON.stringify(posted.at(-1))), { type: 'continueCheckpoint', id: 'w' });
         assert.match(window.document.body.textContent, /WAITING UNTIL 03:00 \(in 2 h\)/);
         const host = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'queueEditor-handler.ts'), 'utf-8');
-        assert.match(host, /case 'continueCheckpoint':[\s\S]{0,300}PromptQueueManager\.instance\.continueCheckpoint\(msg\.id\)/);
+        assert.match(host, /case 'continueCheckpoint':[\s\S]{0,300}qm\.continueCheckpoint\(msg\.id\)/);
     });
 });

@@ -286,7 +286,10 @@ describe('a process step ends with its queue', () => {
 
     test('PSQ-6: a user action moves at once', async () => {
         await at('check');
-        const r = await confirmProcessAction('proceed', undefined, '');
+        // Not confirmed (a control item, another window's request): refused, nothing moved (the idea remote_control, part-queue).
+        assert.deepEqual(await confirmProcessAction('proceed', undefined, ''), { ok: false, error: 'a user step: Proceed it in the PROCESS view' });
+        assert.equal(store().state.step, 'check', 'not moved');
+        const r = await confirmProcessAction('proceed', undefined, '', undefined, undefined, undefined, { confirmed: true });
         assert.deepEqual([r.ok, r.ok && r.queued], [true, false]);
         assert.equal(markers().length, 0, 'no marker');
         assert.equal(store().state.step, 'review', 'moved at once');
@@ -374,7 +377,7 @@ describe('a process step ends with its queue', () => {
         // The response values of an answer (`TODO`) add to them.
         chat.setCustomBulk({ TODO: '_ai/quests/q1/todos.q1.todo.yaml/a1_x' }, 'anthropic');
         // A user action confirmed, a repeatable step run to its decision, the decision taken.
-        assert.equal((await confirmProcessAction('proceed', undefined, '')).ok, true);
+        assert.equal((await confirmProcessAction('proceed', undefined, '', undefined, undefined, undefined, { confirmed: true })).ok, true);
         const review = await proceed();
         set(review.prompt.id, 'sent');
         await drive();

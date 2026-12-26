@@ -51,7 +51,7 @@ import {
     processActionValues,
     type ProcessActionTemplates,
 } from '../utils/processActionPrompt';
-import { decisionAt, decisionStepAt, samePosition, userActionAt, type ProcessLevel, type ProcessMove, type ProcessMoveKind } from '../utils/processDefinition';
+import { decisionAt, decisionStepAt, samePosition, userActionAt, type ProcessDefinition, type ProcessLevel, type ProcessMove, type ProcessMoveKind, type ProcessState } from '../utils/processDefinition';
 import { positionText, reviewFileName } from '../utils/processActionPrompt';
 import { markerText, newProceedId, openMarkerIds, type ProcessMoveSpec } from '../utils/processMoveMarker';
 import { processResetConfirmation, processResetLines, type ProcessResetMode, type ProcessResetPlan } from '../utils/processReset';
@@ -170,6 +170,14 @@ export type ProcessActionResult =
     | { ok: true; queued: boolean; label: string }
     | { ok: false; error: string };
 
+/** The refusal of a Proceed of a user's own step that nobody confirmed (a control item, another window's request). */
+export const USER_STEP_REFUSAL = 'a user step: Proceed it in the PROCESS view';
+
+/** Why a Proceed at `state` is refused: a user's own step nobody confirmed; undefined otherwise. */
+export function userStepRefusal(def: ProcessDefinition, state: ProcessState, confirmed: boolean): string | undefined {
+    return userActionAt(def, state) && !confirmed ? USER_STEP_REFUSAL : undefined;
+}
+
 /**
  * Confirm a move. Proceed: build the prompt of the current position, queue it
  * (carrying that position and a fresh Proceed run id, so it runs as that step)
@@ -177,7 +185,9 @@ export type ProcessActionResult =
  * queued items are done. A step that queues no prompt (a user action) moves at
  * once. Any other move removes an open marker of the quest and moves the
  * state. Nothing changes when the move is no longer possible, and Proceed is
- * refused while the step still runs.
+ * refused while the step still runs. A user's own step (a review, a user action) is moved only with
+ * `opts.confirmed` — the caller asked the user ("confirm it is done": the PROCESS view, the run bar, a phone);
+ * without it the move is refused ({@link USER_STEP_REFUSAL}), so no request or control item confirms one silently.
  */
 export async function confirmProcessAction(
     kind: ProcessMoveKind,
@@ -188,11 +198,13 @@ export async function confirmProcessAction(
     followUpKey?: string,
     /** The run to move (vscimpb89): default the window's. */
     run?: string,
+    /** `confirmed`: the user confirmed a user's own step. */
+    opts: { confirmed?: boolean } = {},
 ): Promise<ProcessActionResult> {
     const store = await ProcessStateStore.ready;
     const queue = PromptQueueManager.instance;
     // Everything up to the queue writes reads and moves the run's state: synchronous, inside the run.
-    const plan = inRun(store, run, () => planProcessAction(store, kind, level, customInstructions, sessionOverride, followUpKey))
+    const plan = inRun(store, run, () => planProcessAction(store, kind, level, customInstructions, sessionOverride, followUpKey, opts.confirmed === true))
         ?? { ok: false as const, error: `the quest has no run "${run}"` };
     if (!('enqueue' in plan)) { return plan; }
     const { text, session, processRun, spec, label } = plan.enqueue;
@@ -233,6 +245,7 @@ function planProcessAction(
     customInstructions: string,
     sessionOverride: string | undefined,
     followUpKey: string | undefined,
+    confirmed: boolean,
 ): ProcessActionPlan {
     // A position the changed definition no longer has, or a process that is gone (02b_rcy1d): nothing runs it.
     const problem = store.entryProblem;
@@ -259,6 +272,8 @@ function planProcessAction(
     if (decisionAt(def, here, store.conditionOptions())) {
         return { ok: false, error: 'this is a decision: pick how the process goes on (repeat, go on, gate passed or failed) in the PROCESS view' };
     }
+    const userStep = userStepRefusal(def, here, confirmed);
+    if (userStep) { return { ok: false, error: userStep }; }
     const session = actionSession(def, here, sessionOverride, store.inheritedSession(), store.currentRun);
     // A user action is done by the user: confirming it queues nothing.
     // A decision step runs a prompt only when the agent judges it; auto and user steps decide at once.
@@ -371,9 +386,11 @@ export async function resetProcessRun(mode: ProcessResetMode, run?: string, opts
 }
 
 /** A held step: repeat it — the marker goes, and the action page queues the step again. */
-export async function dropHeldStep(): Promise<void> {
+export async function dropHeldStep(run?: string): Promise<void> {
     const store = await ProcessStateStore.ready;
-    PromptQueueManager.instance.dropProcessMoveMarkers(store.activeQuest, 'step repeated', store.currentRun, store.markerScope);
+    const where = inRun(store, run, () => ({ quest: store.activeQuest, run: store.currentRun, todo: store.markerScope }));
+    if (!where) { return; }
+    PromptQueueManager.instance.dropProcessMoveMarkers(where.quest, 'step repeated', where.run, where.todo);
 }
 
 /** A held step: move on — the marker goes and its move is made now (in `run`, default the window's). */
@@ -471,7 +488,8 @@ export function liveFinishReviewDeps(store: ProcessStateStore, context?: vscode.
             return spec ? store.findMove(spec.kind, spec.level)?.target : undefined;
         }),
         completeRunningStep: async () => moveOnFromHeldStep(run),
-        proceed: () => confirmProcessAction('proceed', undefined, '', undefined, undefined, run),
+        // Finish review round is the user's confirmation of the review.
+        proceed: () => confirmProcessAction('proceed', undefined, '', undefined, undefined, run, { confirmed: true }),
         decide: async () => {
             const { picked, result } = await decideInDialog(context, run);
             if (result && !result.ok) { void vscode.window.showWarningMessage(`Process: ${result.error}`); }

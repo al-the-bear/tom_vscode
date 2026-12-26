@@ -44,9 +44,11 @@ import { ProcessStateStore } from '../managers/processStateStore';
 import { ChatVariablesStore } from '../managers/chatVariablesStore';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { conditionText, declaresProcessSubject, evaluateCondition, findPhase, findStep, phaseGraph, phaseSteps, type ConditionLookup, type ProcessChange, type ProcessConditional, type ProcessDefinition, type ProcessLevel, type ProcessMoveKind, type ProcessState } from '../utils/processDefinition';
-import { decisionDialog, positionText, userActionConfirmation } from '../utils/processActionPrompt';
+import { positionText } from '../utils/processActionPrompt';
 import { openProcessAction } from './processAction-handler';
-import { confirmProcessAction, dropHeldStep, moveOnFromHeldStep, decideInDialog, resetProcessRun } from '../services/processActionService';
+import { confirmProcessAction, resetProcessRun } from '../services/processActionService';
+import { liveProceedFlowDeps, proceedWithHost } from './processProceedFlow';
+import { createWebviewPageHost } from './webviewPageHost';
 import { DEFAULT_RUN_NO_PROCESS, defaultRunRefusesProcess, isRunHidden } from '../utils/processRuns';
 import { PromptQueueManager } from '../managers/promptQueueManager';
 import { openProcessTemplateEditor } from './processTemplateEditor-handler';
@@ -377,43 +379,14 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
                 break;
             case 'action':
                 if (msg.kind === 'proceed') {
-                    // A step still running from the last Proceed: nothing to do yet,
-                    // unless an item of it failed — then repeat it or move on.
-                    const run = queueManager()?.stepRunProgress(store.activeQuest, store.levelIndex, store.currentRun, store.markerScope);
-                    if (run && !run.held) {
-                        void vscode.window.showInformationMessage(`The step is still running — ${run.left} item(s) left in the queue; the process moves to ${run.move.to} when they are done.`);
-                        break;
-                    }
-                    if (run) {
-                        const repeat = 'Repeat the step';
-                        const moveOn = `Move on (${run.move.label})`;
-                        const picked = await vscode.window.showWarningMessage(
-                            'An item of this step failed — see the queue.',
-                            { modal: true, detail: `Repeat the step queues its prompt again; Move on goes to ${run.move.to} as if the step had finished.` },
-                            repeat, moveOn,
-                        );
-                        if (picked === moveOn) { this.report(await moveOnFromHeldStep()); break; }
-                        if (picked !== repeat) { break; }
-                        await dropHeldStep();
-                    }
-                    const def = store.currentDefinition();
-                    // A decision runs nothing: the user picks how the process goes on.
-                    if (def && decisionDialog(def, store.state, store.conditionOptions())) {
-                        const { result } = await decideInDialog(this.context);
-                        if (result) { this.report(result.ok ? { ok: true } : result); }
-                        break;
-                    }
-                    // A user action runs no prompt: the user confirms it is done.
-                    const ask = def ? userActionConfirmation(def, store.state) : null;
-                    if (ask) {
-                        const answer = await vscode.window.showWarningMessage(ask.message, { modal: true, detail: ask.detail }, ask.confirm);
-                        if (answer === ask.confirm) {
-                            const result = await confirmProcessAction(msg.kind, msg.level ?? undefined, '');
-                            this.report(result.ok ? { ok: true } : result);
-                        }
-                        break;
-                    }
-                    openProcessAction(this.context, msg.kind, msg.level ?? undefined);
+                    // The Proceed checks (the step still running, a failed item, a decision, the user's own step) are one
+                    // flow with the queue editor's run bar (handlers/processProceedFlow.ts); a plain step opens the action page.
+                    const run = store.currentRun;
+                    const outcome = await proceedWithHost(run, createWebviewPageHost(this.view!), {
+                        ...liveProceedFlowDeps(this.context),
+                        openActionPage: () => openProcessAction(this.context, 'proceed', msg.level ?? undefined),
+                    }, 'actionPage');
+                    if ('ok' in outcome && !outcome.ok) { this.report(outcome); } else if ('ok' in outcome) { this.report({ ok: true }); }
                 } else if (msg.kind) {
                     const result = await confirmProcessAction(msg.kind, msg.level ?? undefined, '');
                     this.report(result.ok ? { ok: true } : result);

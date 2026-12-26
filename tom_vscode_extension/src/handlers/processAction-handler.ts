@@ -116,7 +116,8 @@ async function handle(context: vscode.ExtensionContext, msg: { type: string; cus
             break;
         case 'confirm': {
             if (!current) { return; }
-            const result = await confirmProcessAction(current.kind, current.level, custom, sessionOverride);
+            // The page's Confirm button is the user's confirmation.
+            const result = await confirmProcessAction(current.kind, current.level, custom, sessionOverride, undefined, undefined, { confirmed: true });
             if (!result.ok) {
                 void vscode.window.showWarningMessage(`Process: ${result.error}`);
                 await send();

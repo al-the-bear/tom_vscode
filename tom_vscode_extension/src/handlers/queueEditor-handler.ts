@@ -78,6 +78,18 @@ import { answerItemAsk, itemAskViews } from '../services/queueItemAsks';
 import { aspectPickerState } from '../services/aspectPickerState';
 import { handleAspectPickerMessage } from './aspectPickerMessages';
 import { openRecentPromptsPanel } from './recentPromptsPanel-handler';
+import type { PageHost, PageNotifyLevel } from '../utils/pageHost';
+import { createWebviewPageHost, vscodeNotify, VSCODE_PICKER_PORT } from './webviewPageHost';
+import { liveProceedFlowDeps, proceedWithHost } from './processProceedFlow';
+import { registerRemotePage } from './remoteBridge-handler';
+import type { RunControlAction } from '../services/windowRequests';
+import { machineUrl, tabUrl } from '../utils/remoteNav';
+import { userInteractions } from '../services/userInteractions';
+import { queueRunListRegistration } from './queueRunList';
+import { fileLinkTarget } from '../utils/answerFileLinks';
+import { queueRunActions, type QueueRunActionButton } from '../utils/queueRunActions';
+import type { RunActivityEntry } from '../utils/runActivity';
+import { collectWindowActivity } from './windowActivity-handler';
 import { controlLabel, controlOf, isControlItem } from '../utils/queueControlItems';
 import { LIFT_SILENCE_COMMAND, pickAndQueueControlItem } from './queueControlHost';
 import { readWorkspaceSilence, silenceBanner } from '../services/workspaceSilence';
@@ -151,6 +163,7 @@ async function persistCollapsedQueueState(): Promise<void> {
 // ============================================================================
 
 export function registerQueueEditorCommand(ctx: vscode.ExtensionContext): void {
+    registerQueueEditorRemote(ctx);
     ctx.subscriptions.push(
         // `{run}` (the RUNS view's state chip, vscimpb209): opened on that run's tab.
         vscode.commands.registerCommand('tomAi.editor.promptQueue', (arg?: { run?: string }) => {
@@ -356,6 +369,335 @@ async function toggleNightModeFlow(): Promise<void> {
  * when a value cannot be queued (a todo prefix ending in a digit), and a
  * webview message has nobody else to tell.
  */
+// ---- Page sessions (the idea remote_control, part-queue) ------------------------------------------------------------
+
+/**
+ * One page of the queue editor: the desk's panel, or a paired phone's remote page (run in this window through the
+ * relay). Each has its page host (feedback, confirmations and picks go through it, never through `vscode.window` for a
+ * remote page) and its own view state: the run its toolbar settings are for and the item details it collapsed.
+ */
+export interface QueueEditorSession {
+    host: PageHost;
+    remote: boolean;
+    deviceName?: string;
+    /** The run the toolbar settings are for (its Run filter), as this page last said. */
+    settingsRun?: string;
+    /** The items whose details this page collapsed (the desk's are kept in the workspace state). */
+    collapsed: Set<string>;
+}
+
+let _desk: (QueueEditorSession & { panel?: vscode.WebviewPanel }) | undefined;
+const _remoteSessions = new Set<QueueEditorSession>();
+
+/** The desk's panel as a session (its webview page host). */
+function deskSession(): QueueEditorSession {
+    if (!_desk || _desk.panel !== _panel) {
+        _desk = {
+            host: _panel ? createWebviewPageHost(_panel) : { origin: { kind: 'vscode' }, post: () => false, notify: vscodeNotify, ...VSCODE_PICKER_PORT },
+            remote: false,
+            collapsed: _collapsedItemIds,
+            ...(_panel ? { panel: _panel } : {}),
+        };
+    }
+    _desk.collapsed = _collapsedItemIds;
+    _desk.settingsRun = editorSettingsRun;
+    return _desk;
+}
+
+/** Who a run control came from: the desk's run bar, or the device of a remote page (the auto-send's source names it). */
+function controlBy(session: QueueEditorSession): string {
+    return session.remote ? `remote:${session.deviceName ?? 'a phone'}` : 'user: the Prompt Queue editor\'s run bar';
+}
+
+/** At most this many sent items go to a remote page (the unsent items all go). */
+export const REMOTE_SENT_ITEMS = 20;
+
+/** A state for a remote page: the unsent items and the last {@link REMOTE_SENT_ITEMS} sent. */
+export function remoteQueueState(state: Record<string, unknown>): Record<string, unknown> {
+    const items = Array.isArray(state.items) ? state.items as Array<{ status?: string }> : [];
+    const sent = items.filter((i) => i.status === 'sent');
+    const keep = new Set(sent.slice(-REMOTE_SENT_ITEMS));
+    return { ...state, items: items.filter((i) => i.status !== 'sent' || keep.has(i)), remote: true };
+}
+
+/** Post the state to one session. */
+function postState(session: QueueEditorSession): void {
+    const state = buildState(session.collapsed);
+    void session.host.post(session.remote ? remoteQueueState(state) : state);
+}
+
+/**
+ * The messages handled the same way for the desk and a remote page, through the session's host: the run bar (Pause /
+ * Resume / Interrupt, Proceed), resend and retry, a checkpoint, an interrupt, a blocked todo, Proceed anyway, a message to
+ * the running item, the item's own ask, the view state. Answers whether `msg` was one of them.
+ */
+export async function handleControlMessage(session: QueueEditorSession, msg: any): Promise<boolean> {
+    const host = session.host;
+    const say = (level: PageNotifyLevel, text: string): void => { host.notify(level, text); };
+    const refresh = (): void => { sendState(); };
+    switch (msg?.type) {
+        case 'getState':
+            if (session.remote) { postState(session); } else { sendState(); }
+            return true;
+        case 'renderMarkdown':
+            // An item's answer as safe HTML for the editor's markdown overlay; its file names linked (pefix9).
+            void host.post({ type: 'markdownHtml', title: String(msg.title || ''), html: renderQuestLogMarkdown(linkAnswerFiles(String(msg.markdown || ''))) });
+            return true;
+        case 'setSettingsRun': {
+            const run = typeof msg.run === 'string' && msg.run.trim() ? msg.run.trim() : undefined;
+            session.settingsRun = run;
+            if (!session.remote) { editorSettingsRun = run; }
+            return true;
+        }
+        case 'setDetailsExpanded': {
+            const id = typeof msg.id === 'string' ? msg.id : '';
+            if (!id) { return true; }
+            if (msg.expanded !== false) { session.collapsed.delete(id); } else { session.collapsed.add(id); }
+            if (!session.remote) { await persistCollapsedQueueState(); }
+            return true;
+        }
+        case 'setAllDetailsExpanded': {
+            const ids = Array.isArray(msg.ids) ? msg.ids.filter((id: unknown) => typeof id === 'string' && !!id) as string[] : [];
+            ids.forEach((id) => { if (msg.expanded !== false) { session.collapsed.delete(id); } else { session.collapsed.add(id); } });
+            if (!session.remote) { await persistCollapsedQueueState(); }
+            return true;
+        }
+    }
+    if (!QUEUE_CONTROL_TYPES.has(String(msg?.type ?? ''))) { return false; }
+    const qm = PromptQueueManager.instance;
+    const failed = (what: string, err: unknown): void => say('warning', `${what} failed: ${err instanceof Error ? err.message : String(err)}`);
+    switch (msg.type) {
+        case 'runControl': {
+            // The run bar (DP-part-queue-2): Pause / Resume / Interrupt, `by` naming the origin.
+            const run = typeof msg.run === 'string' && msg.run ? msg.run : qm.windowRun;
+            const action = msg.action === 'resume' || msg.action === 'interrupt' || msg.action === 'pause' ? msg.action as RunControlAction : undefined;
+            if (!action) { return true; }
+            const hard = msg.hard === true;
+            if (action === 'interrupt' && hard && session.remote
+                && !(await host.confirm({ title: `Hard interrupt run ${run}?`, text: 'The running turn is stopped now, without waiting for a hold point; a half-done edit stays as it is.', confirmLabel: 'Interrupt now' }))) {
+                return true;
+            }
+            if (!qm.applyRunControl(action, run, { hard, by: controlBy(session) })) { say('info', `Run ${run}: nothing to ${action}.`); }
+            refresh();
+            return true;
+        }
+        case 'proceedRun': {
+            // The run bar's Proceed: the PROCESS view's checks through this page's host (handlers/processProceedFlow.ts).
+            const run = typeof msg.run === 'string' && msg.run ? msg.run : qm.windowRun;
+            const outcome = await proceedWithHost(run, host, liveProceedFlowDeps(_ctx), 'queue');
+            if ('ok' in outcome && !outcome.ok) { say('warning', `Proceed: ${outcome.error}`); }
+            refresh();
+            return true;
+        }
+        case 'proceedAnywayPhaseHold': {
+            // The user's Proceed anyway past a phase hold (08_cex12): asked once more, recorded as a hand change.
+            const yes = await host.confirm({ title: 'Start the next phase without waiting for the earlier members? It is recorded as a hand change in the release phase todo\'s notes.', text: '', confirmLabel: 'Proceed anyway' });
+            if (yes && !qm.proceedAnywayPhaseHold(String(msg.id ?? ''))) { say('info', 'The item no longer waits at a phase hold.'); }
+            return true;
+        }
+        case 'proceedAnywayLeases': {
+            // The user's Proceed anyway past a lease wait (06_cex5): asked once more, it is logged.
+            const yes = await host.confirm({ title: 'Proceed without the leases another run holds? The item claims what is free and works on the rest unprotected; the holders keep their leases.', text: '', confirmLabel: 'Proceed anyway' });
+            if (yes && !qm.proceedAnywayLeases(String(msg.id ?? ''))) { say('info', 'The item no longer waits for leases.'); }
+            return true;
+        }
+        case 'interruptWaitFor':
+            // The waiting line's button: interrupt the turn's wait and move on (vscimpb82).
+            if (!qm.interruptWaitFor(String(msg.id ?? ''))) { say('info', 'The item no longer waits.'); }
+            return true;
+        case 'messageRunningItem': {
+            // The speech bubble's message box: into the item's running Agent SDK prompt (a waiting turn takes it as the
+            // wait panel's Message does). Shown as a chat send of source `update` that ends with its answer.
+            const id = String(msg.id ?? '');
+            const text = String(msg.text ?? '');
+            if (qm.canMessageWaitingItem(id)) {
+                const w = qm.messageWaitingItem(id, text);
+                if (!w.ok) { say('info', `The message was not sent: ${w.reason}`); }
+            } else {
+                const r = qm.messageRunningItem(id, text);
+                if (!r.ok) {
+                    say('info', `The message was not sent: ${r.reason}`);
+                } else {
+                    void trackChatSend({ text: text.trim(), session: r.session, source: 'update' }, () => r.answer.then((answer) => ({ text: answer }))).catch(() => undefined);
+                }
+            }
+            refresh();
+            return true;
+        }
+        case 'messageWaitingItem': {
+            // A wait panel's message box (vscimpb173): straight to the item's own waiting turn.
+            const r = qm.messageWaitingItem(String(msg.id ?? ''), String(msg.text ?? ''));
+            if (!r.ok) { say('info', `The message was not sent: ${r.reason}`); }
+            refresh();
+            return true;
+        }
+        case 'answerItemAsk': {
+            // The item's ask panel (vscimpb173): answered as the Q-and-A editor / picker / MD Browser answers it; a prompt
+            // button asks where its prompt goes first (sendwhere1) — cancelled, nothing is sent.
+            const response = (msg.response && typeof msg.response === 'object' ? msg.response : {}) as Record<string, unknown>;
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- the Q-and-A editor pulls in the whole Q-and-A stack: loaded on use
+            const { withAskPromptTarget } = require('./qaPanel-handler') as typeof import('./qaPanel-handler');
+            if (typeof response.promptIndex === 'number' && !(await withAskPromptTarget(response, String(msg.askId ?? '')))) { return true; }
+            const r = answerItemAsk(String(msg.id ?? ''), String(msg.askId ?? ''), response);
+            if (!r.ok) { say('info', r.reason); }
+            refresh();
+            return true;
+        }
+        case 'resendLastPrompt':
+            try { await qm.resendLastPrompt(msg.id); } catch (err) { failed('Resend', err); }
+            return true;
+        case 'continueOnProfile':
+            // Out of credit: send the stopped stage on another profile (src/utils/outOfBudget.ts).
+            try { await qm.continueOnProfile(msg.id, msg.profileId); } catch (err) { failed('Continue on profile', err); }
+            return true;
+        case 'resetToPending':
+            // Soft action on an error item: back to `pending` without sending; auto-send stays as it is.
+            try { qm.resetItemToPending(msg.id); } catch (err) { failed('Reset to pending', err); }
+            return true;
+        case 'retryWaitingNow':
+            // A rate-limit-parked item: the countdown cut short, sent now.
+            try { await qm.retryWaitingNow(msg.id); } catch (err) { failed('Retry now', err); }
+            return true;
+        case 'retryRetryingNow':
+            // A retry-parked item: the back-off cut short, sent now.
+            try { await qm.retryRetryingNow(msg.id); } catch (err) { failed('Retry now', err); }
+            return true;
+        case 'retryAllErrors':
+            try {
+                const summary = await qm.retryAllErrors(tabRunOf(msg));
+                say('info', summary.resent === 0 && summary.requeued === 0
+                    ? 'No error-state items to retry.'
+                    : `Retrying ${summary.resent + summary.requeued} error item(s): ${summary.resent} resent, ${summary.requeued} requeued.`);
+            } catch (err) { failed('Retry all', err); }
+            return true;
+        case 'interruptActiveForContinuation':
+        case 'interruptForContinuation': {
+            // Toolbar (no id: the sending item) and per-row (id) variants of interrupt-for-continuation share one manager entry point.
+            const held = qm.interruptActiveItemForContinuation(msg.type === 'interruptForContinuation' ? msg.id : undefined, tabRunOf(msg));
+            if (!held) { say('info', 'No prompt is currently running.'); }
+            refresh();
+            return true;
+        }
+        case 'hardInterruptNow': {
+            // The interruption panel's Hard interrupt now (on a phone after a confirmation).
+            if (session.remote && !(await host.confirm({ title: 'Hard interrupt now?', text: 'The running turn is stopped now, without waiting for a hold point; a half-done edit stays as it is.', confirmLabel: 'Interrupt now' }))) { return true; }
+            if (!qm.interruptActiveItemForContinuation(String(msg.id ?? ''), undefined, { hard: true })) { say('info', 'No prompt is currently running.'); }
+            refresh();
+            return true;
+        }
+        case 'cancelSoftInterrupt':
+            // The interruption panel's Cancel interruption: the turn goes on, as before the press.
+            if (!qm.cancelSoftInterrupt(String(msg.id ?? ''))) { say('info', 'No interruption to cancel.'); }
+            refresh();
+            return true;
+        case 'skipBlockedTodo':
+            // A held walk or GROUP item's Continue: the todo it waits at is skipped, the walk goes on.
+            if (!qm.skipBlockedTodo(String(msg.id ?? ''))) { say('info', 'Nothing to continue: the item is no longer held at a blocked todo, or it runs a single todo.'); }
+            refresh();
+            return true;
+        case 'runBlockedTodoAnyway':
+            // A held item's Run anyway: the todo it waits at runs without waiting for its blockers.
+            if (!qm.runBlockedTodoAnyway(String(msg.id ?? ''))) { say('info', 'Nothing to run: the item is no longer held at a blocked todo.'); }
+            refresh();
+            return true;
+        case 'continueCheckpoint':
+            // A checkpoint (wait-user control item, vscimpb188) passed: its run goes on.
+            if (typeof msg.id === 'string' && !qm.continueCheckpoint(msg.id)) { say('warning', 'The checkpoint is no longer waiting.'); }
+            return true;
+        default:
+            return false;
+    }
+}
+
+/** The page messages a remote page may send (DP-part-queue-1); the rest answer "not available on the remote". */
+export const QUEUE_REMOTE_MESSAGES: readonly string[] = [
+    'getState', 'renderMarkdown', 'setSettingsRun', 'setDetailsExpanded', 'setAllDetailsExpanded',
+    'runControl', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
+    'continueOnProfile', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
+    'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
+    'messageRunningItem', 'messageWaitingItem', 'answerItemAsk',
+];
+
+/** The control messages that act on the queue (the view-state ones above them need no queue). */
+const QUEUE_CONTROL_TYPES: ReadonlySet<string> = new Set(QUEUE_REMOTE_MESSAGES.filter((t) => !['getState', 'renderMarkdown', 'setSettingsRun', 'setDetailsExpanded', 'setAllDetailsExpanded'].includes(t)));
+
+/** A remote page's session of the queue editor (this window's live queue; the master passes the frames). */
+export function createQueueEditorRemoteSession(host: PageHost, deviceName: string): { session: QueueEditorSession; onMessage(msg: Record<string, unknown>): Promise<void>; dispose(): void } {
+    const session: QueueEditorSession = { host, remote: true, deviceName, collapsed: new Set() };
+    _remoteSessions.add(session);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let listener: { dispose(): void } | undefined;
+    try {
+        listener = PromptQueueManager.instance.onDidChange(() => {
+            if (timer) { return; }
+            timer = setTimeout(() => { timer = undefined; if (_remoteSessions.has(session)) { postState(session); } }, 300);
+        });
+    } catch { /* no queue in this window yet */ }
+    return {
+        session,
+        onMessage: async (msg) => {
+            try {
+                if (!(await handleControlMessage(session, msg))) { host.notify('warning', 'not available on the remote'); }
+            } catch (e) {
+                host.notify('error', `Prompt Queue: ${(e as Error).message}`);
+            }
+        },
+        dispose: () => { _remoteSessions.delete(session); listener?.dispose(); if (timer) { clearTimeout(timer); } },
+    };
+}
+
+/** The remote page that a message opening something in VS Code leads to, or undefined ("only at the desk"). */
+function queueNavigateUrl(msg: Record<string, unknown>): string | undefined {
+    if (msg.type === 'openFileLink') {
+        const abs = typeof msg.href === 'string' ? fileLinkTarget(msg.href) : undefined;
+        if (!abs || !/\.md$/i.test(abs)) { return undefined; }
+        return machineUrl('markdownBrowser', { file: vscode.workspace.asRelativePath(abs, false) });
+    }
+    if (msg.type === 'revealTodo') {
+        const id = typeof msg.id === 'string' ? msg.id.trim() : '';
+        return id ? machineUrl('questTodoPanel', { quest: typeof msg.quest === 'string' && msg.quest ? msg.quest : undefined, todo: id }) : undefined;
+    }
+    if (msg.type === 'openPendingQuestion') {
+        // The question the item waits on: its Q-and-A tab (an MD Browser ask: its Asks page) in this window.
+        const own = windowRequestsOwnWindow() ?? '';
+        const ask = userInteractions.list().find((i) => i.queueItemId === String(msg.id ?? '') && !i.proxyOf);
+        if (!ask || !own) { return undefined; }
+        return ask.kind === 'mdBrowser'
+            ? tabUrl(own, 'markdownBrowser', { ask: String(ask.data.requestId ?? ask.id) })
+            : tabUrl(own, 'qaPanel', { ask: ask.id });
+    }
+    return undefined;
+}
+
+/**
+ * The queue editor's remote page (the idea remote_control, part-queue): panel `queueEditor`, scope `window` — the
+ * owning window runs its session through the relay, every action the queue editor's own code on the live queue. A file
+ * link, a todo link and the question an item waits on lead to their remote pages; the live trail stays at the desk.
+ * Without the owning window's relay the run list is served instead (handlers/queueRunList.ts).
+ */
+export function registerQueueEditorRemote(ctx: vscode.ExtensionContext): void {
+    _ctx ??= ctx;
+    ctx.subscriptions.push(registerRemotePage({
+        panelId: 'queueEditor',
+        scope: 'window',
+        messages: QUEUE_REMOTE_MESSAGES,
+        navigate: {
+            openFileLink: queueNavigateUrl,
+            revealTodo: queueNavigateUrl,
+            openPendingQuestion: queueNavigateUrl,
+            openItemLiveTrail: () => undefined,
+        },
+        readyTypes: ['getState'],
+        // The state comes after the page's getState, from the owning window (the master composes the page).
+        compose: () => ({ init: { state: {}, codiconsUri: '/vendor/codicon.css', remote: true }, extraStyleUrls: ['/media/queueEditor/phone.css'] }),
+        createSession: (host, c) => {
+            const remote = createQueueEditorRemoteSession(host, c.deviceName);
+            return { onMessage: (m) => remote.onMessage(m), dispose: () => remote.dispose() };
+        },
+        fallback: queueRunListRegistration(),
+    }));
+}
+
 async function handleMessage(msg: any): Promise<void> {
     try {
         await handleMessageUnsafe(msg);
@@ -373,16 +715,10 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
     // A change redraws this editor and the todo views itself (aspectViewsRefresh.ts).
     const aspect = await handleAspectPickerMessage(msg);
     if (aspect.handled) { return; }
+    // The run controls and the actions that keep a run moving: one code path with the remote page (the session's host).
+    if (await handleControlMessage(deskSession(), msg)) { return; }
     // Handle non-queue messages first
     switch (msg.type) {
-        case 'getState':
-            sendState();
-            return;
-        case 'renderMarkdown':
-            // An item's answer as safe HTML for the editor's markdown overlay.
-            // An item's answer: its file names linked (pefix9).
-            _panel?.webview.postMessage({ type: 'markdownHtml', title: String(msg.title || ''), html: renderQuestLogMarkdown(linkAnswerFiles(String(msg.markdown || ''))) });
-            return;
         case 'openMarkdownPreview':
             // The same answer in the markdown preview editor.
             if (_ctx) {
@@ -760,29 +1096,6 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
           }
           return;
         }
-        case 'setDetailsExpanded': {
-          const id = typeof msg.id === 'string' ? msg.id : '';
-          if (!id) { return; }
-          const expanded = msg.expanded !== false;
-          if (expanded) {
-            _collapsedItemIds.delete(id);
-          } else {
-            _collapsedItemIds.add(id);
-          }
-          await persistCollapsedQueueState();
-          return;
-        }
-        case 'setAllDetailsExpanded': {
-          const ids = Array.isArray(msg.ids) ? msg.ids.filter((id: unknown) => typeof id === 'string' && !!id) as string[] : [];
-          const expanded = msg.expanded !== false;
-          if (expanded) {
-            ids.forEach(id => _collapsedItemIds.delete(id));
-          } else {
-            ids.forEach(id => _collapsedItemIds.add(id));
-          }
-          await persistCollapsedQueueState();
-          return;
-        }
         case 'addPromptTemplate':
           await addPromptTemplate();
           sendState();
@@ -914,22 +1227,6 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             await vscode.commands.executeCommand('tomAi.releaseItemAction', { itemId: String(msg.id ?? ''), action });
             break;
         }
-        case 'proceedAnywayPhaseHold': {
-            // The user's Proceed anyway past a phase hold (08_cex12): asked once more, recorded as a hand change.
-            const choice = await vscode.window.showWarningMessage('Start the next phase without waiting for the earlier members? It is recorded as a hand change in the release phase todo\'s notes.', { modal: true }, 'Proceed anyway');
-            if (choice === 'Proceed anyway' && !qm.proceedAnywayPhaseHold(String(msg.id ?? ''))) { vscode.window.showInformationMessage('The item no longer waits at a phase hold.'); }
-            break;
-        }
-        case 'proceedAnywayLeases': {
-            // The user's Proceed anyway past a lease wait (06_cex5): asked once more, it is logged.
-            const choice = await vscode.window.showWarningMessage('Proceed without the leases another run holds? The item claims what is free and works on the rest unprotected; the holders keep their leases.', { modal: true }, 'Proceed anyway');
-            if (choice === 'Proceed anyway' && !qm.proceedAnywayLeases(String(msg.id ?? ''))) { vscode.window.showInformationMessage('The item no longer waits for leases.'); }
-            break;
-        }
-        case 'interruptWaitFor':
-          // The waiting line's button: interrupt the turn's wait and move on (vscimpb82).
-          if (!qm.interruptWaitFor(String(msg.id ?? ''))) { vscode.window.showInformationMessage('The item no longer waits.'); }
-          break;
         case 'continueSending':
           // Continue asks first: Answer now / Resend this stage / Skip (vscimpb55).
           await continueWithChoice(qm, msg.id);
@@ -937,44 +1234,6 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         case 'resendSendingStage':
           await resendRunningStage(qm, msg.id);
           break;
-        case 'messageRunningItem': {
-          // The speech bubble's message box: into the item's running Agent SDK prompt (a waiting turn takes it as the
-          // wait panel's Message does). Shown as a chat send of source `update` that ends with its answer.
-          const id = String(msg.id ?? '');
-          const text = String(msg.text ?? '');
-          if (qm.canMessageWaitingItem(id)) {
-              const w = qm.messageWaitingItem(id, text);
-              if (!w.ok) { vscode.window.showInformationMessage(`The message was not sent: ${w.reason}`); }
-          } else {
-              const r = qm.messageRunningItem(id, text);
-              if (!r.ok) {
-                  vscode.window.showInformationMessage(`The message was not sent: ${r.reason}`);
-              } else {
-                  void trackChatSend({ text: text.trim(), session: r.session, source: 'update' }, () => r.answer.then((answer) => ({ text: answer }))).catch(() => undefined);
-              }
-          }
-          sendState();
-          break;
-        }
-        case 'messageWaitingItem': {
-          // A wait panel's message box (vscimpb173): straight to the item's own waiting turn.
-          const r = qm.messageWaitingItem(String(msg.id ?? ''), String(msg.text ?? ''));
-          if (!r.ok) { vscode.window.showInformationMessage(`The message was not sent: ${r.reason}`); }
-          sendState();
-          break;
-        }
-        case 'answerItemAsk': {
-          // The item's ask panel (vscimpb173): answered as the Q&A editor / picker / MD Browser answers it; a prompt
-          // button asks where its prompt goes first (sendwhere1) — cancelled, nothing is sent.
-          const response = (msg.response && typeof msg.response === 'object' ? msg.response : {}) as Record<string, unknown>;
-          // eslint-disable-next-line @typescript-eslint/no-require-imports -- the Q&A editor pulls in the whole Q&A stack: loaded on use
-          const { withAskPromptTarget } = require('./qaPanel-handler') as typeof import('./qaPanel-handler');
-          if (typeof response.promptIndex === 'number' && !(await withAskPromptTarget(response, String(msg.askId ?? '')))) { break; }
-          const r = answerItemAsk(String(msg.id ?? ''), String(msg.askId ?? ''), response);
-          if (!r.ok) { vscode.window.showInformationMessage(r.reason); }
-          sendState();
-          break;
-        }
         case 'openPendingQuestion':
           // What the item waits for (vscimpb81): the Q&A editor in the Q&A editor, or its MD Browser.
           await vscode.commands.executeCommand('tomAi.showUserInteraction', { itemId: String(msg.id ?? '') });
@@ -982,60 +1241,6 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         case 'backgroundWaitAction':
           // The waiting item's buttons: Wait without limit / Keep waiting / Stop waiting.
           applyBackgroundWaitAction(qm, msg.id, msg.action);
-          break;
-        case 'resendLastPrompt':
-          try {
-            await qm.resendLastPrompt(msg.id);
-          } catch (err) {
-            vscode.window.showWarningMessage(
-              `Resend failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-          break;
-        case 'continueOnProfile':
-          // Out of credit: send the stopped stage on another profile (src/utils/outOfBudget.ts).
-          try {
-            await qm.continueOnProfile(msg.id, msg.profileId);
-          } catch (err) {
-            vscode.window.showWarningMessage(
-              `Continue on profile failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-          break;
-        case 'resetToPending':
-          // Soft action on an error item: flip back to `pending`
-          // without sending. Auto-send stays off (the error transition
-          // already disabled it); the user re-enables it explicitly
-          // when they're ready to drain the queue.
-          try {
-            qm.resetItemToPending(msg.id);
-          } catch (err) {
-            vscode.window.showWarningMessage(
-              `Reset to pending failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-          break;
-        case 'retryWaitingNow':
-          // Manual escape hatch on a rate-limit-parked item: cut the reset
-          // countdown short, flip to `pending`, and send immediately.
-          try {
-            await qm.retryWaitingNow(msg.id);
-          } catch (err) {
-            vscode.window.showWarningMessage(
-              `Retry now failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-          break;
-        case 'retryRetryingNow':
-          // Manual escape hatch on a retry-parked item: cut the backoff
-          // countdown short, flip to `pending`, and send immediately.
-          try {
-            await qm.retryRetryingNow(msg.id);
-          } catch (err) {
-            vscode.window.showWarningMessage(
-              `Retry now failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
           break;
         case 'stopRetrying':
           // Give up on a retry-parked item: promote it to `error` and pause
@@ -1167,25 +1372,6 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         case 'sendAllStaged':
             qm.sendAllStaged(tabRunOf(msg));
             break;
-        case 'retryAllErrors':
-            try {
-                const summary = await qm.retryAllErrors(tabRunOf(msg));
-                if (summary.resent === 0 && summary.requeued === 0) {
-                    vscode.window.showInformationMessage('No error-state items to retry.');
-                } else {
-                    vscode.window.showInformationMessage(
-                        `Retrying ${summary.resent + summary.requeued} error item(s): ${summary.resent} resent, ${summary.requeued} requeued.`,
-                    );
-                }
-            } catch (err) {
-                vscode.window.showWarningMessage(
-                    `Retry all failed: ${err instanceof Error ? err.message : String(err)}`,
-                );
-            }
-            break;
-        case 'setSettingsRun':
-            editorSettingsRun = typeof msg.run === 'string' && msg.run.trim() ? msg.run.trim() : undefined;
-            break;
         // The toolbar's settings are those of one run (settings per run): the message names it.
         case 'toggleAutoSend':
         case 'toggleAutoContinue':
@@ -1246,41 +1432,6 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             if (!stopped) {
                 vscode.window.showInformationMessage('No prompt is currently running.');
             }
-            sendState();
-            break;
-        }
-        // Toolbar (no id: the sending item) and per-row (id) variants of
-        // interrupt-for-continuation share one manager entry point.
-        case 'interruptActiveForContinuation':
-        case 'interruptForContinuation': {
-            const held = qm.interruptActiveItemForContinuation(msg.type === 'interruptForContinuation' ? msg.id : undefined, tabRunOf(msg));
-            if (!held) {
-                vscode.window.showInformationMessage('No prompt is currently running.');
-            }
-            sendState();
-            break;
-        }
-        case 'skipBlockedTodo': {
-            // A held walk or GROUP item's Continue: the todo it waits at is skipped, the walk goes on.
-            if (!qm.skipBlockedTodo(String(msg.id ?? ''))) { vscode.window.showInformationMessage('Nothing to continue: the item is no longer held at a blocked todo, or it runs a single todo.'); }
-            sendState();
-            break;
-        }
-        case 'runBlockedTodoAnyway': {
-            // A held item's Run anyway: the todo it waits at runs without waiting for its blockers.
-            if (!qm.runBlockedTodoAnyway(String(msg.id ?? ''))) { vscode.window.showInformationMessage('Nothing to run: the item is no longer held at a blocked todo.'); }
-            sendState();
-            break;
-        }
-        case 'cancelSoftInterrupt': {
-            // The interruption panel's Cancel interruption: the turn goes on, as before the press.
-            if (!qm.cancelSoftInterrupt(String(msg.id ?? ''))) { vscode.window.showInformationMessage('No interruption to cancel.'); }
-            sendState();
-            break;
-        }
-        case 'hardInterruptNow': {
-            // The interruption panel's Hard interrupt now.
-            if (!qm.interruptActiveItemForContinuation(String(msg.id ?? ''), undefined, { hard: true })) { vscode.window.showInformationMessage('No prompt is currently running.'); }
             sendState();
             break;
         }
@@ -1392,13 +1543,6 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             if (!state) { void vscode.window.showWarningMessage('Open process: the item belongs to no todo process of this window\'s quest.'); break; }
             await vscode.commands.executeCommand(OPEN_PROCESS_COMMAND, { todoId: state.todoId, process: state.process, owner: state.owner });
             break;
-          }
-          case 'continueCheckpoint': {
-            // A checkpoint (wait-user control item, vscimpb188) passed: its run goes on.
-            if (typeof msg.id === 'string' && !PromptQueueManager.instance.continueCheckpoint(msg.id)) {
-              void vscode.window.showWarningMessage('The checkpoint is no longer waiting.');
-            }
-            return;
           }
           case 'openTemplateEditor': {
             await vscode.commands.executeCommand('tomAi.editor.promptTemplates');
@@ -1834,7 +1978,7 @@ export function buildQueueEditorState(): Record<string, unknown> {
     return buildState();
 }
 
-function buildState(): Record<string, unknown> {
+function buildState(collapsed: ReadonlySet<string> = _collapsedItemIds): Record<string, unknown> {
     let items: readonly QueuedPrompt[] = [];
     let autoSend = true;
     let autoStart = false;
@@ -2037,7 +2181,7 @@ function buildState(): Record<string, unknown> {
         queueDefaultMessageTemplateId,
         queueDefaultSession,
         sessionInfo,
-        collapsedIds: Array.from(_collapsedItemIds),
+        collapsedIds: Array.from(collapsed),
         context: { quest, role, activeProjects },
         // Each run's context for its tab's links: position, role, chat variables (vscimpb60c).
         runContexts: runContextsFor(items),
@@ -2073,6 +2217,8 @@ export interface QueueRunContext {
     variables: Record<string, string>;
     /** The file of the todo whose process the lane shows (its position is that todo's `processes` entry), absolute; `''` without one. */
     stateFile: string;
+    /** The run bar's buttons: Pause or Resume, Proceed, Resend (utils/queueRunActions.ts). */
+    actions?: QueueRunActionButton[];
 }
 
 /** The context of `run`, read without moving anything (ProcessStateStore.runOverview, ChatVariablesStore.withRun). */
@@ -2098,8 +2244,14 @@ export function runContextOf(run: string): QueueRunContext {
 function runContextsFor(items: readonly QueuedPrompt[]): Record<string, QueueRunContext> {
     const runs = new Set<string>(['default', ...queueRunState().processRuns]);
     for (const i of items) { runs.add(i.processRun?.run ?? i.run ?? 'default'); }
+    // The run bar's buttons (part-queue): from each run's activity entry, as the window state file publishes it.
+    let activity: RunActivityEntry[] = [];
+    try { activity = _ctx ? (collectWindowActivity(_ctx).runs ?? []) : []; } catch { activity = []; }
     const out: Record<string, QueueRunContext> = {};
-    for (const run of runs) { out[run] = runContextOf(run); }
+    for (const run of runs) {
+        const entry = activity.find((e) => e.run === run);
+        out[run] = { ...runContextOf(run), actions: entry ? queueRunActions(entry) : [] };
+    }
     return out;
 }
 
@@ -2232,6 +2384,7 @@ export function refreshQueueEditorState(): void {
 }
 
 function sendState(): void {
+    for (const session of _remoteSessions) { postState(session); }
     if (!_panel) { return; }
     const state = buildState();
     console.log('[QueueEditor] sendState posting to webview, items:', (state.items as unknown[]).length);

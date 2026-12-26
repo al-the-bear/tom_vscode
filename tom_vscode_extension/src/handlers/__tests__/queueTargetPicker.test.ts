@@ -219,7 +219,7 @@ describe('the run and session picker', () => {
         }
         // The queue editor's ask panel asks before it answers, and a cancel answers nothing.
         const editor = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'handlers', 'queueEditor-handler.ts'), 'utf8');
-        assert.match(editor, /case 'answerItemAsk': \{[\s\S]{0,700}if \(typeof response\.promptIndex === 'number' && !\(await withAskPromptTarget\(response, String\(msg\.askId \?\? ''\)\)\)\) \{ break; \}\s+const r = answerItemAsk\(/);
+        assert.match(editor, /case 'answerItemAsk': \{[\s\S]{0,700}if \(typeof response\.promptIndex === 'number' && !\(await withAskPromptTarget\(response, String\(msg\.askId \?\? ''\)\)\)\) \{ return true; \}\s+const r = answerItemAsk\(/);
     });
 
     test('QTP-8: another quest\'s inbox; another run and session; cancel queues nothing', async () => {

@@ -44,7 +44,7 @@ export type RemoteRouteMiss =
     | { kind: 'methodNotAllowed'; status: 405; allow: string };
 
 /** The remote's own files (`GET /remote/<file>`), served from `media/remote/`. */
-export const REMOTE_OWN_FILES = ['host.js', 'phone.css', 'nav.js', 'nav.css', 'theme-light.css', 'theme-dark.css', 'sw.js', 'manifest.webmanifest', 'push.js', 'pair.js', 'pair.css'] as const;
+export const REMOTE_OWN_FILES = ['host.js', 'phone.css', 'nav.js', 'nav.css', 'theme-light.css', 'theme-dark.css', 'sw.js', 'manifest.webmanifest', 'push.js', 'pair.js', 'pair.css', 'runList.js', 'runList.css'] as const;
 
 /** The app icons (`GET /remote/icons/<file>`), served from `media/remote/icons/`. */
 export const REMOTE_ICON_FILES: readonly string[] = ['icon-180.png', 'icon-192.png', 'icon-512.png'];

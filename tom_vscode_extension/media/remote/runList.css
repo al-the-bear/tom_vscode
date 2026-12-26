@@ -1,0 +1,17 @@
+/* The run list (handlers/queueRunList.ts): a window's runs when its Prompt Queue cannot open on the remote. */
+.tom-run-list main { padding: 12px; max-width: 720px; margin: 0 auto; }
+.tom-run-list h1 { font-size: 1.3em; margin: 0 0 6px; }
+.run-list-note { color: var(--vscode-descriptionForeground, #888); font-size: 0.9em; margin: 0 0 12px; }
+.run-list { display: flex; flex-direction: column; gap: 10px; }
+.run-card { border: 1px solid var(--vscode-panel-border, #444); border-radius: 8px; padding: 10px 12px; }
+.run-card-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.run-card-name { font-weight: 600; }
+.run-card-state { font-size: 0.85em; padding: 1px 8px; border-radius: 10px; background: var(--vscode-badge-background, #555); color: var(--vscode-badge-foreground, #fff); }
+.run-card-line { margin: 4px 0 0; font-size: 0.9em; color: var(--vscode-descriptionForeground, #888); overflow-wrap: anywhere; }
+.run-card-failed { color: var(--vscode-errorForeground, #f14c4c); }
+.run-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.run-card-actions button { min-height: 44px; min-width: 96px; padding: 6px 14px; border-radius: 6px; border: none; font-size: 1em;
+    background: var(--vscode-button-secondaryBackground, #3a3d41); color: var(--vscode-button-secondaryForeground, #fff); }
+.run-card-actions button.primary { background: var(--vscode-button-background, #0e639c); color: var(--vscode-button-foreground, #fff); }
+.run-card-actions button:disabled { opacity: 0.5; }
+.run-list-empty { color: var(--vscode-descriptionForeground, #888); }

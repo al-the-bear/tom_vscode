@@ -1,0 +1,18 @@
+/* The Prompt Queue on a phone (the idea remote_control, part-queue): loaded only by the remote page
+   (handlers/queueEditor-handler.ts registerQueueEditorRemote). One column, the toolbar folded into a menu, the
+   per-item buttons touch-sized, the item texts collapsed to their first lines. */
+body.qe-remote .qe-menu-btn { display: inline-flex; min-width: 40px; min-height: 40px; }
+@media (max-width: 700px) {
+  body.qe-remote .toolbar { display: none; }
+  body.qe-remote.qe-menu-open .toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
+  body.qe-remote .context-bar { flex-wrap: wrap; }
+  body.qe-remote .context-summary { display: flex; flex-wrap: wrap; gap: 8px; }
+  body.qe-remote #runDefaultsBar, body.qe-remote .run-view-toggles, body.qe-remote #aspectToolbar { display: none; }
+  body.qe-remote .queue-item { padding: 10px; }
+  body.qe-remote .queue-item button, body.qe-remote .run-bar-btn, body.qe-remote .toolbar .ctx-btn-icon { min-height: 40px; min-width: 40px; }
+  body.qe-remote .run-bar-btn { font-size: 1em; padding: 6px 14px; }
+  body.qe-remote .item-header { flex-wrap: wrap; gap: 4px; }
+  /* An item's prompt text: its first lines; the full text opens with the item's details. */
+  body.qe-remote .queue-item .item-text, body.qe-remote .queue-item .prompt-text, body.qe-remote .queue-item pre {
+    display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+}

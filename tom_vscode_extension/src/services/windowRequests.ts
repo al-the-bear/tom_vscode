@@ -25,7 +25,9 @@
  *   `silence` / `unsilence` (the workspace silenced for a reconcile, or the
  *   silence lifted: services/workspaceSilence.ts) or `setChatVariable` (a
  *   control item sets a chat variable of a run of this window) or `proceedRun`
- *   (a control item proceeds a run's process here) or `continueCheckpoint`
+ *   (a control item or a phone proceeds a run's process here; `expect`: refused when the run's position is no longer
+ *   that one; a user's own step only with `confirmed`) or `resendItem` (a failed or parked item of a run resent, set
+ *   back to pending or retried now — the run's first failed item when `itemId` is absent) or `continueCheckpoint`
  *   (the user passed a checkpoint item of this window from another window's
  *   USER NOTIFICATIONS, vscimpb188) or `timedRequest` (a timed-request tool
  *   run on this window's timer for another window's agent:
@@ -100,6 +102,9 @@ export interface RequestReply {
 /** What a handler answers: carried out (true), not (false), or with a detail / error; possibly later. */
 export type RequestOutcome = boolean | { ok: boolean; detail?: string; error?: string; data?: Record<string, unknown> };
 
+/** What a `resendItem` request does with a failed or parked item: send its last stage again, set it back to pending, or retry a parked one now. */
+export type ResendItemMode = 'resend' | 'pending' | 'retryNow';
+
 /** What a `controlRun` request does to the run (vscimpb187). */
 export type RunControlAction = 'start' | 'pause' | 'interrupt' | 'resume';
 
@@ -115,7 +120,8 @@ export type WindowRequest =
     | { type: 'silence'; silence: WorkspaceSilence; from?: string }
     | { type: 'unsilence'; from?: string }
     | { type: 'setChatVariable'; run: string; name: string; value: string; by: string; from?: string }
-    | { type: 'proceedRun'; run: string; by: string; from?: string }
+    | { type: 'proceedRun'; run: string; by: string; expect?: string; confirmed?: boolean; from?: string }
+    | { type: 'resendItem'; run: string; itemId?: string; mode: ResendItemMode; by: string; from?: string }
     | { type: 'continueCheckpoint'; itemId: string; from?: string }
     | { type: 'openRun'; run: string; show: 'question' | 'queue'; from?: string }
     | { type: 'timedRequest'; tool: string; input: Record<string, unknown>; from?: string }
@@ -151,7 +157,9 @@ export interface WindowRequestHandlers {
     /** Another window's control item sets chat variable `name` of run `run` ('' deletes it). */
     setChatVariable?(run: string, name: string, value: string, by: string): RequestOutcome | Promise<RequestOutcome>;
     /** Another window's control item proceeds run `run`'s process. */
-    proceedRun?(run: string, by: string): RequestOutcome | Promise<RequestOutcome>;
+    proceedRun?(run: string, by: string, opts?: { expect?: string; confirmed?: boolean }): RequestOutcome | Promise<RequestOutcome>;
+    /** A failed or parked item of run `run` (`itemId`, else its first failed item) resent, set back to pending or retried now. */
+    resendItem?(run: string, itemId: string | undefined, mode: ResendItemMode, by: string): RequestOutcome | Promise<RequestOutcome>;
     /** The user passed checkpoint item `itemId` of this window (from another window's USER NOTIFICATIONS). */
     continueCheckpoint?(itemId: string): boolean;
     /** The RUNS view's state chip in another window (vscimpb209): run `run` selected here, its question or its queue shown. */
@@ -392,7 +400,17 @@ function carryOut(handlers: WindowRequestHandlers, request: WindowRequest): Requ
             return handlers.setChatVariable && typeof request.name === 'string'
                 ? handlers.setChatVariable(String(request.run), request.name, String(request.value ?? ''), String(request.by ?? ''))
                 : false;
-        case 'proceedRun': return handlers.proceedRun ? handlers.proceedRun(String(request.run), String(request.by ?? '')) : false;
+        case 'proceedRun':
+            return handlers.proceedRun
+                ? handlers.proceedRun(String(request.run), String(request.by ?? ''), {
+                    ...(typeof request.expect === 'string' ? { expect: request.expect } : {}),
+                    ...(request.confirmed === true ? { confirmed: true } : {}),
+                })
+                : false;
+        case 'resendItem':
+            return handlers.resendItem && typeof request.run === 'string' && (request.mode === 'resend' || request.mode === 'pending' || request.mode === 'retryNow')
+                ? handlers.resendItem(request.run, typeof request.itemId === 'string' && request.itemId ? request.itemId : undefined, request.mode, String(request.by ?? ''))
+                : false;
         case 'continueCheckpoint': return handlers.continueCheckpoint ? handlers.continueCheckpoint(String(request.itemId)) : false;
         case 'openRun':
             return handlers.openRun && typeof request.run === 'string' ? handlers.openRun(request.run, request.show === 'question' ? 'question' : 'queue') : false;

@@ -17,7 +17,7 @@ import { PromptQueueManager, type ControlActResult, type ControlWindow, type Que
 import { openWindowsOnThisMachine } from '../services/aspectChoiceLevels';
 import {
     postWindowRequest, readRequestReply, requestPending, withdrawWindowRequest,
-    type RequestHandle, type RequestOutcome, type RequestTarget, type RunControlAction, type WindowRequest, type WindowRequestHandlers,
+    type RequestHandle, type RequestOutcome, type RequestTarget, type ResendItemMode, type RunControlAction, type WindowRequest, type WindowRequestHandlers,
 } from '../services/windowRequests';
 import { silenceBanner, writeWorkspaceSilence, type WorkspaceSilence } from '../services/workspaceSilence';
 import { itemRun as itemRunOf } from '../utils/queueLanes';
@@ -30,7 +30,10 @@ import { realPathOf } from '../utils/pathCompare';
 import { applyAspectChoiceRequest } from './aspectChoiceCommands';
 import { emitNotifications } from '../services/notificationLog';
 import { setNightMode as setNightModeHere } from '../services/nightMode';
-import { confirmProcessAction } from '../services/processActionService';
+import { confirmProcessAction, inRun, USER_STEP_REFUSAL } from '../services/processActionService';
+import { ProcessStateStore } from '../managers/processStateStore';
+import { positionText, userActionConfirmation, type UserActionConfirmation } from '../utils/processActionPrompt';
+import { normalizeRun } from '../utils/processRuns';
 import { liveQuestSendAccess } from '../tools/chat-enhancement-tools';
 import { sendItemToQuestImpl } from '../tools/send-to-quest-tools';
 import { guidelinesRefusal } from '../tools/aspect-guideline-tools';
@@ -94,10 +97,79 @@ export async function setChatVariableHere(run: string, name: string, value: stri
     return refused ? { ok: false, error: `${refused.key}: ${refused.reason}` } : { ok: true };
 }
 
-/** Proceed run `run`'s process in this window, as the PROCESS view's Proceed does. */
-export async function proceedHere(run: string): Promise<ControlActResult> {
-    const r = await confirmProcessAction('proceed', undefined, '', undefined, undefined, run);
+/** What a Proceed request may add: the position the requester saw, and the user's confirmation of their own step. */
+export interface ProceedRequestOptions {
+    /** The run's position as the requester showed it: refused when the process moved on meanwhile. */
+    expect?: string;
+    /** The user confirmed a user's own step ("confirm it is done"); without it such a step is refused. */
+    confirmed?: boolean;
+}
+
+/**
+ * Proceed run `run`'s process in this window, as the PROCESS view's Proceed does. `expect`: refused when the run's
+ * position is no longer the one the requester showed. A user's own step is moved only with `confirmed`; without it the
+ * refusal carries the step's confirmation (`data.userStep`) so a phone can ask the desk's question and send again.
+ */
+export async function proceedHere(run: string, opts: ProceedRequestOptions = {}): Promise<ControlActResult & { data?: Record<string, unknown> }> {
+    const now = runPositionOf(run);
+    if (opts.expect !== undefined && now.position !== opts.expect) {
+        return { ok: false, error: `the process moved on meanwhile: it is at ${now.position || 'no position'} now` };
+    }
+    if (now.userStep && !opts.confirmed) {
+        return { ok: false, error: USER_STEP_REFUSAL, data: { userStep: now.userStep, position: now.position } };
+    }
+    const r = await confirmProcessAction('proceed', undefined, '', undefined, undefined, run, { confirmed: opts.confirmed === true });
     return r.ok ? { ok: true, detail: r.queued ? `${r.label} queued` : r.label } : { ok: false, error: r.error };
+}
+
+/** Run `run`'s position for people, and the confirmation of the user's own step it is at (none elsewhere). */
+function runPositionOf(run: string): { position: string; userStep?: UserActionConfirmation } {
+    const store = ProcessStateStore.instance;
+    if (!store) { return { position: '' }; }
+    return inRun(store, run, () => {
+        const def = store.currentDefinition();
+        if (!def) { return { position: '' }; }
+        const step = userActionConfirmation(def, store.state);
+        return { position: positionText(def, store.state), ...(step ? { userStep: step } : {}) };
+    }) ?? { position: '' };
+}
+
+/** What the `resendItem` request needs of the queue manager. */
+export interface ResendQueue {
+    readonly items: ReadonlyArray<{ id: string; status: string; run?: string; processRun?: { run?: string } }>;
+    resendLastPrompt(id: string): Promise<unknown>;
+    resetItemToPending(id: string): boolean;
+    retryWaitingNow(id: string): Promise<boolean>;
+    retryRetryingNow(id: string): Promise<boolean>;
+}
+
+/**
+ * The `resendItem` request: item `itemId` of run `run` — else the run's first failed item (for `retryNow` its first
+ * item parked by a rate limit or a retry back-off) — resent (its last stage again), set back to pending, or retried
+ * now. The manager's refusal ("Cannot resend now: …") is the reply's error.
+ */
+export async function resendItemWith(queue: ResendQueue, run: string, itemId: string | undefined, mode: ResendItemMode): Promise<ControlActResult> {
+    const lane = normalizeRun(run);
+    const wanted = mode === 'retryNow' ? ['waiting', 'retry'] : ['error'];
+    const item = itemId
+        ? queue.items.find((i) => i.id === itemId)
+        : queue.items.find((i) => itemRunOf(i) === lane && wanted.includes(i.status));
+    if (!item) { return { ok: false, error: itemId ? `the item ${itemId} is not in the queue` : (mode === 'retryNow' ? `run ${lane} has no item waiting for a retry` : `run ${lane} has no failed item`) }; }
+    try {
+        switch (mode) {
+            case 'resend':
+                await queue.resendLastPrompt(item.id);
+                return { ok: true, detail: `the item ${item.id}: its last stage sent again` };
+            case 'pending':
+                return queue.resetItemToPending(item.id) ? { ok: true, detail: `the item ${item.id} is pending again` } : { ok: false, error: `the item ${item.id} could not be set back to pending` };
+            default: {
+                const done = item.status === 'retry' ? await queue.retryRetryingNow(item.id) : await queue.retryWaitingNow(item.id);
+                return done ? { ok: true, detail: `the item ${item.id} is retried now` } : { ok: false, error: `the item ${item.id} is not waiting for a retry` };
+            }
+        }
+    } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
 }
 
 /** The aspect guideline choice `choice` of `aspect` ('' back to the inherited one), checked against the aspects there are. */
@@ -190,21 +262,24 @@ export function liftSilenceEverywhere(ownWindowId: string): { told: number; runs
 }
 
 /** What this window does when another window's control item reaches it (services/windowRequests.ts). */
-export function queueControlRequestHandlers(): Pick<WindowRequestHandlers, 'controlRun' | 'silence' | 'unsilence' | 'setChatVariable' | 'proceedRun' | 'continueCheckpoint'> {
+export function queueControlRequestHandlers(): Pick<WindowRequestHandlers, 'controlRun' | 'silence' | 'unsilence' | 'setChatVariable' | 'proceedRun' | 'continueCheckpoint' | 'resendItem'> {
     return {
         controlRun: (action: RunControlAction, run: string, opts) => PromptQueueManager.instance.applyRunControl(action, run, opts),
         silence: (silence) => PromptQueueManager.instance.applySilence(silence),
         unsilence: () => { PromptQueueManager.instance.liftSilence(); return true; },
         // Answered when done: the requesting item's answer says what happened here (vscimpb214).
         setChatVariable: (run, name, value) => setChatVariableHere(run, name, value).then(outcomeOf),
-        proceedRun: (run) => proceedHere(run).then(outcomeOf),
+        // A control item's Proceed of a user step is refused (no confirmation); a phone sends `confirmed` after asking.
+        proceedRun: (run, _by, opts) => proceedHere(run, opts ?? {}).then(outcomeOf),
+        resendItem: (run, itemId, mode) => resendItemWith(PromptQueueManager.instance, run, itemId, mode).then(outcomeOf),
         continueCheckpoint: (itemId) => PromptQueueManager.instance.continueCheckpoint(itemId),
     };
 }
 
 /** A control action's result as a request's reply. */
-function outcomeOf(result: ControlActResult): RequestOutcome {
-    return result.ok ? { ok: true, ...(result.detail ? { detail: result.detail } : {}) } : { ok: false, error: result.error };
+function outcomeOf(result: ControlActResult & { data?: Record<string, unknown> }): RequestOutcome {
+    const data = result.data ? { data: result.data } : {};
+    return result.ok ? { ok: true, ...(result.detail ? { detail: result.detail } : {}), ...data } : { ok: false, error: result.error, ...data };
 }
 
 /** Install the control host on the queue and register Lift silence (activation). */

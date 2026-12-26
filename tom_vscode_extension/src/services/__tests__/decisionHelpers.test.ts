@@ -162,7 +162,8 @@ describe('decision helpers', () => {
         const service = src('services/processActionService.ts');
         assert.match(service, /const buttons = context \? decisionDialogButtons\(labels\) : labels;/);
         assert.match(service, /void runDecisionHelper\(liveDecisionHelperDeps\(context\), pick\.use\)/);
-        assert.match(src('handlers/processPanel-handler.ts'), /await decideInDialog\(this\.context\)/, 'the PROCESS view\'s Decide… offers the helpers');
+        assert.match(src('handlers/processProceedFlow.ts'), /await service\(\)\.decideInDialog\(context, run\)/, 'the PROCESS view\'s Decide… offers the helpers');
+        assert.match(src('handlers/processPanel-handler.ts'), /liveProceedFlowDeps\(this\.context\)/, 'with the extension\'s context');
         assert.match(src('handlers/markdownBrowser-handler.ts'), /reopenDecision: \{[\s\S]*?processActions\(\)\.reopenDecision\(mdBrowserContext, run\)/);
         assert.match(src('handlers/markdownBrowser-handler.ts'), /runFinishReviewRound\(mdBrowserContext, run, opts\)/, 'Finish review round\'s decision offers them too');
         assert.equal(DECISION_HELPER_LABELS.grillMeDecision, 'Grill me');

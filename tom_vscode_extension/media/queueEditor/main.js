@@ -90,6 +90,38 @@ window.__tomVscodeApi = vscode; // shared completion.js reads this
 var __INIT = window.__INIT__ || {};
 var __INITIAL__ = __INIT.state || {};
 
+/* ---- On the remote (part-queue): the toolbar's inline `onclick="fn()"` handlers are blocked by the remote page's
+   policy (scripts only with the page's nonce), so each is bound as a listener calling the named function; the toolbar
+   folds into a menu on a narrow screen (media/queueEditor/phone.css). ---- */
+if (window.__TOM_REMOTE__ || __INIT.remote) {
+  document.body.classList.add('qe-remote');
+  var __bindInline = function() {
+    Array.prototype.forEach.call(document.querySelectorAll('[onclick]'), function(node) {
+      var m = /^\s*([A-Za-z_$][\w$]*)\(\)\s*;?\s*$/.exec(node.getAttribute('onclick') || '');
+      if (!m || node.dataset.remoteBound) { return; }
+      node.dataset.remoteBound = '1';
+      node.addEventListener('click', function(e) { e.preventDefault(); if (typeof window[m[1]] === 'function') { window[m[1]](); } });
+    });
+    var toolbar = document.querySelector('.toolbar');
+    if (toolbar && !document.getElementById('qeMenuBtn')) {
+      var menu = document.createElement('button');
+      menu.id = 'qeMenuBtn';
+      menu.type = 'button';
+      menu.className = 'ctx-btn-icon qe-menu-btn';
+      menu.title = 'More: the toolbar';
+      menu.setAttribute('aria-expanded', 'false');
+      menu.innerHTML = '<span class="codicon codicon-kebab-vertical"></span>';
+      menu.addEventListener('click', function() {
+        var open = document.body.classList.toggle('qe-menu-open');
+        menu.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      toolbar.parentNode.insertBefore(menu, toolbar);
+    }
+  };
+  // main.js stands at the end of the body: the toolbar is there already (else wait for the document).
+  if (document.querySelector('.toolbar') || document.readyState !== 'loading') { __bindInline(); } else { document.addEventListener('DOMContentLoaded', __bindInline); }
+}
+
 /* ---- Inject codicons stylesheet (URI from loader init) ---- */
 if (__INIT.codiconsUri) {
   var __codiconLink = document.createElement('link');
@@ -530,6 +562,10 @@ function updateContextSummary() {
   const names = Object.keys(vars);
   field(el, 'Variables', link('variables', String(names.length),
     'The chat variables of run ' + run + (names.length ? ': ' + names.map(function(k) { return k + '=' + vars[k]; }).join(', ') : ' (none of its own)') + ' — click to open them'), 'variables');
+  // The run bar (part-queue, DP-part-queue-2): Pause / Resume, Proceed and Resend of the tab's run, at the desk and on
+  // the remote alike; the host decides what each button offers (utils/queueRunActions.ts).
+  const bar = runBarElement(run, Array.isArray(ctx.actions) ? ctx.actions : []);
+  if (bar) { el.appendChild(bar); }
 
   // The run's defaults for its items: model (the Anthropic profile), session, template — labelled
   // fields like the first bar's, so the two bars have the same height and structure.
@@ -551,6 +587,37 @@ function updateContextSummary() {
     wtEl.innerHTML = window.TomWorkTypeLine.html(workTypeLines[run]);
     window.TomWorkTypeLine.bind(wtEl, function(m) { vscode.postMessage(m); });
   }
+}
+
+/** The run bar's buttons for `run` (the host's `actions`); null when the run offers none. */
+function runBarElement(run, actions) {
+  if (!actions.length) { return null; }
+  const wrap = document.createElement('span');
+  wrap.className = 'ctx-field run-bar';
+  wrap.dataset.field = 'runBar';
+  wrap.dataset.run = run;
+  const label = document.createElement('span');
+  label.className = 'ctx-label';
+  label.textContent = 'Run';
+  wrap.appendChild(label);
+  const value = document.createElement('span');
+  value.className = 'ctx-value run-bar-buttons';
+  actions.forEach(function(a) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'run-bar-btn';
+    b.dataset.runAction = a.action;
+    b.title = a.title || a.label;
+    b.textContent = a.label;
+    b.addEventListener('click', function() {
+      if (a.action === 'proceed') { vscode.postMessage({ type: 'proceedRun', run: run }); return; }
+      if (a.action === 'resend') { if (a.itemId) { vscode.postMessage({ type: 'resendLastPrompt', id: a.itemId }); } return; }
+      vscode.postMessage({ type: 'runControl', run: run, action: a.action });
+    });
+    value.appendChild(b);
+  });
+  wrap.appendChild(value);
+  return wrap;
 }
 
 function openChatVariables() {

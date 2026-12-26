@@ -123,6 +123,11 @@ export interface RemotePageRegistration {
     readyTypes?: readonly string[];
     compose?(ctx: Omit<RemotePageContext, 'act'>): RemoteComposition;
     createSession(host: PageHost, ctx: RemotePageContext): RemotePageSession;
+    /**
+     * A window-bound page of another window whose relay does not work: what is served instead, in the master (the
+     * queue editor's run list from the window's state file, its buttons window requests). Unset: "no working relay".
+     */
+    fallback?: Pick<RemotePageRegistration, 'messages' | 'navigate' | 'readyTypes' | 'compose' | 'createSession'>;
 }
 
 const registry = new Map<string, RemotePageRegistration>();
@@ -196,7 +201,12 @@ interface Session {
 }
 
 /** Why a page cannot be served for a window, or the window. */
-type PageWindow = { ok: true; window?: RemoteWindowInfo; relay?: RelayTarget } | { ok: false; status: number; text: string; redirect?: string };
+type PageWindow = { ok: true; window?: RemoteWindowInfo; relay?: RelayTarget; fallback?: true } | { ok: false; status: number; text: string; redirect?: string };
+
+/** The registration a page is served with: its own, or its fallback's parts when the window has no working relay. */
+function servedRegistration(registration: RemotePageRegistration, w: PageWindow): RemotePageRegistration {
+    return w.ok && w.fallback && registration.fallback ? { ...registration, ...registration.fallback } : registration;
+}
 
 /** The Remote Bridge (see the module comment). */
 export class RemoteBridge implements RemoteBridgeHook {
@@ -237,6 +247,7 @@ export class RemoteBridge implements RemoteBridgeHook {
                 if (registration.scope === 'window' && resolved.window.windowId !== this.deps.ownWindowId) {
                     // A window-bound page of another window runs in that window, through its relay.
                     const relay = this.deps.relay?.target(resolved.window.windowId);
+                    if (!relay && registration.fallback) { return { ok: true, window: resolved.window, fallback: true }; }
                     if (!relay) {
                         return { ok: false, status: 503, text: `The window has no working relay, so its page ${registration.panelId} cannot run there; the run list from its state file is the fallback (Queue Control).` };
                     }
@@ -281,7 +292,7 @@ export class RemoteBridge implements RemoteBridgeHook {
         const page: RemotePageRef = { windowId, panelId, params };
         let html: string;
         try {
-            html = this.compose(registration, page, ctx.deviceId, w.window, nonce, host);
+            html = this.compose(servedRegistration(registration, w), page, ctx.deviceId, w.window, nonce, host);
         } catch (e) {
             this.log(`compose ${panelId} failed: ${(e as Error).message}`);
             text(500, `The page ${panelId} could not be composed.`);
@@ -409,7 +420,7 @@ export class RemoteBridge implements RemoteBridgeHook {
         }
         const session: Session = {
             id: crypto.randomUUID(),
-            registration,
+            registration: servedRegistration(registration, w),
             page,
             deviceId: channel.deviceId,
             ...(w.window ? { window: w.window } : {}),
@@ -429,7 +440,7 @@ export class RemoteBridge implements RemoteBridgeHook {
         this.sessions.set(session.id, session);
         send({ t: 'opened', sessionId: session.id, init: {}, fresh: true, lastSeq: 0 });
         try {
-            session.handler = registration.createSession(session.host, {
+            session.handler = session.registration.createSession(session.host, {
                 page, deviceId: channel.deviceId, deviceName: this.deps.deviceName(channel.deviceId), ...(w.window ? { window: w.window } : {}),
                 ownWindowId: this.deps.ownWindowId,
                 act: (ref, windowId, request) => this.act(session, ref, windowId, request),
@@ -511,7 +522,7 @@ export class RemoteBridge implements RemoteBridgeHook {
                     clearInterval(poll);
                     const outcome: RemoteActOutcome = reply.ok
                         ? { state: 'done', text: reply.detail ? `done: ${reply.detail}` : 'done', ...(reply.data ? { data: reply.data } : {}) }
-                        : { state: 'refused', text: reply.error ?? 'refused' };
+                        : { state: 'refused', text: reply.error ?? 'refused', ...(reply.data ? { data: reply.data } : {}) };
                     result(outcome);
                     if (!answered) { answered = true; resolve(outcome); }
                     return;

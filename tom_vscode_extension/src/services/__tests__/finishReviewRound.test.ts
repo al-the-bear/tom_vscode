@@ -166,7 +166,8 @@ describe('Finish review round', () => {
         const service = src('services/processActionService.ts');
         assert.match(service, /values\['finish-review-round'\] = buildAssistPrompt\(loadSendToChatConfig\(\)\?\.assistPrompts, 'finishReviewRound'/);
         assert.match(service, /export async function decideInDialog\(context\?: vscode\.ExtensionContext, run\?: string\)/);
-        assert.match(src('handlers/processPanel-handler.ts'), /const \{ result \} = await decideInDialog\(this\.context\);/, 'the PROCESS view\'s Decide… is the same dialog');
+        // The PROCESS view's Proceed at a decision goes through the shared flow (handlers/processProceedFlow.ts), whose desk dialog is Decide….
+        assert.match(src('handlers/processProceedFlow.ts'), /const \{ result \} = await service\(\)\.decideInDialog\(context, run\);/, 'the PROCESS view\'s Decide… is the same dialog');
         assert.match(src('handlers/markdownBrowser-handler.ts'), /unavailable: \(run\) => processActions\(\)\.finishReviewUnavailableNow\(run\),\s*run: \(run, opts\) => processActions\(\)\.runFinishReviewRound\(mdBrowserContext, run, opts\)/);
         const proc = path.join(EXT, '..', '..', '..', '_ai', 'processes', 'tom_specs');
         if (fs.existsSync(proc)) {
