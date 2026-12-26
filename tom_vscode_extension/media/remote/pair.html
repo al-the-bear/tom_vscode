@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'nonce-{{nonce}}'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="referrer" content="no-referrer">
+    <title>Pair with the Tom AI remote control</title>
+    <link rel="stylesheet" href="{{baseUri}}/pair.css">
+    <script src="{{baseUri}}/pair.js" defer></script>
+</head>
+<body>
+    <main class="pair">
+        <h1>Pair this device</h1>
+        <p class="lead">This browser is not paired with the Tom AI remote control yet. Name it, then confirm it in VS Code.</p>
+
+        <form id="pairForm" class="step" autocomplete="off">
+            <label for="pairName">Device name</label>
+            <input id="pairName" name="name" type="text" maxlength="60" required>
+            <button id="pairStart" type="submit">Pair</button>
+        </form>
+
+        <section id="pairWaiting" class="step" hidden>
+            <p>VS Code now asks whether to pair <strong id="pairShownName"></strong>. Allow it there if it shows this code:</p>
+            <p class="code" id="pairCode" aria-live="polite"></p>
+            <p class="muted" id="pairCountdown"></p>
+        </section>
+
+        <section id="pairOutcome" class="step" hidden>
+            <p id="pairOutcomeText" class="outcome" role="status"></p>
+            <button id="pairAgain" type="button" hidden>Try again</button>
+        </section>
+
+        <aside class="notes">
+            <p id="pairInstalledNote">An installed home-screen page keeps its own storage, apart from the browser's: pair it from inside the installed page, even when the browser is paired already.</p>
+            <p id="pairCertificateNote">Clicked through the certificate warning? That works for browsing, but not for push notifications or the installed home-screen page: for those, install the certificate authority (<a href="/ca.crt">ca.crt</a>, on an iPhone <a href="/ca.mobileconfig">the profile</a>) and trust it.</p>
+            <p id="pairAddressNote" class="muted">Each address pairs on its own: a device used at home and over the VPN pairs once for each.</p>
+        </aside>
+    </main>
+</body>
+</html>

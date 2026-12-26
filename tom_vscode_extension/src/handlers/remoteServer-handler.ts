@@ -43,7 +43,7 @@ import {
     resumedFromSleep, sameAddresses, urlHost, type RemoteInterfaces, type RemoteListenAddresses,
 } from '../utils/remoteAddresses';
 import {
-    createPanelAllowList, isAuthorityRoute, isOpenRoute, isRemoteRoute, matchRemoteRoute, remoteContentType, remoteSecurityHeaders,
+    createPanelAllowList, isAuthorityRoute, isPairingFile, isPairingRoute, isRemoteRoute, matchRemoteRoute, remoteContentType, remoteSecurityHeaders,
     remoteStaticFile, type PanelAllowList, type RemoteRoute,
 } from '../utils/remoteRoutes';
 import type { ResolvedRemoteControlSettings } from '../utils/sendToChatConfig';
@@ -94,12 +94,17 @@ export interface RemoteRequestContext {
     address: string;
     port: number;
     secure: boolean;
+    /** Whether an `Origin` header names this server (a form or fetch from one of its own pages). */
+    originAllowed: (origin: string | undefined) => boolean;
 }
 
 /** Pairing (the device store and pairing todo fills it). */
 export interface RemotePairingHook {
-    /** The paired device a request comes from (its cookie's token), or undefined. */
-    authenticate(req: http.IncomingMessage): { deviceId: string } | undefined;
+    /**
+     * The paired device a request comes from (its cookie's token), or undefined. `res` is given for an HTTP request
+     * (not for a WebSocket upgrade): the hook may set a header on it (the renewed cookie).
+     */
+    authenticate(req: http.IncomingMessage, res?: http.ServerResponse): { deviceId: string } | undefined;
     /** Answer a page request of an unpaired device (the pairing page); files and the live channel get 401 anyway. */
     answerUnpaired(req: http.IncomingMessage, res: http.ServerResponse, ctx: RemoteRequestContext): void;
     /** Answer `GET /pair`, `POST /pair`, `GET /pair/wait`. */
@@ -287,10 +292,11 @@ export function createRemoteRequestHandler(state: RemoteHandlerState, port: numb
             return;
         }
         const route = match;
-        const ctx: RemoteRequestContext = { route, address, port, secure };
+        const ctx: RemoteRequestContext = { route, address, port, secure, originAllowed: (origin) => remoteOriginAllowed(origin, port, state.plan.addresses) };
         if (isAuthorityRoute(route)) { serveAuthority(req, res, route, state.plan); return; }
-        if (isOpenRoute(route)) { h.pairing.answerPairing(req, res, ctx); return; }
-        const device = h.pairing.authenticate(req);
+        if (isPairingFile(route)) { serveFile(req, res, remoteStaticFile(state.deps.extensionRoot, route, h.panels)); return; }
+        if (isPairingRoute(route)) { h.pairing.answerPairing(req, res, ctx); return; }
+        const device = h.pairing.authenticate(req, res);
         if (!device) {
             if (route.kind === 'start' || route.kind === 'windowPage') { h.pairing.answerUnpaired(req, res, ctx); return; }
             answerText(res, 401, 'This device is not paired with the remote control.');
@@ -685,6 +691,15 @@ export function getRemoteServerStatus(): RemoteServerRuntimeStatus & { note?: st
     return masterNote && !status.running ? { ...status, note: masterNote } : status;
 }
 
+/**
+ * Close a device's live channels in this window (revoke; the window request `remoteRevoke`): how many were closed, or
+ * undefined when this window runs no server.
+ */
+export function closeRemoteDeviceHere(deviceId: string): number | undefined {
+    const server = activeController?.server;
+    return server ? server.closeDeviceChannels(deviceId, REMOTE_CLOSE_REVOKED, 'device revoked') : undefined;
+}
+
 /** The running server's address check interval, exported for the wiring and the tests. */
 export { REMOTE_ADDRESS_CHECK_MS };
 
@@ -717,6 +732,8 @@ export interface RemoteServerWiring {
 /** The running wiring: its state transitions, for the commands and the tests. */
 export interface RemoteServerSession {
     readonly controller: RemoteServerController;
+    /** The server's log line writer (the output channel "Tom AI: Remote Server"). */
+    readonly log: (line: string) => void;
     /** Bring the server in line with the settings (`startIfOff`: a stopped server is started when everything allows it). */
     reconcile(opts?: { startIfOff?: boolean }): Promise<void>;
     startCommand(): Promise<void>;
@@ -809,6 +826,7 @@ export function createRemoteServerSession(w: RemoteServerWiring): RemoteServerSe
 
     const session: RemoteServerSession = {
         controller,
+        log: w.log,
         async reconcile(opts = {}): Promise<void> {
             if (disposed) { return; }
             const previous = settings;

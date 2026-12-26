@@ -38,7 +38,10 @@ export type RemoteRouteMiss =
     | { kind: 'methodNotAllowed'; status: 405; allow: string };
 
 /** The remote's own files (`GET /remote/<file>`), served from `media/remote/`. */
-export const REMOTE_OWN_FILES = ['host.js', 'phone.css', 'sw.js', 'manifest.webmanifest'] as const;
+export const REMOTE_OWN_FILES = ['host.js', 'phone.css', 'sw.js', 'manifest.webmanifest', 'pair.js', 'pair.css'] as const;
+
+/** The remote's own files an unpaired browser needs: the pairing page's script and stylesheet. */
+export const REMOTE_PAIRING_FILES: readonly RemoteOwnFile[] = ['pair.js', 'pair.css'];
 export type RemoteOwnFile = typeof REMOTE_OWN_FILES[number];
 
 /**
@@ -62,7 +65,17 @@ export const REMOTE_PAGE_ROUTES: ReadonlySet<RemoteRoute['kind']> = new Set(['st
 
 /** A route that pairing does not guard: the authority (to install it before anything else) and pairing itself. */
 export function isOpenRoute(route: RemoteRoute): boolean {
-    return route.kind === 'caCert' || route.kind === 'caProfile' || route.kind === 'pairPage' || route.kind === 'pairPost' || route.kind === 'pairWait';
+    return route.kind === 'caCert' || route.kind === 'caProfile' || isPairingRoute(route) || isPairingFile(route);
+}
+
+/** The pairing routes the pairing hook answers. */
+export function isPairingRoute(route: RemoteRoute): boolean {
+    return route.kind === 'pairPage' || route.kind === 'pairPost' || route.kind === 'pairWait';
+}
+
+/** The pairing page's own files, served to an unpaired browser. */
+export function isPairingFile(route: RemoteRoute): boolean {
+    return route.kind === 'remoteFile' && REMOTE_PAIRING_FILES.includes(route.file);
 }
 
 /** The two routes the plain port + 1 serves. */

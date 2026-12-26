@@ -33,7 +33,8 @@
  *   lane of this window's quest created for another window's agent,
  *   tomAi_createProcessRun, 05_cex2; left in the quest's folder when no window
  *   of it is open, it is the quest's inbox: its window creates the lane when
- *   it starts). The window takes
+ *   it starts) or `remoteRevoke` (a remote-control device revoked in another
+ *   window: the master closes its live channels, handlers/remotePairing-handler.ts). The window takes
  *   each file, deletes it and carries it out.
  * - `requests/_quest/<quest>/<time>-<n>.json` — a request to whichever window
  *   of `<quest>` is open (vscimpb214): what a run of a quest is asked to do
@@ -112,7 +113,8 @@ export type WindowRequest =
     | { type: 'continueCheckpoint'; itemId: string; from?: string }
     | { type: 'openRun'; run: string; show: 'question' | 'queue'; from?: string }
     | { type: 'timedRequest'; tool: string; input: Record<string, unknown>; from?: string }
-    | { type: 'createLane'; input: Record<string, unknown>; from?: string };
+    | { type: 'createLane'; input: Record<string, unknown>; from?: string }
+    | { type: 'remoteRevoke'; deviceId: string; from?: string };
 
 /** What a window does with the requests it is sent. */
 export interface WindowRequestHandlers {
@@ -144,6 +146,8 @@ export interface WindowRequestHandlers {
     timedRequest?(tool: string, input: Record<string, unknown>): RequestOutcome | Promise<RequestOutcome>;
     /** Another window's agent creates a lane of this window's quest (tomAi_createProcessRun, 05_cex2); the detail is the tool's JSON. */
     createLane?(input: Record<string, unknown>): RequestOutcome | Promise<RequestOutcome>;
+    /** Another window revoked a remote-control device: the master closes its live channels (handlers/remotePairing-handler.ts). */
+    remoteRevoke?(deviceId: string): RequestOutcome;
 }
 
 let rootDir: string | undefined;
@@ -367,6 +371,8 @@ function carryOut(handlers: WindowRequestHandlers, request: WindowRequest): Requ
                 : false;
         case 'createLane':
             return handlers.createLane ? handlers.createLane(request.input && typeof request.input === 'object' ? request.input : {}) : false;
+        case 'remoteRevoke':
+            return handlers.remoteRevoke && typeof request.deviceId === 'string' && request.deviceId ? handlers.remoteRevoke(request.deviceId) : false;
         default: return false;
     }
 }

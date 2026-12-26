@@ -94,7 +94,8 @@ import {
 } from './handlers/mcpServer-handler';
 import { getCliServerStatus } from './handlers/cliServer-handler';
 import { HEARTBEAT_INTERVAL_MS, vscodeVariantOf } from './utils/windowHeartbeat';
-import { registerRemoteServer } from './handlers/remoteServer-handler';
+import { closeRemoteDeviceHere, registerRemoteServer } from './handlers/remoteServer-handler';
+import { registerRemotePairing } from './handlers/remotePairing-handler';
 import { checkBuildStatus, initBuildStatus } from './services/buildStatusService';
 import { currentDartBinariesStatus, setDartBinariesConfigSource, summarizeDartBinaries } from './services/dartBinariesStatus';
 import { projectListingNoticeLine, projectListingNoticeMarkdown, setProjectListingNotifier } from './services/workspaceProjects';
@@ -791,7 +792,9 @@ export async function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push({ dispose: () => deleteCurrentWindowState(wsWindowId) });
     // The remote control's server (handlers/remoteServer-handler.ts): only in the master quest's window; at start only
     // with remoteControl.enabled and startOnStartup on; its commands tomAi.remoteServer.start / .stop / .restart.
-    registerRemoteServer(context, { windowId: wsWindowId, quest: WsPaths.getWorkspaceQuestId() });
+    const remoteSession = registerRemoteServer(context, { windowId: wsWindowId, quest: WsPaths.getWorkspaceQuestId() });
+    // Pairing per device (handlers/remotePairing-handler.ts): the server's pairing hook, Allow / Deny in this window (02_rmc2).
+    registerRemotePairing(context, { windowId: wsWindowId, log: remoteSession.log });
     timeStep('windowStatusView', stepStart);
 
     // Check for test reinstall marker and schedule optional reload prompt send
@@ -1298,6 +1301,11 @@ export async function activate(context: vscode.ExtensionContext) {
             createLane: async (input) => {
                 const { createLaneHere } = await import('./tools/laneCreationLive.js');
                 return createLaneHere(input);
+            },
+            // A remote-control device revoked in another window: its live channels close here when this window serves (02_rmc2).
+            remoteRevoke: (deviceId) => {
+                const closed = closeRemoteDeviceHere(deviceId);
+                return closed === undefined ? { ok: false, error: 'this window runs no remote control server' } : { ok: true, detail: `${closed} channel(s) closed` };
             },
         }, () => { refreshUserNotifications(); refreshQaPage(); });
         context.subscriptions.push({ dispose: () => { unpublish(); stopRequests(); publishInteractions([]); } });
