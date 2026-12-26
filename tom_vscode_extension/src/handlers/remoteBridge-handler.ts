@@ -23,8 +23,9 @@
  *   handler directly.
  * - **`gone`**: a page whose window closed (and whose quest has no single new window) is told so.
  *
- * Window-bound pages of another window run in that window through the relay (handlers/remoteRelay-handler.ts, its
- * own todo); until then such a page is served only for the master's own window.
+ * Window-bound pages of another window run in that window through the relay (handlers/remoteRelay-handler.ts): the
+ * master composes the page, and its live channel is carried unchanged to that window's own bridge; a window without a
+ * working relay answers the fallback (the run list from its state file, the Queue Control part).
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- HTTP header names are keys here */
@@ -35,6 +36,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 import { createRemotePageHost, type RemotePageHost } from './remotePageHost';
+import { relayPageChannel, relayTargetOf, type RelayTarget } from './remoteRelay-handler';
 import { getRemoteServerHooks, setRemoteServerHooks, type RemoteBridgeHook, type RemoteLiveChannel, type RemoteRequestContext } from './remoteServer-handler';
 import { requestTargetOf } from './queueControlHost';
 import { RemoteDeviceStore } from '../services/remoteDeviceStore';
@@ -156,6 +158,13 @@ export interface RemoteBridgeDeps {
     readReply(handle: RequestHandle): RequestReply | undefined;
     /** Asks open in other windows (the header bar's badge). */
     waitingElsewhere(): number;
+    /** The relay to other windows (handlers/remoteRelay-handler.ts): their window-bound pages run there. */
+    relay?: {
+        /** A window's relay target; undefined when it has no working socket. */
+        target(windowId: string): RelayTarget | undefined;
+        /** Carry a page's channel to the window, its `open` frame first. */
+        connect(channel: RemoteLiveChannel, target: RelayTarget, openFrame: string): Promise<boolean>;
+    };
     log?: (line: string) => void;
     actTimeoutMs?: number;
     actLateMs?: number;
@@ -180,7 +189,7 @@ interface Session {
 }
 
 /** Why a page cannot be served for a window, or the window. */
-type PageWindow = { ok: true; window?: RemoteWindowInfo } | { ok: false; status: number; text: string; redirect?: string };
+type PageWindow = { ok: true; window?: RemoteWindowInfo; relay?: RelayTarget } | { ok: false; status: number; text: string; redirect?: string };
 
 /** The Remote Bridge (see the module comment). */
 export class RemoteBridge implements RemoteBridgeHook {
@@ -209,7 +218,12 @@ export class RemoteBridge implements RemoteBridgeHook {
                 return registration.scope === 'machine' ? { ok: true } : { ok: false, status: 404, text: `The page ${registration.panelId} shows one window: open it from a window's tabs.` };
             case 'live':
                 if (registration.scope === 'window' && resolved.window.windowId !== this.deps.ownWindowId) {
-                    return { ok: false, status: 503, text: `The page ${registration.panelId} of another window is not available on the remote yet (it needs the relay to that window).` };
+                    // A window-bound page of another window runs in that window, through its relay.
+                    const relay = this.deps.relay?.target(resolved.window.windowId);
+                    if (!relay) {
+                        return { ok: false, status: 503, text: `The window has no working relay, so its page ${registration.panelId} cannot run there; the run list from its state file is the fallback (Queue Control).` };
+                    }
+                    return { ok: true, window: resolved.window, relay };
                 }
                 return { ok: true, window: resolved.window };
             case 'successor':
@@ -297,7 +311,9 @@ export class RemoteBridge implements RemoteBridgeHook {
             const text = encodeFrame(frame);
             channel.send(text ?? encodeFrame({ t: 'notify', level: 'error', text: 'A message was too large for the remote.' })!);
         };
+        let relayed = false;
         channel.onMessage((m) => {
+            if (relayed) { return; }
             const parsed = parsePageFrame(m.message);
             if (!parsed.ok) {
                 this.log(`device ${channel.deviceId}: refused frame (${parsed.error})`);
@@ -308,6 +324,14 @@ export class RemoteBridge implements RemoteBridgeHook {
             if (frame.t === 'open') {
                 if (session) { send({ t: 'notify', level: 'error', text: 'This connection has a page open already.' }); return; }
                 clearTimeout(openTimer);
+                const relay = this.relayOf(frame.page);
+                if (relay) {
+                    // The page's window runs it: from here on every frame goes through unchanged.
+                    relayed = true;
+                    this.log(`page ${frame.page.panelId} of window ${frame.page.windowId} relayed for device ${channel.deviceId}`);
+                    void this.deps.relay!.connect(channel, relay, m.message);
+                    return;
+                }
                 session = this.open(channel, frame.page, frame.resume, send);
                 return;
             }
@@ -319,6 +343,14 @@ export class RemoteBridge implements RemoteBridgeHook {
             clearTimeout(openTimer);
             if (session && session.channel === channel) { this.detach(session); }
         });
+    }
+
+    /** The relay target of a window-bound page of another window, when it is served through the relay. */
+    private relayOf(page: RemotePageRef): RelayTarget | undefined {
+        const registration = registry.get(page.panelId);
+        if (!registration || registration.scope !== 'window') { return undefined; }
+        const w = this.pageWindow(registration, page.windowId, page.params);
+        return w.ok ? w.relay : undefined;
     }
 
     /** Open (or resume) the session of a page on a channel. */
@@ -525,6 +557,10 @@ export function registerRemoteBridge(context: vscode.ExtensionContext, opts: { w
         postRequest: (target, request) => postWindowRequest(target, request, { reply: true }),
         readReply: (handle) => readRequestReply(handle),
         waitingElsewhere: () => listWindowInteractions().filter((w) => w.windowId !== opts.windowId).reduce((n, w) => n + w.interactions.length, 0),
+        relay: {
+            target: (windowId) => relayTargetOf(windowId),
+            connect: (channel, target, openFrame) => relayPageChannel(channel, target, openFrame, opts.log),
+        },
         ...(opts.log ? { log: opts.log } : {}),
     });
     setRemoteServerHooks({ bridge });

@@ -97,6 +97,7 @@ import { HEARTBEAT_INTERVAL_MS, vscodeVariantOf } from './utils/windowHeartbeat'
 import { closeRemoteDeviceHere, registerRemoteServer } from './handlers/remoteServer-handler';
 import { registerRemotePairing } from './handlers/remotePairing-handler';
 import { registerRemoteBridge } from './handlers/remoteBridge-handler';
+import { registerRemoteRelay } from './handlers/remoteRelay-handler';
 import { checkBuildStatus, initBuildStatus } from './services/buildStatusService';
 import { currentDartBinariesStatus, setDartBinariesConfigSource, summarizeDartBinaries } from './services/dartBinariesStatus';
 import { projectListingNoticeLine, projectListingNoticeMarkdown, setProjectListingNotifier } from './services/workspaceProjects';
@@ -797,7 +798,9 @@ export async function activate(context: vscode.ExtensionContext) {
     // Pairing per device (handlers/remotePairing-handler.ts): the server's pairing hook, Allow / Deny in this window (02_rmc2).
     registerRemotePairing(context, { windowId: wsWindowId, log: remoteSession.log });
     // The Remote Bridge (handlers/remoteBridge-handler.ts): the remote pages' sessions and frames; the page handlers register their pages (02_rmc3).
-    registerRemoteBridge(context, { windowId: wsWindowId, log: remoteSession.log });
+    const remoteBridge = registerRemoteBridge(context, { windowId: wsWindowId, log: remoteSession.log });
+    // The relay (handlers/remoteRelay-handler.ts): this window's socket; the master carries this window's window-bound pages to its bridge (02_rmc4).
+    registerRemoteRelay(context, { windowId: wsWindowId, attach: (channel) => remoteBridge.attach(channel), log: remoteSession.log });
     timeStep('windowStatusView', stepStart);
 
     // Check for test reinstall marker and schedule optional reload prompt send

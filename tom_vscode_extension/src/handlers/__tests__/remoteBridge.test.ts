@@ -277,7 +277,7 @@ describe('the Remote Bridge', () => {
         const other = fakeChannel();
         bridge.attach(other.channel);
         other.emit(openFrame('w2', 'windowPage'));
-        assert.match(other.of('gone')[0].reason, /needs the relay/);
+        assert.match(other.of('gone')[0].reason, /no working relay/, 'no relay: the fallback');
         windows = [{ windowId: 'w1', quest: 'q1', alive: false }, { windowId: 'w9', quest: 'q1', alive: true }, { windowId: 'w2', quest: 'q2', alive: true }];
         bridge.checkGone();
         assert.deepEqual(page.of('gone')[0], { v: 1, t: 'gone', reason: 'The window was reloaded.', next: '/w/w9/windowPage?reloaded=1' });
