@@ -117,17 +117,20 @@ export function topQueuePosition(items: readonly BetweenQueueItem[], run: string
 }
 
 /**
- * Where "Queue next" puts a new item so it is the next one sent: directly
- * under the item sending (where Send next would move it, and where "send
- * between iterations" applies when that item is a loop), or in front of the
- * first pending or held item when that comes earlier or nothing is sending; at the
- * end when there is neither.
+ * Where "Queue next" puts a new item of run `run` so it is the next one that run sends. Only the run's own items count
+ * (another run's pending items earlier in the queue never pull it in front of this run's loop): directly under the
+ * run's sending item (where Send next would move it, and where "send between iterations" applies when that item is a
+ * loop), or in front of the run's first pending or held item when that comes earlier or nothing of the run is sending;
+ * after the run's last item when there is neither (the end of the queue when the run has no item).
  */
-export function nextQueuePosition(items: readonly BetweenQueueItem[]): number {
-    const sending = items.findIndex((i) => i.status === 'sending');
+export function nextQueuePosition(items: readonly BetweenQueueItem[], run: string): number {
+    const ofRun = (i: BetweenQueueItem): boolean => itemRun(i) === run;
+    const sending = items.findIndex((i) => ofRun(i) && i.status === 'sending');
     // A held item (todo-blocked, decision-needed) is overtaken like a pending one: the new item runs first (pefix2a).
-    const firstPending = items.findIndex((i) => i.status === 'pending' || i.status === 'todo-blocked' || i.status === 'decision-needed');
+    const firstPending = items.findIndex((i) => ofRun(i) && (i.status === 'pending' || i.status === 'todo-blocked' || i.status === 'decision-needed'));
     if (sending >= 0 && (firstPending < 0 || firstPending > sending)) { return sending + 1; }
     if (firstPending >= 0) { return firstPending; }
-    return items.length;
+    let last = -1;
+    items.forEach((i, n) => { if (ofRun(i)) { last = n; } });
+    return last < 0 ? items.length : last + 1;
 }

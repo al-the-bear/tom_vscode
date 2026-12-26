@@ -2864,7 +2864,7 @@ export class PromptQueueManager {
         // else the window's. It uses the run's own sessions: a named session becomes `<session>@<run>`
         // (src/utils/runSessions.ts).
         const inherited = opts.runIsExplicit ? opts.processRun : inheritedProcessRun(opts.processRun);
-        const itemRun = normalizeRun(inherited?.run ?? opts.run ?? windowProcessRun());
+        const itemRun = this.runOfNewItem(opts);
         const sessionSpec = parsedSession ? { ...parsedSession, name: runSessionName(parsedSession.name, itemRun) } : parsedSession;
         // A message item (07_cex2): its text says who sends it and how to answer; an event joins the waiting event of its release.
         if (opts.agentMessage) {
@@ -3046,7 +3046,7 @@ export class PromptQueueManager {
      * other options are enqueue's; `position` and `initialStatus` are set here.
      */
     async enqueueNext(opts: Parameters<PromptQueueManager['enqueue']>[0]): Promise<QueuedPrompt> {
-        const item = await this.enqueue({ ...opts, initialStatus: 'pending', position: nextQueuePosition(this._items) });
+        const item = await this.enqueue({ ...opts, initialStatus: 'pending', position: nextQueuePosition(this._items, this.runOfNewItem(opts)) });
         if (item.status === 'pending' && runningLoopAbove(this._items, item.id)) {
             this.toggleSendBetween(item.id);
         }
@@ -3059,7 +3059,7 @@ export class PromptQueueManager {
      * iterations first; never between them. The other options are enqueue's (its status, deferSend).
      */
     async enqueueTop(opts: Parameters<PromptQueueManager['enqueue']>[0]): Promise<QueuedPrompt> {
-        const run = normalizeRun(opts.run ?? DEFAULT_RUN);
+        const run = this.runOfNewItem(opts);
         const position = topQueuePosition(this._items, run);
         return this.enqueue(position === undefined ? opts : { ...opts, position });
     }
@@ -4955,7 +4955,16 @@ export class PromptQueueManager {
      * iterations, not between them — or at the front of the pending items.
      */
     async enqueueAfterCurrent(opts: Parameters<PromptQueueManager['enqueue']>[0]): Promise<QueuedPrompt> {
-        return this.enqueue({ ...opts, initialStatus: 'pending', position: nextQueuePosition(this._items) });
+        return this.enqueue({ ...opts, initialStatus: 'pending', position: nextQueuePosition(this._items, this.runOfNewItem(opts)) });
+    }
+
+    /**
+     * The run a new item of `opts` is queued in, as enqueue decides it: its Proceed's (also inherited while one runs),
+     * else the one named, else the window's. Queue next, on top and after the current item place it in that run.
+     */
+    private runOfNewItem(opts: Pick<Parameters<PromptQueueManager['enqueue']>[0], 'run' | 'processRun' | 'runIsExplicit'>): string {
+        const inherited = opts.runIsExplicit ? opts.processRun : inheritedProcessRun(opts.processRun);
+        return normalizeRun(inherited?.run ?? opts.run ?? windowProcessRun());
     }
 
     clearByStatus(status: QueuedPromptStatus, run?: string): void {

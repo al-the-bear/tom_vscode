@@ -710,9 +710,10 @@ reason); Continue offers it (`continueOptions`, action `letNextGoFirst`); and
 
 **Queue next** (the @CHAT ANTHROPIC/LLM subpanel; `addToQueue` with `next`)
 calls `enqueueNext`: the item is enqueued pending (not deferred) at
-`nextQueuePosition` — directly under the sending item, or in front of the
-first pending item when that comes earlier or nothing is sending — with
-nothing pinned (the queue's profile and session), and marked `sendBetween`
+`nextQueuePosition` in the item's own run (only that run's items count) —
+directly under the run's sending item, or in front of the run's first pending
+or held item when that comes earlier or nothing of the run is sending, else
+after the run's last item — with nothing pinned (the queue's profile and session), and marked `sendBetween`
 when the item above is a running loop.
 
 **A session a chat send runs in.** `sendItem` does not start an item

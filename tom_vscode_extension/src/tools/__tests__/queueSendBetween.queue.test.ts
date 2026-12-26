@@ -18,6 +18,9 @@
  *         the front of its run's queue, behind the running loop and unmarked, so the loop goes on with its next
  *         iteration; with nothing sending, in front of the run's first waiting item (staged too); another run's
  *         items are not overtaken; its status is the caller's (staged stays staged)
+ *   SBQ-8 Queue next counts only its own run (nextpos1): another run's pending items earlier in the queue do not pull
+ *         it in front of its run's running walk; it lands directly under the walk, marked to go between its
+ *         iterations, and the walk offers Let the next item go first (`letNextGoFirstUnavailable` undefined)
  *   SBQ-6 editing a pending item's text: it keeps its place, the queue holds before sending it while the
  *         edit is open (also when it is the marked item between iterations), Save writes the text and sends
  *         it, Cancel keeps the old text; a sent item cannot be opened; closing the editor ends every edit
@@ -59,6 +62,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
+import { buildQueueEditorState } from '../../handlers/queueEditor-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { itemToSendBetween, runningLoopAbove } from '../../utils/queueSendBetween.js';
@@ -246,6 +250,41 @@ describe('send between iterations', () => {
         // A run with nothing waiting: where a new item of the run goes (its end).
         const lone = await queue().enqueueTop({ originalText: 'lone', transport: 'anthropic', deferSend: true, run: 'r3', runIsExplicit: true });
         assert.equal(ids().at(-1), lone.id);
+        clear();
+    });
+
+    test('SBQ-8: Queue next counts only its own run', async () => {
+        clear();
+        queue().autoSendEnabled = false;
+        // The d4rt case: two quest-keeper items pending since days, then the default run's walk running.
+        const k1 = await queue().enqueue({ originalText: 'keeper 1', transport: 'anthropic', deferSend: true, run: 'quest-keeper', runIsExplicit: true });
+        const k2 = await queue().enqueue({ originalText: 'keeper 2', transport: 'anthropic', deferSend: true, run: 'quest-keeper', runIsExplicit: true });
+        const walk = await queue().enqueue({ originalText: 'iteration', repeatCount: 3, transport: 'anthropic', deferSend: true, run: 'default', runIsExplicit: true });
+        walk.status = 'sending';
+        walk.repeatIndex = 1;
+        walk.lastDispatched = { kind: 'main', expandedText: 'iteration', transport: 'anthropic', dispatchedAt: new Date().toISOString() } as QueuedPrompt['lastDispatched'];
+        assert.match(queue().letNextGoFirstUnavailable(walk.id) ?? '', /./, 'nothing to let go first yet');
+        const next = await queue().enqueueNext({ originalText: 'urgent', transport: 'anthropic', deferSend: true, run: 'default', runIsExplicit: true });
+        assert.deepEqual(ids(), [k1.id, k2.id, walk.id, next.id], 'directly under its own run\'s walk, not in front of the keeper items');
+        assert.equal(queue().getById(next.id)?.sendBetween, true, 'marked: sent between the walk\'s iterations');
+        assert.equal(queue().letNextGoFirstUnavailable(walk.id), undefined, 'the walk offers Let the next item go first');
+        // The queue editor shows both: the mark on the new item, the button enabled on the walk.
+        const state = buildQueueEditorState();
+        const entry = (id: string): Record<string, unknown> | undefined => {
+            const seen: unknown[] = [state];
+            while (seen.length) {
+                const v = seen.pop();
+                if (Array.isArray(v)) { seen.push(...v); continue; }
+                if (v && typeof v === 'object') {
+                    const o = v as Record<string, unknown>;
+                    if (o.id === id && typeof o.status === 'string') { return o; }
+                    seen.push(...Object.values(o));
+                }
+            }
+            return undefined;
+        };
+        assert.equal(entry(next.id)?.sendBetween, true, 'the editor marks the new item');
+        assert.equal(entry(walk.id)?.canLetNextGoFirst, true, 'the editor enables Let the next item go first on the walk');
         clear();
     });
 
