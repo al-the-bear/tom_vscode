@@ -36,7 +36,8 @@
 // attentionDismiss {id}.
 // On the remote (state.remote; the idea remote_control, part-qa) the page is one column under 600 px — the list, then
 // the entry with Back —, copies within the tap (the state's copy texts; a copy action's data-copy) instead of asking the
-// host, and leaves the desk-only "other window" link out; everything else posts as in VS Code.
+// host, and leaves the desk-only "other window" link out; a Needs attention run started here shows its state, the end
+// of its output (`attentionRun` from the host) and Stop (posts attentionStop {id}); everything else posts as in VS Code.
 /* global acquireVsCodeApi, todoLinkApi, todoLinkHtml */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -81,6 +82,8 @@
     var showDetail = false;
     /** The decision todo the URL named, once opened and scrolled to. */
     var revealedDecision = null;
+    /** The Needs attention runs started from the remote, by item id (the state's, then the master's `attentionRun`). */
+    var runs = {};
 
     /** Copy `text` on this device within the tap (the remote page: the host's clipboard is the desk's). */
     function copyInPage(text) {
@@ -543,13 +546,38 @@
      * run, script) and since when, the text, the action buttons and Dismiss; a `wait` item says a script waits for
      * the answer, an answered one names the action taken.
      */
+    /** A run's state in words. */
+    var RUN_STATE = { running: 'Running…', done: 'Done', failed: 'Failed', stopped: 'Stopped' };
+    /**
+     * A Needs attention run started from the remote (part-qa): its state, the exit code, the note of a background run,
+     * the end of its output and Stop while it runs. `withTitle`: a run whose item is closed, shown by itself.
+     */
+    function runHtml(run, withTitle) {
+        if (!run) { return ''; }
+        var head = (withTitle ? '<b>' + esc(run.label) + '</b> · <code>' + esc(run.command) + '</code> · ' : '')
+            + '<span class="att-run-state state-' + esc(run.state) + '">' + esc(RUN_STATE[run.state] || run.state) + '</span>'
+            + (run.exitCode !== null && run.exitCode !== undefined ? ' · exit code ' + esc(run.exitCode) : '');
+        return '<div class="att-run" data-run="' + esc(run.id) + '">'
+            + '<div class="att-run-head">' + head
+            + (run.state === 'running' ? ' <button class="btn secondary" data-att-stop="' + esc(run.id) + '" title="Interrupt it; killed after 5 s">Stop</button>' : '') + '</div>'
+            + (run.note ? '<div class="att-run-note muted">' + esc(run.note) + '</div>' : '')
+            + (run.state === 'running' ? '<div class="att-run-note muted">A command that reads input cannot be answered from the phone: Stop ends it.</div>' : '')
+            + (run.tail ? '<pre class="att-run-tail">' + esc(run.tail) + '</pre>' : '')
+            + '</div>';
+    }
+
     function renderAttention() {
         var rows = state.attention || [];
+        // The runs started from the remote whose item is closed (a notify item closes when its run starts).
+        var listed = {};
+        rows.forEach(function (r) { listed[r.id] = true; });
+        var alone = Object.keys(runs).filter(function (id) { return !listed[id]; }).map(function (id) { return runs[id]; });
+        var aloneHtml = alone.length ? '<section class="dec-todo att-runs"><div class="dec-head">Commands started from here</div>' + alone.map(function (run) { return runHtml(run, true); }).join('') + '</section>' : '';
         if (!rows.length) {
-            pageAttention.innerHTML = '<div class="empty">' + (state.search ? 'No item matches the search.' : 'Nothing needs your attention on this machine.') + '</div>';
+            pageAttention.innerHTML = aloneHtml + '<div class="empty">' + (state.search ? 'No item matches the search.' : 'Nothing needs your attention on this machine.') + '</div>';
             return;
         }
-        pageAttention.innerHTML = '<div class="dec-head">' + rows.length + ' item' + (rows.length === 1 ? '' : 's') + ' need' + (rows.length === 1 ? 's' : '') + ' your attention (every quest and script of this machine)</div>' + rows.map(function (r) {
+        pageAttention.innerHTML = aloneHtml + '<div class="dec-head">' + rows.length + ' item' + (rows.length === 1 ? '' : 's') + ' need' + (rows.length === 1 ? 's' : '') + ' your attention (every quest and script of this machine)</div>' + rows.map(function (r) {
             var s = r.source || {};
             var from = [esc(s.script || 'a script'), s.quest ? 'quest ' + esc(s.quest) + (s.run ? ' (run ' + esc(s.run) + ')' : '') : '', 'on ' + esc(s.host || 'unknown host')]
                 .filter(function (x) { return x; }).join(', ');
@@ -575,7 +603,7 @@
                         + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>';
                 }).join('')
                 + '<button class="btn secondary" data-att-dismiss="' + esc(r.id) + '" title="Take it off the tab; a waiting script is told it was dismissed">Dismiss</button>'
-                + '</div></section>';
+                + '</div>' + runHtml(runs[r.id], false) + '</section>';
         }).join('');
     }
 
@@ -880,19 +908,27 @@
         var act = ev.target.closest('button[data-att-action]');
         if (act) { vscode.postMessage({ type: 'attentionAction', id: act.getAttribute('data-att-item'), action: act.getAttribute('data-att-action') }); return; }
         var dismiss = ev.target.closest('button[data-att-dismiss]');
-        if (dismiss) { vscode.postMessage({ type: 'attentionDismiss', id: dismiss.getAttribute('data-att-dismiss') }); }
+        if (dismiss) { vscode.postMessage({ type: 'attentionDismiss', id: dismiss.getAttribute('data-att-dismiss') }); return; }
+        var stop = ev.target.closest('button[data-att-stop]');
+        if (stop) { stop.disabled = true; vscode.postMessage({ type: 'attentionStop', id: stop.getAttribute('data-att-stop') }); }
     });
 
     window.addEventListener('message', function (ev) {
         var msg = ev.data || {};
         if (msg.type === 'state') {
             state = msg;
+            if (state.attentionRuns) { runs = Object.assign({}, state.attentionRuns); }
             // A todo taken off here and gone from the host's list too: nothing left to keep.
             var listed = {};
             (state.decisions || []).forEach(function (t) { listed[t.key] = true; });
             Object.keys(gone).forEach(function (k) { if (!listed[k]) { delete gone[k]; } });
             pruneCards();
             render();
+        }
+        // A Needs attention run started from the remote: its state and the end of its output.
+        if (msg.type === 'attentionRun' && msg.id) {
+            runs[msg.id] = msg;
+            if (state && state.tab === 'attention') { renderAttention(); }
         }
         // Answer done or Skip was refused: the todo is back on the list.
         if (msg.type === 'decisionBack' && msg.key) { delete gone[msg.key]; if (state) { render(); } }

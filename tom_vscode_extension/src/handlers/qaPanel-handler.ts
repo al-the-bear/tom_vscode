@@ -125,8 +125,8 @@ import { isWindowAlive } from '../utils/windowHeartbeat';
 import { bringWindowToFront, entryFrontWindowResolver, handleBringToFrontMessage } from './windowFront';
 import type { PageConfirmRequest, PageHost, PageNotifyLevel, PickerPort } from '../utils/pageHost';
 import { createWebviewPageHost, vscodeConfirm } from './webviewPageHost';
-import type { EntryActionPage } from './entryActionRunner';
 import { registerRemotePage } from './remoteBridge-handler';
+import { remoteActionRuns } from './remoteActionRun';
 import { fileLinkTarget } from '../utils/answerFileLinks';
 import {
     QA_NAVIGATE_TYPES, QA_REMOTE_MESSAGES, qaNavigateUrl, qaPageStart, remoteStateAdditions, type QaNavigateDeps, type QaPageStart,
@@ -386,12 +386,6 @@ function confirmOn(host: PageHost | undefined, request: PageConfirmRequest): Pro
     return remote ? remote.confirm(request) : vscodeConfirm(request);
 }
 
-/** The page an entry action runs for: a remote page's pickers (and its refusals), or VS Code's. */
-function actionPageOf(host: PageHost | undefined): EntryActionPage | undefined {
-    const remote = remoteOf(host);
-    return remote ? { port: remote, remote: true } : undefined;
-}
-
 /** The tab counts the page shows. */
 type QaCounts = Record<'questions' | 'answers' | 'decisions' | 'suggested' | 'attention', number>;
 
@@ -528,7 +522,7 @@ export class QaPageSession {
             total: stored.length,
             unread: stored.filter((a) => !a.read).length,
             limit: ANSWERS_WARN_LIMIT,
-            ...remoteStateAdditions(this.remote, selected),
+            ...remoteStateAdditions(this.remote, selected, this.remote ? remoteActionRuns().views() : []),
         };
         if (opts.markRead !== false && tab === 'attention') { markAttentionRowsShown(attention); }
         if (opts.markRead !== false && tab !== 'suggested' && tab !== 'attention') { markTabShown(tab, tab === 'questions' ? questions : tab === 'answers' ? answers : decisions); }
@@ -668,7 +662,7 @@ export class QaPageSession {
                 }
                 case 'dismissSuggested': await dismissSuggestion(String(msg.key ?? ''), host); return;
                 case 'attentionAction': {
-                    const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId, actionPageOf(host));
+                    const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId, remoteOf(host));
                     if (r.ok) { say(host, 'info', r.message); } else if (!r.cancelled) { say(host, 'warning', r.message); }
                     this.refresh();
                     return;
@@ -677,6 +671,11 @@ export class QaPageSession {
                     const r = await runQaEntryAction(String(msg.tab ?? ''), String(msg.key ?? ''), String(msg.action ?? ''), host);
                     if (r.ok) { say(host, 'info', r.message); } else if (!r.cancelled) { say(host, 'warning', r.message); }
                     this.refresh();
+                    return;
+                }
+                case 'attentionStop': {
+                    // Stop of a run started from a remote page: an interrupt, then a kill (handlers/remoteActionRun.ts).
+                    if (!remoteActionRuns().stop(String(msg.id ?? ''))) { say(host, 'info', 'Nothing of this item runs any more.'); }
                     return;
                 }
                 case 'attentionDismiss': {
@@ -1381,7 +1380,7 @@ export async function runQaEntryAction(entryTab: string, key: string, actionId: 
     const resolved = resolveEntry(entryTab, key);
     const action = resolved?.set.actions.find((a) => a.id === actionId);
     if (!resolved || !action) { return { ok: false, message: 'This entry or its action is no longer listed.' }; }
-    const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId, actionPageOf(host)));
+    const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId, remoteOf(host)));
     if (outcome.ok && outcome.answered && resolved.decision) {
         const d = resolved.decision;
         const r = writeTodoDecision(d.quest, d.todoId, d.index, action.label);
@@ -1619,11 +1618,13 @@ export function registerQaPanelRemote(context: { subscriptions: Array<{ dispose(
             const session = new QaPageSession(host);
             session.start(qaPageStart(ctx.page.windowId, ctx.window?.quest, ctx.page.params));
             sessions.add(session);
+            // The Needs attention runs started from any remote page are posted to every remote page open.
+            remoteActionRuns().watchAll(host);
             rewatch();
             startStampCheck();
             return {
                 onMessage: (message) => session.onMessage(message),
-                dispose: () => { sessions.delete(session); session.host = undefined; pagesClosed(); },
+                dispose: () => { remoteActionRuns().unwatch(host); sessions.delete(session); session.host = undefined; pagesClosed(); },
             };
         },
     }));

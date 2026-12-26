@@ -23,7 +23,8 @@ import {
 import { builtInEntryActions, entryActionView, type EntryAction } from '../utils/entryActions';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import type { QaLiveAsk } from '../utils/qaView';
-import { entryActionPorts, performEntryAction, setEntryActionPorts, type EntryActionPage, type EntryActionPorts } from './entryActionRunner';
+import type { PageHost } from '../utils/pageHost';
+import { entryActionPorts, performEntryAction, setEntryActionPorts, type EntryActionPorts } from './entryActionRunner';
 
 /** What the actions do in the window: the Q&A editor's entry-action ports (handlers/entryActionRunner.ts). */
 export type AttentionActionTarget = EntryActionPorts;
@@ -117,11 +118,14 @@ export function setAttentionActionTarget(t: AttentionActionTarget | undefined): 
     setEntryActionPorts(t);
 }
 
-/** Run action `actionId` of item `id` and record it (`page`: the remote page it was clicked on); answers what happened, for a message. */
-export async function performAttentionAction(id: string, actionId: string, windowId: () => string, page?: EntryActionPage): Promise<{ ok: boolean; message: string; cancelled?: true }> {
+/**
+ * Run action `actionId` of item `id` and record it; answers what happened, for a message. `host`: the remote page it was
+ * clicked on — its pickers, a run confirmed there and its output posted as `attentionRun` (Stop: handlers/remoteActionRun.ts).
+ */
+export async function performAttentionAction(id: string, actionId: string, windowId: () => string, host?: PageHost): Promise<{ ok: boolean; message: string; cancelled?: true }> {
     const entry = readAttentionEntry(id);
     if (!entry || entry.closed) { return { ok: false, message: 'This item is no longer open.' }; }
-    const t = entryActionPorts(windowId, page);
+    const t = entryActionPorts(windowId, host);
     const ctx = { quest: entry.item.source.quest, run: entry.item.source.run };
     // The editor's own actions (Send to quest master) act on the item without answering it.
     const own = builtInAttentionActions(entry.item).find((a) => a.id === actionId);
@@ -131,7 +135,9 @@ export async function performAttentionAction(id: string, actionId: string, windo
     }
     const action = entry.item.actions.find((a) => a.id === actionId);
     if (!action) { return { ok: false, message: `This item has no action ${actionId}.` }; }
-    const done = await performEntryAction(action, ctx, t);
+    // A run started from a remote page: confirmed there, its output posted under the item (part-qa).
+    const about = { id, title: entry.item.title, source: { host: entry.item.source.host, quest: entry.item.source.quest, script: entry.item.source.script } };
+    const done = await performEntryAction(action, ctx, t, about);
     if (!done.ok) { return { ok: false, message: done.message, ...(done.cancelled ? { cancelled: true as const } : {}) }; }
     const message = done.message;
     writeAttentionAnswer(id, action.id, t.who());

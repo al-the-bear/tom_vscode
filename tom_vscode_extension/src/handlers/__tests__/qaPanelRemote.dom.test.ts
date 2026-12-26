@@ -10,8 +10,12 @@
  *         has the one-column layout under 600 px and touch-sized controls
  *   QRD-3 on the remote: an open approval's and a plan's card post their answers with every button the desk has; a
  *         decision todo named by the URL is opened and scrolled to
+ *   QRD-4 on the remote: a Needs attention run under its item (state, the end of its output, Stop posting
+ *         `attentionStop`), the exit code once done; a run whose item is closed shown by itself from the state's
+ *         `attentionRuns`; nothing of it in VS Code
  */
 
+/* eslint-disable @typescript-eslint/naming-convention -- item ids as keys */
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
@@ -120,5 +124,33 @@ describe('the Q&A page in VS Code and on the remote', () => {
         const sections = [...p.doc.querySelectorAll('#page-decisions section[data-key]')] as Json[];
         const open = (s: Json): boolean => !!s.querySelector('.codicon-chevron-down');
         assert.deepEqual(sections.map(open), [false, true], 'the named todo opened');
+    });
+
+    test('QRD-4: a Needs attention run on the remote', (t) => {
+        const p = page(t);
+        const item = { id: 'att-1', title: 'CI waits', source: { host: 'mbp', quest: 'q1', script: 'ci' }, mode: 'notify', actions: [{ id: 'fix', label: 'Fix', kind: 'run' }], created: '2026-12-26T10:00:00Z' };
+        p.send({ ...BASE, tab: 'attention', remote: true, attention: [item], attentionRuns: {} });
+        assert.equal(p.doc.querySelector('.att-run'), null, 'no run yet');
+        const post = (m: Json): void => { p.w.dispatchEvent(new p.w.MessageEvent('message', { data: m })); };
+        post({ type: 'attentionRun', id: 'att-1', label: 'Fix', command: 'make fix', state: 'running', tail: 'step 1\nstep 2', exitCode: null, mode: 'terminal' });
+        const run = p.doc.querySelector('section[data-id="att-1"] .att-run');
+        assert.ok(run, 'under its item');
+        assert.match(run.textContent, /Running…/);
+        assert.equal(run.querySelector('.att-run-tail').textContent, 'step 1\nstep 2');
+        assert.match(run.textContent, /cannot be answered from the phone/);
+        run.querySelector('button[data-att-stop]').click();
+        assert.deepEqual(p.posted.pop(), { type: 'attentionStop', id: 'att-1' });
+        post({ type: 'attentionRun', id: 'att-1', label: 'Fix', command: 'make fix', state: 'failed', tail: 'boom', exitCode: 2, mode: 'process', note: 'background' });
+        const done = p.doc.querySelector('section[data-id="att-1"] .att-run');
+        assert.match(done.textContent, /Failed · exit code 2/);
+        assert.match(done.textContent, /background/);
+        assert.equal(done.querySelector('button[data-att-stop]'), null, 'no Stop once ended');
+        // The item closed: the run shown by itself, from the state.
+        p.send({ ...BASE, tab: 'attention', remote: true, attention: [], attentionRuns: { 'att-1': { type: 'attentionRun', id: 'att-1', label: 'Fix', command: 'make fix', state: 'done', tail: 'ok', exitCode: 0, mode: 'terminal' } } });
+        assert.match(p.doc.querySelector('.att-runs').textContent, /Commands started from here[\s\S]*Fix[\s\S]*make fix[\s\S]*Done · exit code 0/);
+        // In VS Code: nothing of it.
+        const q = page(t);
+        q.send({ ...BASE, tab: 'attention', remote: false, attention: [item] });
+        assert.equal(q.doc.querySelector('.att-run, .att-runs'), null);
     });
 });

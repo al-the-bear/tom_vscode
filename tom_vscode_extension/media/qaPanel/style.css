@@ -199,3 +199,8 @@ body.remote .tabs { overflow-x: auto; white-space: nowrap; }
     body.remote .top { flex-wrap: wrap; }
 }
 body.remote a.other-window { pointer-events: none; color: inherit; text-decoration: none; }
+.att-run { margin-top: 8px; border-top: 1px dashed var(--vscode-panel-border, #555); padding-top: 6px; }
+.att-run-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.att-run-state.state-done { color: var(--vscode-charts-green, #3fb950); }
+.att-run-state.state-failed { color: var(--vscode-errorForeground, #f85149); }
+.att-run-tail { max-height: 18em; overflow: auto; background: var(--vscode-textCodeBlock-background); padding: 6px 8px; white-space: pre-wrap; font-family: var(--vscode-editor-font-family); font-size: 0.85em; }

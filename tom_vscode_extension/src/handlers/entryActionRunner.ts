@@ -25,7 +25,8 @@ import { QUEST_MASTER_RUN, type EntryAction, type EntryActionContext } from '../
 export type { EntryActionContext } from '../utils/entryActions';
 import type { PickPromptTargetOptions, PromptTarget, RunSessionChoice } from './queueTargetPicker';
 import type { AddTodoResult, AddTodoSource, PlacementPreset } from './todoAddFlow';
-import type { PickerPort } from '../utils/pageHost';
+import type { PageHost, PickerPort } from '../utils/pageHost';
+import type { RemoteActionRuns } from './remoteActionRun';
 
 /** What the actions do in the window: the terminal, the clipboard, the pickers and queues, Add todo; who clicked. */
 export interface EntryActionPorts {
@@ -44,17 +45,24 @@ export interface EntryActionPorts {
     queueTodo(quest: string, id: string, run?: string, position?: EntryAction['position']): Promise<{ ok: true; where: string } | { ok: false; error: string } | { cancelled: true }>;
     /** Add a todo with Add todo's pickers (`preset`: into a group todo). Unset: the action is not available here. */
     addTodo?(source: AddTodoSource, preset?: PlacementPreset): Promise<AddTodoResult>;
-    who(): { window: string; host: string };
+    /** Who clicked: the window, the host and, on a remote page, the device. */
+    who(): { window: string; host: string; device?: string };
     /** The window's quest (an action and its entry naming none). */
     windowQuest(): string | undefined;
-    /** Why `action` is not run here (a remote page: a terminal only the desk has); undefined runs it. */
-    refuse?(action: EntryAction): string | undefined;
+    /** Why `action` is not run here (`about`: the item a run is for); undefined runs it. */
+    refuse?(action: EntryAction, about?: EntryRunAbout): string | undefined;
+    /**
+     * A remote page's run (part-qa): confirmed through the page host (the command, its folder and shell), then run in
+     * the master window with its output posted to the page. Unset: `runInTerminal`, as at the desk.
+     */
+    runConfirmed?(action: EntryAction, about: EntryRunAbout): Promise<EntryActionOutcome>;
 }
 
-/** The page an action is clicked on, when it is not VS Code's own: its pickers, and whether it is a remote page. */
-export interface EntryActionPage {
-    port: PickerPort;
-    remote: boolean;
+/** The item a remote run is for: its id (the page shows the run under it), title and source, for the confirmation. */
+export interface EntryRunAbout {
+    id: string;
+    title: string;
+    source?: { host?: string; quest?: string; script?: string };
 }
 
 /** The answer an action only the desk runs gets on a remote page (the bridge's ONLY_AT_DESK). */
@@ -68,12 +76,13 @@ export type EntryActionOutcome =
 const cancelled = (what: string): EntryActionOutcome => ({ ok: false, cancelled: true, message: `${what}: no target picked.` });
 
 /** Run `action` clicked on an entry of `ctx`; answers what happened, for a message. */
-export async function performEntryAction(action: EntryAction, ctx: EntryActionContext, ports: EntryActionPorts): Promise<EntryActionOutcome> {
+export async function performEntryAction(action: EntryAction, ctx: EntryActionContext, ports: EntryActionPorts, about?: EntryRunAbout): Promise<EntryActionOutcome> {
     const questOf = (): string => action.quest ?? ctx.quest ?? ports.windowQuest() ?? '';
-    const refused = ports.refuse?.(action);
+    const refused = ports.refuse?.(action, about);
     if (refused) { return { ok: false, message: refused }; }
     switch (action.kind) {
         case 'run':
+            if (ports.runConfirmed && about) { return ports.runConfirmed(action, about); }
             ports.runInTerminal(action);
             return { ok: true, message: `Running in a terminal: ${action.command}` };
         case 'copy':
@@ -121,15 +130,11 @@ export async function performEntryAction(action: EntryAction, ctx: EntryActionCo
 
 /**
  * The live ports: VS Code's terminal and clipboard, the shared pickers, this window's queue or another quest's inbox.
- * `page`: the page host's pickers (a remote page's), VS Code's when unset; on a remote page a `run` action is refused
- * (a terminal of the desk) and `copy` copies nothing here (the page copied it within the tap).
+ * `port`: the pickers of a page host, VS Code's when unset.
  */
-export function liveEntryActionPorts(windowId: () => string, page?: EntryActionPage): EntryActionPorts {
+export function liveEntryActionPorts(windowId: () => string, port?: PickerPort): EntryActionPorts {
     const vscode = require('vscode') as typeof import('vscode');
-    const port = page?.port;
-    const remote = page?.remote === true;
     return {
-        ...(remote ? { refuse: (action: EntryAction) => (action.kind === 'run' ? ENTRY_ACTION_ONLY_AT_DESK : undefined) } : {}),
         runInTerminal: (action) => {
             const terminal = vscode.window.createTerminal({
                 name: `Action: ${action.label}`,
@@ -139,7 +144,7 @@ export function liveEntryActionPorts(windowId: () => string, page?: EntryActionP
             terminal.show();
             terminal.sendText(action.command ?? '');
         },
-        copy: async (text) => { if (!remote) { await vscode.env.clipboard.writeText(text); } },
+        copy: async (text) => { await vscode.env.clipboard.writeText(text); },
         where: (quest, run, title, opts) => {
             const { pickPromptTarget } = require('./queueTargetPicker') as typeof import('./queueTargetPicker');
             return pickPromptTarget({ quest, run }, title, { ...(opts ?? {}), ...(port ? { port } : {}) });
@@ -168,6 +173,70 @@ export function liveEntryActionPorts(windowId: () => string, page?: EntryActionP
     };
 }
 
+/** What the remote ports need beside the page host: the master window, its remote runs, the defaults a run shows. */
+export interface RemoteEntryActionOrigin {
+    windowId(): string;
+    /** The master window's remote runs (handlers/remoteActionRun.ts). */
+    runs?(): Pick<RemoteActionRuns, 'start'>;
+    /** The folder a run without `cwd` runs in: the master's workspace folder. */
+    defaultFolder?(): string | undefined;
+    /** The shell a run without `shell` runs in, for the confirmation: the default shell. */
+    defaultShell?(): string | undefined;
+    /** This machine's name, for the confirmation. */
+    hostName?(): string;
+}
+
+/** The confirmation of a remote run (part-qa, Decisions BP-6): the exact command, its folder and its shell. */
+export function remoteRunConfirmation(action: EntryAction, about: EntryRunAbout, folder: string, shell: string, hostName: string): { title: string; text: string; confirmLabel: string } {
+    const s = about.source ?? {};
+    const from = [s.host ? `host ${s.host}` : '', s.quest ? `quest ${s.quest}` : '', s.script ? `script ${s.script}` : ''].filter(Boolean).join(', ');
+    return {
+        title: `Run this command on ${hostName}?`,
+        text: [
+            `Command: ${action.command ?? ''}`,
+            `Folder: ${folder}`,
+            `Shell: ${shell}`,
+            `Item: ${about.title}${from ? ` (from ${from})` : ''}`,
+            'It runs in a terminal of the master window; a command that reads input cannot be answered from the phone (Stop ends it).',
+        ].join('\n'),
+        confirmLabel: 'Run',
+    };
+}
+
+/**
+ * The ports of a remote page (part-qa): the pickers on the page host; `copy` never reaches the master (the page copied
+ * it within the tap); a `run` action for a Needs attention item confirmed through the page host and run in the master
+ * window with its output posted to the page as `attentionRun` (other runs: "only at the desk"); `who` names the device.
+ */
+export function remoteEntryActionPorts(host: PageHost, origin: RemoteEntryActionOrigin): EntryActionPorts {
+    const live = liveEntryActionPorts(() => origin.windowId(), host);
+    const device = host.origin.kind === 'remote' ? host.origin.deviceName : undefined;
+    const runs = (): Pick<RemoteActionRuns, 'start'> => origin.runs?.() ?? (require('./remoteActionRun') as typeof import('./remoteActionRun')).remoteActionRuns();
+    const vscodeOf = (): typeof import('vscode') => require('vscode') as typeof import('vscode');
+    const folderOf = (): string | undefined => (origin.defaultFolder ? origin.defaultFolder() : vscodeOf().workspace.workspaceFolders?.[0]?.uri.fsPath);
+    const shellOf = (): string | undefined => (origin.defaultShell ? origin.defaultShell() : vscodeOf().env.shell || undefined);
+    return {
+        ...live,
+        copy: async () => { /* the page copied it within the tap */ },
+        refuse: (action, about) => (action.kind === 'run' && !about ? ENTRY_ACTION_ONLY_AT_DESK : undefined),
+        runConfirmed: async (action, about) => {
+            const folder = action.cwd ?? folderOf();
+            if (!folder) { return { ok: false, message: 'Not run: the action names no folder and the master window has none.' }; }
+            const confirmed = await host.confirm(remoteRunConfirmation(action, about, folder, action.shell ?? shellOf() ?? 'the default shell', origin.hostName?.() ?? os.hostname()));
+            if (!confirmed) { return { ok: false, cancelled: true, message: 'Not run.' }; }
+            const started = await runs().start({ id: about.id, label: action.label, command: action.command ?? '', cwd: folder, ...(action.shell ? { shell: action.shell } : {}) }, host);
+            if (!started.ok) { return { ok: false, message: started.error }; }
+            return {
+                ok: true,
+                message: started.mode === 'terminal'
+                    ? `Running in a terminal of the master window: ${action.command}`
+                    : `Running as a background process (the shell has no shell integration): ${action.command} — its whole output is in the output channel "Tom AI Remote Runs".`,
+            };
+        },
+        who: () => ({ ...live.who(), ...(device ? { device } : {}) }),
+    };
+}
+
 let testPorts: EntryActionPorts | undefined;
 
 /** Replace what the actions do (tests); undefined restores the live ports. */
@@ -175,8 +244,8 @@ export function setEntryActionPorts(ports: EntryActionPorts | undefined): void {
     testPorts = ports;
 }
 
-/** The ports in use: a test's (refusing as a remote page's would), else the live ones (with `page`'s pickers when given). */
-export function entryActionPorts(windowId: () => string, page?: EntryActionPage): EntryActionPorts {
-    if (testPorts) { return page?.remote ? { ...testPorts, refuse: (a) => (a.kind === 'run' ? ENTRY_ACTION_ONLY_AT_DESK : testPorts!.refuse?.(a)) } : testPorts; }
-    return liveEntryActionPorts(windowId, page);
+/** The ports in use: a test's, else a remote page's (`host` of a remote page), else the live ones of the desk. */
+export function entryActionPorts(windowId: () => string, host?: PageHost): EntryActionPorts {
+    if (testPorts) { return testPorts; }
+    return host?.origin.kind === 'remote' ? remoteEntryActionPorts(host, { windowId }) : liveEntryActionPorts(windowId);
 }

@@ -2,15 +2,17 @@
  * The Q&A editor on the remote (src/utils/qaRemoteView.ts).
  *
  *   QRV-1 the allow-list: the messages handled as in the editor, the ask cards' answers, approvals and plans, Add todo;
- *         the confirmed deletes are in it, the page-only copies and the navigating types are not
+ *         the confirmed deletes and Stop of a remote run are in it, the page-only copies and the navigating types are not
  *   QRV-2 the navigating types: an MD Browser ask (`showAsk` by its entry, a card's `reveal` by its id) to its window's
  *         Asks tab, a todo link to the Todos page, a Markdown file to the remote MD Browser; another file, an ask no
  *         longer open and `bringToFront` answer "only at the desk" (undefined)
  *   QRV-3 the URL: a window's page on its quest, a machine-wide page on every quest, `?quest` winning; `?ask`,
  *         `?answer`, `?todo`, `?attention`, `?tab`
- *   QRV-4 the remote additions to the state (`remote`, the copy texts of the entry in view) and the inbox note
+ *   QRV-4 the remote additions to the state (`remote`, the copy texts of the entry in view, the remote runs kept) and
+ *         the inbox note
  */
 
+/* eslint-disable @typescript-eslint/naming-convention -- item ids as keys */
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -28,7 +30,7 @@ describe('the Q&A editor on the remote', () => {
     test('QRV-1: the allow-list', () => {
         for (const t of ['ready', 'tab', 'search', 'filter', 'select', 'answerAsk', 'submit', 'answers', 'choice', 'moreDetails', 'picker', 'writeDecision',
             'releaseDecisions', 'skipDecisions', 'answerPrompt', 'sendSuggestedPrompt', 'dismissSuggested', 'entryAction', 'attentionAction', 'attentionDismiss',
-            'markUnread', 'delete', 'deleteRead', 'deleteTodo', 'deleteAll', 'approval', 'plan', 'addSuggested', 'addTodo']) {
+            'markUnread', 'delete', 'deleteRead', 'attentionStop', 'deleteTodo', 'deleteAll', 'approval', 'plan', 'addSuggested', 'addTodo']) {
             assert.ok(QA_REMOTE_MESSAGES.includes(t), `${t} allowed`);
         }
         for (const t of QA_CONFIRMED_MESSAGES) { assert.ok(QA_REMOTE_MESSAGES.includes(t), `${t}: confirmed, so allowed`); }
@@ -62,8 +64,9 @@ describe('the Q&A editor on the remote', () => {
 
     test('QRV-4: the remote additions and the inbox note', () => {
         assert.deepEqual(remoteStateAdditions(false, { prompts: [{ text: 'x' }] }), { remote: false });
-        assert.deepEqual(remoteStateAdditions(true, { prompts: [{ label: 'Next', text: 'Do it' }], todos: [{ id: 't', record: 'id: t\n' }] }), { remote: true, copy: { prompts: ['Do it'], records: ['id: t\n'] } });
-        assert.deepEqual(remoteStateAdditions(true, null), { remote: true, copy: { prompts: [], records: [] } });
+        assert.deepEqual(remoteStateAdditions(true, { prompts: [{ label: 'Next', text: 'Do it' }], todos: [{ id: 't', record: 'id: t\n' }] }), { remote: true, copy: { prompts: ['Do it'], records: ['id: t\n'] }, attentionRuns: {} });
+        assert.deepEqual(remoteStateAdditions(true, null), { remote: true, copy: { prompts: [], records: [] }, attentionRuns: {} });
+        assert.deepEqual((remoteStateAdditions(true, null, [{ id: 'att-1', state: 'running' } as never]) as never as { attentionRuns: unknown }).attentionRuns, { 'att-1': { id: 'att-1', state: 'running' } }, 'the runs kept, by item');
         assert.equal(inboxNote('q2'), 'queued in the inbox of q2; it runs when a window of q2 is opened — no window is open now');
     });
 });

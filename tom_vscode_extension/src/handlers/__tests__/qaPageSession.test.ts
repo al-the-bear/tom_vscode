@@ -13,8 +13,10 @@
  *   QPS-4 the Decisions tab: writeDecision, Skip, Answer done; Delete todo and Delete all confirmed through the host
  *         first (cancelled: nothing deleted), with the spec's texts; markUnread, delete, deleteRead
  *   QPS-5 Send prompt asks its target through the page host's pickers; an entry action `run` answers "only at the
- *         desk", a `copy` copies nothing at the desk (the page copied it); a Needs attention `run` action answers "only
- *         at the desk", its `answer` action and Dismiss record the click
+ *         desk", a `copy` copies nothing at the desk (the page copied it); a Needs attention `run` action is confirmed
+ *         in the page (cancelled: nothing run, nothing recorded), then runs with its output posted as `attentionRun`,
+ *         recorded, kept in the state for a page coming back, ended by `attentionStop`; its `answer` action and
+ *         Dismiss record the click
  *   QPS-6 the registration: panel qaPanel, scope machine, the allow-list; an MD Browser ask to its window's Asks tab,
  *         a todo link to the Todos page, bringToFront only at the desk; a session started from the page's URL
  */
@@ -72,6 +74,7 @@ import { configureWindowRequests, publishInteractions, takeWindowRequests } from
 import { userInteractions } from '../../services/userInteractions.js';
 import * as attention from '../../services/attentionStore.js';
 import { remotePageRegistration } from '../remoteBridge-handler.js';
+import { RemoteActionRuns, setRemoteActionRunsForTests, type RemoteRunEvents } from '../remoteActionRun.js';
 import { QA_REMOTE_MESSAGES, qaPageStart } from '../../utils/qaRemoteView.js';
 import type { PageHost, PagePickRequest, PageTextRequest, PageConfirmRequest } from '../../utils/pageHost.js';
 import { registerLiveHostPorts } from '../hostPortsLive.js';
@@ -313,15 +316,53 @@ describe('the Q&A page session on the remote', () => {
         await s.onMessage({ type: 'entryAction', tab: 'answers', key, action: 'copy1' });
         assert.deepEqual(f.notes.at(-1), ['info', 'Copied: make deploy']);
         assert.deepEqual(clipboard, [], 'not the desk\'s clipboard');
-        // Needs attention: a run action only at the desk; an answer recorded; Dismiss.
-        const posted = attention.postAttentionItem({ title: 'CI waits', source: { host: 'mbp', quest: QUEST, script: 'ci' }, actions: [{ id: 'fix', label: 'Fix', kind: 'run', command: 'make fix' }, { id: 'ok', label: 'OK', kind: 'answer' }] } as Json);
-        assert.ok(posted.ok);
-        const id = (posted as Json).item.id;
-        await s.onMessage({ type: 'attentionAction', id, action: 'fix' });
-        assert.deepEqual(f.notes.at(-1), ['warning', 'only at the desk']);
-        assert.equal(attention.readAttentionAnswer(id), undefined, 'nothing recorded');
-        await s.onMessage({ type: 'attentionAction', id, action: 'ok' });
-        assert.equal(attention.readAttentionAnswer(id)?.action, 'ok');
+        // Needs attention: a run action confirmed in the page, run with its output posted; Stop.
+        const started: Array<{ events: RemoteRunEvents; interrupts: number }> = [];
+        setRemoteActionRunsForTests(new RemoteActionRuns({
+            startInTerminal: async (_spec, events) => { const e = { events, interrupts: 0 }; started.push(e); return { interrupt: () => { e.interrupts++; }, kill: () => undefined }; },
+            startProcess: () => { throw new Error('not used'); },
+            channel: () => ({ append: () => undefined, appendLine: () => undefined }),
+        }, { throttleMs: 5 }));
+        try {
+            const item = (title: string, actions: Json[]): string => {
+                const r = attention.postAttentionItem({ title, source: { host: 'mbp', quest: QUEST, script: 'ci' }, actions } as Json);
+                assert.ok(r.ok);
+                return (r as Json).item.id;
+            };
+            const id = item('CI waits', [{ id: 'fix', label: 'Fix', kind: 'run', command: 'make fix' }]);
+            await s.onMessage({ type: 'attentionAction', id, action: 'fix' });
+            assert.match(f.confirms.at(-1)!.text, /^Command: make fix\nFolder: .+\nShell: /);
+            assert.equal(started.length, 0, 'cancelled: nothing run');
+            assert.equal(attention.readAttentionAnswer(id), undefined, 'nothing recorded');
+            f.confirmAnswers.push(true);
+            await s.onMessage({ type: 'attentionAction', id, action: 'fix' });
+            assert.equal(started.length, 1);
+            assert.deepEqual(f.notes.at(-1), ['info', 'Running in a terminal of the master window: make fix']);
+            assert.equal(attention.readAttentionAnswer(id)?.action, 'fix', 'recorded when it starts');
+            started[0].events.data('fixed\n');
+            started[0].events.exit(0);
+            const run = f.posts.filter((m) => m.type === 'attentionRun').at(-1);
+            assert.deepEqual([run.id, run.state, run.tail, run.exitCode], [id, 'done', 'fixed', 0]);
+            await s.onMessage({ type: 'ready' });
+            assert.equal(f.state().attentionRuns[id].state, 'done', 'kept for a page coming back');
+            // Stop.
+            const longId = item('Long', [{ id: 'wait', label: 'Wait', kind: 'run', command: 'sleep 99' }]);
+            f.confirmAnswers.push(true);
+            await s.onMessage({ type: 'attentionAction', id: longId, action: 'wait' });
+            await s.onMessage({ type: 'attentionStop', id: longId });
+            assert.equal(started[1].interrupts, 1);
+            started[1].events.exit(130);
+            assert.equal(f.posts.filter((m) => m.type === 'attentionRun').at(-1).state, 'stopped');
+            await s.onMessage({ type: 'attentionStop', id: longId });
+            assert.deepEqual(f.notes.at(-1), ['info', 'Nothing of this item runs any more.']);
+        } finally {
+            setRemoteActionRunsForTests(undefined);
+        }
+        // An answer recorded; Dismiss.
+        const okItem = attention.postAttentionItem({ title: 'OK?', source: { host: 'mbp', script: 'x' }, actions: [{ id: 'ok', label: 'OK', kind: 'answer' }] } as Json);
+        const okId = (okItem as Json).item.id;
+        await s.onMessage({ type: 'attentionAction', id: okId, action: 'ok' });
+        assert.equal(attention.readAttentionAnswer(okId)?.action, 'ok');
         const second = attention.postAttentionItem({ title: 'Look', source: { host: 'mbp', script: 'x' }, actions: [] } as Json);
         await s.onMessage({ type: 'attentionDismiss', id: (second as Json).item.id });
         assert.equal(attention.readAttentionAnswer((second as Json).item.id)?.action, 'dismiss');
