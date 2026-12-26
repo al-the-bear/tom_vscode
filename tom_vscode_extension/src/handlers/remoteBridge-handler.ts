@@ -51,6 +51,7 @@ import { remoteSecurityHeaders } from '../utils/remoteRoutes';
 import { isWindowAlive } from '../utils/windowHeartbeat';
 import { generateNonce } from '../utils/webviewLoader';
 import type { PageHost } from '../utils/pageHost';
+import { REMOTE_STOP_MESSAGE, remoteStopConfirm } from '../utils/remoteDevicesPage';
 
 /** An action carried to another window answers within this long, else "not taken" (ms). */
 export const REMOTE_ACT_TIMEOUT_MS = 30_000;
@@ -177,6 +178,12 @@ export interface RemoteBridgeDeps {
         /** Carry a page's channel to the window, its `open` frame first. */
         connect(channel: RemoteLiveChannel, target: RelayTarget, openFrame: string): Promise<boolean>;
     };
+    /**
+     * Stop the remote control for every device (the header bar's menu, `remoteStop`; Decisions DP-part-settings-2):
+     * `enabled: false` written to the user-global layer, the server stopped by the master. `by` names the device.
+     * Unset: the message is refused.
+     */
+    stopRemoteControl?(by: string): Promise<void>;
     log?: (line: string) => void;
     actTimeoutMs?: number;
     actLateMs?: number;
@@ -475,6 +482,8 @@ export class RemoteBridge implements RemoteBridgeHook {
         }
         session.recent.push(now);
         const type = message.type;
+        // The header bar's Stop, from any page: the bridge's, never a page's session.
+        if (type === REMOTE_STOP_MESSAGE) { void this.stopFromRemote(session, seq, send); return; }
         const nav = session.registration.navigate?.[type];
         const url = nav ? nav(message) : null;
         if (url !== null) {
@@ -493,6 +502,24 @@ export class RemoteBridge implements RemoteBridgeHook {
             }
         } catch (e) {
             send({ t: 'notify', level: 'error', text: (e as Error).message });
+        }
+    }
+
+    /**
+     * "Stop the remote control" from a remote page: confirmed through the page's dialog (it ends access for every
+     * device until Start at the desk), then the page is told and the stop runs — the page's own channel closes with it.
+     */
+    private async stopFromRemote(session: Session, seq: number, send: (f: MasterFrameBody) => void): Promise<void> {
+        const stop = this.deps.stopRemoteControl;
+        if (!stop) { send({ t: 'result', ref: seq, ok: false, state: 'refusedHere', text: ONLY_AT_DESK }); return; }
+        if (!(await session.host.confirm(remoteStopConfirm()))) { return; }
+        const by = this.deps.deviceName(session.deviceId);
+        this.log(`session ${session.id}: the remote control stopped from ${by}`);
+        send({ t: 'result', ref: seq, ok: true, state: 'done', text: 'The remote control stops now: start it again at the desk.' });
+        try {
+            await stop(by);
+        } catch (e) {
+            send({ t: 'notify', level: 'error', text: `The remote control did not stop: ${(e as Error).message}` });
         }
     }
 
@@ -584,7 +611,7 @@ export function liveRemoteWindows(now: number = Date.now()): RemoteWindowInfo[] 
 }
 
 /** The activation: the bridge as the server's bridge hook. */
-export function registerRemoteBridge(context: vscode.ExtensionContext, opts: { windowId: string; log?: (line: string) => void }): RemoteBridge {
+export function registerRemoteBridge(context: vscode.ExtensionContext, opts: { windowId: string; log?: (line: string) => void; stopRemoteControl?: (by: string) => Promise<void> }): RemoteBridge {
     const devices = new RemoteDeviceStore();
     const bridge = new RemoteBridge({
         extensionRoot: context.extensionPath,
@@ -605,6 +632,7 @@ export function registerRemoteBridge(context: vscode.ExtensionContext, opts: { w
             connect: (channel, target, openFrame) => relayPageChannel(channel, target, openFrame, opts.log),
         },
         ...(opts.log ? { log: opts.log } : {}),
+        ...(opts.stopRemoteControl ? { stopRemoteControl: opts.stopRemoteControl } : {}),
     });
     setRemoteServerHooks({ bridge });
     context.subscriptions.push({ dispose: () => { bridge.disposeAll(); setRemoteServerHooks({ bridge: null }); } });

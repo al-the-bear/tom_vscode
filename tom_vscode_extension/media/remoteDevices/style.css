@@ -1,0 +1,13 @@
+/* The Devices page of the remote (handlers/remoteDevices-handler.ts): the paired devices, each with Revoke. */
+.tom-remote-devices main { padding: 12px; max-width: 720px; margin: 0 auto; }
+.tom-remote-devices h1 { font-size: 1.3em; margin: 0 0 10px; }
+.device-list { display: flex; flex-direction: column; gap: 10px; }
+.device-card { border: 1px solid var(--vscode-panel-border, #444); border-radius: 8px; padding: 10px 12px; }
+.device-card-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.device-card-name { font-weight: 600; overflow-wrap: anywhere; }
+.device-card-self { font-size: 0.85em; padding: 1px 8px; border-radius: 10px; background: var(--vscode-badge-background, #555); color: var(--vscode-badge-foreground, #fff); }
+.device-card-line { margin: 4px 0 0; font-size: 0.9em; color: var(--vscode-descriptionForeground, #888); overflow-wrap: anywhere; }
+.device-card-actions { display: flex; gap: 8px; margin-top: 10px; }
+.device-card-actions button { min-height: 44px; min-width: 96px; padding: 6px 14px; border-radius: 6px; border: none; font-size: 1em;
+    background: var(--vscode-button-secondaryBackground, #3a3d41); color: var(--vscode-button-secondaryForeground, #fff); }
+.device-list-empty, .device-note { color: var(--vscode-descriptionForeground, #888); font-size: 0.9em; }

@@ -7,7 +7,7 @@
  *
  *   RSV-1 the controller: idempotent start, concurrent starts collapse onto one bind, status, stop, restart, refresh
  *         taking a new plan, a failed start reported, onChange on each transition
- *   RSV-2 the session: serves only the master quest with `enabled` on; a live lock of another window refused (the
+ *   RSV-2 the session (a Stop from the remote too, naming the device): serves only the master quest with `enabled` on; a live lock of another window refused (the
  *         note), a stale one taken over; the settings reconcile (off → stop and release; listen settings → restart;
  *         turned on → start); Start and Stop write `enabled`; Start outside the master says where it runs
  *   RSV-3 activation: started only with `enabled` and `startOnStartup` on in the master quest's window; the `remote`
@@ -193,6 +193,12 @@ describe('the Remote Server', () => {
         assert.deepEqual(written, [true, false]);
         assert.equal(controller.isRunning, false);
         assert.equal(told[told.length - 1], 'Remote control stopped.');
+        // Stopped from the remote (the header bar's menu, 03_rmc10): the same stop, `enabled: false` written, the desk told who.
+        await w1.startCommand();
+        await w1.stopCommand('iPhone Safari');
+        assert.deepEqual(written, [true, false, true, false]);
+        assert.equal(controller.isRunning, false);
+        assert.equal(told[told.length - 1], 'The remote control was stopped from iPhone Safari: Start it here to turn it on again.');
         const elsewhere = wiring('w3', 'vscode_extension', 333);
         await elsewhere.startCommand();
         assert.equal(controller.isRunning, false);

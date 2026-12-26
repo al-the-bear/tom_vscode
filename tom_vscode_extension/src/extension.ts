@@ -97,6 +97,7 @@ import { HEARTBEAT_INTERVAL_MS, vscodeVariantOf } from './utils/windowHeartbeat'
 import { closeRemoteDeviceHere, readRemoteControlSettingsNow, registerRemoteServer, remoteServerRunsHere } from './handlers/remoteServer-handler';
 import { registerRemotePairing } from './handlers/remotePairing-handler';
 import { registerRemoteBridge } from './handlers/remoteBridge-handler';
+import { registerRemoteDevicesPage } from './handlers/remoteDevices-handler';
 import { registerRemoteRelay } from './handlers/remoteRelay-handler';
 import { getRemotePushService, registerRemotePush } from './handlers/remotePush-handler';
 import { RemoteDeviceStore } from './services/remoteDeviceStore';
@@ -802,7 +803,9 @@ export async function activate(context: vscode.ExtensionContext) {
     // The remote control's settings: the Status Page at its card (02_rmc5).
     context.subscriptions.push(vscode.commands.registerCommand('tomAi.remoteControl.showSettings', () => showStatusPageHandler('remoteControl')));
     // The Remote Bridge (handlers/remoteBridge-handler.ts): the remote pages' sessions and frames; the page handlers register their pages (02_rmc3).
-    const remoteBridge = registerRemoteBridge(context, { windowId: wsWindowId, log: remoteSession.log });
+    const remoteBridge = registerRemoteBridge(context, { windowId: wsWindowId, log: remoteSession.log, stopRemoteControl: (by) => remoteSession.stopCommand(by) });
+    // The Devices page of the remote (handlers/remoteDevices-handler.ts): the paired devices, Revoke (03_rmc10).
+    registerRemoteDevicesPage(context);
     // The relay (handlers/remoteRelay-handler.ts): this window's socket; the master carries this window's window-bound pages to its bridge (02_rmc4).
     registerRemoteRelay(context, { windowId: wsWindowId, attach: (channel) => remoteBridge.attach(channel), log: remoteSession.log });
     // Web Push to the phone (handlers/remotePush-handler.ts): follows the notification log; pushes only while this window serves (03_rmc5).

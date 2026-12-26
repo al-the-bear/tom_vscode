@@ -786,7 +786,7 @@ export interface RemoteServerSession {
     /** Bring the server in line with the settings (`startIfOff`: a stopped server is started when everything allows it). */
     reconcile(opts?: { startIfOff?: boolean }): Promise<void>;
     startCommand(): Promise<void>;
-    stopCommand(): Promise<void>;
+    stopCommand(by?: string): Promise<void>;
     restartCommand(): Promise<void>;
     dispose(): Promise<void>;
 }
@@ -924,14 +924,16 @@ export function createRemoteServerSession(w: RemoteServerWiring): RemoteServerSe
                 w.inform(`The remote control did not start: ${masterNote ?? status.problems.join('; ')}`, 'error');
             }
         },
-        async stopCommand(): Promise<void> {
+        async stopCommand(by?: string): Promise<void> {
+            // `enabled: false` in the user-global layer: every window's watcher sees it, the master stops, and it stays
+            // off through reloads until Start. From the remote (`by` a device), the desk is told who stopped it.
             w.writeEnabled(false);
             settings = { ...w.readSettings(), enabled: false };
             masterNote = undefined;
             const was = controller.isRunning;
             await stopAndRelease();
             publish(controller.status);
-            w.inform(was ? 'Remote control stopped.' : 'The remote control is off.');
+            w.inform(by ? `The remote control was stopped from ${by}: Start it here to turn it on again.` : was ? 'Remote control stopped.' : 'The remote control is off.', by ? 'warning' : 'info');
         },
         async restartCommand(): Promise<void> {
             settings = w.readSettings();

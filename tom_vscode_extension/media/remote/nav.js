@@ -3,7 +3,9 @@
 // first in every remote page). Drawn before the page's own content from window.__TOM_REMOTE__.nav: Home, the window's
 // quest (else its workspace), the tabs with their waiting badges, "N waiting in other windows", a note, and the
 // connection slot the host script fills (the `tom-remote-connection` event). Beside Home the Notifications link with the
-// open count; `#tomNavPush` is the slot push.js fills (Turn on notifications).
+// open count; `#tomNavPush` is the slot push.js fills (Turn on notifications). The menu (part-settings, Decisions
+// DP-part-settings-2): Devices (the paired devices, Revoke) and "Stop the remote control" — `remoteStop`, which the
+// master's bridge confirms through the page's dialog and carries out for every device; only the desk starts it again.
 (function () {
     var nav = (window.__TOM_REMOTE__ || {}).nav;
     if (!nav) { return; }
@@ -24,6 +26,42 @@
     }
     showConnection(window.__tomRemoteConnectionState);
     document.addEventListener('tom-remote-connection', function (e) { showConnection(e.detail && e.detail.state); });
+
+    /** The menu button and its list: Devices, Stop the remote control. */
+    function drawMenu() {
+        var wrap = el('span', 'tom-nav-menu');
+        var button = el('button', 'tom-nav-menu-button', '\u22ee');
+        button.type = 'button';
+        button.id = 'tomNavMenuButton';
+        button.setAttribute('aria-label', 'Menu');
+        button.setAttribute('aria-expanded', 'false');
+        var list = el('div', 'tom-nav-menu-list');
+        list.id = 'tomNavMenu';
+        list.hidden = true;
+        var devices = el('a', 'tom-nav-menu-item', 'Devices');
+        devices.href = '/w/all/remoteDevices';
+        list.appendChild(devices);
+        var stop = el('button', 'tom-nav-menu-item tom-nav-menu-stop', 'Stop the remote control');
+        stop.type = 'button';
+        stop.id = 'tomNavStop';
+        stop.addEventListener('click', function () {
+            close();
+            // The master asks the confirmation (it ends access for every device until Start at the desk) and stops.
+            var api = window.__tomVscodeApi;
+            if (api) { api.postMessage({ type: 'remoteStop' }); }
+        });
+        list.appendChild(stop);
+        function close() { list.hidden = true; button.setAttribute('aria-expanded', 'false'); }
+        button.addEventListener('click', function (e) {
+            e.stopPropagation();
+            list.hidden = !list.hidden;
+            button.setAttribute('aria-expanded', list.hidden ? 'false' : 'true');
+        });
+        document.addEventListener('click', function (e) { if (!wrap.contains(e.target)) { close(); } });
+        wrap.appendChild(button);
+        wrap.appendChild(list);
+        return wrap;
+    }
 
     function draw() {
         if (document.getElementById('tomNav')) { return; }
@@ -51,6 +89,7 @@
         push.id = 'tomNavPush';
         top.appendChild(push);
         top.appendChild(connection);
+        top.appendChild(drawMenu());
         header.appendChild(top);
         if (nav.tabs && nav.tabs.length) {
             var tabs = el('nav', 'tom-nav-tabs');
