@@ -373,7 +373,7 @@ describe('the Remote Server', () => {
         await t.test('RSV-6: busy ports, vanished addresses, stop', async () => {
             await server.update(plan([]));
             assert.deepEqual(server.listeners.map((l) => l.kind), ['http'], 'the vanished address lost its HTTPS and authority listeners');
-            await assert.rejects(get(`${S}/`, good), /ECONNREFUSED|ECONNRESET/, 'a reused keep-alive socket is reset, a new one refused');
+            await assert.rejects(get(`${S}/`, good), /ECONNREFUSED|ECONNRESET|socket hang up/, 'a reused keep-alive socket is reset or hung up, a new one refused');
             await server.update(plan(['127.0.0.1']));
             assert.equal(server.listeners.length, 3, 'and gets them back');
             // Stop: open channels closed with 4001, the ports free again.
@@ -383,7 +383,7 @@ describe('the Remote Server', () => {
             await server.close();
             serverClosed = true;
             assert.deepEqual(await closed, [REMOTE_CLOSE_STOPPED, 'remote control stopped']);
-            await assert.rejects(get(`${L}/ca.crt`), /ECONNREFUSED|ECONNRESET/);
+            await assert.rejects(get(`${L}/ca.crt`), /ECONNREFUSED|ECONNRESET|socket hang up/);
 
             // A port busy on one address: reported, the other listeners start.
             const blocker = net.createServer();

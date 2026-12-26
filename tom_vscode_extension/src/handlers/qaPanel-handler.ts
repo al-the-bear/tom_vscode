@@ -60,6 +60,14 @@
  * follows the journals, the todo files and the answer store as they change
  * (`fs.watch`). A stored answer of this window goes to the notification log
  * as an `answer` event, which USER NOTIFICATIONS opens here.
+ *
+ * Each page is a {@link QaPageSession} on a page host (utils/pageHost.ts):
+ * the editor panel on the webview page host, and every remote page of
+ * `qaPanel` (the idea remote_control, part-qa; {@link registerQaPanelRemote})
+ * on the remote page host — its allow-list, its URL parameters and its remote
+ * state in utils/qaRemoteView.ts. A change of the stores is posted to every
+ * page; on a remote page the outcomes are told, confirmations asked and the
+ * pickers of Add todo, File into group and Send prompt shown through its host.
  */
 
 import { handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive';
@@ -115,6 +123,14 @@ import { answerRowAsk, revealRowMdAsk } from '../services/inlineAnswers';
 import { loadAllWindowStates } from '../services/windowState';
 import { isWindowAlive } from '../utils/windowHeartbeat';
 import { bringWindowToFront, entryFrontWindowResolver, handleBringToFrontMessage } from './windowFront';
+import type { PageConfirmRequest, PageHost, PageNotifyLevel, PickerPort } from '../utils/pageHost';
+import { createWebviewPageHost, vscodeConfirm } from './webviewPageHost';
+import type { EntryActionPage } from './entryActionRunner';
+import { registerRemotePage } from './remoteBridge-handler';
+import { fileLinkTarget } from '../utils/answerFileLinks';
+import {
+    QA_NAVIGATE_TYPES, QA_REMOTE_MESSAGES, qaNavigateUrl, qaPageStart, remoteStateAdditions, type QaNavigateDeps, type QaPageStart,
+} from '../utils/qaRemoteView';
 
 /** The Q&A editor's command; {@link SHOW_ANSWERS_COMMAND} stays as its alias. */
 export const SHOW_QA_COMMAND = 'tomAi.showQuestionsAndAnswers';
@@ -122,21 +138,6 @@ export const SHOW_ANSWERS_COMMAND = 'tomAi.showAnswers';
 const PAGE_TITLE = 'Tom AI — Questions and Answers';
 
 let panel: vscode.WebviewPanel | undefined;
-let tab: QaTab = 'questions';
-let filter: QaFilter = { ...DEFAULT_QA_FILTER };
-/** The open ask to select next (the Waiting-for-you commands, USER NOTIFICATIONS): its interaction id. */
-let selectedAskId: string | undefined;
-/**
- * An open ask the page was opened on (USER NOTIFICATIONS' Answer, the Waiting-for-you commands) whose quest the filter
- * does not show — another quest's window asked it: it stays listed while it is open, so it can be answered (pefix8).
- */
-let pinnedAskId: string | undefined;
-/** The search of the Questions and Answers tabs (any case, in titles, texts, answers, quest, run, todo). */
-let search = '';
-/** The selected entry of the Questions tab (`<quest>|<id>`), or a stored answer's id until it is resolved. */
-let selectedKey: string | undefined;
-/** The stored answer the user marked unread while it is in view: not read again until another selection. */
-let heldUnread: string | undefined;
 let watchers: fs.FSWatcher[] = [];
 let watchedKey = '';
 let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -300,9 +301,12 @@ function suggestionAddProblem(quest: string, entry: Pick<SuggestedTodoEntry, 'to
 
 /**
  * A suggested todo Add todo cannot create as it is (sugcheck1): opened for editing instead of the pickers — the
- * suggestion file at its record, or the answer file holding it — with the reason. Then Add todo again.
+ * suggestion file at its record, or the answer file holding it — with the reason. Then Add todo again. On a remote page
+ * the reason is told: the file is fixed at the desk.
  */
-async function openSuggestionForEditing(file: string, id: string, problem: string): Promise<void> {
+async function openSuggestionForEditing(file: string, id: string, problem: string, host?: PageHost): Promise<void> {
+    const remote = remoteOf(host);
+    if (remote) { remote.notify('warning', `The suggested todo ${id} cannot be added as it is: ${problem} Fix it in ${path.basename(file)} at the desk, then Add todo again.`); return; }
     void vscode.window.showWarningMessage(`The suggested todo ${id} cannot be added as it is: ${problem} Fix it in the file opened, then Add todo again.`);
     try {
         const doc = await vscode.workspace.openTextDocument(file);
@@ -359,124 +363,436 @@ function allQuestionEntries(): QaQuestionEntry[] {
     return readQuestionEntries(filterQuests({ scope: 'all', selected: [] }));
 }
 
-/**
- * The filter's entries, plus the open ask the page was opened on when the filter leaves its quest out (pefix8): it is
- * listed — and kept while it is open — instead of the selection falling back to the tab's first entry (an answered
- * question of this quest, which read as "already answered").
- */
-function withPinnedAsk(entries: QaQuestionEntry[]): QaQuestionEntry[] {
-    const askId = selectedAskId ?? pinnedAskId;
-    if (!askId || entries.some((e) => e.live?.id === askId)) {
-        if (askId && !selectedAskId) { pinnedAskId = undefined; }
-        return entries;
-    }
-    const outside = allQuestionEntries().find((e) => e.live?.id === askId);
-    if (!outside) {
-        if (pinnedAskId === askId) { pinnedAskId = undefined; }
-        return entries;
-    }
-    pinnedAskId = askId;
-    return [...entries, outside];
+/** A remote page's host; undefined at the desk (the editor's own VS Code calls, unchanged). */
+function remoteOf(host: PageHost | undefined): PageHost | undefined {
+    return host?.origin.kind === 'remote' ? host : undefined;
 }
 
-/** The page's state for `tab` and the filter; the entries of the shown tab are marked read (unless `markRead` is false). */
-export function qaState(opts: { markRead?: boolean } = {}): Record<string, unknown> {
-    const quests = filterQuests(filter);
-    const entries = withPinnedAsk(readQuestionEntries(quests));
-    const questions = tabEntries(entries, 'questions', search);
-    const answers = tabEntries(entries, 'answers', search);
-    const q = search.trim().toLowerCase();
-    const decisions = readDecisionTodos(quests).filter((d) => !q || matchesDecisionSearch(d, q));
-    const marker = readQaMarker();
-    const counts = {
-        questions: newCount(tabEntries(entries, 'questions'), 'questions', marker),
-        answers: newCount(tabEntries(entries, 'answers'), 'answers', marker),
-        decisions: newCount(decisions, 'decisions', marker),
-        suggested: 0,
-        attention: 0,
-    };
-    const suggested = suggestedRows(quests, search);
-    // Needs attention: the machine's open items, whatever the quest filter; new ones counted before the tab marks them read.
-    const attention = attentionRows(search);
-    counts.attention = attentionNewCount();
-    // The tab counts its open suggestions (not the new ones): each waits for Add todo or Dismiss.
-    counts.suggested = search.trim() ? suggestedRows(quests).length : suggested.length;
-    // The selection: an open ask asked for by its id, the entry named (a key, or a stored answer's id), else the shown tab's first.
-    if (selectedAskId) {
-        const asked = entries.find((e) => e.live?.id === selectedAskId);
-        if (asked) { selectedKey = asked.key; }
-        selectedAskId = undefined;
+/** How an outcome reaches the user: on a remote page through its host; at the desk as the editor always told it. */
+function say(host: PageHost | undefined, level: PageNotifyLevel, text: string): void {
+    const remote = remoteOf(host);
+    if (remote) { remote.notify(level, text); return; }
+    switch (level) {
+        case 'status': void vscode.window.setStatusBarMessage(`Tom AI: ${text}`, 4000); return;
+        case 'info': void vscode.window.showInformationMessage(text); return;
+        case 'warning': void vscode.window.showWarningMessage(text); return;
+        case 'error': void vscode.window.showErrorMessage(text); return;
     }
-    const inTab = tab === 'answers' ? answers : questions;
-    const chosen = inTab.find((e) => e.key === selectedKey)
-        ?? entries.find((e) => e.key === selectedKey && tabEntries([e], tab === 'answers' ? 'answers' : 'questions').length > 0)
-        ?? inTab.find((e) => e.stored?.id === selectedKey)
-        ?? inTab[0];
-    const dir = answersDir();
-    const stored = dir ? readAnswers(dir) : [];
-    const front = entryFrontWindowResolver(ownWindowId());
-    const state = {
-        type: 'state',
-        tab,
-        filter,
-        currentQuest: WsPaths.getWorkspaceQuestId(),
-        allQuests: listQuestIds(),
-        // The Selected quests pick list (every quest with its short description, the workspace's first) and what the
-        // filter line shows of a selection (vscimpb208): the page opens the list from these, without asking.
-        questChoices: qaQuestChoiceList(),
-        filterLabel: qaFilterLabel(filter),
-        quests,
-        counts,
-        search,
-        questions: questions.map((e) => questionRow(e, isNewEntry(e, 'questions', marker), front)),
-        answers: answers.map((e) => questionRow(e, isNewEntry(e, 'answers', marker), front)),
-        selected: (tab === 'questions' || tab === 'answers') && chosen ? questionDetail(chosen) : null,
-        decisions: decisions.map((e) => decisionTodoView(e, isNewEntry(e, 'decisions', marker))),
-        suggested,
-        attention,
-        total: stored.length,
-        unread: stored.filter((a) => !a.read).length,
-        limit: ANSWERS_WARN_LIMIT,
-    };
-    if (opts.markRead !== false && tab === 'attention') { markAttentionRowsShown(attention); }
-    if (opts.markRead !== false && tab !== 'suggested' && tab !== 'attention') { markTabShown(tab, tab === 'questions' ? questions : tab === 'answers' ? answers : decisions); }
-    return state;
+}
+
+/** A confirmation: the remote page's dialog, or the editor's modal warning. */
+function confirmOn(host: PageHost | undefined, request: PageConfirmRequest): Promise<boolean> {
+    const remote = remoteOf(host);
+    return remote ? remote.confirm(request) : vscodeConfirm(request);
+}
+
+/** The page an entry action runs for: a remote page's pickers (and its refusals), or VS Code's. */
+function actionPageOf(host: PageHost | undefined): EntryActionPage | undefined {
+    const remote = remoteOf(host);
+    return remote ? { port: remote, remote: true } : undefined;
+}
+
+/** The tab counts the page shows. */
+type QaCounts = Record<'questions' | 'answers' | 'decisions' | 'suggested' | 'attention', number>;
+
+/**
+ * One Q&A page: the editor panel at the desk, or a remote page (the idea remote_control, part-qa) — its tab, filter,
+ * search and selection, its state and its messages, served through its page host. Every page reads the same stores;
+ * what one page does is posted to every page.
+ */
+export class QaPageSession {
+    tab: QaTab = 'questions';
+    filter: QaFilter = { ...DEFAULT_QA_FILTER };
+    /** The open ask to select next (the Waiting-for-you commands, USER NOTIFICATIONS, `?ask`): its interaction id. */
+    selectedAskId: string | undefined;
+    /**
+     * An open ask the page was opened on (USER NOTIFICATIONS' Answer, the Waiting-for-you commands) whose quest the
+     * filter does not show — another quest's window asked it: it stays listed while it is open, so it can be answered
+     * (pefix8).
+     */
+    pinnedAskId: string | undefined;
+    /** The search of the Questions and Answers tabs (any case, in titles, texts, answers, quest, run, todo). */
+    search = '';
+    /** The selected entry of the Questions tab (`<quest>|<id>`), or a stored answer's id until it is resolved. */
+    selectedKey: string | undefined;
+    /** The stored answer the user marked unread while it is in view: not read again until another selection. */
+    heldUnread: string | undefined;
+
+    /**
+     * `host` the page's host (the desk's is set while its panel is open); `opts.active` whether the page has the focus
+     * (its shown tab is read then; a remote page always), `opts.onState` what follows a post (the panel's title).
+     */
+    constructor(public host: PageHost | undefined, private readonly opts: { active?: () => boolean; onState?: (state: Record<string, unknown>) => void } = {}) {}
+
+    /** Whether the page is shown on a remote device. */
+    get remote(): boolean { return remoteOf(this.host) !== undefined; }
+
+    /** Back to the defaults (a new window starts there). */
+    reset(): void {
+        this.tab = 'questions';
+        this.filter = { ...DEFAULT_QA_FILTER };
+        this.selectedKey = undefined;
+        this.selectedAskId = undefined;
+        this.pinnedAskId = undefined;
+        this.heldUnread = undefined;
+    }
+
+    /** Start where a remote page's URL says (utils/qaRemoteView.ts `qaPageStart`). */
+    start(start: QaPageStart): void {
+        this.tab = start.tab;
+        this.filter = start.filter;
+        this.selectedAskId = start.askId;
+        this.selectedKey = start.selectedKey;
+    }
+
+    /**
+     * The filter's entries, plus the open ask the page was opened on when the filter leaves its quest out (pefix8): it
+     * is listed — and kept while it is open — instead of the selection falling back to the tab's first entry (an
+     * answered question of this quest, which read as "already answered").
+     */
+    private withPinnedAsk(entries: QaQuestionEntry[]): QaQuestionEntry[] {
+        const askId = this.selectedAskId ?? this.pinnedAskId;
+        if (!askId || entries.some((e) => e.live?.id === askId)) {
+            if (askId && !this.selectedAskId) { this.pinnedAskId = undefined; }
+            return entries;
+        }
+        const outside = allQuestionEntries().find((e) => e.live?.id === askId);
+        if (!outside) {
+            if (this.pinnedAskId === askId) { this.pinnedAskId = undefined; }
+            return entries;
+        }
+        this.pinnedAskId = askId;
+        return [...entries, outside];
+    }
+
+    /** The page's state for its tab and filter; the entries of the shown tab are marked read (unless `markRead` is false). */
+    state(opts: { markRead?: boolean } = {}): Record<string, unknown> {
+        const { tab, filter, search } = this;
+        const quests = filterQuests(filter);
+        const entries = this.withPinnedAsk(readQuestionEntries(quests));
+        const questions = tabEntries(entries, 'questions', search);
+        const answers = tabEntries(entries, 'answers', search);
+        const q = search.trim().toLowerCase();
+        const decisions = readDecisionTodos(quests).filter((d) => !q || matchesDecisionSearch(d, q));
+        const marker = readQaMarker();
+        const counts: QaCounts = {
+            questions: newCount(tabEntries(entries, 'questions'), 'questions', marker),
+            answers: newCount(tabEntries(entries, 'answers'), 'answers', marker),
+            decisions: newCount(decisions, 'decisions', marker),
+            suggested: 0,
+            attention: 0,
+        };
+        const suggested = suggestedRows(quests, search);
+        // Needs attention: the machine's open items, whatever the quest filter; new ones counted before the tab marks them read.
+        const attention = attentionRows(search);
+        counts.attention = attentionNewCount();
+        // The tab counts its open suggestions (not the new ones): each waits for Add todo or Dismiss.
+        counts.suggested = search.trim() ? suggestedRows(quests).length : suggested.length;
+        // The selection: an open ask asked for by its id, the entry named (a key, or a stored answer's id), else the shown tab's first.
+        if (this.selectedAskId) {
+            const asked = entries.find((e) => e.live?.id === this.selectedAskId);
+            if (asked) { this.selectedKey = asked.key; }
+            this.selectedAskId = undefined;
+        }
+        const selectedKey = this.selectedKey;
+        const inTab = tab === 'answers' ? answers : questions;
+        const chosen = inTab.find((e) => e.key === selectedKey)
+            ?? entries.find((e) => e.key === selectedKey && tabEntries([e], tab === 'answers' ? 'answers' : 'questions').length > 0)
+            ?? inTab.find((e) => e.stored?.id === selectedKey)
+            ?? inTab[0];
+        const dir = answersDir();
+        const stored = dir ? readAnswers(dir) : [];
+        const front = entryFrontWindowResolver(ownWindowId());
+        const selected = (tab === 'questions' || tab === 'answers') && chosen ? questionDetail(chosen) : null;
+        const state = {
+            type: 'state',
+            tab,
+            filter,
+            currentQuest: WsPaths.getWorkspaceQuestId(),
+            allQuests: listQuestIds(),
+            // The Selected quests pick list (every quest with its short description, the workspace's first) and what the
+            // filter line shows of a selection (vscimpb208): the page opens the list from these, without asking.
+            questChoices: qaQuestChoiceList(),
+            filterLabel: qaFilterLabel(filter),
+            quests,
+            counts,
+            search,
+            questions: questions.map((e) => questionRow(e, isNewEntry(e, 'questions', marker), front)),
+            answers: answers.map((e) => questionRow(e, isNewEntry(e, 'answers', marker), front)),
+            selected,
+            // A decision todo named by the page's URL (`?todo`) is opened on the Decisions tab.
+            ...(tab === 'decisions' && selectedKey && decisions.some((d) => d.key === selectedKey) ? { selectedDecision: selectedKey } : {}),
+            decisions: decisions.map((e) => decisionTodoView(e, isNewEntry(e, 'decisions', marker))),
+            suggested,
+            attention,
+            total: stored.length,
+            unread: stored.filter((a) => !a.read).length,
+            limit: ANSWERS_WARN_LIMIT,
+            ...remoteStateAdditions(this.remote, selected),
+        };
+        if (opts.markRead !== false && tab === 'attention') { markAttentionRowsShown(attention); }
+        if (opts.markRead !== false && tab !== 'suggested' && tab !== 'attention') { markTabShown(tab, tab === 'questions' ? questions : tab === 'answers' ? answers : decisions); }
+        return state;
+    }
+
+    /** Post the state to the page (nothing while it has no host); the followed folders follow the filter. */
+    post(): void {
+        const host = this.host;
+        if (!host) { return; }
+        try {
+            const active = this.opts.active?.() ?? true;
+            const state = this.state({ markRead: active });
+            // The stored answer in view is read once the page has the focus (a page shown beside the user's work leaves it unread).
+            const shown = state.selected as { key?: string; id?: string; stored?: boolean } | null;
+            // A decision todo the URL named stays selected while it is listed.
+            if (!state.selectedDecision) { this.selectedKey = shown?.key; }
+            const dir = answersDir();
+            if (dir && shown?.stored && shown.id && active && this.tab === 'answers' && shown.id !== this.heldUnread) {
+                const before = readAnswer(dir, shown.id);
+                if (before && !before.read) {
+                    markAnswerRead(dir, shown.id);
+                    state.answers = (state.answers as Array<Record<string, unknown>>).map((r) => (r.key === shown.key ? { ...r, unread: false } : r));
+                    state.unread = Math.max(0, (state.unread as number) - 1);
+                }
+            }
+            this.opts.onState?.(state);
+            void host.post(state);
+            rewatch();
+            postedStamp = followedStamp(watchedTargets);
+        } catch (error) {
+            reportException('qa.post', error);
+        }
+    }
+
+    /** Where a prompt goes, asked through this page's pickers (the remote's) or VS Code's. */
+    private where = (quest: string, run: string, title: string, session?: string): Promise<PromptTarget | undefined> => answerPromptTarget.where(quest, run, title, session, remoteOf(this.host));
+
+    /** After a change of the stores: every page posted, this one too when it is not among them (a page made on its own). */
+    private refresh(): void {
+        post();
+        if (!sessions.has(this)) { this.post(); }
+    }
+
+    /** A message of the page (on the remote: one of its allow-list, utils/qaRemoteView.ts). */
+    async onMessage(msg: Record<string, unknown>): Promise<void> {
+        const host = this.host;
+        try {
+            // A todo id link: the todo in the @TOM TODO side panel (pefix6).
+            if (handleRevealTodoMessage(msg)) { return; }
+            // A file name of an answer (pefix9): *.md in the MD Browser, anything else in the editor.
+            if (handleFileLinkMessage(msg)) { return; }
+            // `open · other window` (vscimpb208): that window brought to the front, or a notice that it is gone. Only this
+            // message waits for it: every other one is handled at once, as before.
+            if (msg.type === 'bringToFront') { await handleBringToFrontMessage(msg); return; }
+            if (INTERACTION_MESSAGES.includes(String(msg.type ?? ''))) {
+                // A prompt button of an ask: where it is queued is asked here first (needattn2); cancelled, nothing is sent.
+                if (typeof msg.promptIndex === 'number' && !(await withPromptTarget(msg, askPromptOrigin(String(msg.requestId ?? msg.id ?? '')), this.where))) { return; }
+                const result = respondToInteraction(msg);
+                if (!result.ok || result.message) {
+                    say(host, result.ok ? 'status' : 'info', result.ok ? result.message! : result.message ?? 'The answer was not sent.');
+                }
+                soon();
+                return;
+            }
+            const dir = answersDir();
+            const id = typeof msg.id === 'string' ? msg.id : '';
+            const index = typeof msg.index === 'number' ? msg.index : -1;
+            switch (msg.type) {
+                case 'ready': this.post(); return;
+                case 'tab': this.tab = normaliseQaTab(msg.tab); this.post(); return;
+                case 'search': this.search = typeof msg.query === 'string' ? msg.query.slice(0, 200) : ''; this.post(); return;
+                case 'answerAsk': {
+                    // An open ask of any window answered here (the queue editor's ask panel's message).
+                    const response = msg.response && typeof msg.response === 'object' ? msg.response as Record<string, unknown> : {};
+                    const live = typeof msg.key === 'string' ? liveEntry(msg.key)?.live : undefined;
+                    if (typeof response.promptIndex === 'number' && !(await withPromptTarget(response, live ? askPromptOrigin(live.id) : undefined, this.where))) { return; }
+                    const result = answerLiveAsk(typeof msg.key === 'string' ? msg.key : '', response);
+                    say(host, result.ok ? 'status' : 'warning', result.message);
+                    soon();
+                    return;
+                }
+                case 'showAsk': {
+                    const result = await showLiveAsk(typeof msg.key === 'string' ? msg.key : '');
+                    if (!result.ok || result.message) { say(host, result.ok ? 'info' : 'warning', result.message!); }
+                    return;
+                }
+                case 'filter': this.filter = normaliseQaFilter(msg.filter); this.post(); return;
+                case 'select': this.selectedKey = typeof msg.key === 'string' ? msg.key : id; this.heldUnread = undefined; this.post(); return;
+                case 'writeDecision': {
+                    // As the user types (debounced in the page): the answer only, never the status.
+                    const result = writeTodoDecision(String(msg.quest ?? ''), String(msg.todoId ?? ''), Number(msg.index), typeof msg.text === 'string' ? msg.text : '');
+                    if (!result.ok) { say(host, 'warning', `The decision was not saved: ${result.error}`); this.post(); }
+                    return;
+                }
+                case 'releaseDecisions': {
+                    const result = releaseTodoDecisions(String(msg.quest ?? ''), String(msg.todoId ?? ''));
+                    if (result.ok) {
+                        say(host, 'status', result.changed ? `${String(msg.todoId)} is ${result.status} now.` : `${String(msg.todoId)} was not waiting for decisions.`);
+                    } else {
+                        say(host, 'error', result.error);
+                        void host?.post({ type: 'decisionBack', key: `${String(msg.quest ?? '')}|${String(msg.todoId ?? '')}` });
+                    }
+                    this.refresh();
+                    return;
+                }
+                case 'skipDecisions': {
+                    const result = skipTodoDecisions(String(msg.quest ?? ''), String(msg.todoId ?? ''));
+                    if (result.ok) {
+                        say(host, 'status', `${String(msg.todoId)} skipped; it is back here when the queue stops at it.`);
+                    } else {
+                        say(host, 'error', result.error);
+                        void host?.post({ type: 'decisionBack', key: `${String(msg.quest ?? '')}|${String(msg.todoId ?? '')}` });
+                    }
+                    this.refresh();
+                    return;
+                }
+                case 'deleteTodo': {
+                    const quest = String(msg.quest ?? '');
+                    const todoId = String(msg.todoId ?? '');
+                    if (!(await confirmOn(host, deleteTodoConfirmation(quest, todoId)))) { this.post(); return; }
+                    const result = deleteDecisionTodo(quest, todoId);
+                    if (result.ok) {
+                        say(host, 'status', `${todoId} deleted (moved to ${result.file}).`);
+                    } else {
+                        say(host, 'error', `The todo was not deleted: ${result.error}`);
+                    }
+                    this.refresh();
+                    return;
+                }
+                case 'addTodo': await addTodoOfAnswer(id, index, host); return;
+                case 'addSuggested': {
+                    // The Suggested todos tab: a suggestion (`s|<quest>|<id>`) or an answer's suggested todo (`a|<answer>|<index>`).
+                    const [kind, a, b] = String(msg.key ?? '').split('|');
+                    if (kind === 's') { await addSuggestedTodoOfQuest(a, b, host); } else if (kind === 'a') { await addTodoOfAnswer(a, Number(b), host); }
+                    return;
+                }
+                case 'dismissSuggested': await dismissSuggestion(String(msg.key ?? ''), host); return;
+                case 'attentionAction': {
+                    const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId, actionPageOf(host));
+                    if (r.ok) { say(host, 'info', r.message); } else if (!r.cancelled) { say(host, 'warning', r.message); }
+                    this.refresh();
+                    return;
+                }
+                case 'entryAction': {
+                    const r = await runQaEntryAction(String(msg.tab ?? ''), String(msg.key ?? ''), String(msg.action ?? ''), host);
+                    if (r.ok) { say(host, 'info', r.message); } else if (!r.cancelled) { say(host, 'warning', r.message); }
+                    this.refresh();
+                    return;
+                }
+                case 'attentionDismiss': {
+                    const r = dismissAttentionItem(String(msg.id ?? ''), ownWindowId);
+                    if (!r.ok && r.message) { say(host, 'warning', r.message); }
+                    this.refresh();
+                    return;
+                }
+                case 'answerPrompt': {
+                    const kind: AnswerPromptKind = msg.kind === 'details' ? 'details' : 'send';
+                    const key = typeof msg.key === 'string' ? msg.key : '';
+                    const result = await queueAnswerPrompt(kind, key, normalisePicks(msg.picks), typeof msg.userText === 'string' ? msg.userText : '', this);
+                    // The card hears the outcome (qasend1): its buttons come back, a send shows its line and clears the words and picks.
+                    void host?.post({ type: 'answerPromptResult', requestKey: key, cardKey: key, ok: result.ok, ...(result.ok ? { line: result.line, clear: true } : {}) });
+                    if (result.ok) {
+                        say(host, 'info', `${kind === 'send' ? 'Prompt' : 'Give me more details'} queued: ${result.where}.`);
+                    } else if (!result.cancelled) {
+                        say(host, 'error', `Nothing was queued: ${result.error}`);
+                    }
+                    return;
+                }
+                case 'sendSuggestedPrompt': {
+                    const result = await sendSuggestedPrompt(id, index, host);
+                    void host?.post({ type: 'answerPromptResult', requestKey: `suggested:${id}:${index}`, cardKey: typeof msg.key === 'string' ? msg.key : id, ok: result.ok, ...(result.ok ? { line: result.line } : {}) });
+                    if (result.ok) {
+                        say(host, 'info', `Prompt queued: ${result.where}.`);
+                    } else if (!result.cancelled) {
+                        say(host, 'error', `Nothing was queued: ${result.error}`);
+                    }
+                    return;
+                }
+                case 'copyPrompt': {
+                    const prompt = dir ? readAnswer(dir, id)?.suggestedPrompts[index] : undefined;
+                    if (!prompt) { return; }
+                    await vscode.env.clipboard.writeText(prompt.text);
+                    void vscode.window.showInformationMessage('Prompt copied. Send… queues it where you pick.');
+                    return;
+                }
+                case 'copyRecord': {
+                    const todo = dir ? readAnswer(dir, id)?.suggestedTodos[index] : undefined;
+                    if (todo) { await vscode.env.clipboard.writeText(stringifyYaml(todo.todo, { lineWidth: 0 })); }
+                    return;
+                }
+                case 'markUnread': if (dir) { markAnswerRead(dir, id, false); this.heldUnread = id; this.refresh(); } return;
+                case 'delete': {
+                    // A stored answer: it leaves the store and the page (the journal keeps its entry).
+                    const entry = readQuestionEntries(filterQuests(this.filter)).find((e) => e.stored?.id === id || e.key === msg.key);
+                    if (dir && id) { deleteAnswers(dir, [id]); }
+                    if (entry && !entry.live) { removeQaEntries([entry.key]); }
+                    this.refresh();
+                    return;
+                }
+                case 'deleteRead': {
+                    deleteTabEntries('read', msg.tab === 'answers' ? 'answers' : msg.tab === 'questions' ? 'questions' : undefined, this);
+                    this.refresh();
+                    return;
+                }
+                case 'deleteAll': {
+                    const onTab = msg.tab === 'answers' ? 'answers' : msg.tab === 'questions' ? 'questions' : this.tab === 'answers' ? 'answers' : 'questions';
+                    const count = entriesToDelete(tabEntries(readQuestionEntries(filterQuests(this.filter)), onTab, this.search), onTab, 'all', readQaMarker()).length;
+                    if (!count) { return; }
+                    const what = onTab === 'answers' ? 'answers' : 'questions';
+                    const ok = await confirmOn(host, {
+                        title: `Delete all ${count} ${what} listed?`,
+                        text: `Read or not, they leave this page on this machine${onTab === 'answers' ? ' and its answer store' : ''}; an ask still open stays. The Q&A journals keep their entries.`,
+                        confirmLabel: 'Delete all',
+                    });
+                    if (!ok) { return; }
+                    deleteTabEntries('all', onTab, this);
+                    this.refresh();
+                    return;
+                }
+            }
+        } catch (error) {
+            reportException('qa.onMessage', error, { type: msg?.type });
+            // A send that failed on the way still gives its card the buttons back (qasend1).
+            const requestKey = msg?.type === 'answerPrompt' ? String(msg.key ?? '')
+                : msg?.type === 'sendSuggestedPrompt' ? `suggested:${String(msg.id ?? '')}:${String(msg.index ?? '')}` : undefined;
+            if (requestKey !== undefined) { void host?.post({ type: 'answerPromptResult', requestKey, cardKey: String(msg.key ?? msg.id ?? ''), ok: false }); }
+        }
+    }
+}
+
+/** Delete todo's confirmation (the Decisions tab). */
+export function deleteTodoConfirmation(quest: string, todoId: string): PageConfirmRequest {
+    return { title: `Delete todo ${todoId}?`, text: `It moves to the -deleted file of quest ${quest}, from where it can be restored.`, confirmLabel: 'Delete todo' };
 }
 
 function updateTitle(state: Record<string, unknown>): void {
     if (!panel) { return; }
-    const counts = state.counts as Record<'questions' | 'answers' | 'decisions' | 'suggested' | 'attention', number>;
+    const counts = state.counts as QaCounts;
     // The shown tab is read now; the other tabs' new entries remain. The open suggestions are named apart.
-    const left = (['questions', 'answers', 'decisions', 'attention'] as const).filter((t) => t !== tab).reduce((n, t) => n + (counts[t] ?? 0), 0);
+    const left = (['questions', 'answers', 'decisions', 'attention'] as const).filter((t) => t !== desk.tab).reduce((n, t) => n + (counts[t] ?? 0), 0);
     const open = counts.suggested ?? 0;
     const parts = [...(left ? [`${left} new`] : []), ...(open ? [`${open} suggested todo${open === 1 ? '' : 's'}`] : [])];
     panel.title = parts.length ? `${PAGE_TITLE} (${parts.join(', ')})` : PAGE_TITLE;
 }
 
+/** The editor's page at the desk: its host is the panel's webview page host while the panel is open. */
+const desk = new QaPageSession(undefined, { active: () => panel?.active === true, onState: updateTitle });
+/** Every page: the desk's and the remote pages open now. */
+const sessions = new Set<QaPageSession>([desk]);
+
+/** The pages shown now (the desk's while its panel is open, every remote page). */
+function shownSessions(): QaPageSession[] {
+    return [...sessions].filter((s) => s.host !== undefined);
+}
+
+/** The page's state at the desk (tests). */
+export function qaState(opts: { markRead?: boolean } = {}): Record<string, unknown> {
+    return desk.state(opts);
+}
+
+/** Post every page. */
 function post(): void {
-    if (!panel) { return; }
-    try {
-        const active = panel.active;
-        const state = qaState({ markRead: active });
-        // The stored answer in view is read once the page has the focus (a page shown beside the user's work leaves it unread).
-        const shown = state.selected as { key?: string; id?: string; stored?: boolean } | null;
-        selectedKey = shown?.key;
-        const dir = answersDir();
-        if (dir && shown?.stored && shown.id && active && tab === 'answers' && shown.id !== heldUnread) {
-            const before = readAnswer(dir, shown.id);
-            if (before && !before.read) {
-                markAnswerRead(dir, shown.id);
-                state.answers = (state.answers as Array<Record<string, unknown>>).map((r) => (r.key === shown.key ? { ...r, unread: false } : r));
-                state.unread = Math.max(0, (state.unread as number) - 1);
-            }
-        }
-        updateTitle(state);
-        void panel.webview.postMessage(state);
-        rewatch();
-        postedStamp = followedStamp(watchedTargets);
-    } catch (error) {
-        reportException('qa.post', error);
-    }
+    for (const s of shownSessions()) { s.post(); }
 }
 
 function soon(): void {
@@ -515,7 +831,8 @@ function watchTargets(): WatchTarget[] {
         try { fs.mkdirSync(path.dirname(dismissals), { recursive: true }); } catch { /* no store */ }
         out.push({ folder: path.dirname(dismissals), accept: (name) => !name || name === path.basename(dismissals) });
     }
-    for (const q of filterQuests(filter)) {
+    const quests = new Set(shownSessions().flatMap((x) => filterQuests(x.filter)));
+    for (const q of quests) {
         const folder = WsPaths.ai('quests', q);
         if (folder && fs.existsSync(folder)) { out.push({ folder, accept: followed }); }
     }
@@ -585,7 +902,7 @@ function rewatch(): void {
  * coalesces and drops under load) or a watcher is gone. Hidden, nothing is read; becoming visible posts.
  */
 function checkStamp(): void {
-    if (!panel || !panel.visible || debounce) { return; }
+    if (!(panel?.visible || shownSessions().some((x) => x.remote)) || debounce) { return; }
     if (followedStamp(watchedTargets) !== postedStamp) { post(); }
 }
 
@@ -603,7 +920,7 @@ function stopStampCheck(): void {
 export function setQaStampCheckForTests(ms: number | undefined): void {
     stampCheckMs = ms ?? 5000;
     stopStampCheck();
-    if (panel) { startStampCheck(); }
+    if (shownSessions().length) { startStampCheck(); }
 }
 export function dropQaWatchersForTests(): void {
     for (const w of watchers) { try { w.close(); } catch { /* gone */ } }
@@ -617,14 +934,14 @@ export function failQaWatchersForTests(): void {
  * on the Questions tab at the open ask `askId` (its interaction id) when given.
  */
 export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?: boolean; tab?: QaTab } = {}): void {
-    if (opts.id) { selectedKey = opts.id; heldUnread = undefined; tab = 'answers'; }
-    if (opts.askId) { selectedAskId = opts.askId; tab = 'questions'; }
-    if (opts.tab) { tab = opts.tab; }
+    if (opts.id) { desk.selectedKey = opts.id; desk.heldUnread = undefined; desk.tab = 'answers'; }
+    if (opts.askId) { desk.selectedAskId = opts.askId; desk.tab = 'questions'; }
+    if (opts.tab) { desk.tab = opts.tab; }
     if (panel) {
         try {
             // Its own editor group (`undefined`), brought to the front of it; with preserveFocus the cursor stays.
             panel.reveal(undefined, opts.preserveFocus ?? false);
-            post();
+            desk.post();
             return;
         } catch (err) {
             // A panel disposed without its dispose event: a new one is made below.
@@ -646,14 +963,15 @@ export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?:
         log: (line) => debugLog(`webview message: ${line}`, 'INFO', 'webview.message'),
         report: (where, error, details) => reportException(`webview:${where}`, error, details),
     });
-    created.webview.onDidReceiveMessage((msg: Record<string, unknown>) => { void onMessage(msg); });
+    const host = createWebviewPageHost(created);
+    desk.host = host;
+    created.webview.onDidReceiveMessage((msg: Record<string, unknown>) => { void desk.onMessage(msg); });
     // Shown again — active, or visible in another group — the page reads the stores as they are now (vscimpb216).
-    created.onDidChangeViewState(() => { if (created.visible) { post(); } });
+    created.onDidChangeViewState(() => { if (created.visible) { desk.post(); } });
     created.onDidDispose(() => {
         if (panel === created) { panel = undefined; }
-        closeWatchers();
-        stopStampCheck();
-        if (debounce) { clearTimeout(debounce); debounce = undefined; }
+        if (desk.host === host) { desk.host = undefined; }
+        pagesClosed();
     });
     try {
         const codicons = extPath ? created.webview.asWebviewUri(vscode.Uri.file(path.join(extPath, 'node_modules', '@vscode', 'codicons', 'dist', 'codicon.css'))).toString() : '';
@@ -663,6 +981,14 @@ export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?:
     }
     rewatch();
     startStampCheck();
+}
+
+/** A page closed: with none shown any more, nothing is followed. */
+function pagesClosed(): void {
+    if (shownSessions().length) { rewatch(); return; }
+    closeWatchers();
+    stopStampCheck();
+    if (debounce) { clearTimeout(debounce); debounce = undefined; }
 }
 
 /** How the Answers page took a stored answer (vscimpb191): opened, brought forward from a background tab, or updated in view. */
@@ -689,7 +1015,7 @@ export function showStoredAnswer(answer: UserAnswer): StoredAnswerShown {
     try {
         if (wasVisible) {
             // In view: updated, the new answer listed unread at the top; the selection stays on what the user reads.
-            post();
+            desk.post();
         } else {
             showAnswers({ id: answer.id, preserveFocus: true });
         }
@@ -704,11 +1030,11 @@ export function showStoredAnswer(answer: UserAnswer): StoredAnswerShown {
 }
 
 /** Tell the user what Add todo did. */
-function reportAdded(result: AddTodoResult): void {
+function reportAdded(result: AddTodoResult, host?: PageHost): void {
     if (result.ok) {
-        void vscode.window.showInformationMessage(`Todo ${result.todoId} added to quest ${result.quest} (${result.where}).${result.warning ? ` ${result.warning}` : ''}`);
+        say(host, 'info', `Todo ${result.todoId} added to quest ${result.quest} (${result.where}).${result.warning ? ` ${result.warning}` : ''}`);
     } else if (!result.cancelled) {
-        void vscode.window.showErrorMessage(`The todo was not added: ${result.error}`);
+        say(host, 'error', `The todo was not added: ${result.error}`);
     }
 }
 
@@ -716,50 +1042,52 @@ function reportAdded(result: AddTodoResult): void {
  * Add suggested todo `index` of stored answer `id` (the Answers tab's and the Suggested todos tab's Add todo): the id
  * and placement pickers (handlers/todoAddFlow.ts), filed as the answering agent filed it, marked added in the answer.
  */
-export async function addTodoOfAnswer(id: string, index: number): Promise<AddTodoResult | undefined> {
+export async function addTodoOfAnswer(id: string, index: number, host?: PageHost): Promise<AddTodoResult | undefined> {
     const dir = answersDir();
     if (!dir) { return undefined; }
     const answer = readAnswer(dir, id);
     const suggestion = answer?.suggestedTodos[index];
-    if (!answer || !suggestion) { void vscode.window.showErrorMessage('This answer or its suggested todo is no longer stored.'); return undefined; }
-    if (suggestion.addedId) { void vscode.window.showInformationMessage(`Already added as ${suggestion.addedId}.`); return undefined; }
+    if (!answer || !suggestion) { say(host, 'error', 'This answer or its suggested todo is no longer stored.'); return undefined; }
+    if (suggestion.addedId) { say(host, 'info', `Already added as ${suggestion.addedId}.`); return undefined; }
     const problem = suggestionAddProblem(suggestion.quest, { todo: suggestion.todo, filedBy: answer.filedBy }, suggestion.file);
-    if (problem) { await openSuggestionForEditing(answerFilePath(dir, id), String(suggestion.todo.id ?? ''), problem); return { ok: false, error: problem }; }
-    const result = await addTodoWithPickers({ quest: suggestion.quest, todo: suggestion.todo, ...(suggestion.file ? { file: suggestion.file } : {}), ...(answer.filedBy ? { filedBy: answer.filedBy } : {}) });
+    if (problem) { await openSuggestionForEditing(answerFilePath(dir, id), String(suggestion.todo.id ?? ''), problem, host); return { ok: false, error: problem }; }
+    const result = await addTodoWithPickers({ quest: suggestion.quest, todo: suggestion.todo, ...(suggestion.file ? { file: suggestion.file } : {}), ...(answer.filedBy ? { filedBy: answer.filedBy } : {}) }, undefined, remoteOf(host));
     if (result.ok) { markTodoAdded(dir, id, index, result.todoId); }
-    reportAdded(result);
+    reportAdded(result, host);
     post();
     return result;
 }
 
 /** Add todo of open suggestion `id` of `quest`: the id and placement pickers, then the suggestion marked added. */
-export async function addSuggestedTodoOfQuest(quest: string, id: string): Promise<AddTodoResult | undefined> {
+export async function addSuggestedTodoOfQuest(quest: string, id: string, host?: PageHost): Promise<AddTodoResult | undefined> {
     const entry: SuggestedTodoEntry | undefined = listSuggestedTodos([quest], 'open').find((e) => e.todo.id === id);
-    if (!entry) { void vscode.window.showErrorMessage(`Quest ${quest} has no open suggestion ${id} any more.`); post(); return undefined; }
+    if (!entry) { say(host, 'error', `Quest ${quest} has no open suggestion ${id} any more.`); post(); return undefined; }
     const problem = suggestionAddProblem(quest, entry);
-    if (problem) { await openSuggestionForEditing(suggestionFilePath(quest), id, problem); return { ok: false, error: problem }; }
-    const result = await addTodoWithPickers({ quest, todo: entry.todo, ...(entry.filedBy ? { filedBy: entry.filedBy } : {}) });
+    if (problem) { await openSuggestionForEditing(suggestionFilePath(quest), id, problem, host); return { ok: false, error: problem }; }
+    const result = await addTodoWithPickers({ quest, todo: entry.todo, ...(entry.filedBy ? { filedBy: entry.filedBy } : {}) }, undefined, remoteOf(host));
     if (result.ok) {
         const marked = markSuggestionAdded(quest, id, result.todoId);
-        if (!marked.ok) { void vscode.window.showWarningMessage(`Todo ${result.todoId} was added, but the suggestion was not marked: ${marked.error}`); }
+        if (!marked.ok) { say(host, 'warning', `Todo ${result.todoId} was added, but the suggestion was not marked: ${marked.error}`); }
     }
-    reportAdded(result);
+    reportAdded(result, host);
     post();
     return result;
 }
 
 /** Dismiss suggestion `key` of the Suggested todos tab, asking an optional reason first. */
-export async function dismissSuggestion(key: string): Promise<boolean> {
+export async function dismissSuggestion(key: string, host?: PageHost): Promise<boolean> {
     const [kind, a, b] = key.split('|');
     if (kind !== 's' || !a || !b) { return false; }
-    const reason = await vscode.window.showInputBox({
-        title: `Dismiss the suggested todo ${b} of ${a}`,
-        prompt: 'Why (optional; the suggesting agent can read it). It moves to the quest\'s todos-suggested-deleted file, recoverable.',
-        placeHolder: 'e.g. already covered by another todo',
-    });
+    const title = `Dismiss the suggested todo ${b} of ${a}`;
+    const prompt = 'Why (optional; the suggesting agent can read it). It moves to the quest\'s todos-suggested-deleted file, recoverable.';
+    const placeholder = 'e.g. already covered by another todo';
+    const remote = remoteOf(host);
+    const reason = remote
+        ? await remote.input({ title, prompt, placeholder })
+        : await vscode.window.showInputBox({ title, prompt, placeHolder: placeholder });
     if (reason === undefined) { return false; }
     const r = dismissSuggestedTodo(a, b, reason);
-    if (!r.ok) { void vscode.window.showErrorMessage(`Not dismissed: ${r.error}`); } else { void vscode.window.setStatusBarMessage(`Tom AI: suggestion ${b} dismissed.`, 4000); }
+    if (!r.ok) { say(host, 'error', `Not dismissed: ${r.error}`); } else { say(host, 'status', `suggestion ${b} dismissed.`); }
     post();
     return r.ok;
 }
@@ -817,9 +1145,10 @@ export function deleteDecisionTodo(quest: string, todoId: string): { ok: true; f
  * and the search) leave the page on this machine — never an ask still open — and their stored answers leave the
  * answer store. The Q&A journals keep their entries. Answers how many went.
  */
-export function deleteTabEntries(which: 'read' | 'all', onTab: 'questions' | 'answers' = tab === 'answers' ? 'answers' : 'questions'): number {
-    const listed = tabEntries(readQuestionEntries(filterQuests(filter)), onTab, search);
-    const gone = entriesToDelete(listed, onTab, which, readQaMarker());
+export function deleteTabEntries(which: 'read' | 'all', onTab?: 'questions' | 'answers', page: QaPageSession = desk): number {
+    const tabOf = onTab ?? (page.tab === 'answers' ? 'answers' : 'questions');
+    const listed = tabEntries(readQuestionEntries(filterQuests(page.filter)), tabOf, page.search);
+    const gone = entriesToDelete(listed, tabOf, which, readQaMarker());
     if (!gone.length) { return 0; }
     const dir = answersDir();
     const stored = gone.flatMap((e) => (e.stored ? [e.stored.id] : []));
@@ -855,15 +1184,15 @@ export interface AnswerPromptTarget {
      * Ask where a prompt goes, `quest` and `run` the default; undefined when the user cancels. The choice's `quest`
      * is the quest picked (unset: the default).
      */
-    where(quest: string, run: string, title: string, session?: string): Promise<PromptTarget | undefined>;
+    where(quest: string, run: string, title: string, session?: string, port?: PickerPort): Promise<PromptTarget | undefined>;
     /** Queue `text` into `choice` (run and session) of quest `quest`; where it went (with the queue item when it is this window's), or why not. */
     queue(quest: string, choice: RunSessionChoice, text: string): Promise<{ ok: true; where: string; itemId?: string } | { ok: false; error: string }>;
     /** The template's body in the store, undefined when it is not there (the built-in one applies). */
     template(id: string): string | undefined;
     /** The status of this window's queue item `id`, undefined when it is gone (qasend1: the repeat check). */
     itemStatus?(id: string): string | undefined;
-    /** Ask the user to confirm `message` (modal); false when he declines. */
-    confirm?(message: string): Promise<boolean>;
+    /** Ask the user to confirm `message` (modal, or `port`'s dialog); false when he declines. */
+    confirm?(message: string, port?: PickerPort): Promise<boolean>;
 }
 
 /** What one send of an answer card queued (qasend1): the prompt's text and its queue item. */
@@ -879,12 +1208,12 @@ const SENT_OR_DONE = new Set(['sent', 'error', 'chat-sent']);
  * Whether `text`, already queued from answer `answerId` and not yet sent, may be queued again (qasend1): the user
  * confirms `This prompt is already queued (item <id>, <status>). Queue it again?`; true when nothing is pending.
  */
-async function repeatAllowed(answerId: string, text: string): Promise<boolean> {
+async function repeatAllowed(answerId: string, text: string, port?: PickerPort): Promise<boolean> {
     for (const q of queuedFromAnswers.get(answerId) ?? []) {
         if (q.text !== text) { continue; }
         const status = answerPromptTarget.itemStatus?.(q.itemId);
         if (!status || SENT_OR_DONE.has(status)) { continue; }
-        const go = await (answerPromptTarget.confirm ?? (async () => true))(`This prompt is already queued (item ${q.itemId}, ${status}). Queue it again?`);
+        const go = await (answerPromptTarget.confirm ?? (async () => true))(`This prompt is already queued (item ${q.itemId}, ${status}). Queue it again?`, port);
         if (!go) { return false; }
         break;
     }
@@ -909,11 +1238,13 @@ export function sentLine(choice: RunSessionChoice, at: Date, itemId: string | un
 
 /** Asked with pickPromptTarget; this window's queue for its own quest, the other quest's inbox otherwise. */
 export const liveAnswerPromptTarget: AnswerPromptTarget = {
-    where: (quest, run, title, session) => pickPromptTarget({ quest: quest || WsPaths.getWorkspaceQuestId(), run, ...(session ? { session } : {}) }, title),
+    where: (quest, run, title, session, port) => pickPromptTarget({ quest: quest || WsPaths.getWorkspaceQuestId(), run, ...(session ? { session } : {}) }, title, port ? { port } : {}),
     queue: (quest, choice, text) => queuePromptInQuest(quest, choice, text),
     template: (id) => resolveTemplateString(id),
     itemStatus: (id) => PromptQueueManager.instance.getById(id)?.status,
-    confirm: async (message) => (await vscode.window.showWarningMessage(message, { modal: true }, 'Queue again')) === 'Queue again',
+    confirm: async (message, port) => (port
+        ? port.confirm({ title: message, text: 'It is queued again as a new item.', confirmLabel: 'Queue again' })
+        : (await vscode.window.showWarningMessage(message, { modal: true }, 'Queue again')) === 'Queue again'),
 };
 
 let answerPromptTarget: AnswerPromptTarget = liveAnswerPromptTarget;
@@ -924,8 +1255,8 @@ export function setAnswerPromptTarget(target: AnswerPromptTarget | undefined): v
 }
 
 /** The answer of the Questions-tab entry `key` (or a stored answer's id) that a prompt is made from. */
-function answerSourceOf(key: string): AnswerPromptSource | undefined {
-    const entries = readQuestionEntries(filterQuests(filter));
+function answerSourceOf(key: string, page: QaPageSession): AnswerPromptSource | undefined {
+    const entries = readQuestionEntries(filterQuests(page.filter));
     const e = entries.find((x) => x.key === key) ?? entries.find((x) => x.stored?.id === key);
     if (!e) { return undefined; }
     if (e.item.kind === 'question' && e.item.reply) {
@@ -965,14 +1296,16 @@ export async function queueAnswerPrompt(
     key: string,
     picks: Record<string, { letter?: string; text?: string }>,
     userText: string,
+    page: QaPageSession = desk,
 ): Promise<{ ok: true; where: string; text: string; line: string; itemId?: string } | { ok: false; error: string; cancelled?: true }> {
-    const source = answerSourceOf(key);
+    const source = answerSourceOf(key, page);
+    const port = remoteOf(page.host);
     if (!source) { return { ok: false, error: 'this answer is no longer listed.' }; }
     const body = answerPromptTarget.template(kind === 'send' ? ANSWER_TOOL_TEMPLATE_ID : ANSWER_MORE_DETAILS_TEMPLATE_ID);
     const text = answerPromptText(kind, source, picks, userText, body);
     // The same prompt queued from this answer and not sent yet: asked first (qasend1).
-    if (!(await repeatAllowed(source.id, text))) { return { ok: false, error: 'cancelled', cancelled: true }; }
-    const choice = await answerPromptTarget.where(source.quest, source.run, kind === 'send' ? 'Send prompt' : 'Give me more details');
+    if (!(await repeatAllowed(source.id, text, port))) { return { ok: false, error: 'cancelled', cancelled: true }; }
+    const choice = await answerPromptTarget.where(source.quest, source.run, kind === 'send' ? 'Send prompt' : 'Give me more details', undefined, port);
     if (!choice) { return { ok: false, error: 'cancelled', cancelled: true }; }
     const queued = await answerPromptTarget.queue(choice.quest ?? source.quest, choice, text);
     if (!queued.ok) { return queued; }
@@ -984,13 +1317,14 @@ export async function queueAnswerPrompt(
  * Send suggested prompt `index` of stored answer `id` (needattn2): queued where the user picks — run and session of
  * the answer's quest, the answer's run preselected. `cancelled` when he cancels the pick.
  */
-export async function sendSuggestedPrompt(id: string, index: number): Promise<{ ok: true; where: string; line: string; itemId?: string } | { ok: false; error: string; cancelled?: true }> {
+export async function sendSuggestedPrompt(id: string, index: number, host?: PageHost): Promise<{ ok: true; where: string; line: string; itemId?: string } | { ok: false; error: string; cancelled?: true }> {
     const dir = answersDir();
     const answer = dir ? readAnswer(dir, id) : undefined;
     const prompt = answer?.suggestedPrompts[index];
     if (!answer || !prompt) { return { ok: false, error: 'this answer or its suggested prompt is no longer stored.' }; }
-    if (!(await repeatAllowed(id, prompt.text))) { return { ok: false, error: 'cancelled', cancelled: true }; }
-    const choice = await answerPromptTarget.where(answer.quest, answer.run || 'default', `Send the suggested prompt "${prompt.label}"`);
+    const port = remoteOf(host);
+    if (!(await repeatAllowed(id, prompt.text, port))) { return { ok: false, error: 'cancelled', cancelled: true }; }
+    const choice = await answerPromptTarget.where(answer.quest, answer.run || 'default', `Send the suggested prompt "${prompt.label}"`, undefined, port);
     if (!choice) { return { ok: false, error: 'cancelled', cancelled: true }; }
     const queued = await answerPromptTarget.queue(choice.quest ?? answer.quest, choice, prompt.text);
     if (!queued.ok) { return queued; }
@@ -1043,11 +1377,11 @@ function resolveEntry(entryTab: string, key: string): ResolvedEntry | undefined 
  * preselected. An `answer` answers the entry's open ask with its label; a todo filed by the editor's own File into
  * group marks the suggestion added.
  */
-export async function runQaEntryAction(entryTab: string, key: string, actionId: string): Promise<EntryActionOutcome> {
+export async function runQaEntryAction(entryTab: string, key: string, actionId: string, host?: PageHost): Promise<EntryActionOutcome> {
     const resolved = resolveEntry(entryTab, key);
     const action = resolved?.set.actions.find((a) => a.id === actionId);
     if (!resolved || !action) { return { ok: false, message: 'This entry or its action is no longer listed.' }; }
-    const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId));
+    const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId, actionPageOf(host)));
     if (outcome.ok && outcome.answered && resolved.decision) {
         const d = resolved.decision;
         const r = writeTodoDecision(d.quest, d.todoId, d.index, action.label);
@@ -1098,7 +1432,7 @@ export async function showLiveAsk(key: string): Promise<{ ok: boolean; message?:
 
 /** Show the editor again soon (an ask opened or closed in any window). */
 export function refreshQaPage(): void {
-    if (panel) { soon(); }
+    if (shownSessions().length) { soon(); }
 }
 
 /** The asks open now in the windows of this machine (services/qaLiveAsks.ts), from the live sources. */
@@ -1212,187 +1546,6 @@ export function respondToInteraction(msg: Record<string, unknown>): { ok: boolea
     return { ok: false, message: 'That question was already closed; your answer was not sent.' };
 }
 
-async function onMessage(msg: Record<string, unknown>): Promise<void> {
-    try {
-        // A todo id link: the todo in the @TOM TODO side panel (pefix6).
-        if (handleRevealTodoMessage(msg)) { return; }
-        // A file name of an answer (pefix9): *.md in the MD Browser, anything else in the editor.
-        if (handleFileLinkMessage(msg)) { return; }
-        // `open · other window` (vscimpb208): that window brought to the front, or a notice that it is gone. Only this
-        // message waits for it: every other one is handled at once, as before.
-        if (msg.type === 'bringToFront') { await handleBringToFrontMessage(msg); return; }
-        if (INTERACTION_MESSAGES.includes(String(msg.type ?? ''))) {
-            // A prompt button of an ask: where it is queued is asked here first (needattn2); cancelled, nothing is sent.
-            if (typeof msg.promptIndex === 'number' && !(await withPromptTarget(msg, askPromptOrigin(String(msg.requestId ?? msg.id ?? ''))))) { return; }
-            const result = respondToInteraction(msg);
-            if (!result.ok || result.message) {
-                void (result.ok ? vscode.window.setStatusBarMessage(`Tom AI: ${result.message}`, 4000) : vscode.window.showInformationMessage(result.message ?? 'The answer was not sent.'));
-            }
-            soon();
-            return;
-        }
-        const dir = answersDir();
-        const id = typeof msg.id === 'string' ? msg.id : '';
-        const index = typeof msg.index === 'number' ? msg.index : -1;
-        switch (msg.type) {
-            case 'ready': post(); return;
-            case 'tab': tab = normaliseQaTab(msg.tab); post(); return;
-            case 'search': search = typeof msg.query === 'string' ? msg.query.slice(0, 200) : ''; post(); return;
-            case 'answerAsk': {
-                // An open ask of any window answered here (the queue editor's ask panel's message).
-                const response = msg.response && typeof msg.response === 'object' ? msg.response as Record<string, unknown> : {};
-                const live = typeof msg.key === 'string' ? liveEntry(msg.key)?.live : undefined;
-                if (typeof response.promptIndex === 'number' && !(await withPromptTarget(response, live ? askPromptOrigin(live.id) : undefined))) { return; }
-                const result = answerLiveAsk(typeof msg.key === 'string' ? msg.key : '', response);
-                void (result.ok ? vscode.window.setStatusBarMessage(`Tom AI: ${result.message}`, 4000) : vscode.window.showWarningMessage(result.message));
-                soon();
-                return;
-            }
-            case 'showAsk': {
-                const result = await showLiveAsk(typeof msg.key === 'string' ? msg.key : '');
-                if (!result.ok || result.message) { void (result.ok ? vscode.window.showInformationMessage(result.message!) : vscode.window.showWarningMessage(result.message!)); }
-                return;
-            }
-            case 'filter': filter = normaliseQaFilter(msg.filter); post(); return;
-            case 'select': selectedKey = typeof msg.key === 'string' ? msg.key : id; heldUnread = undefined; post(); return;
-            case 'writeDecision': {
-                // As the user types (debounced in the page): the answer only, never the status.
-                const result = writeTodoDecision(String(msg.quest ?? ''), String(msg.todoId ?? ''), Number(msg.index), typeof msg.text === 'string' ? msg.text : '');
-                if (!result.ok) { void vscode.window.showWarningMessage(`The decision was not saved: ${result.error}`); post(); }
-                return;
-            }
-            case 'releaseDecisions': {
-                const result = releaseTodoDecisions(String(msg.quest ?? ''), String(msg.todoId ?? ''));
-                if (result.ok) {
-                    void vscode.window.setStatusBarMessage(result.changed ? `Tom AI: ${String(msg.todoId)} is ${result.status} now.` : `Tom AI: ${String(msg.todoId)} was not waiting for decisions.`, 4000);
-                } else {
-                    void vscode.window.showErrorMessage(result.error);
-                    void panel?.webview.postMessage({ type: 'decisionBack', key: `${String(msg.quest ?? '')}|${String(msg.todoId ?? '')}` });
-                }
-                post();
-                return;
-            }
-            case 'skipDecisions': {
-                const result = skipTodoDecisions(String(msg.quest ?? ''), String(msg.todoId ?? ''));
-                if (result.ok) {
-                    void vscode.window.setStatusBarMessage(`Tom AI: ${String(msg.todoId)} skipped; it is back here when the queue stops at it.`, 4000);
-                } else {
-                    void vscode.window.showErrorMessage(result.error);
-                    void panel?.webview.postMessage({ type: 'decisionBack', key: `${String(msg.quest ?? '')}|${String(msg.todoId ?? '')}` });
-                }
-                post();
-                return;
-            }
-            case 'deleteTodo': {
-                const quest = String(msg.quest ?? '');
-                const todoId = String(msg.todoId ?? '');
-                const ok = await vscode.window.showWarningMessage(`Delete todo ${todoId}?`, { modal: true, detail: `It moves to the -deleted file of quest ${quest}, from where it can be restored.` }, 'Delete todo');
-                if (ok !== 'Delete todo') { post(); return; }
-                const result = deleteDecisionTodo(quest, todoId);
-                if (result.ok) {
-                    void vscode.window.setStatusBarMessage(`Tom AI: ${todoId} deleted (moved to ${result.file}).`, 4000);
-                } else {
-                    void vscode.window.showErrorMessage(`The todo was not deleted: ${result.error}`);
-                }
-                post();
-                return;
-            }
-            case 'addTodo': await addTodoOfAnswer(id, index); return;
-            case 'addSuggested': {
-                // The Suggested todos tab: a suggestion (`s|<quest>|<id>`) or an answer's suggested todo (`a|<answer>|<index>`).
-                const [kind, a, b] = String(msg.key ?? '').split('|');
-                if (kind === 's') { await addSuggestedTodoOfQuest(a, b); } else if (kind === 'a') { await addTodoOfAnswer(a, Number(b)); }
-                return;
-            }
-            case 'dismissSuggested': await dismissSuggestion(String(msg.key ?? '')); return;
-            case 'attentionAction': {
-                const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId);
-                if (r.ok) { void vscode.window.showInformationMessage(r.message); } else if (!r.cancelled) { void vscode.window.showWarningMessage(r.message); }
-                post();
-                return;
-            }
-            case 'entryAction': {
-                const r = await runQaEntryAction(String(msg.tab ?? ''), String(msg.key ?? ''), String(msg.action ?? ''));
-                if (r.ok) { void vscode.window.showInformationMessage(r.message); } else if (!r.cancelled) { void vscode.window.showWarningMessage(r.message); }
-                post();
-                return;
-            }
-            case 'attentionDismiss': {
-                const r = dismissAttentionItem(String(msg.id ?? ''), ownWindowId);
-                if (!r.ok && r.message) { void vscode.window.showWarningMessage(r.message); }
-                post();
-                return;
-            }
-            case 'answerPrompt': {
-                const kind: AnswerPromptKind = msg.kind === 'details' ? 'details' : 'send';
-                const key = typeof msg.key === 'string' ? msg.key : '';
-                const result = await queueAnswerPrompt(kind, key, normalisePicks(msg.picks), typeof msg.userText === 'string' ? msg.userText : '');
-                // The card hears the outcome (qasend1): its buttons come back, a send shows its line and clears the words and picks.
-                void panel?.webview.postMessage({ type: 'answerPromptResult', requestKey: key, cardKey: key, ok: result.ok, ...(result.ok ? { line: result.line, clear: true } : {}) });
-                if (result.ok) {
-                    void vscode.window.showInformationMessage(`${kind === 'send' ? 'Prompt' : 'Give me more details'} queued: ${result.where}.`);
-                } else if (!result.cancelled) {
-                    void vscode.window.showErrorMessage(`Nothing was queued: ${result.error}`);
-                }
-                return;
-            }
-            case 'sendSuggestedPrompt': {
-                const result = await sendSuggestedPrompt(id, index);
-                void panel?.webview.postMessage({ type: 'answerPromptResult', requestKey: `suggested:${id}:${index}`, cardKey: typeof msg.key === 'string' ? msg.key : id, ok: result.ok, ...(result.ok ? { line: result.line } : {}) });
-                if (result.ok) {
-                    void vscode.window.showInformationMessage(`Prompt queued: ${result.where}.`);
-                } else if (!result.cancelled) {
-                    void vscode.window.showErrorMessage(`Nothing was queued: ${result.error}`);
-                }
-                return;
-            }
-            case 'copyPrompt': {
-                const prompt = dir ? readAnswer(dir, id)?.suggestedPrompts[index] : undefined;
-                if (!prompt) { return; }
-                await vscode.env.clipboard.writeText(prompt.text);
-                void vscode.window.showInformationMessage('Prompt copied. Send… queues it where you pick.');
-                return;
-            }
-            case 'copyRecord': {
-                const todo = dir ? readAnswer(dir, id)?.suggestedTodos[index] : undefined;
-                if (todo) { await vscode.env.clipboard.writeText(stringifyYaml(todo.todo, { lineWidth: 0 })); }
-                return;
-            }
-            case 'markUnread': if (dir) { markAnswerRead(dir, id, false); heldUnread = id; post(); } return;
-            case 'delete': {
-                // A stored answer: it leaves the store and the page (the journal keeps its entry).
-                const entry = readQuestionEntries(filterQuests(filter)).find((e) => e.stored?.id === id || e.key === msg.key);
-                if (dir && id) { deleteAnswers(dir, [id]); }
-                if (entry && !entry.live) { removeQaEntries([entry.key]); }
-                post();
-                return;
-            }
-            case 'deleteRead': {
-                deleteTabEntries('read', msg.tab === 'answers' ? 'answers' : msg.tab === 'questions' ? 'questions' : undefined);
-                post();
-                return;
-            }
-            case 'deleteAll': {
-                const onTab = msg.tab === 'answers' ? 'answers' : msg.tab === 'questions' ? 'questions' : tab === 'answers' ? 'answers' : 'questions';
-                const count = entriesToDelete(tabEntries(readQuestionEntries(filterQuests(filter)), onTab, search), onTab, 'all', readQaMarker()).length;
-                if (!count) { return; }
-                const what = onTab === 'answers' ? 'answers' : 'questions';
-                const ok = await vscode.window.showWarningMessage(`Delete all ${count} ${what} listed?`, { modal: true, detail: `Read or not, they leave this page on this machine${onTab === 'answers' ? ' and its answer store' : ''}; an ask still open stays. The Q&A journals keep their entries.` }, 'Delete all');
-                if (ok !== 'Delete all') { return; }
-                deleteTabEntries('all', onTab);
-                post();
-                return;
-            }
-        }
-    } catch (error) {
-        reportException('qa.onMessage', error, { type: msg?.type });
-        // A send that failed on the way still gives its card the buttons back (qasend1).
-        const requestKey = msg?.type === 'answerPrompt' ? String(msg.key ?? '')
-            : msg?.type === 'sendSuggestedPrompt' ? `suggested:${String(msg.id ?? '')}:${String(msg.index ?? '')}` : undefined;
-        if (requestKey !== undefined) { void panel?.webview.postMessage({ type: 'answerPromptResult', requestKey, cardKey: String(msg.key ?? msg.id ?? ''), ok: false }); }
-    }
-}
-
 /** The `answer` event of a stored answer (USER NOTIFICATIONS, NOTIFICATIONS). */
 export function answerNotificationDraft(a: UserAnswer): NotificationDraft {
     return {
@@ -1432,12 +1585,48 @@ export async function warnWhenOverLimit(now: number = Date.now()): Promise<void>
 
 /** The page's tab and filter back to their defaults (tests; a new window starts there). */
 export function resetQaPage(): void {
-    tab = 'questions';
-    filter = { ...DEFAULT_QA_FILTER };
-    selectedKey = undefined;
-    selectedAskId = undefined;
-    pinnedAskId = undefined;
-    heldUnread = undefined;
+    desk.reset();
+}
+
+/** The live state a remote page's navigating messages read: where an open ask waits, a file link's target. */
+function liveQaNavigateDeps(): QaNavigateDeps {
+    return {
+        askWindow: ({ key, id }) => {
+            const live = allQuestionEntries().find((e) => e.live && (key ? e.key === key : e.live.id === id))?.live;
+            return live ? { windowId: live.windowId, askId: live.id } : undefined;
+        },
+        fileOf: (href) => {
+            const abs = fileLinkTarget(href);
+            return abs ? vscode.workspace.asRelativePath(abs, false) : undefined;
+        },
+    };
+}
+
+/**
+ * The Q&A editor's remote page (the idea remote_control, part-qa): panel `qaPanel`, scope `machine`, the allow-list of
+ * utils/qaRemoteView.ts; an MD Browser ask, a todo link and a Markdown file lead to their remote pages, the rest of what
+ * opens something in VS Code answers "only at the desk". Each page is a {@link QaPageSession} started where its URL
+ * says (`?tab`, `?ask`, `?answer`, `?todo`, `?attention`, `?quest`).
+ */
+export function registerQaPanelRemote(context: { subscriptions: Array<{ dispose(): void }> }): void {
+    context.subscriptions.push(registerRemotePage({
+        panelId: 'qaPanel',
+        scope: 'machine',
+        messages: QA_REMOTE_MESSAGES,
+        navigate: Object.fromEntries(QA_NAVIGATE_TYPES.map((t) => [t, (m: Record<string, unknown>) => qaNavigateUrl(m, liveQaNavigateDeps())])),
+        compose: () => ({ init: { codiconsUri: '/vendor/codicon.css' } }),
+        createSession(host, ctx) {
+            const session = new QaPageSession(host);
+            session.start(qaPageStart(ctx.page.windowId, ctx.window?.quest, ctx.page.params));
+            sessions.add(session);
+            rewatch();
+            startStampCheck();
+            return {
+                onMessage: (message) => session.onMessage(message),
+                dispose: () => { sessions.delete(session); session.host = undefined; pagesClosed(); },
+            };
+        },
+    }));
 }
 
 /** At activation: the command, and what follows an answer this window stored. */
@@ -1474,4 +1663,5 @@ export function initQaPanel(context: vscode.ExtensionContext): void {
         watchAttentionStore((drafts) => emitNotifications(drafts), () => refreshQaPage()),
         { dispose: () => { panel?.dispose(); } },
     );
+    registerQaPanelRemote(context);
 }

@@ -158,11 +158,12 @@ export function entryActionDetail(a: EntryAction): string | undefined {
 }
 
 /** An action as the editor's buttons show it. */
-export interface EntryActionView { id: string; label: string; kind: EntryActionKind; detail?: string }
+/** An action as a page shows it; a `copy` action carries its text (`copy`), which a remote page copies within the tap. */
+export interface EntryActionView { id: string; label: string; kind: EntryActionKind; detail?: string; copy?: string }
 
 export function entryActionView(a: EntryAction): EntryActionView {
     const detail = entryActionDetail(a);
-    return { id: a.id, label: a.label, kind: a.kind, ...(detail ? { detail } : {}) };
+    return { id: a.id, label: a.label, kind: a.kind, ...(detail ? { detail } : {}), ...(a.kind === 'copy' && a.command ? { copy: a.command } : {}) };
 }
 
 /** The entry an action is clicked on: its quest and run (the pickers' defaults), who filed it (a todo added from it). */

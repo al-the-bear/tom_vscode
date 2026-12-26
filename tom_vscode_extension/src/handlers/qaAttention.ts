@@ -23,7 +23,7 @@ import {
 import { builtInEntryActions, entryActionView, type EntryAction } from '../utils/entryActions';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import type { QaLiveAsk } from '../utils/qaView';
-import { entryActionPorts, performEntryAction, setEntryActionPorts, type EntryActionPorts } from './entryActionRunner';
+import { entryActionPorts, performEntryAction, setEntryActionPorts, type EntryActionPage, type EntryActionPorts } from './entryActionRunner';
 
 /** What the actions do in the window: the Q&A editor's entry-action ports (handlers/entryActionRunner.ts). */
 export type AttentionActionTarget = EntryActionPorts;
@@ -36,7 +36,7 @@ export interface AttentionRow {
     mode: 'notify' | 'wait';
     created: string;
     source: Record<string, unknown>;
-    actions: Array<{ id: string; label: string; kind: string; detail?: string }>;
+    actions: Array<{ id: string; label: string; kind: string; detail?: string; copy?: string }>;
     answered?: { action: string; label: string; at: string };
     isNew: boolean;
 }
@@ -117,11 +117,11 @@ export function setAttentionActionTarget(t: AttentionActionTarget | undefined): 
     setEntryActionPorts(t);
 }
 
-/** Run action `actionId` of item `id` and record it; answers what happened, for a message. */
-export async function performAttentionAction(id: string, actionId: string, windowId: () => string): Promise<{ ok: boolean; message: string; cancelled?: true }> {
+/** Run action `actionId` of item `id` and record it (`page`: the remote page it was clicked on); answers what happened, for a message. */
+export async function performAttentionAction(id: string, actionId: string, windowId: () => string, page?: EntryActionPage): Promise<{ ok: boolean; message: string; cancelled?: true }> {
     const entry = readAttentionEntry(id);
     if (!entry || entry.closed) { return { ok: false, message: 'This item is no longer open.' }; }
-    const t = entryActionPorts(windowId);
+    const t = entryActionPorts(windowId, page);
     const ctx = { quest: entry.item.source.quest, run: entry.item.source.run };
     // The editor's own actions (Send to quest master) act on the item without answering it.
     const own = builtInAttentionActions(entry.item).find((a) => a.id === actionId);

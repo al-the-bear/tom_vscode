@@ -18,6 +18,7 @@ import * as path from 'path';
 
 import * as vscode from 'vscode';
 
+import { inboxNote } from '../utils/qaRemoteView';
 import { DEFAULT_RUN } from '../utils/processRuns';
 import type { RunActivityEntry } from '../utils/runActivity';
 import { runQueueSession, runSessionName } from '../utils/runSessions';
@@ -338,7 +339,7 @@ const liveQueuePromptInQuest: PromptQueuer = async (quest, choice, text) => {
         ...(choice.session && choice.newSession ? { newSession: { name: choice.session } } : {}),
     } as never)) as { ok?: boolean; error?: string; targetRunning?: boolean };
     if (!answer.ok) { return { ok: false, error: answer.error ?? `quest ${quest} did not take it` }; }
-    return { ok: true, where: `the inbox of quest ${quest}, ${runSessionText(choice)}${answer.targetRunning ? '' : ' (its window is not open: it waits there)'}` };
+    return { ok: true, where: `the inbox of quest ${quest}, ${runSessionText(choice)}${answer.targetRunning ? '' : ` — ${inboxNote(quest)}`}` };
 };
 
 let queuer: PromptQueuer = liveQueuePromptInQuest;

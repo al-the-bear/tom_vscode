@@ -376,6 +376,8 @@
         const buttons = (Array.isArray(d.actions) ? d.actions : []).map(function (a, idx) {
             const b = el('button', idx === 0 ? 'primary' : '', a.label || a.id);
             b.setAttribute('data-att-action', String(a.id));
+            // A copy action's text: a remote page copies it within the tap (the host records the click).
+            if (a.copy) { b.setAttribute('data-copy', String(a.copy)); }
             if (a.detail) { b.title = a.detail; }
             const icon = el('span', 'codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled'));
             b.insertBefore(icon, b.firstChild);

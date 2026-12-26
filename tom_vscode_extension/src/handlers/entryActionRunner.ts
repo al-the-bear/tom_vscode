@@ -25,6 +25,7 @@ import { QUEST_MASTER_RUN, type EntryAction, type EntryActionContext } from '../
 export type { EntryActionContext } from '../utils/entryActions';
 import type { PickPromptTargetOptions, PromptTarget, RunSessionChoice } from './queueTargetPicker';
 import type { AddTodoResult, AddTodoSource, PlacementPreset } from './todoAddFlow';
+import type { PickerPort } from '../utils/pageHost';
 
 /** What the actions do in the window: the terminal, the clipboard, the pickers and queues, Add todo; who clicked. */
 export interface EntryActionPorts {
@@ -46,7 +47,18 @@ export interface EntryActionPorts {
     who(): { window: string; host: string };
     /** The window's quest (an action and its entry naming none). */
     windowQuest(): string | undefined;
+    /** Why `action` is not run here (a remote page: a terminal only the desk has); undefined runs it. */
+    refuse?(action: EntryAction): string | undefined;
 }
+
+/** The page an action is clicked on, when it is not VS Code's own: its pickers, and whether it is a remote page. */
+export interface EntryActionPage {
+    port: PickerPort;
+    remote: boolean;
+}
+
+/** The answer an action only the desk runs gets on a remote page (the bridge's ONLY_AT_DESK). */
+export const ENTRY_ACTION_ONLY_AT_DESK = 'only at the desk';
 
 /** What a click did. `answered`: an answering choice — the caller records it or answers the ask. */
 export type EntryActionOutcome =
@@ -58,6 +70,8 @@ const cancelled = (what: string): EntryActionOutcome => ({ ok: false, cancelled:
 /** Run `action` clicked on an entry of `ctx`; answers what happened, for a message. */
 export async function performEntryAction(action: EntryAction, ctx: EntryActionContext, ports: EntryActionPorts): Promise<EntryActionOutcome> {
     const questOf = (): string => action.quest ?? ctx.quest ?? ports.windowQuest() ?? '';
+    const refused = ports.refuse?.(action);
+    if (refused) { return { ok: false, message: refused }; }
     switch (action.kind) {
         case 'run':
             ports.runInTerminal(action);
@@ -105,10 +119,17 @@ export async function performEntryAction(action: EntryAction, ctx: EntryActionCo
     }
 }
 
-/** The live ports: VS Code's terminal and clipboard, the shared pickers, this window's queue or another quest's inbox. */
-export function liveEntryActionPorts(windowId: () => string): EntryActionPorts {
+/**
+ * The live ports: VS Code's terminal and clipboard, the shared pickers, this window's queue or another quest's inbox.
+ * `page`: the page host's pickers (a remote page's), VS Code's when unset; on a remote page a `run` action is refused
+ * (a terminal of the desk) and `copy` copies nothing here (the page copied it within the tap).
+ */
+export function liveEntryActionPorts(windowId: () => string, page?: EntryActionPage): EntryActionPorts {
     const vscode = require('vscode') as typeof import('vscode');
+    const port = page?.port;
+    const remote = page?.remote === true;
     return {
+        ...(remote ? { refuse: (action: EntryAction) => (action.kind === 'run' ? ENTRY_ACTION_ONLY_AT_DESK : undefined) } : {}),
         runInTerminal: (action) => {
             const terminal = vscode.window.createTerminal({
                 name: `Action: ${action.label}`,
@@ -118,10 +139,10 @@ export function liveEntryActionPorts(windowId: () => string): EntryActionPorts {
             terminal.show();
             terminal.sendText(action.command ?? '');
         },
-        copy: async (text) => { await vscode.env.clipboard.writeText(text); },
+        copy: async (text) => { if (!remote) { await vscode.env.clipboard.writeText(text); } },
         where: (quest, run, title, opts) => {
             const { pickPromptTarget } = require('./queueTargetPicker') as typeof import('./queueTargetPicker');
-            return pickPromptTarget({ quest, run }, title, opts);
+            return pickPromptTarget({ quest, run }, title, { ...(opts ?? {}), ...(port ? { port } : {}) });
         },
         queuePrompt: (quest, choice, text) => {
             const { queuePromptInQuest } = require('./queueTargetPicker') as typeof import('./queueTargetPicker');
@@ -129,14 +150,14 @@ export function liveEntryActionPorts(windowId: () => string): EntryActionPorts {
         },
         queueTodo: async (quest, id, run, position) => {
             const panel = require('./questTodoPanel-handler') as typeof import('./questTodoPanel-handler');
-            const r = await panel.queueTodoWithFlow(quest, id, run, position);
+            const r = await panel.queueTodoWithFlow(quest, id, run, position, port);
             if ('cancelled' in r) { return { cancelled: true }; }
             if ('error' in r) { return { ok: false, error: r.error }; }
             return { ok: true, where: `${panel.todoQueueOutcomeWhere(r.queued)}${r.held ? ` (held in error: ${r.held})` : ''}` };
         },
         addTodo: (source, preset) => {
             const { addTodoWithPickers } = require('./todoAddFlow') as typeof import('./todoAddFlow');
-            return addTodoWithPickers(source, preset);
+            return addTodoWithPickers(source, preset, port);
         },
         who: () => ({ window: windowId(), host: os.hostname() }),
         windowQuest: () => {
@@ -154,7 +175,8 @@ export function setEntryActionPorts(ports: EntryActionPorts | undefined): void {
     testPorts = ports;
 }
 
-/** The ports in use: a test's, else the live ones. */
-export function entryActionPorts(windowId: () => string): EntryActionPorts {
-    return testPorts ?? liveEntryActionPorts(windowId);
+/** The ports in use: a test's (refusing as a remote page's would), else the live ones (with `page`'s pickers when given). */
+export function entryActionPorts(windowId: () => string, page?: EntryActionPage): EntryActionPorts {
+    if (testPorts) { return page?.remote ? { ...testPorts, refuse: (a) => (a.kind === 'run' ? ENTRY_ACTION_ONLY_AT_DESK : testPorts!.refuse?.(a)) } : testPorts; }
+    return liveEntryActionPorts(windowId, page);
 }

@@ -34,6 +34,9 @@
 // tomAi_needsAttention): title, source (host, quest, run, script, since when), the text (rendered by the host), a
 // waiting note for a `wait` item, its answer once clicked; an action posts attentionAction {id, action}, Dismiss
 // attentionDismiss {id}.
+// On the remote (state.remote; the idea remote_control, part-qa) the page is one column under 600 px — the list, then
+// the entry with Back —, copies within the tap (the state's copy texts; a copy action's data-copy) instead of asking the
+// host, and leaves the desk-only "other window" link out; everything else posts as in VS Code.
 /* global acquireVsCodeApi, todoLinkApi, todoLinkHtml */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -74,6 +77,29 @@
     /** What each answer card sent while the page is open (qasend1): `Sent to <run> / <session> at hh:mm (queue item <id>)`. */
     var sentLines = {};
     var state = null;
+    /** On the remote's one column: the entry is shown instead of the list (until Back). */
+    var showDetail = false;
+    /** The decision todo the URL named, once opened and scrolled to. */
+    var revealedDecision = null;
+
+    /** Copy `text` on this device within the tap (the remote page: the host's clipboard is the desk's). */
+    function copyInPage(text) {
+        var done = function () { var n = document.createElement('div'); n.className = 'copied-note'; n.textContent = 'Copied.'; document.body.appendChild(n); setTimeout(function () { n.remove(); }, 1500); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(String(text)).then(done, function () { fallbackCopy(text); done(); });
+            return;
+        }
+        fallbackCopy(text);
+        done();
+    }
+    function fallbackCopy(text) {
+        var area = document.createElement('textarea');
+        area.value = String(text);
+        document.body.appendChild(area);
+        area.select();
+        try { document.execCommand('copy'); } catch (e) { /* nothing more to try */ }
+        area.remove();
+    }
 
     function esc(text) {
         return String(text === null || text === undefined ? '' : text).replace(/[&<>"']/g, function (c) {
@@ -239,7 +265,7 @@
                 + (r.run ? '<span>run ' + esc(r.run) + '</span>' : '')
                 + (r.todo ? '<span class="todo" title="The todo its item ran">' + todoLink(r.todo, r.quest) + '</span>' : '')
                 + (r.open ? '<span class="open" title="Waiting for your answer' + (r.otherWindow ? ' in another window' : '') + '">open'
-                    + (r.otherWindow ? ' · <a href="#" class="other-window" data-front-window="' + esc(r.frontWindow || '') + '" title="' + esc('Bring the window of quest ' + (r.quest || '?') + ' to the front') + '">other window</a>' : '') + '</span>' : '')
+                    + (r.otherWindow && !state.remote ? ' · <a href="#" class="other-window" data-front-window="' + esc(r.frontWindow || '') + '" title="' + esc('Bring the window of quest ' + (r.quest || '?') + ' to the front') + '">other window</a>' : '') + '</span>' : '')
                 + (r.unanswered ? '<span class="muted" title="Never answered: its window went away">unanswered</span>' : '')
                 + (r.unread ? '<span class="badge">unread</span>' : '')
                 + (r.isNew ? '<span class="badge">new</span>' : '')
@@ -365,16 +391,21 @@
             + '</div>' + (sent ? '<div class="sent-lines">' + sent + '</div>' : '') + '</div>';
     }
 
+    /** The remote's Back to the list (shown on its one column only). */
+    function backButton() {
+        return state.remote ? '<button class="btn secondary back" data-back type="button"><span class="codicon codicon-arrow-left"></span> Back</button>' : '';
+    }
+
     function renderDetail() {
         var a = state.selected;
-        if (!a) { detail.innerHTML = '<div class="empty">Select an entry.</div>'; return; }
-        if (a.kind === 'answerGiven') { detail.innerHTML = renderAnswerGiven(a); return; }
+        if (!a) { detail.innerHTML = backButton() + '<div class="empty">Select an entry.</div>'; return; }
+        if (a.kind === 'answerGiven') { detail.innerHTML = backButton() + renderAnswerGiven(a); return; }
         if (a.kind === 'decision') {
-            detail.innerHTML = '<h1 class="title">' + esc(a.title) + '</h1>' + metaLine(a) + '<div class="answer">' + a.detailsHtml + '</div>'
+            detail.innerHTML = backButton() + '<h1 class="title">' + esc(a.title) + '</h1>' + metaLine(a) + '<div class="answer">' + a.detailsHtml + '</div>'
                 + renderEntryActions('questions', a.key, a.actions);
             return;
         }
-        detail.innerHTML = renderQuestion(a);
+        detail.innerHTML = backButton() + renderQuestion(a);
         // An open ask: its card, built once and kept while the ask is open.
         var slot = detail.querySelector('.live-card');
         if (slot && a.interaction) {
@@ -502,6 +533,7 @@
         if (!actions || !actions.length) { return ''; }
         return '<div class="entry-actions">' + actions.map(function (a) {
             return '<button class="btn secondary" data-entry-action="' + esc(a.id) + '" data-entry-tab="' + esc(tab) + '" data-entry-key="' + esc(key) + '" data-kind="' + esc(a.kind) + '"'
+                + (a.copy ? ' data-copy="' + esc(a.copy) + '"' : '')
                 + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>';
         }).join('') + '</div>';
     }
@@ -539,6 +571,7 @@
                 + '<div class="dec-bar">'
                 + (r.actions || []).map(function (a, i) {
                     return '<button class="btn' + (i === 0 ? '' : ' secondary') + '" data-att-action="' + esc(a.id) + '" data-att-item="' + esc(r.id) + '" data-kind="' + esc(a.kind) + '"'
+                        + (a.copy ? ' data-copy="' + esc(a.copy) + '"' : '')
                         + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>';
                 }).join('')
                 + '<button class="btn secondary" data-att-dismiss="' + esc(r.id) + '" title="Take it off the tab; a waiting script is told it was dismissed">Dismiss</button>'
@@ -595,9 +628,11 @@
     function render() {
         if (!state) { return; }
         if (document.activeElement !== searchEl && searchEl.value !== (state.search || '')) { searchEl.value = state.search || ''; }
+        document.body.classList.toggle('remote', !!state.remote);
         renderTabs();
         renderFilter();
         var questions = state.tab === 'questions' || state.tab === 'answers';
+        pageQuestions.classList.toggle('show-detail', !!state.remote && showDetail);
         pageQuestions.classList.toggle('hidden', !questions);
         pageDecisions.classList.toggle('hidden', state.tab !== 'decisions');
         pageSuggested.classList.toggle('hidden', state.tab !== 'suggested');
@@ -612,13 +647,31 @@
             renderAttention();
         } else {
             renderDecisions();
+            revealDecision();
         }
+    }
+
+    /** The decision todo the URL named (`?todo`): opened once and scrolled into view. */
+    function revealDecision() {
+        var key = state.selectedDecision;
+        if (!key || revealedDecision === key) { return; }
+        revealedDecision = key;
+        openSections[key] = true;
+        renderDecisions();
+        var section = Array.prototype.filter.call(pageDecisions.querySelectorAll('section[data-key]'), function (s) { return s.getAttribute('data-key') === key; })[0];
+        if (section && section.scrollIntoView) { section.scrollIntoView({ block: 'start' }); }
     }
 
     tabs.addEventListener('click', function (ev) {
         var btn = ev.target.closest('button[data-tab]');
-        if (btn) { vscode.postMessage({ type: 'tab', tab: btn.getAttribute('data-tab') }); }
+        if (btn) { showDetail = false; vscode.postMessage({ type: 'tab', tab: btn.getAttribute('data-tab') }); }
     });
+    // On the remote a copy action copies on this device first (the host only records the click).
+    document.addEventListener('click', function (ev) {
+        if (!state || !state.remote) { return; }
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-copy]') : null;
+        if (btn) { copyInPage(btn.getAttribute('data-copy')); }
+    }, true);
 
     function postFilter(scope, selected) {
         vscode.postMessage({ type: 'filter', filter: { scope: scope, selected: selected } });
@@ -660,6 +713,8 @@
         if (!front) { return; }
         ev.preventDefault();
         ev.stopPropagation();
+        // Bringing a window to the front is only at the desk.
+        if (state && state.remote) { return; }
         vscode.postMessage({ type: 'bringToFront', windowId: front.getAttribute('data-front-window') || '' });
     }, true);
     // An entry action of any tab (qaactions1): the host runs it.
@@ -672,7 +727,10 @@
     }, true);
     list.addEventListener('click', function (ev) {
         var item = ev.target.closest('.item');
-        if (item) { vscode.postMessage({ type: 'select', key: item.getAttribute('data-key') }); }
+        if (item) {
+            if (state && state.remote) { showDetail = true; pageQuestions.classList.add('show-detail'); }
+            vscode.postMessage({ type: 'select', key: item.getAttribute('data-key') });
+        }
     });
 
     // A file name of an answer (pefix9; `tomai-file:` hrefs): the host opens it — *.md in the MD Browser, anything
@@ -688,6 +746,7 @@
     detail.addEventListener('click', function (ev) {
         // A card's own buttons post through its sink.
         if (ev.target.closest('.ui-card')) { return; }
+        if (ev.target.closest('button[data-back]')) { showDetail = false; pageQuestions.classList.remove('show-detail'); return; }
         var pickBtn = ev.target.closest('button[data-pick]');
         if (pickBtn && state && state.selected) {
             var blockId = pickBtn.closest('.qblock').getAttribute('data-block');
@@ -717,6 +776,8 @@
             vscode.postMessage({ type: action, id: id, index: index, key: state.selected.key });
             return;
         }
+        // On the remote the prompt is copied on this device, from the state's copy texts.
+        if (action === 'copyPrompt' && state.remote) { copyInPage(((state.copy || {}).prompts || [])[index] || ''); return; }
         if (action === 'addTodo' || action === 'copyPrompt') { vscode.postMessage({ type: action, id: id, index: index }); return; }
         if (action === 'sendPrompt' || action === 'moreDetails') {
             var key = state.selected.key;

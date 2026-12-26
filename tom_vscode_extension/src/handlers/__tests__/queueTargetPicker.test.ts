@@ -227,7 +227,7 @@ describe('the run and session picker', () => {
         registerToolPorts({ windowStates: () => [] });
         const r = await queuePromptInQuest('q2', { run: 'default', session: 'side', newSession: true }, 'Look at the build.');
         assert.equal(r.ok, true, JSON.stringify(r));
-        assert.match(r.ok ? r.where : '', /^the inbox of quest q2, run default, session side \(new\) \(its window is not open: it waits there\)$/);
+        assert.match(r.ok ? r.where : '', /^the inbox of quest q2, run default, session side \(new\) — queued in the inbox of q2; it runs when a window of q2 is opened — no window is open now$/);
         const inbox: string[] = [];
         const walk = (dir: string): void => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name); if (e.isDirectory()) { walk(f); } else if (/inbox/.test(e.name)) { inbox.push(f); } } };
         walk(WS);
