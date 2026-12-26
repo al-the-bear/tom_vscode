@@ -39,6 +39,14 @@
  * (a decision answered whose todo held a queue item) switches that run's
  * auto-send on, in its own window (services/windowRequests.ts). A row about a release (its todo's release, or a
  * release its quest has a release todo of named in its text, `releaseOfRow`) has **Release explorer**.
+ *
+ * **Pages** (the idea remote_control, part-notifications): each page is a {@link UserNotificationsSession} on a page
+ * host — the side bar's view on the webview page host, every remote page of `userNotifications` on the remote page host
+ * ({@link registerUserNotificationsRemote}: scope `machine`, the allow-list of utils/userNotifications.ts; an ask, an
+ * answer, the Q&A tabs and a todo link lead to their remote pages; the master answers its own asks directly and other
+ * windows' through `answerAsk`). **The read marker** (`user-seen.json` beside the dismissed set, shared by every
+ * window): the rows a page in front has shown; a page marks the rows new to it until it leaves the front, and the Start
+ * Page's summary line counts the unread ({@link currentUnreadCount}).
  */
 
 import { TODO_REVEAL_COMMAND } from '../services/todoReveal';
@@ -51,15 +59,23 @@ import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { reportException } from './handler_shared.js';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { notificationLogFile, readNotificationEvents } from '../services/notificationLog';
-import { USER_DISMISSED_FILE, addDismissed, dismissibleAnsweredIds, openAskCount, readDismissed, releaseOfRow, userNotificationRows, type RowReleaseLookup, type UserNotificationRow } from '../utils/userNotifications';
+import {
+    USER_DISMISSED_FILE, USER_NOTIFICATIONS_NAVIGATE_TYPES, USER_NOTIFICATIONS_REMOTE_MESSAGES, USER_SEEN_FILE, addDismissed, addSeen, dismissibleAnsweredIds,
+    notificationNavigateUrl, openAskCount, readDismissed, readSeen, releaseOfRow, unreadCount, unseenIds, userNotificationRows,
+    type RowReleaseLookup, type UserNotificationRow,
+} from '../utils/userNotifications';
 import { userInteractions } from '../services/userInteractions';
 import { SHOW_USER_INTERACTION_COMMAND } from './userInteractionPanel';
 import { sendWindowRequest } from '../services/windowRequests';
 import { otherControlWindows, requestTargetOf } from './queueControlHost';
 import { qaNewCounts } from '../services/qaPageData';
 import { answerRowAsk, answerRowDecisions, revealRowMdAsk, rowAskView, rowDecisions, type RowAskView, type RowDecision, type TodoAccess } from '../services/inlineAnswers';
-import { findTodoById, updateTodo } from '../managers/questTodoManager';
-import { deleteDecisionTodo, releaseTodoDecisions, skipTodoDecisions, withPromptTarget, type PromptOrigin } from './qaPanel-handler';
+import { findTodoById, listQuestIds, updateTodo } from '../managers/questTodoManager';
+import { deleteDecisionTodo, deleteTodoConfirmation, promptTargetWhere, releaseTodoDecisions, skipTodoDecisions, withPromptTarget, type PromptOrigin } from './qaPanel-handler';
+import type { PageHost } from '../utils/pageHost';
+import { createWebviewPageHost } from './webviewPageHost';
+import { confirmOn, remoteOf, say } from './pageFeedback';
+import { registerRemotePage } from './remoteBridge-handler';
 import { WsPaths } from '../utils/workspacePaths';
 import { bringWindowToFront, entryFrontWindowResolver, frontableWindows, handleBringToFrontMessage } from './windowFront';
 
@@ -204,8 +220,8 @@ export async function continueQueueOfRow(row: UserNotificationRow, me = thisWind
     const target = row.continueQueue;
     if (!target) { return { ok: false, message: 'No queue waits for this decision.' }; }
     if (target.windowId === me) {
-        const { PromptQueueManager } = await import('../managers/promptQueueManager.js');
-        PromptQueueManager.instance.setRunAutoSend(target.run, true, 'user: Continue in USER NOTIFICATIONS');
+        const queue = (await import('../managers/promptQueueManager.js')).PromptQueueManager.instance;
+        queue.setRunAutoSend(target.run, true, 'user: Continue in USER NOTIFICATIONS');
         return { ok: true, message: `Run ${target.run} continues.` };
     }
     // By quest where it can be (vscimpb214): the request outlives a reload of that window.
@@ -219,8 +235,8 @@ export async function continueCheckpointOfRow(row: UserNotificationRow, me = thi
     const target = row.continueCheckpoint;
     if (!target) { return { ok: false, message: 'No checkpoint waits here.' }; }
     if (target.windowId === me) {
-        const { PromptQueueManager } = await import('../managers/promptQueueManager.js');
-        return PromptQueueManager.instance.continueCheckpoint(target.itemId)
+        const queue = (await import('../managers/promptQueueManager.js')).PromptQueueManager.instance;
+        return queue.continueCheckpoint(target.itemId)
             ? { ok: true, message: `Checkpoint passed: run ${row.run} goes on.` }
             : { ok: false, message: 'The checkpoint is no longer waiting.' };
     }
@@ -239,56 +255,130 @@ export function decisionAnswers(raw: unknown): Record<number, string> {
     return out;
 }
 
-class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
-    private view?: vscode.WebviewView;
+/** The Q&A counts of the page's bar. */
+type QaCounts = ReturnType<typeof windowQaCounts>;
+
+/** What a notifications page reads beside the rows: the window it answers for, the windows its icons bring forward, its bar's counts. */
+export interface UserNotificationsEnv {
+    /** "This window": the master on the remote (its asks answered directly, other windows' through `answerAsk`). */
+    thisWindowId(): string;
+    /** The windows a row's icon can bring to the front (none on the remote). */
+    frontable(): string[];
+    /** The Q&A page's new entries for the bar: the window's quest at the desk, every quest of the workspace on the remote. */
+    qa(): QaCounts;
+}
+
+/** The side bar's environment: this window, the windows it can bring forward, its quest's Q&A counts. */
+export const DESK_USER_NOTIFICATIONS_ENV: UserNotificationsEnv = { thisWindowId, frontable: () => frontableWindows(), qa: windowQaCounts };
+
+/** A remote page's environment (the page has no window of its own): the master, no front icon, every quest's counts. */
+export const REMOTE_USER_NOTIFICATIONS_ENV: UserNotificationsEnv = {
+    thisWindowId,
+    frontable: () => [],
+    qa: () => {
+        try { return qaNewCounts(listQuestIds()); } catch { return { questions: 0, answers: 0, decisions: 0, suggested: 0, attention: 0 }; }
+    },
+};
+
+/** The read marker's path (beside the dismissed set), when the log is configured. */
+export function userSeenFile(): string | undefined {
+    const log = notificationLogFile();
+    return log ? path.join(path.dirname(log), USER_SEEN_FILE) : undefined;
+}
+
+/** How many rows no notifications page in front has shown yet (the Start Page's "unread notifications"). */
+export function currentUnreadCount(): number {
+    const file = userSeenFile();
+    return unreadCount(currentUserRows(), file ? readSeen(file) : new Set());
+}
+
+/** The event ids the log holds now (the id sets drop the others). */
+function knownEventIds(): Set<string> {
+    const log = notificationLogFile();
+    return new Set(log ? readNotificationEvents(log).map((e) => e.id) : []);
+}
+
+/**
+ * One notifications page (the idea remote_control, part-notifications): the side bar's view at the desk, or a remote
+ * page — the rows, the watcher of the log's folder, the 300 ms debounce, `post()` to its page host and the page's
+ * messages, every outcome told through pageFeedback.ts (the desk's VS Code notifications, the remote page's toasts and
+ * dialogs). The read marker: the rows not seen yet are marked seen while the page is in front (`inFront`), and stay
+ * marked new on this page until it leaves the front ({@link leftFront}).
+ */
+export class UserNotificationsSession {
     private watcher?: fs.FSWatcher;
     private debounce?: ReturnType<typeof setTimeout>;
     private stale = false;
+    /** The rows this page showed as new while in front: marked new until the page leaves the front. */
+    private readonly fresh = new Set<string>();
 
-    constructor(private readonly context: vscode.ExtensionContext) {}
+    /**
+     * `opts.inFront`: whether the page is in front now (the side bar visible; a remote page open); `opts.onOpen`: the open
+     * count after each read (the view's badge); `opts.openRow`: a row to show unfolded (`?row=<event id>`).
+     */
+    constructor(readonly host: PageHost, private readonly opts: { env: UserNotificationsEnv; inFront: () => boolean; onOpen?: (open: number) => void; openRow?: string }) {}
+
+    /** Whether the page is shown on a remote device. */
+    get remote(): boolean { return remoteOf(this.host) !== undefined; }
+
+    /** Follow the log's folder: the log (replaced when cut), the dismissed set and the read marker live there. */
+    start(): void {
+        const file = notificationLogFile();
+        if (!file || this.watcher) { return; }
+        try {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            const names = new Set([path.basename(file), USER_DISMISSED_FILE, USER_SEEN_FILE]);
+            this.watcher = fs.watch(path.dirname(file), (_event, changed) => {
+                if (!changed || names.has(String(changed))) { this.soon(); }
+            });
+            this.watcher.on('error', () => { this.watcher?.close(); this.watcher = undefined; });
+            this.watcher.unref?.();
+        } catch (error) {
+            reportException('userNotifications.watch', error);
+        }
+    }
+
+    dispose(): void {
+        this.watcher?.close();
+        this.watcher = undefined;
+        if (this.debounce) { clearTimeout(this.debounce); this.debounce = undefined; }
+    }
 
     /** Post again soon (another window's asks changed: their inline forms follow). */
     refresh(): void { this.soon(); }
 
-    resolveWebviewView(view: vscode.WebviewView): void {
-        this.view = view;
-        const ext = this.context.extensionUri;
-        view.webview.options = {
-            enableScripts: true,
-            localResourceRoots: [vscode.Uri.joinPath(ext, 'media'), vscode.Uri.joinPath(ext, 'node_modules', '@vscode', 'codicons', 'dist')],
-        };
-        const codiconsUri = view.webview.asWebviewUri(vscode.Uri.joinPath(ext, 'node_modules', '@vscode', 'codicons', 'dist', 'codicon.css'));
-        view.webview.html = loadWebviewHtml(view.webview, 'userNotifications', { init: { codiconsUri: codiconsUri.toString() } });
-        view.webview.onDidReceiveMessage((msg) => { void this.onMessage(msg); });
-        this.watch();
-        view.onDidChangeVisibility(() => { if (view.visible && this.stale) { this.post(); } });
-        view.onDidDispose(() => {
-            this.view = undefined;
-            this.watcher?.close();
-            this.watcher = undefined;
-            if (this.debounce) { clearTimeout(this.debounce); }
-        });
-        this.post();
-    }
+    /** The page came to the front again: post when something changed while it was hidden. */
+    shown(): void { if (this.stale) { this.post(); } }
 
-    /** Post the rows; the badge follows even while the view is hidden. */
+    /** The page left the front: what it marked new is plain from now on (it has been seen). */
+    leftFront(): void { this.fresh.clear(); }
+
+    /** Post the rows (in front), else only the open count; rows not seen yet are marked seen. */
     post(): void {
-        if (!this.view) { return; }
         try {
             const rows = currentUserRows();
             const open = openAskCount(rows);
-            this.view.badge = open ? { value: open, tooltip: `${open} waiting for your answer` } : undefined;
-            if (!this.view.visible) { this.stale = true; return; }
+            this.opts.onOpen?.(open);
+            if (!this.opts.inFront()) { this.stale = true; return; }
             this.stale = false;
-            // `frontable`: the windows a row's icon can bring to the front (vscimpb172).
+            const seenFile = userSeenFile();
+            const unseen = unseenIds(rows, seenFile ? readSeen(seenFile) : new Set());
+            for (const id of unseen) { this.fresh.add(id); }
+            if (seenFile && unseen.length) { addSeen(seenFile, unseen, knownEventIds()); }
+            const env = this.opts.env;
+            const me = env.thisWindowId();
             // `frontWindow`: the window a row's icon brings forward, the live one of its quest after a reload (vscimpb172a).
-            const front = entryFrontWindowResolver(thisWindowId());
+            const front = entryFrontWindowResolver(me);
             // `release`: the release a row is about, opened in the RELEASE EXPLORER (10_cex4).
             const releaseOf = liveRowReleaseLookup();
-            void this.view.webview.postMessage({ type: 'state', rows: rowsWithAnswers(rows, thisWindowId()).map((r) => {
+            const posted = rowsWithAnswers(rows, me).map((r) => {
                 const release = r.release ?? releaseOfRow(r, releaseOf);
-                return { ...r, frontWindow: front(r.windowId, r.quest), ...(release ? { release } : {}) };
-            }), open, thisWindow: thisWindowId(), frontable: frontableWindows(), qa: windowQaCounts() });
+                return { ...r, frontWindow: front(r.windowId, r.quest), ...(release ? { release } : {}), ...(this.fresh.has(r.id) ? { unread: true } : {}) };
+            });
+            void this.host.post({
+                type: 'state', rows: posted, open, unread: posted.filter((r) => r.unread).length, thisWindow: me, frontable: env.frontable(), qa: env.qa(),
+                remote: this.remote, ...(this.opts.openRow ? { openRow: this.opts.openRow } : {}),
+            });
         } catch (error) {
             reportException('userNotifications.post', error);
         }
@@ -299,33 +389,20 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
         this.debounce = setTimeout(() => { this.debounce = undefined; this.post(); }, 300);
     }
 
-    /** Watch the log's folder: the log (replaced when cut) and the dismissed set live there. */
-    private watch(): void {
-        const file = notificationLogFile();
-        if (!file) { return; }
-        try {
-            fs.mkdirSync(path.dirname(file), { recursive: true });
-            const names = new Set([path.basename(file), USER_DISMISSED_FILE]);
-            this.watcher = fs.watch(path.dirname(file), (_event, changed) => {
-                if (!changed || names.has(String(changed))) { this.soon(); }
-            });
-            this.watcher.on('error', () => { this.watcher?.close(); this.watcher = undefined; });
-        } catch (error) {
-            reportException('userNotifications.watch', error);
-        }
-    }
-
     private dismiss(ids: string[]): void {
         const file = userDismissedFile();
-        const log = notificationLogFile();
-        if (!file || !log || !ids.length) { return; }
-        addDismissed(file, ids, new Set(readNotificationEvents(log).map((e) => e.id)));
+        if (!file || !ids.length) { return; }
+        addDismissed(file, ids, knownEventIds());
         this.post();
     }
 
-    private async onMessage(msg: { type?: string; id?: unknown; tab?: unknown; response?: unknown; answers?: unknown }): Promise<void> {
+    /** A message of the page (on the remote: one of its allow-list, the navigating ones mapped by the bridge). */
+    async onMessage(msg: { type?: string; id?: unknown; tab?: unknown; response?: unknown; answers?: unknown }): Promise<void> {
+        const host = this.host;
+        const me = this.opts.env.thisWindowId();
         try {
             if (msg.type === 'ready') { this.post(); return; }
+            if (this.remote && msg.type && USER_NOTIFICATIONS_NAVIGATE_TYPES.includes(msg.type)) { say(host, 'warning', ONLY_AT_DESK_TEXT); return; }
             // A row's icon: its window to the front (vscimpb172).
             if (await handleBringToFrontMessage(msg)) { return; }
             // A todo id link: the todo in the @TOM TODO side panel (pefix6).
@@ -349,10 +426,10 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
                 const row = currentUserRows().find((r) => r.id === msg.id);
                 if (!row) { return; }
                 const response = msg.response && typeof msg.response === 'object' ? msg.response as Record<string, unknown> : {};
-                // A prompt button of the ask: where it is queued is asked here first (needattn2); cancelled, nothing is sent.
-                if (typeof response.promptIndex === 'number' && !(await withPromptTarget(response, rowPromptOrigin({ ...row, ask: rowAskView(row, thisWindowId()) })))) { return; }
-                const result = answerRowAsk(row, response, thisWindowId());
-                void (result.ok ? vscode.window.setStatusBarMessage(`Tom AI: ${result.message}`, 4000) : vscode.window.showWarningMessage(result.message));
+                // A prompt button of the ask: where it is queued is asked first (needattn2), on this page; cancelled, nothing is sent.
+                if (typeof response.promptIndex === 'number' && !(await withPromptTarget(response, rowPromptOrigin({ ...row, ask: rowAskView(row, me) }), promptTargetWhere(remoteOf(host))))) { return; }
+                const result = answerRowAsk(row, response, me);
+                say(host, result.ok ? 'status' : 'warning', result.message);
                 this.soon();
                 return;
             }
@@ -360,7 +437,7 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
                 const row = currentUserRows().find((r) => r.id === msg.id);
                 if (!row) { return; }
                 const result = answerRowDecisions(row, decisionAnswers(msg.answers), liveTodos);
-                void (result.ok ? vscode.window.showInformationMessage(result.message) : vscode.window.showWarningMessage(result.message));
+                say(host, result.ok ? 'info' : 'warning', result.message);
                 this.soon();
                 return;
             }
@@ -372,13 +449,13 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
                 const answers = decisionAnswers(msg.answers);
                 if (Object.keys(answers).length) {
                     const written = answerRowDecisions(row, answers, liveTodos);
-                    if (!written.ok) { void vscode.window.showWarningMessage(written.message); this.soon(); return; }
+                    if (!written.ok) { say(host, 'warning', written.message); this.soon(); return; }
                 }
                 const released = releaseTodoDecisions(row.todo.quest, row.todo.id);
                 if (released.ok) {
-                    void vscode.window.setStatusBarMessage(released.changed ? `Tom AI: ${row.todo.id} is ${released.status} now.` : `Tom AI: ${row.todo.id} was not waiting for decisions.`, 4000);
+                    say(host, 'status', released.changed ? `${row.todo.id} is ${released.status} now.` : `${row.todo.id} was not waiting for decisions.`);
                 } else {
-                    void vscode.window.showErrorMessage(released.error);
+                    say(host, 'error', released.error);
                 }
                 this.soon();
                 return;
@@ -388,21 +465,20 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
                 const row = currentUserRows().find((r) => r.id === msg.id);
                 if (!row?.todo) { return; }
                 const result = skipTodoDecisions(row.todo.quest, row.todo.id);
-                if (!result.ok) { void vscode.window.showErrorMessage(result.error); return; }
-                void vscode.window.setStatusBarMessage(`Tom AI: ${row.todo.id} skipped; it is back when the queue stops at it.`, 4000);
+                if (!result.ok) { say(host, 'error', result.error); return; }
+                say(host, 'status', `${row.todo.id} skipped; it is back when the queue stops at it.`);
                 this.dismiss([row.id]);
                 return;
             }
             if (msg.type === 'deleteDecisionTodo' && typeof msg.id === 'string') {
-                // Delete todo, as in the Q and A editor: asks first; the todo moves to the -deleted file.
+                // Delete todo, as in the Q and A editor: asks first (on this page); the todo moves to the -deleted file.
                 const row = currentUserRows().find((r) => r.id === msg.id);
                 if (!row?.todo) { return; }
                 const { quest, id } = row.todo;
-                const ok = await vscode.window.showWarningMessage(`Delete todo ${id}?`, { modal: true, detail: `It moves to the -deleted file of quest ${quest}, from where it can be restored.` }, 'Delete todo');
-                if (ok !== 'Delete todo') { return; }
+                if (!(await confirmOn(host, deleteTodoConfirmation(quest, id)))) { return; }
                 const result = deleteDecisionTodo(row.todo.quest, row.todo.id);
-                if (!result.ok) { void vscode.window.showErrorMessage(`The todo was not deleted: ${result.error}`); return; }
-                void vscode.window.setStatusBarMessage(`Tom AI: ${id} deleted (moved to ${result.file}).`, 4000);
+                if (!result.ok) { say(host, 'error', `The todo was not deleted: ${result.error}`); return; }
+                say(host, 'status', `${id} deleted (moved to ${result.file}).`);
                 this.dismiss([row.id]);
                 return;
             }
@@ -410,22 +486,22 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
                 // A checkpoint of the queue (vscimpb188): here, or sent to its window.
                 const row = currentUserRows().find((r) => r.id === msg.id);
                 if (!row) { return; }
-                const result = await continueCheckpointOfRow(row);
-                void (result.ok ? vscode.window.setStatusBarMessage(`Tom AI: ${result.message}`, 4000) : vscode.window.showWarningMessage(result.message));
+                const result = await continueCheckpointOfRow(row, me);
+                say(host, result.ok ? 'status' : 'warning', result.message);
                 this.soon();
                 return;
             }
             if ((msg.type === 'answer' || msg.type === 'continueQueue') && typeof msg.id === 'string') {
                 const row = currentUserRows().find((r) => r.id === msg.id);
                 if (!row) { return; }
-                const result = msg.type === 'answer' ? await answerRow(row) : await continueQueueOfRow(row);
-                if (result.message) { void (result.ok ? vscode.window.showInformationMessage(result.message) : vscode.window.showWarningMessage(result.message)); }
+                const result = msg.type === 'answer' ? await answerRow(row, me) : await continueQueueOfRow(row, me);
+                if (result.message) { say(host, result.ok ? 'info' : 'warning', result.message); }
                 return;
             }
             if (msg.type === 'openAsk' && typeof msg.id === 'string') {
                 const row = currentUserRows().find((r) => r.id === msg.id);
-                if (row && !await openAskOfRow(row)) {
-                    void vscode.window.showInformationMessage(row.windowId === thisWindowId() ? 'This ask is no longer open.' : `This ask waits in another window (${row.quest || row.windowId}).`);
+                if (row && !await openAskOfRow(row, me)) {
+                    say(host, 'info', row.windowId === me ? 'This ask is no longer open.' : `This ask waits in another window (${row.quest || row.windowId}).`);
                 }
             }
         } catch (error) {
@@ -434,16 +510,79 @@ class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
     }
 }
 
-let activeProvider: UserNotificationsViewProvider | undefined;
+/** What a desk-only message answers on the remote (the bridge maps the navigating ones before they get here). */
+const ONLY_AT_DESK_TEXT = 'only at the desk';
 
-/** Show the rows again (any window's open asks changed); nothing before the view is registered. */
-export function refreshUserNotifications(): void {
-    activeProvider?.refresh();
+/** Every notifications page open now: the side bar's and the remote pages. */
+const sessions = new Set<UserNotificationsSession>();
+
+/** The side bar's view: one session on the webview page host. */
+class UserNotificationsViewProvider implements vscode.WebviewViewProvider {
+    private session?: UserNotificationsSession;
+
+    constructor(private readonly context: vscode.ExtensionContext) {}
+
+    resolveWebviewView(view: vscode.WebviewView): void {
+        const ext = this.context.extensionUri;
+        view.webview.options = {
+            enableScripts: true,
+            localResourceRoots: [vscode.Uri.joinPath(ext, 'media'), vscode.Uri.joinPath(ext, 'node_modules', '@vscode', 'codicons', 'dist')],
+        };
+        const codiconsUri = view.webview.asWebviewUri(vscode.Uri.joinPath(ext, 'node_modules', '@vscode', 'codicons', 'dist', 'codicon.css'));
+        view.webview.html = loadWebviewHtml(view.webview, 'userNotifications', { init: { codiconsUri: codiconsUri.toString() } });
+        const session = new UserNotificationsSession(createWebviewPageHost(view), {
+            env: DESK_USER_NOTIFICATIONS_ENV,
+            inFront: () => view.visible,
+            // The badge follows even while the view is hidden.
+            onOpen: (open) => { view.badge = open ? { value: open, tooltip: `${open} waiting for your answer` } : undefined; },
+        });
+        this.session = session;
+        sessions.add(session);
+        view.webview.onDidReceiveMessage((msg) => { void session.onMessage(msg); });
+        session.start();
+        view.onDidChangeVisibility(() => { if (view.visible) { session.shown(); } else { session.leftFront(); } });
+        view.onDidDispose(() => {
+            sessions.delete(session);
+            session.dispose();
+            if (this.session === session) { this.session = undefined; }
+        });
+        session.post();
+    }
 }
 
-/** Register the USER NOTIFICATIONS view of @TOM INFO. */
+/** Show the rows again on every notifications page (any window's open asks changed). */
+export function refreshUserNotifications(): void {
+    for (const s of sessions) { s.refresh(); }
+}
+
+/**
+ * The notifications page on the remote (part-notifications): panel `userNotifications`, scope `machine`, the allow-list
+ * of utils/userNotifications.ts; an ask, an answer, the Q&A tabs and a todo link lead to their remote pages, the
+ * release explorer and bringing a window forward are only at the desk. `?row=<event id>` opens on that row unfolded.
+ */
+export function registerUserNotificationsRemote(context: { subscriptions: Array<{ dispose(): void }> }): void {
+    const rowOf = (m: Record<string, unknown>): UserNotificationRow | undefined => (typeof m.id === 'string' ? currentUserRows().find((r) => r.id === m.id) : undefined);
+    context.subscriptions.push(registerRemotePage({
+        panelId: 'userNotifications',
+        scope: 'machine',
+        messages: USER_NOTIFICATIONS_REMOTE_MESSAGES,
+        navigate: Object.fromEntries(USER_NOTIFICATIONS_NAVIGATE_TYPES.map((t) => [t, (m: Record<string, unknown>) => notificationNavigateUrl(m, rowOf(m))])),
+        compose: () => ({ init: { codiconsUri: '/vendor/codicon.css' } }),
+        createSession(host, ctx) {
+            const session = new UserNotificationsSession(host, { env: REMOTE_USER_NOTIFICATIONS_ENV, inFront: () => true, ...(ctx.page.params.row ? { openRow: ctx.page.params.row } : {}) });
+            sessions.add(session);
+            session.start();
+            return {
+                onMessage: (message) => session.onMessage(message),
+                dispose: () => { sessions.delete(session); session.dispose(); },
+            };
+        },
+    }));
+}
+
+/** Register the USER NOTIFICATIONS view of @TOM INFO and its remote page. */
 export function registerUserNotificationsView(context: vscode.ExtensionContext): void {
     const provider = new UserNotificationsViewProvider(context);
-    activeProvider = provider;
     context.subscriptions.push(registerGatedWebviewViewProvider(USER_NOTIFICATIONS_VIEW_ID, provider, { webviewOptions: { retainContextWhenHidden: true } }));
+    registerUserNotificationsRemote(context);
 }

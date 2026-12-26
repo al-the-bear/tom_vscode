@@ -27,6 +27,7 @@ import { buildLabel, type BuildStatus } from '../utils/buildStamp';
 import { interactionsFolder, listWindowInteractions, postWindowRequest, readRequestReply, untakenRequestCount } from '../services/windowRequests';
 import * as os from 'os';
 import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { registerGatedWebviewViewProvider } from './webviewViewGate';
 
@@ -108,11 +109,14 @@ export function liveStartPageModel(windows: readonly RunsOverviewWindow[], remot
         const items = listAttentionItems();
         return { total: items.length, new: items.filter((e) => isNewAttention(e.item, seen)).length };
     }, { total: 0, new: 0 });
+    // The unread notifications: the rows of USER NOTIFICATIONS no notifications page in front has shown (the read marker).
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const notificationsUnread = safe(() => (require('./userNotifications-handler') as typeof import('./userNotifications-handler')).currentUnreadCount(), undefined);
     const ownVariant = vscodeVariantOf(vscode.env.uriScheme);
-    return buildStartPageModel({ windows, asks, perQuest, quests, attention, ...(ownVariant ? { ownVariant } : {}), remote });
+    return buildStartPageModel({ windows, asks, perQuest, quests, attention, ...(notificationsUnread !== undefined ? { notificationsUnread } : {}), ...(ownVariant ? { ownVariant } : {}), remote });
 }
 
-/** Watch what the page shows (state files, open asks, todo files, the attention store); `onChange` debounced 500 ms. */
+/** Watch what the page shows (state files, open asks, todo files, the attention store, the notification log); `onChange` debounced 500 ms. */
 function watchStartPageSources(onChange: () => void): { dispose(): void } {
     let timer: NodeJS.Timeout | undefined;
     const fire = (): void => {
@@ -133,6 +137,9 @@ function watchStartPageSources(onChange: () => void): { dispose(): void } {
     watch(WsPaths.ai('quests'), (n) => n.endsWith('.todo.yaml'), true);
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     try { watch((require('../services/attentionStore') as typeof import('../services/attentionStore')).attentionRoot(), () => true, true); } catch { /* no store */ }
+    // The notification log, the dismissed set and the read marker (the unread notifications of the summary line).
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    try { const log = (require('../services/notificationLog') as typeof import('../services/notificationLog')).notificationLogFile(); if (log) { watch(path.dirname(log), () => true); } } catch { /* no log */ }
     return { dispose: () => { if (timer) { clearTimeout(timer); } for (const w of watchers) { w.close(); } } };
 }
 

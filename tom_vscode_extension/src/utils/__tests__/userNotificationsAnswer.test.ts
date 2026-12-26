@@ -161,10 +161,10 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.match(host, /if \(row\.windowId === me\) \{\s*return await openAskOfRow\(row, me\)/);
         assert.match(host, /executeCommand\(SHOW_QA_COMMAND, \{ askId: row\.key \}\)/);
         assert.doesNotMatch(host, /openRemoteAsk|syncRemoteAsks/);
-        assert.match(host, /PromptQueueManager\.instance\.setRunAutoSend\(target\.run, true, 'user: Continue in USER NOTIFICATIONS'\)/);
+        assert.match(host, /queue\.setRunAutoSend\(target\.run, true, 'user: Continue in USER NOTIFICATIONS'\)/);
         // By the window's quest where it can be (vscimpb214): the request outlives a reload of that window.
         assert.match(host, /sendWindowRequest\(requestTargetOf\(target\.windowId, otherControlWindows\(me\), row\.quest\), \{ type: 'resumeRun', run: target\.run \}\)/);
-        assert.match(host, /msg\.type === 'answer' \? await answerRow\(row\) : await continueQueueOfRow\(row\)/);
+        assert.match(host, /msg\.type === 'answer' \? await answerRow\(row, me\) : await continueQueueOfRow\(row, me\)/);
         const ext = src('src', 'extension.ts');
         assert.match(ext, /configureWindowRequests\(path\.join\(context\.globalStorageUri\.fsPath, 'windows'\)/);
         assert.match(ext, /resumeRun: \(run\) => \{\s*PromptQueueManager\.instance\.setRunAutoSend\(run, true, 'a resume request from another window \(USER NOTIFICATIONS Continue\)'\);/);
@@ -193,7 +193,7 @@ describe('USER NOTIFICATIONS: decisions and answering', () => {
         assert.deepEqual(posted.pop(), { type: 'continueCheckpoint', id: row('look').getAttribute('data-id') });
         assert.equal(row('other').querySelector('[data-checkpoint]'), null, 'passed: no Continue');
         const host = src('src', 'handlers', 'userNotifications-handler.ts');
-        assert.match(host, /msg\.type === 'continueCheckpoint'[\s\S]{0,300}continueCheckpointOfRow\(row\)/);
+        assert.match(host, /msg\.type === 'continueCheckpoint'[\s\S]{0,300}continueCheckpointOfRow\(row, me\)/);
         assert.match(host, /sendWindowRequest\(requestTargetOf\(target\.windowId, otherControlWindows\(me\), row\.quest\), \{ type: 'continueCheckpoint', itemId: target\.itemId \}\)/);
     });
 

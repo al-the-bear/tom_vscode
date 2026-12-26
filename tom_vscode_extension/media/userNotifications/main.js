@@ -16,6 +16,11 @@
 // editor's buttons: Reset todo / Answer done posts decisionsDone {id, answers}, Save answerDecisions {id, answers},
 // Skip skipDecisions {id}, Delete todo deleteDecisionTodo {id}.
 // The shared renderers' onclick attributes do not run under the view's CSP: their buttons are handled here.
+// The read marker (remote_control part-notifications): a row not seen before carries `unread` (marked new until the page
+// leaves the front), the bar counts them. On the remote (`state.remote`, the phone) the rows are full width with
+// touch-sized buttons, the row icon is plain (no window to bring to the front), the release explorer is left out, and
+// `state.openRow` (`?row=<event id>`) opens that row unfolded once; Answer, the Q&A links and the todo links navigate to
+// the remote pages (the bridge maps the messages).
 /* global acquireVsCodeApi, windowFrontIconHtml, todoLinkApi, todoLinkHtml, renderItemAsks, escapeJsSingleQuoted, waitUiState, askToggleChoice, askChoiceAct, askSend, askPickSend, askDraft, askPickToggle -- media/shared/queueEntryUtils.js, queueEntryRenderFunctions.js */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -40,6 +45,8 @@
     window.postItemAsk = function (rowId, _askId, response) { vscode.postMessage({ type: 'answerInline', id: rowId, response: response }); };
     window.render = function () { renderList(); };
     var state = null;
+    /** The row the page's URL named, once unfolded. */
+    var openedRow = null;
 
     function esc(text) {
         return String(text === null || text === undefined ? '' : text).replace(/[&<>"']/g, function (c) {
@@ -78,6 +85,7 @@
             + (qa.suggested ? '<a href="#" class="qa-new" data-qa="suggested" title="Open the Q&amp;A page on the suggested todos">' + qa.suggested + ' suggested todo' + (qa.suggested === 1 ? '' : 's') + '</a>' : '')
             + (qa.attention ? '<a href="#" class="qa-new" data-qa="attention" title="Open the Q&amp;A page on Needs attention">' + qa.attention + ' new item' + (qa.attention === 1 ? '' : 's') + ' needing you</a>' : '');
         bar.innerHTML = '<span class="summary">' + (state.open ? '<b>' + state.open + ' waiting for you</b>' : '<span class="muted">Nothing waits for you</span>') + '</span>'
+            + (state.unread ? '<span class="unread-count" title="Not seen before on a notifications page in front">' + state.unread + ' new</span>' : '')
             + (qaLinks ? '<span class="qa">Q&amp;A: ' + qaLinks + '</span>' : '')
             + '<span class="grow"></span>'
             + (answered ? '<button class="icon" data-action="dismissAnswered" title="Dismiss every answered ask and every notice (they stay in NOTIFICATIONS)"><span class="codicon codicon-clear-all"></span></button>' : '');
@@ -111,14 +119,19 @@
             if (r.state === 'open' && r.continueCheckpoint) {
                 continueBtn = '<button class="row-action" data-checkpoint="' + esc(r.id) + '" title="' + esc('Pass the checkpoint: run ' + r.run + ' of ' + (r.quest || r.continueCheckpoint.windowId) + ' goes on') + '">Continue</button>';
             }
-            return '<div class="row ' + esc(r.state) + '" data-id="' + esc(r.id) + '">'
+            // On the remote the icon is plain: no window of the phone to bring to the front.
+            var icon = state.remote
+                ? '<span class="codicon codicon-' + esc(r.icon) + ' type-' + esc(r.type) + '"></span>'
+                : windowFrontIconHtml({ icon: r.icon, iconClass: 'type-' + r.type, windowId: r.frontWindow || r.windowId, thisWindow: state.thisWindow, frontable: state.frontable || [], label: r.quest });
+            return '<div class="row ' + esc(r.state) + (r.unread ? ' unread' : '') + '" data-id="' + esc(r.id) + '">'
                 // The icon brings the row's window to the front (vscimpb172); the text opens the details.
-                + '<div class="row-line">' + windowFrontIconHtml({ icon: r.icon, iconClass: 'type-' + r.type, windowId: r.frontWindow || r.windowId, thisWindow: state.thisWindow, frontable: state.frontable || [], label: r.quest })
+                + '<div class="row-line">' + icon
                 + '<span class="title" title="' + esc(r.title) + '">' + esc(r.title) + '</span>'
+                + (r.unread ? '<span class="new-badge" title="Not seen before">new</span>' : '')
                 + stateBadge(r)
                 + answerBtn + continueBtn
                 // A row about a release opens it in the RELEASE EXPLORER (10_cex4).
-                + (r.release ? '<button class="row-action" data-release-explorer="' + esc(r.release.release) + '" data-release-quest="' + esc(r.release.quest) + '" title="Open ' + esc(r.release.release) + ' in the RELEASE EXPLORER">Release explorer</button>' : '')
+                + (r.release && !state.remote ? '<button class="row-action" data-release-explorer="' + esc(r.release.release) + '" data-release-quest="' + esc(r.release.quest) + '" title="Open ' + esc(r.release.release) + ' in the RELEASE EXPLORER">Release explorer</button>' : '')
                 + '<button class="icon dismiss" data-dismiss="' + esc(r.id) + '" title="Dismiss (it stays in NOTIFICATIONS)"><span class="codicon codicon-close"></span></button></div>'
                 + '<div class="row-meta"><span>' + esc(time(r.at)) + '</span><span>' + esc(r.quest || r.windowId) + (mine ? ' (this window)' : '') + '</span><span>run ' + esc(r.run) + '</span>'
                 + (r.kind ? '<span>' + esc(r.kind) + '</span>' : '')
@@ -287,7 +300,13 @@
 
     window.addEventListener('message', function (ev) {
         var msg = ev.data || {};
-        if (msg.type === 'state') { state = msg; render(); }
+        if (msg.type === 'state') {
+            state = msg;
+            document.body.classList.toggle('remote', !!state.remote);
+            // The row the URL named (`?row`): unfolded once.
+            if (state.openRow && openedRow !== state.openRow) { openedRow = state.openRow; expanded[state.openRow] = true; }
+            render();
+        }
     });
     // How long an ask waits moves on by itself.
     setInterval(function () { if (state && state.open) { renderList(); } }, 30000);

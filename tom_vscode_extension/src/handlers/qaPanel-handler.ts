@@ -123,8 +123,9 @@ import { answerRowAsk, revealRowMdAsk } from '../services/inlineAnswers';
 import { loadAllWindowStates } from '../services/windowState';
 import { isWindowAlive } from '../utils/windowHeartbeat';
 import { bringWindowToFront, entryFrontWindowResolver, handleBringToFrontMessage } from './windowFront';
-import type { PageConfirmRequest, PageHost, PageNotifyLevel, PickerPort } from '../utils/pageHost';
-import { createWebviewPageHost, vscodeConfirm } from './webviewPageHost';
+import type { PageConfirmRequest, PageHost, PickerPort } from '../utils/pageHost';
+import { createWebviewPageHost } from './webviewPageHost';
+import { confirmOn, remoteOf, say } from './pageFeedback';
 import { registerRemotePage } from './remoteBridge-handler';
 import { remoteActionRuns } from './remoteActionRun';
 import { fileLinkTarget } from '../utils/answerFileLinks';
@@ -361,29 +362,6 @@ export function suggestedRows(quests: readonly string[], query = ''): Array<Reco
 /** Every quest's entries (an open ask of any window, answered from the page whatever the filter shows). */
 function allQuestionEntries(): QaQuestionEntry[] {
     return readQuestionEntries(filterQuests({ scope: 'all', selected: [] }));
-}
-
-/** A remote page's host; undefined at the desk (the editor's own VS Code calls, unchanged). */
-function remoteOf(host: PageHost | undefined): PageHost | undefined {
-    return host?.origin.kind === 'remote' ? host : undefined;
-}
-
-/** How an outcome reaches the user: on a remote page through its host; at the desk as the editor always told it. */
-function say(host: PageHost | undefined, level: PageNotifyLevel, text: string): void {
-    const remote = remoteOf(host);
-    if (remote) { remote.notify(level, text); return; }
-    switch (level) {
-        case 'status': void vscode.window.setStatusBarMessage(`Tom AI: ${text}`, 4000); return;
-        case 'info': void vscode.window.showInformationMessage(text); return;
-        case 'warning': void vscode.window.showWarningMessage(text); return;
-        case 'error': void vscode.window.showErrorMessage(text); return;
-    }
-}
-
-/** A confirmation: the remote page's dialog, or the editor's modal warning. */
-function confirmOn(host: PageHost | undefined, request: PageConfirmRequest): Promise<boolean> {
-    const remote = remoteOf(host);
-    return remote ? remote.confirm(request) : vscodeConfirm(request);
 }
 
 /** The tab counts the page shows. */
@@ -1497,6 +1475,11 @@ export async function withPromptTarget(
     if (!choice) { return false; }
     response.promptTarget = { quest: o.quest, ...choice };
     return true;
+}
+
+/** Where an ask's prompt goes, asked through `port`'s pickers (a remote page's) or VS Code's: withPromptTarget's `where`. */
+export function promptTargetWhere(port?: PickerPort): (quest: string, run: string, title: string, session?: string) => Promise<PromptTarget | undefined> {
+    return (quest, run, title, session) => answerPromptTarget.where(quest, run, title, session, port);
 }
 
 /** {@link withPromptTarget} for open ask `askId` of any window (the queue editor's ask panel, sendwhere1). */

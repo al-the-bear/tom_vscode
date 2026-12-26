@@ -21,6 +21,9 @@
  *   SBQ-8 Queue next counts only its own run (nextpos1): another run's pending items earlier in the queue do not pull
  *         it in front of its run's running walk; it lands directly under the walk, marked to go between its
  *         iterations, and the walk offers Let the next item go first (`letNextGoFirstUnavailable` undefined)
+ *   SBQ-9 `runFinished` (remote_control part-notifications) logged by the queue manager when a run's lane goes from
+ *         sending to empty (the items sent, the last one's preview), on the manager's own change event; not while an
+ *         item of the run is still pending (a pause), nor after an error
  *   SBQ-6 editing a pending item's text: it keeps its place, the queue holds before sending it while the
  *         edit is open (also when it is the marked item between iterations), Save writes the text and sends
  *         it, Cancel keeps the old text; a sent item cannot be opened; closing the editor ends every edit
@@ -63,6 +66,7 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { buildQueueEditorState } from '../../handlers/queueEditor-handler.js';
+import { configureNotificationLog } from '../../services/notificationLog.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { itemToSendBetween, runningLoopAbove } from '../../utils/queueSendBetween.js';
@@ -286,6 +290,44 @@ describe('send between iterations', () => {
         assert.equal(entry(next.id)?.sendBetween, true, 'the editor marks the new item');
         assert.equal(entry(walk.id)?.canLetNextGoFirst, true, 'the editor enables Let the next item go first on the walk');
         clear();
+    });
+
+    test('SBQ-9: runFinished when a run\'s queue is done', async () => {
+        clear();
+        queue().autoSendEnabled = false;
+        const log = path.join(SANDBOX, 'notifications', 'events.jsonl');
+        configureNotificationLog(log, { windowId: 'w-test', quest: () => QUEST, run: () => 'default', who: () => ({ kind: 'extension' }) });
+        try {
+            const finished = (): Array<Record<string, unknown>> => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+                .filter((e: Record<string, unknown>) => e.type === 'runFinished');
+            // A change of the queue makes the manager look (its own change event).
+            const poke = async (): Promise<void> => { const x = await queue().enqueue({ originalText: 'poke', transport: 'anthropic', deferSend: true, initialStatus: 'staged', run: 'other', runIsExplicit: true }); queue().remove(x.id); };
+            const a = await queue().enqueue({ originalText: 'first step\nmore', transport: 'anthropic', deferSend: true, run: 'r9', runIsExplicit: true });
+            const b = await queue().enqueue({ originalText: 'second step', transport: 'anthropic', deferSend: true, run: 'r9', runIsExplicit: true });
+            a.status = 'sending';
+            await poke();
+            a.status = 'sent';
+            await poke();
+            assert.deepEqual(finished(), [], 'b is still pending (a pause): no finish');
+            b.status = 'sending';
+            await poke();
+            b.status = 'sent';
+            await poke();
+            const events = finished();
+            assert.equal(events.length, 1);
+            assert.equal(events[0].run, 'r9');
+            assert.deepEqual(events[0].item, { id: b.id, run: 'r9', kind: 'run', preview: '2 items sent; last: second step' });
+            // An error is no finish.
+            const c = await queue().enqueue({ originalText: 'third', transport: 'anthropic', deferSend: true, run: 'r8', runIsExplicit: true });
+            c.status = 'sending';
+            await poke();
+            c.status = 'error';
+            await poke();
+            assert.equal(finished().length, 1, 'no finish after an error');
+        } finally {
+            configureNotificationLog(undefined, undefined);
+            clear();
+        }
     });
 
     test('SBQ-6: editing a pending item holds the queue for it', async () => {

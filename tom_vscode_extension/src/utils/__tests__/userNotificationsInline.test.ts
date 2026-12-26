@@ -275,8 +275,8 @@ describe('USER NOTIFICATIONS: answering in the row', () => {
 
     test('UI-6: the host', () => {
         const host = src('src', 'handlers', 'userNotifications-handler.ts');
-        assert.match(host, /rows: rowsWithAnswers\(rows, thisWindowId\(\)\)/);
-        assert.match(host, /msg\.type === 'answerInline'[\s\S]{0,600}withPromptTarget\(response, rowPromptOrigin\(\{ \.\.\.row, ask: rowAskView\(row, thisWindowId\(\)\) \}\)\)[\s\S]{0,200}answerRowAsk\(row, response, thisWindowId\(\)\)/, 'a prompt button asks run and session first (needattn2)');
+        assert.match(host, /const posted = rowsWithAnswers\(rows, me\)/);
+        assert.match(host, /msg\.type === 'answerInline'[\s\S]{0,600}withPromptTarget\(response, rowPromptOrigin\(\{ \.\.\.row, ask: rowAskView\(row, me\) \}\), promptTargetWhere\(remoteOf\(host\)\)\)[\s\S]{0,200}answerRowAsk\(row, response, me\)/, 'a prompt button asks run and session first (needattn2)');
         assert.match(host, /msg\.type === 'answerDecisions'[\s\S]{0,300}answerRowDecisions\(row, decisionAnswers\(msg\.answers\), liveTodos\)/);
         assert.match(host, /msg\.type === 'decisionsDone'[\s\S]{0,800}answerRowDecisions\(row, answers, liveTodos\)[\s\S]{0,400}releaseTodoDecisions\(row\.todo\.quest, row\.todo\.id\)/);
         assert.match(host, /msg\.type === 'skipDecisions'[\s\S]{0,400}skipTodoDecisions\(row\.todo\.quest, row\.todo\.id\)[\s\S]{0,300}this\.dismiss\(\[row\.id\]\)/);

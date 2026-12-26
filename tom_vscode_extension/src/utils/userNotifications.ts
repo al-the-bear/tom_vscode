@@ -24,7 +24,10 @@
  *
  * Dismissing a row hides it here only: the user list keeps its own set of
  * dismissed event ids (a file in the extension's global storage, so every
- * window shares it); the NOTIFICATIONS log is not touched.
+ * window shares it); the NOTIFICATIONS log is not touched. The read marker
+ * (`user-seen.json` beside it) lists the event ids a notifications page in
+ * front has shown, on the phone or in the side bar; {@link unreadCount} counts
+ * the rest.
  *
  * vscode-free and pure (the dismissed-set file helpers aside).
  */
@@ -32,6 +35,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { NOTIFICATION_TYPE_INFO, USER_NOTIFICATION_TYPES, type NotificationEvent, type NotificationType } from './notificationEvents';
+import { machineUrl, tabUrl } from './remoteNav';
 
 /** The state a row shows: an ask still open or answered, anything else a plain notice. */
 export type UserRowState = 'open' | 'answered' | 'notice';
@@ -277,15 +281,29 @@ export function openAskCount(rows: readonly UserNotificationRow[]): number {
     return rows.filter((r) => r.state === 'open').length;
 }
 
+/**
+ * The read marker (remote_control part-notifications, Decisions DP-part-notifications-1): how many rows are unread — not
+ * yet shown by a notifications page in front (the side bar at the desk or the page on the phone). What the Start Page's
+ * summary line counts.
+ */
+export function unreadCount(rows: readonly UserNotificationRow[], seen: ReadonlySet<string>): number {
+    return rows.filter((r) => !seen.has(r.id)).length;
+}
+
+/** The rows not yet seen (their ids). */
+export function unseenIds(rows: readonly UserNotificationRow[], seen: ReadonlySet<string>): string[] {
+    return rows.filter((r) => !seen.has(r.id)).map((r) => r.id);
+}
+
 /** The ids "dismiss all answered" hides: the answered asks and every plain notice. */
 export function dismissibleAnsweredIds(rows: readonly UserNotificationRow[]): string[] {
     return rows.filter((r) => r.state !== 'open').map((r) => r.id);
 }
 
-// ---- The dismissed set (one file in the extension's global storage, shared by every window) ----
+// ---- The dismissed set and the read marker (files in the extension's global storage, shared by every window) ----
 
-/** The dismissed event ids in `file`; an empty set when it is missing or unreadable. */
-export function readDismissed(file: string): Set<string> {
+/** The event ids in `file` (the dismissed set, the read marker); an empty set when it is missing or unreadable. */
+export function readIdSet(file: string): Set<string> {
     try {
         const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
         return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []);
@@ -293,12 +311,12 @@ export function readDismissed(file: string): Set<string> {
 }
 
 /**
- * Add `ids` to the dismissed set in `file`, dropping ids no longer in the log
+ * Add `ids` to the id set in `file`, dropping ids no longer in the log
  * (`known`, when given) so the file does not grow without end. Written whole
  * through a temporary file.
  */
-export function addDismissed(file: string, ids: readonly string[], known?: ReadonlySet<string>): Set<string> {
-    const set = readDismissed(file);
+export function addToIdSet(file: string, ids: readonly string[], known?: ReadonlySet<string>): Set<string> {
+    const set = readIdSet(file);
     for (const id of ids) { set.add(id); }
     const kept = known ? new Set([...set].filter((id) => known.has(id))) : set;
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -308,8 +326,20 @@ export function addDismissed(file: string, ids: readonly string[], known?: Reado
     return kept;
 }
 
+/** The dismissed event ids in `file`. */
+export function readDismissed(file: string): Set<string> { return readIdSet(file); }
+/** Add `ids` to the dismissed set in `file` (see {@link addToIdSet}). */
+export function addDismissed(file: string, ids: readonly string[], known?: ReadonlySet<string>): Set<string> { return addToIdSet(file, ids, known); }
+
+/** The seen event ids in `file` (the read marker). */
+export function readSeen(file: string): Set<string> { return readIdSet(file); }
+/** Mark `ids` seen in `file` (see {@link addToIdSet}: ids gone from the log are dropped). */
+export function addSeen(file: string, ids: readonly string[], known?: ReadonlySet<string>): Set<string> { return addToIdSet(file, ids, known); }
+
 /** The dismissed set's file name, beside the notification log. */
 export const USER_DISMISSED_FILE = 'user-dismissed.json';
+/** The read marker's file name (the seen event ids), beside the dismissed set. */
+export const USER_SEEN_FILE = 'user-seen.json';
 
 /**
  * The `queueHolding` notices of item `itemId` that report a hold (`decision-needed`, `item-blocked`): what is
@@ -319,4 +349,50 @@ export function queueHoldNoticeIds(events: readonly NotificationEvent[], itemId:
     return events
         .filter((e) => e.type === 'queueHolding' && e.user?.queueItemId === itemId && (e.user.kind === 'decision-needed' || e.user.kind === 'item-blocked'))
         .map((e) => e.id);
+}
+
+// ---- The notifications page on the remote (remote_control part-notifications) ----
+
+/** The messages the remote notifications page may send (handled as in the view; Delete todo after the host's confirm). */
+export const USER_NOTIFICATIONS_REMOTE_MESSAGES: readonly string[] = [
+    'ready', 'dismiss', 'dismissAnswered', 'answerInline', 'answerDecisions', 'decisionsDone', 'skipDecisions', 'continueCheckpoint', 'continueQueue',
+    'deleteDecisionTodo',
+];
+
+/** The messages that open something in VS Code: mapped to a remote page, or refused ("only at the desk"). */
+export const USER_NOTIFICATIONS_NAVIGATE_TYPES: readonly string[] = ['answer', 'openAsk', 'openAnswer', 'openQa', 'revealTodo', 'bringToFront', 'openReleaseExplorer'];
+
+/** The Q&A tabs a message may name. */
+const QA_TABS = ['questions', 'answers', 'decisions', 'suggested', 'attention'];
+
+/**
+ * The remote page a navigating message of the notifications page leads to; undefined: "only at the desk". `row` is the
+ * row the message names (by `id`), when it does. An open ask: the Q&A page of its window on it (an MD Browser ask: its
+ * window's Asks tab); a todo waiting for decisions: the Todos page on it; an answer: the Q&A page on it; `openQa`: the
+ * Q&A page on that tab; a todo link: the Todos page on the todo. Bringing a window to the front and the release explorer
+ * have no remote page.
+ */
+export function notificationNavigateUrl(message: Record<string, unknown>, row: UserNotificationRow | undefined): string | undefined {
+    const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+    switch (message.type) {
+        case 'answer':
+        case 'openAsk': {
+            if (!row) { return undefined; }
+            if (row.todo && message.type === 'answer') { return machineUrl('questTodoPanel', { quest: row.todo.quest, todo: row.todo.id }); }
+            if (row.state !== 'open' || !row.key) { return undefined; }
+            return tabUrl(row.windowId, row.kind === 'mdBrowser' ? 'markdownBrowser' : 'qaPanel', { ask: row.key });
+        }
+        case 'openAnswer':
+            return row?.key ? machineUrl('qaPanel', { answer: row.key }) : undefined;
+        case 'openQa': {
+            const tab = str(message.tab);
+            return machineUrl('qaPanel', { tab: QA_TABS.includes(tab) ? tab : 'questions' });
+        }
+        case 'revealTodo': {
+            const id = str(message.id).trim();
+            return id ? machineUrl('questTodoPanel', { quest: str(message.quest) || undefined, todo: id }) : undefined;
+        }
+        default:
+            return undefined;
+    }
 }

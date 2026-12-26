@@ -263,6 +263,7 @@ import { pickAnthropicProfile } from '../utils/anthropicApiKeyCheck';
 import { ensureRunId, iterationKeyFor } from '../utils/queueIterations';
 import { emitNotifications } from '../services/notificationLog';
 import { queueItemDraft } from '../utils/notificationDrafts';
+import { RunFinishTracker } from '../utils/runFinishTracker';
 import { DEFAULT_RUN_SESSION, canonicalSessionName, isRunDefaultSession } from '../utils/runSessions';
 import { InvalidWorkTypeError, RevisioningModeError, checkWorkTypePin, startWithWorkType, workTypeOfItem, type WorkTypePinCheck, type WorkTypeStartItem, type WorkTypeStartPorts } from '../services/workTypeStart';
 import { processModeMismatch } from '../utils/revisioningMode';
@@ -1972,6 +1973,9 @@ export class PromptQueueManager {
         // Items placed in front of a held item are sent; the held item runs its gate again after them (pefix2a).
         const stopHeldReview = m._onDidChange.event(() => m._scheduleHeldLaneReview());
         ctx.subscriptions?.push(stopHeldReview);
+        // A run's queue done (its lane from sending to empty, nothing pending or held): `runFinished` (remote_control).
+        const stopRunFinished = m._onDidChange.event(() => m._noteRunFinishes());
+        ctx.subscriptions?.push(stopRunFinished);
         // A prompt starts or stops waiting for the user: the editor shows it on the item.
         const stopWaits = onUserWaitsChanged(() => m._onDidChange.fire());
         ctx.subscriptions?.push({ dispose: stopWaits });
@@ -9780,6 +9784,23 @@ export class PromptQueueManager {
             this._logProcessSettings(item, `restored (${why}): ${describeSettings(applied.settings)}`);
         } catch (err) { logQueueError(`restoring the settings of process item ${item.id}`, err); }
         delete item.processSettings;
+    }
+
+    /** The runs whose queue went from sending to done (utils/runFinishTracker.ts). */
+    private readonly _runFinishes = new RunFinishTracker();
+
+    /** Log `runFinished` for every run whose queue is done since the last change (NOTIFICATIONS lists it). */
+    _noteRunFinishes(): void {
+        const done = this._runFinishes.observe(this._items);
+        if (!done.length) { return; }
+        try {
+            emitNotifications(done.map((f) => ({
+                type: 'runFinished' as const,
+                run: f.run,
+                item: { id: f.lastItemId, run: f.run, kind: 'run', preview: `${f.sent} item${f.sent === 1 ? '' : 's'} sent; last: ${f.lastPreview}` },
+                who: { kind: 'extension' as const, label: 'the run\'s queue is done' },
+            })));
+        } catch { /* the log is not configured */ }
     }
 
     private _logProcessSettings(item: QueuedPrompt, what: string): void {

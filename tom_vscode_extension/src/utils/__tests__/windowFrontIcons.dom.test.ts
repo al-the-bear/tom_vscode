@@ -152,11 +152,12 @@ describe('an entry\'s icon brings its window to the front', () => {
 
     test('WFI-6: the hosts', () => {
         const un = read('src', 'handlers', 'userNotifications-handler.ts');
-        assert.match(un, /thisWindow: thisWindowId\(\), frontable: frontableWindows\(\),/);
+        assert.match(un, /thisWindow: me, frontable: env\.frontable\(\),/);
+        assert.match(un, /DESK_USER_NOTIFICATIONS_ENV: UserNotificationsEnv = \{ thisWindowId, frontable: \(\) => frontableWindows\(\),/);
         const nt = read('src', 'handlers', 'notifications-handler.ts');
         assert.match(nt, /windowId: g\.members\[g\.members\.length - 1\]\.windowId,/);
         assert.match(nt, /frontWindow: front\(g\.members\[g\.members\.length - 1\]\.windowId, g\.members\[g\.members\.length - 1\]\.quest\),/);
-        assert.match(un, /rowsWithAnswers\(rows, thisWindowId\(\)\)\.map\(\(r\) => \{[\s\S]{0,120}return \{ \.\.\.r, frontWindow: front\(r\.windowId, r\.quest\),/);
+        assert.match(un, /rowsWithAnswers\(rows, me\)\.map\(\(r\) => \{[\s\S]{0,120}return \{ \.\.\.r, frontWindow: front\(r\.windowId, r\.quest\),/);
         assert.match(nt, /thisWindow: me,\s*frontable: frontableWindows\(\),/);
         const ro = read('src', 'handlers', 'runsOverview-handler.ts');
         assert.match(ro, /canFront: frontable\.has\(w\.windowId\)/);

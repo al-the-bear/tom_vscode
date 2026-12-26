@@ -75,3 +75,22 @@ body {
 /* Todo ids link to the @TOM TODO panel (pefix6, media/shared/todoLinks.js). */
 .todo-id-link { color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer; }
 .todo-id-link:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground)); }
+
+/* The read marker: rows not seen before (remote_control part-notifications). */
+.row.unread .row-line .title { font-weight: 600; }
+.new-badge, .unread-count { font-size: 0.8em; padding: 0 5px; border-radius: 8px; white-space: nowrap; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.row.unread { border-left: 2px solid var(--vscode-charts-blue, #3794ff); padding-left: 3px; }
+
+/* On the remote (body.remote, under the phone stylesheet): full-width rows, touch-sized buttons. */
+body.remote .row { padding: 8px 2px; }
+body.remote .row-line { flex-wrap: wrap; }
+body.remote .row-action { min-height: 40px; padding: 6px 12px; font-size: 14px; margin: 4px 0 0 6px; }
+body.remote .icon { min-height: 40px; min-width: 40px; justify-content: center; }
+body.remote .dismiss { visibility: visible; }
+body.remote .row-meta { flex-wrap: wrap; padding-left: 0; }
+body.remote .details { margin-left: 0; }
+@media (max-width: 600px) {
+    body.remote { padding: 2px 4px 6px; }
+    body.remote .row-line .title { white-space: normal; flex-basis: 100%; order: 1; }
+    body.remote .row-action, body.remote .item-ask-btn, body.remote .item-ask-choice { min-height: 44px; }
+}

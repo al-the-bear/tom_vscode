@@ -15,7 +15,10 @@
  * release events (release_cycles 10_rcy10, {@link RELEASE_NOTIFICATION_TYPES}),
  * each naming its release (`release`, `<product>@<version>`). `message`
  * (vscimpb173) is the other direction: the user wrote to a queue item's waiting
- * turn. Each
+ * turn. `runFinished` (remote_control part-notifications) is a run's queue done:
+ * its lane went from sending to empty with nothing pending or held (the items
+ * sent and the last one's preview); NOTIFICATIONS lists it, USER NOTIFICATIONS
+ * does not. Each
  * event records when, the window (quest), the run, who (an agent — transport,
  * profile, session, the queue item and todo it was working on —, the user, or
  * the extension on its own) and what (the item, the todo with the fields
@@ -31,7 +34,7 @@
 export type NotificationType =
     | 'itemQueued' | 'itemDeleted' | 'todoCreated' | 'todoUpdated' | 'todoChanged'
     | 'askOpened' | 'askClosed' | 'userNotified' | 'answer' | 'subprocessSuggested' | 'decisionWaiting' | 'userTodo' | 'queueHolding'
-    | 'todoSuggested' | 'attention' | 'processSettings' | 'message' | 'agentCollab'
+    | 'todoSuggested' | 'attention' | 'processSettings' | 'message' | 'agentCollab' | 'runFinished'
     | 'releaseDependencyGate' | 'releaseProviderChanged' | 'releaseFlowChanged' | 'releaseTakeInOwed' | 'releaseRequestReceived' | 'releaseDone';
 
 /**
@@ -48,7 +51,7 @@ export const RELEASE_NOTIFICATION_TYPES: readonly NotificationType[] = [
 export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'itemQueued', 'itemDeleted', 'todoCreated', 'todoUpdated', 'todoChanged',
     'askOpened', 'askClosed', 'userNotified', 'answer', 'subprocessSuggested', 'decisionWaiting', 'userTodo', 'queueHolding',
-    'todoSuggested', 'attention', 'processSettings', 'message', 'agentCollab',
+    'todoSuggested', 'attention', 'processSettings', 'message', 'runFinished', 'agentCollab',
     ...RELEASE_NOTIFICATION_TYPES,
 ];
 
@@ -82,6 +85,8 @@ export const NOTIFICATION_TYPE_INFO: Readonly<Record<NotificationType, { label: 
     message: { label: 'You wrote', icon: 'mail' },
     // Agent groups, supervisor roles and exchanges (07_cex3): `user.kind` group | role | exchange.
     agentCollab: { label: 'Agents', icon: 'organization' },
+    // A run's queue done: its lane went from sending to empty, nothing pending or held (remote_control part-notifications).
+    runFinished: { label: 'Run finished', icon: 'check-all' },
     // The release events (10_rcy10): each names its release, a click opens its RELEASE EXPLORER.
     releaseDependencyGate: { label: 'Dependency gate', icon: 'question' },
     releaseProviderChanged: { label: 'Provider changed', icon: 'references' },
@@ -286,6 +291,7 @@ const NOUN: Record<NotificationType, [string, string, string]> = {
     processSettings: ['setting change', 'setting changes', 'made to runs'],
     message: ['message', 'messages', 'written to waiting turns'],
     agentCollab: ['agent event', 'agent events', 'between runs'],
+    runFinished: ['run', 'runs', 'finished'],
     releaseDependencyGate: ['dependency question', 'dependency questions', 'waiting'],
     releaseProviderChanged: ['provider change', 'provider changes', 'made'],
     releaseFlowChanged: ['flow change', 'flow changes', 'made'],
@@ -320,6 +326,9 @@ export function eventText(e: NotificationEvent): string {
     if (e.user) {
         const outcome = e.type === 'askClosed' && e.user.outcome ? ` — ${previewValue(e.user.outcome, 60)}` : '';
         return `${USER_VERB[e.type] ?? e.type}: ${e.user.title}${outcome} · ${e.run}`;
+    }
+    if (e.type === 'runFinished' && e.item) {
+        return `run ${e.item.run} finished: ${e.item.preview}`;
     }
     if (e.item) {
         return `${e.type === 'itemQueued' ? 'queued' : 'deleted'} ${e.item.kind === 'normal' ? '' : `${e.item.kind} `}"${e.item.preview}" · ${e.item.run}`;

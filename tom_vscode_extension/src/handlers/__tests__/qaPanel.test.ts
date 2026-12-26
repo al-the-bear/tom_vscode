@@ -481,7 +481,8 @@ describe('the Q&A page', () => {
         const handler = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'userNotifications-handler.ts'), 'utf8');
         assert.match(handler, /msg\.type === 'openAnswer'[\s\S]{0,400}executeCommand\(SHOW_ANSWERS_COMMAND, \{ id: row\.key \}\)/);
         assert.match(handler, /msg\.type === 'openQa'\) \{ await vscode\.commands\.executeCommand\(SHOW_ANSWERS_COMMAND, \{ tab: /);
-        assert.match(handler, /qa: windowQaCounts\(\)/);
+        assert.match(handler, /qa: windowQaCounts \};/, 'the side bar\'s bar: the window quest\'s Q and A counts');
+        assert.match(handler, /qa: env\.qa\(\)/);
         assert.match(fs.readFileSync(path.join(EXT, 'src', 'extension.ts'), 'utf8'), /configureAnswersStore\(context\.globalStorageUri\.fsPath, \(\) => WsPaths\.aiRoot\);\s*initQaPanel\(context\);/);
         const draft = answerNotificationDraft({ id: 'a1', at: '', windowId: 'w', quest: QUEST, run: 'r2', session: 's', queueItemId: 'item-1', title: 'T', answer: 'line', suggestedPrompts: [{ label: 'l', text: 't' }], suggestedTodos: [], read: false });
         assert.deepEqual(draft, { type: 'answer', run: 'r2', user: { kind: 'answer', key: 'a1', title: 'T', details: ['line', '1 suggested prompt(s)'], session: 's', queueItemId: 'item-1' } });

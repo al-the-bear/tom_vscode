@@ -273,7 +273,7 @@ describe('USER NOTIFICATIONS', () => {
         assert.ok(ids.indexOf('tomAi.userNotifications') >= 0 && ids.indexOf('tomAi.userNotifications') < ids.indexOf('tomAi.notifications'), 'above NOTIFICATIONS');
         assert.match(src('src', 'extension.ts'), /registerUserNotificationsView\(context\);/);
         const handler = src('src', 'handlers', 'userNotifications-handler.ts');
-        assert.match(handler, /this\.view\.badge = open \? \{ value: open, tooltip: `\$\{open\} waiting for your answer` \} : undefined;/);
+        assert.match(handler, /view\.badge = open \? \{ value: open, tooltip: `\$\{open\} waiting for your answer` \} : undefined;/);
         assert.match(handler, /if \(interaction\.kind === 'mdBrowser'\) \{\s*interaction\.respond\?\.\(\{\}\);/);
         assert.match(handler, /executeCommand\(SHOW_USER_INTERACTION_COMMAND, \{ run: interaction\.run, focusId: interaction\.id \}\)/);
     });
