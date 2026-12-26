@@ -13,7 +13,7 @@ to every webview in Phase B.
 
 ## 1. Why this exists
 
-Embedding a panel's full HTML/JS in `webview.html = \`...\`` forces hand-escaping
+Embedding a panel's full HTML/JS in `` webview.html = `...` `` forces hand-escaping
 of backticks, `${...}`, and backslashes, hides the JS from ESLint/`tsc`, and
 makes every panel re-implement nonce + CSP + `asWebviewUri` rewriting. The fix:
 author **real `.html` / `.js` / `.css` files** under `media/<panelId>/` and let
@@ -23,7 +23,7 @@ author **real `.html` / `.js` / `.css` files** under `media/<panelId>/` and let
 
 ## 2. File layout
 
-```
+```text
 media/
   <panelId>/
     index.html    # standard HTML; references ./main.js (via {{baseUri}}) etc.
@@ -117,9 +117,11 @@ four above are the only ones the loader knows.
 
 - **First paint only, known at construction time → `init`.** Serialized to JSON
   and exposed as `window.__INIT__`. Read it once in `main.js`:
+
   ```js
   const init = window.__INIT__ || {};
   ```
+
   The loader escapes `</` in the payload so it cannot break out of `<script>`.
 - **Anything that changes after load → `postMessage`.** The host posts; `main.js`
   listens with `window.addEventListener('message', ...)`. Never re-render the
@@ -140,20 +142,24 @@ Opt a textarea into shared Ctrl+Shift+Space completion (`/` offers the
    shared client: `<script src="{{sharedUri}}/completion.js"></script>` after
    your `main.js`.
 2. **Publish the bridge:** in `main.js`, right after `acquireVsCodeApi()`:
+
    ```js
    var vscode = acquireVsCodeApi();
    window.__tomVscodeApi = vscode; // shared completion.js reads this
    ```
+
    `acquireVsCodeApi()` may be called only once per webview, so the host script
    publishes the handle and `completion.js` reads it (with an acquire-and-cache
    fallback).
 3. **Extension side:** call `wireCompletionMessages(webview)` once when wiring the
    panel's message handler:
+
    ```ts
    import { wireCompletionMessages } from '../utils/completionWiring';
    // ...
    wireCompletionMessages(webviewView.webview);
    ```
+
    It registers its own `onDidReceiveMessage` (coexists with your switch),
    handles `requestCompletion`, and posts `insertCompletion` via
    `showCompletionPicker`.
@@ -180,11 +186,13 @@ inline `<script>` without the nonce will **not run**.
 - **Panel has inline `onclick=` handlers (legacy, e.g. chat panel):**
   **hand-write a CSP** in `index.html` that uses `'unsafe-inline'` **without** a
   nonce-source for `script-src`, e.g.:
+
   ```html
   <meta http-equiv="Content-Security-Policy" content="default-src 'none';
     img-src {{cspSource}} https: data:; style-src {{cspSource}} 'unsafe-inline';
     font-src {{cspSource}} data:; script-src {{cspSource}} 'unsafe-inline';">
   ```
+
   Because the document already declares a CSP, the loader leaves it alone (it
   only injects when none is present). Migrating away from inline handlers later
   lets you drop back to the stricter default.
@@ -272,7 +280,7 @@ inline script by hand instead of going through the loader.
    (collapse `\\`→`\` from the old template literal).
 2. Move first-paint data to `init`/`window.__INIT__`; keep live updates on
    `postMessage`.
-3. Swap `webview.html = \`...\`` → `loadWebviewHtml(webview, '<panelId>', { init })`;
+3. Swap `` webview.html = `...` `` → `loadWebviewHtml(webview, '<panelId>', { init })`;
    add `media` to `localResourceRoots`.
 4. For textareas: add `data-completion="on"`, include `completion.js`, publish
    `window.__tomVscodeApi`, call `wireCompletionMessages(webview)`.
@@ -304,7 +312,7 @@ The host answers by posting `message` events to the page's window (`mdContent`, 
 | `{{pickerHtml}}`, `{{pickerCss}}`, `{{pickerScript}}` | The document picker (`src/handlers/documentPicker.ts`, vscode-free). |
 | `window.__INIT__` | The protocol's first-paint data (`mdBrowserInit` in `src/utils/mdBrowserProtocol.ts`): `protocolVersion`, `capabilities` (what the host answers: the page hides the controls of the others and posts none of their messages) and optionally `content`, an `mdContent` message the page renders before its first round trip. |
 
-`renderMdBrowserPage` fills the page's own tokens and hands `cspSource`, `baseUri`, `sharedUri` and `window.__INIT__` to the webview loader's renderer (`renderWebviewHtml`), which is how the VS Code host (`buildHtml` in `markdownBrowser-handler.ts`) supplies them. VS Code declares the version and every capability and gives no document at first paint: it sends it after `webviewReady`.
+`renderMdBrowserPage` fills the page's own tokens and hands `cspSource`, `baseUri`, `sharedUri` and `window.__INIT__` to the webview loader's renderer (`renderWebviewHtml`), which is how the VS Code host (`buildHtml` in `markdownBrowser-handler.ts`) supplies them. VS Code declares the version and every capability and gives no document at first paint: it sends it after `webviewReady`. The remote page (`registerMdBrowserRemote`, the same file) declares the capabilities of `src/utils/mdBrowserRemote.ts` — never `desk` (Open in Editor, the external viewer, the preview editor, the picker's Browse) nor `readableExchange` — and fills the page's tokens with the server's `/vendor/…` files.
 
 **The messages.** The contract — the version, the capabilities, every page → host and host → page message with its fields and answer, and the decisions that are the host's — is `doc/md_browser_page_protocol.md`. A message added, renamed or removed in `main.js`, `askBar.js`, `assistOverlay.js`, the picker or the handler is entered there and in `src/utils/mdBrowserProtocol.ts` (and, for a page → host message of a capability, in `MDB_MESSAGE_CAPABILITY` of `main.js`); `mdBrowserProtocol.dom.test.ts` fails until the three agree. A change the other side has to follow raises the version in all three places.
 

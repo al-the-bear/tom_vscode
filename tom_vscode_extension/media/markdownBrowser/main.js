@@ -32,7 +32,7 @@
     /** The protocol version this page speaks. */
     var MDB_PROTOCOL_VERSION = 1;
     /** What a host may declare it answers. */
-    var MDB_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange', 'sectionHistory', 'reviewNavigation'];
+    var MDB_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange', 'sectionHistory', 'reviewNavigation', 'desk'];
     /** The capability each page → host message belongs to (one not listed goes to every host). */
     var MDB_MESSAGE_CAPABILITY = {
         applyEdit: 'editing', editState: 'editing', editHolder: 'editing',
@@ -41,7 +41,9 @@
         assistQuestion: 'assists', assistCancel: 'assists',
         askAnswer: 'askBar', askKeepFile: 'askBar',
         navigateLink: 'navigation', goBack: 'navigation', goForward: 'navigation', readingPosition: 'navigation', revealTodo: 'navigation',
-        mdBrowserGetGroups: 'navigation', mdBrowserGetFiles: 'navigation', mdBrowserLoadFile: 'navigation', mdBrowserBrowseFile: 'navigation',
+        mdBrowserGetGroups: 'navigation', mdBrowserGetFiles: 'navigation', mdBrowserLoadFile: 'navigation',
+        // What opens in VS Code or one of its dialogs: a remote host does not declare `desk`.
+        openInEditor: 'desk', openExternal: 'desk', openMarkdownPreview: 'desk', mdBrowserBrowseFile: 'desk',
         readableExport: 'readableExchange', readableImport: 'readableExchange', readableImportApply: 'readableExchange',
         sectionHistory: 'sectionHistory',
         headingInView: 'reviewNavigation', documentChanged: 'reviewNavigation',
@@ -98,6 +100,7 @@
         askBar: ['#askBar'],
         navigation: ['.picker-area', '#backBtn', '#forwardBtn'],
         readableExchange: ['#readableExchange'],
+        desk: ['#openInEditorBtn', '#openExternalBtn'],
     };
     Object.keys(MDB_CAPABILITY_CONTROLS).forEach(function (cap) {
         if (mdbCan(cap)) { return; }
@@ -5190,6 +5193,47 @@
                 }
             }
         });
+
+        // ---- One column below 600 px (a phone, a narrow editor group; style.css) ----
+        // The toolbar shows Back, the document's title and a menu that opens the rest; the ask bar sits at the bottom
+        // (the content keeps room above it); an Answer field being typed into stays above the on-screen keyboard; a
+        // diagram opens full screen on a tap. Above 600 px none of it shows or acts.
+        (function () {
+            var narrow = window.matchMedia ? window.matchMedia('(max-width: 600px)') : { matches: false };
+            var titleEl = document.getElementById('mdbDocTitle');
+            var menuBtn = document.getElementById('mdbMenuBtn');
+            if (menuBtn) menuBtn.addEventListener('click', function () {
+                var open = document.body.classList.toggle('mdb-menu-open');
+                menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            });
+            window.addEventListener('message', function (e) {
+                var m = e.data;
+                if (m && m.type === 'mdContent' && titleEl) { titleEl.textContent = m.fileName || m.relativePath || ''; }
+                // A document picked from the menu's picker: the menu closes.
+                if (m && m.type === 'mdContent') { document.body.classList.remove('mdb-menu-open'); if (menuBtn) { menuBtn.setAttribute('aria-expanded', 'false'); } }
+            });
+            var first = window.__INIT__ && window.__INIT__.content;
+            if (first && titleEl) { titleEl.textContent = first.fileName || first.relativePath || ''; }
+            var askBarEl = document.getElementById('askBar');
+            function syncAskBar() { document.body.classList.toggle('mdb-has-ask-bar', !!askBarEl && !askBarEl.hidden); }
+            if (askBarEl && window.MutationObserver) { new MutationObserver(syncAskBar).observe(askBarEl, { attributes: true, attributeFilter: ['hidden'] }); }
+            syncAskBar();
+            // The Answer field above the keyboard: the visual viewport shrinks when the keyboard opens.
+            function keepEditorInView() {
+                var active = document.activeElement;
+                if (!narrow.matches || !active || active.tagName !== 'TEXTAREA' || !active.closest || !active.closest('.mdb-editor')) { return; }
+                var editor = active.closest('.mdb-editor');
+                if (editor && editor.scrollIntoView) { editor.scrollIntoView({ block: 'end' }); }
+            }
+            if (window.visualViewport) { window.visualViewport.addEventListener('resize', keepEditorInView); }
+            document.addEventListener('focusin', function () { setTimeout(keepEditorInView, 300); });
+            document.addEventListener('click', function (e) {
+                var diagram = e.target && e.target.closest ? e.target.closest('.markdown-body .mermaid') : null;
+                if (!diagram) { return; }
+                if (diagram.classList.contains('mdb-diagram-full')) { diagram.classList.remove('mdb-diagram-full'); return; }
+                if (narrow.matches) { diagram.classList.add('mdb-diagram-full'); }
+            });
+        })();
 
         // The reading modes start at the notation's defaults (one class per kind on the content area).
         applyReadingModes();

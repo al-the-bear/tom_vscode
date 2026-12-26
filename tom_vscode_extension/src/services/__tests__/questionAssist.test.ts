@@ -279,7 +279,7 @@ describe('Grill me / Explain in detail', () => {
         assert.match(handler, /notify: \(notice\) => \{ void showAssistNotice\(notice\); \}/);
         assert.match(handler, /PromptQueueManager\.instance\.noteChatItem\(chatItemId, note\)/);
         assert.match(handler, /show\(notice\.message, 'Open file'\)/);
-        assert.match(handler, /if \(!outcome\.ok\) \{ void vscode\.window\.showWarningMessage/);
+        assert.match(handler, /if \(!outcome\.ok\) \{ this\._host\.notify\('warning'/);
         // The send itself is a host port (services/hostPorts.ts), registered by handlers/hostPortsLive.ts.
         const live = fs.readFileSync(path.join(EXT, 'src', 'services', 'assistLiveDeps.ts'), 'utf8');
         assert.match(live, /send: \(prompt, session, source, hooks\) => hostPort\('chatSend'\)/);

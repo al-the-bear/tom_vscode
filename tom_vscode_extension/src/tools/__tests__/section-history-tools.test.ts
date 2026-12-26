@@ -143,7 +143,7 @@ describe('the section history (10_rcy11)', () => {
         assert.match((sectionHistoryRequestOf('/r/products/app/releases/1.1.0/documents/app.sbp.tomspecs.md', '', releaseOf) as { text: string }).text, /no id chain/);
         const handler = fs.readFileSync(path.join(EXT, 'src', 'handlers', 'markdownBrowser-handler.ts'), 'utf8');
         assert.match(handler, /case 'sectionHistory':\s+\/\/[^\n]*\n\s+await this\._openSectionHistory\(msg\);/);
-        assert.match(handler, /if \(answer\.ok && answer\.absolutePath\) \{ openMarkdownBrowser\(this\._context, answer\.absolutePath\); return; \}/);
+        assert.match(handler, /if \(answer\.ok && answer\.absolutePath\) \{ this\._ports\.openInNewPage\(answer\.absolutePath\); return; \}/);
         assert.match(handler, /releaseDocument: !!releaseFolderOf\(absPath\)/);
     });
 

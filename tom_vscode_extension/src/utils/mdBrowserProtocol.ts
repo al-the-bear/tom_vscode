@@ -21,7 +21,7 @@
 export const MD_BROWSER_PROTOCOL_VERSION = 1;
 
 /** What a host may declare it answers. */
-export const MD_BROWSER_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange', 'sectionHistory', 'reviewNavigation'] as const;
+export const MD_BROWSER_CAPABILITIES = ['editing', 'reviewMarks', 'teamReview', 'assists', 'askBar', 'navigation', 'readableExchange', 'sectionHistory', 'reviewNavigation', 'desk'] as const;
 export type MdBrowserCapability = typeof MD_BROWSER_CAPABILITIES[number];
 
 /** The document picker's prefix in the page: its messages are `<prefix>GetGroups` … */
@@ -36,11 +36,12 @@ export const MD_BROWSER_PAGE_MESSAGES: Readonly<Record<string, MdBrowserCapabili
     reload: 'core',
     reconnect: 'core',
     setCrlf: 'core',
-    openInEditor: 'core',
-    openExternal: 'core',
     renderMarkdown: 'core',
-    openMarkdownPreview: 'core',
     panelSettings: 'core',
+    // What opens in VS Code or one of its dialogs: a host at the desk declares `desk`, a remote host does not.
+    openInEditor: 'desk',
+    openExternal: 'desk',
+    openMarkdownPreview: 'desk',
     applyEdit: 'editing',
     editState: 'editing',
     editHolder: 'editing',
@@ -60,7 +61,7 @@ export const MD_BROWSER_PAGE_MESSAGES: Readonly<Record<string, MdBrowserCapabili
     mdBrowserGetGroups: 'navigation',
     mdBrowserGetFiles: 'navigation',
     mdBrowserLoadFile: 'navigation',
-    mdBrowserBrowseFile: 'navigation',
+    mdBrowserBrowseFile: 'desk',
     readableExport: 'readableExchange',
     readableImport: 'readableExchange',
     readableImportApply: 'readableExchange',
@@ -87,7 +88,7 @@ export const MD_BROWSER_HOST_MESSAGES: Readonly<Record<string, MdBrowserCapabili
     scrollToAnchor: 'navigation',
     mdBrowserGroups: 'navigation',
     mdBrowserFiles: 'navigation',
-    mdBrowserBrowsedFile: 'navigation',
+    mdBrowserBrowsedFile: 'desk',
     readableImportPreview: 'readableExchange',
     sectionHistoryAnswer: 'sectionHistory',
     revealItem: 'reviewNavigation',

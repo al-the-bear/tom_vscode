@@ -223,7 +223,8 @@ describe('the MD Browser page protocol', () => {
         assert.match(mdBrowserVersionProblem(2, 1)!, /^The MD Browser page speaks protocol version 2, this host version 1\. /);
         assert.match(mdBrowserVersionProblem('1')!, /version 1, this host version 1/, 'a version is a number');
         const ready = HANDLER.slice(HANDLER.indexOf("case 'webviewReady': {"), HANDLER.indexOf("case PICKER_PREFIX + 'GetGroups':"));
-        assert.match(ready, /const mismatch = mdBrowserVersionProblem\(msg\.protocolVersion\);\s*if \(mismatch\) \{\s*void this\._panel\.webview\.postMessage\(\{ type: 'mdContent', content: '', error: mismatch \}\);\s*void vscode\.window\.showErrorMessage\(`Markdown Browser: \$\{mismatch\}`\);\s*break;/);
+        // The session posts and tells through its page host (a notification in VS Code, a toast on the remote).
+        assert.match(ready, /const mismatch = mdBrowserVersionProblem\(msg\.protocolVersion\);\s*if \(mismatch\) \{\s*this\._post\(\{ type: 'mdContent', content: '', error: mismatch \}\);\s*this\._host\.notify\('error', `Markdown Browser: \$\{mismatch\}`\);\s*break;/);
         assert.ok(ready.indexOf('if (mismatch)') < ready.indexOf('this._webviewReady = true;'), 'refused before anything is sent');
         // The page shows an mdContent error in place of the document.
         const shown = await open(buildMdBrowserTestHostHtml({ extensionRoot: EXT }));

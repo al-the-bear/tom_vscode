@@ -959,3 +959,93 @@ body.mdb-no-readableExchange .readable-exchange { display: none; }
 }
 /* Without the capability no host reveals anything: no highlight is kept. */
 body.mdb-no-reviewNavigation .mdb-revealed { outline: none; background-color: transparent; }
+
+/* ---- Desk-only controls (capability desk: a remote host does not declare it) ---- */
+body.mdb-no-desk #openInEditorBtn,
+body.mdb-no-desk #openExternalBtn,
+body.mdb-no-desk #mdBrowser-other-browse,
+body.mdb-no-desk .mdb-md-btn[data-md-mode="editor"] { display: none !important; }
+
+/* ---- One column below 600 px: a phone, or a narrow editor group (the idea remote_control, part-mdbrowser) ---- */
+.mdb-menu-btn, .mdb-doc-title { display: none; }
+@media (max-width: 600px) {
+    /* The toolbar: Back, the document's title and a menu; the menu opens the rest (CR/LF, reload, the reading settings, the picker). */
+    .action-bar .nav-area > * { display: none; }
+    .action-bar .nav-area > #backBtn,
+    .action-bar .nav-area > .mdb-doc-title,
+    .action-bar .nav-area > .mdb-menu-btn { display: inline-flex; }
+    .action-bar .nav-area > .mdb-doc-title {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 600;
+        align-items: center;
+    }
+    .action-bar .nav-area { width: 100%; flex-wrap: wrap; }
+    .action-bar .picker-area, .action-bar .file-info { display: none; }
+    body.mdb-menu-open .action-bar .nav-area > * { display: inline-flex; }
+    body.mdb-menu-open .action-bar .nav-area > span[style] { display: none; }
+    body.mdb-menu-open .action-bar .nav-area > [hidden] { display: none; }
+    body.mdb-no-desk.mdb-menu-open .action-bar .nav-area > #openInEditorBtn,
+    body.mdb-no-desk.mdb-menu-open .action-bar .nav-area > #openExternalBtn { display: none; }
+    /* The document picker as a full-width list under the toolbar. */
+    body.mdb-menu-open .action-bar .picker-area {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        width: 100%;
+    }
+    body.mdb-menu-open .action-bar .picker-area select,
+    body.mdb-menu-open .action-bar .picker-area input { width: 100%; min-height: 36px; }
+    body.mdb-no-navigation .action-bar .picker-area { display: none !important; }
+    .action-bar .icon-btn, .action-bar .toggle-btn { min-width: 36px; min-height: 36px; }
+
+    .content-area { padding: 10px 12px; }
+
+    /* The ask bar at the bottom of the screen: Keep this file above the buttons, full width one under the other. */
+    .ask-bar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 50;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+        padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+        background: var(--vscode-editor-background);
+        border-top: 1px solid var(--vscode-panel-border);
+    }
+    .ask-bar[hidden] { display: none; }
+    .ask-bar-keep { order: 1; }
+    .ask-bar-buttons { order: 2; display: flex; flex-direction: column; gap: 6px; }
+    .ask-bar-btn { width: 100%; min-height: 44px; font-size: 1em; }
+    .ask-bar-deadline, .ask-bar-note { order: 3; }
+    body.mdb-has-ask-bar .content-area { padding-bottom: 45vh; }
+
+    /* A question's options and its Answer: large buttons, a full-width field of at least four lines. */
+    .mdb-options-pop { left: 0 !important; right: 0; max-width: none; }
+    .mdb-option { padding: 10px 12px; min-height: 44px; white-space: normal; display: flex; align-items: center; }
+    .mdb-answer-btn, .mdb-assist-btn, .mdb-proposal-btn { min-width: 36px; min-height: 36px; }
+    .mdb-editor textarea { min-height: 6.5em; font-size: 16px; }
+    .mdb-editor-bar { flex-wrap: wrap; }
+    .mdb-editor-btn { min-height: 40px; padding: 6px 14px; }
+
+    /* Wide tables scroll inside their block; diagrams fit the width; the heading id badges are hidden. */
+    .markdown-body table { display: block; max-width: 100%; overflow-x: auto; }
+    .markdown-body .mermaid svg { max-width: 100%; height: auto; }
+    .markdown-body .md-heading-id { display: none; }
+}
+/* A diagram tapped on a narrow page: full screen until tapped again. */
+.markdown-body .mermaid.mdb-diagram-full {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    overflow: auto;
+    padding: 12px;
+    background: var(--vscode-editor-background);
+}
+.markdown-body .mermaid.mdb-diagram-full svg { max-width: none; }

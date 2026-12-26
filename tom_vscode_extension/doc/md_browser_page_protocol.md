@@ -21,7 +21,7 @@ The host gives the page `window.__INIT__` before `main.js` runs:
 | Field | Meaning |
 | --- | --- |
 | `protocolVersion` | The version the host speaks (this document's: 1). |
-| `capabilities` | What the host answers: any of `editing`, `reviewMarks`, `teamReview`, `assists`, `askBar`, `navigation`, `readableExchange`, `sectionHistory`, `reviewNavigation` (§ 3). |
+| `capabilities` | What the host answers: any of `editing`, `reviewMarks`, `teamReview`, `assists`, `askBar`, `navigation`, `readableExchange`, `sectionHistory`, `reviewNavigation`, `desk` (§ 3). |
 | `content` | Optional: an `mdContent` message (§ 5) the page renders before its first round trip. |
 
 **The version is checked on both sides.**
@@ -35,24 +35,27 @@ A page given no `protocolVersion` at all is embedded by a page of its own build 
 
 ## 3. Capabilities
 
-A capability is a group of messages a host answers. The page hides the controls of a capability the host did not declare, and posts none of its messages; the host sends none of its messages either. The extension's host declares all of them.
+A capability is a group of messages a host answers. The page hides the controls of a capability the host did not declare, and posts none of its messages; the host sends none of its messages either. The extension's host in VS Code declares all of them; its remote page (the MD Browser on a paired phone, `src/utils/mdBrowserRemote.ts`) declares neither `desk` nor `readableExchange`.
 
 | Capability | The controls it shows | Page → host | Host → page |
 | --- | --- | --- | --- |
-| *(core)* | The document, folding, indenting, search, the line indicator, Reload, Reconnect, CR/LF, Open in Editor, Open in External Viewer, long comments in the overlay, the panel's settings and Save as default | `webviewReady`, `reload`, `reconnect`, `setCrlf`, `openInEditor`, `openExternal`, `renderMarkdown`, `openMarkdownPreview`, `panelSettings` | `mdContent`, `somComments`, `markdownHtml`, `reconnected` |
+| *(core)* | The document, folding, indenting, search, the line indicator, Reload, Reconnect, CR/LF, long comments in the overlay, the panel's settings and Save as default | `webviewReady`, `reload`, `reconnect`, `setCrlf`, `renderMarkdown`, `panelSettings` | `mdContent`, `somComments`, `markdownHtml`, `reconnected` |
 | `editing` | Edit mode, the block actions (edit, insert, comment), the answer button and the answer options of a question, a comment's edit button, Keep open, a proposed answer's Accept / Edit / Discard, a conflict's choices, a section copy's Edit with the holder | `applyEdit`, `editState`, `editHolder` | `editResult` |
 | `reviewMarks` | Accept / reject on each inline mark, a comment on a change, Accept all / Reject all, the change items of a release (their marks and headings, the filter), embedded YAML sections as cards with *Show YAML* | `reviewMark`, `reviewAllChanges` | `actionDone`, `embeddedSections` |
 | `teamReview` | The Team button and its panel: the members, only one member's, accept or reject a member's changes, the revision history | `reviewAuthorChanges` | `reviewTeam` |
 | `assists` | Grill me and Explain in detail on an open question, the "thinking" overlay | `assistQuestion`, `assistCancel` | `assistOverlay` |
 | `askBar` | The bar of buttons above the document | `askAnswer`, `askKeepFile` | `askBar`, `askBarClear` |
-| `navigation` | The document picker, Back / Forward, links to other documents, the link popup | `navigateLink`, `goBack`, `goForward`, `readingPosition`, `revealTodo`, `mdBrowserGetGroups`, `mdBrowserGetFiles`, `mdBrowserLoadFile`, `mdBrowserBrowseFile` | `navState`, `scrollToAnchor`, `mdBrowserGroups`, `mdBrowserFiles`, `mdBrowserBrowsedFile` |
+| `navigation` | The document picker, Back / Forward, links to other documents, the link popup | `navigateLink`, `goBack`, `goForward`, `readingPosition`, `revealTodo`, `mdBrowserGetGroups`, `mdBrowserGetFiles`, `mdBrowserLoadFile` | `navState`, `scrollToAnchor`, `mdBrowserGroups`, `mdBrowserFiles` |
 | `readableExchange` | Export and Import of a TomSpecs document's readable rendition (shown for a `*.tomspecs.md` / `*.tomspecs.yaml` only): the Export dialog (the kinds to keep, drop, unmark or move to the appendix, the heading and appendix options, the format, the stakeholder preset) and the Import preview with Apply | `readableExport`, `readableImport`, `readableImportApply` | `readableImportPreview` |
 | `reviewNavigation` | No control of its own: the host follows the reader and leads them, for an outline or a list of review items beside the document | `headingInView`, `documentChanged` | `revealItem` |
+| `desk` | What opens in the host's editor or one of its dialogs: Open in Editor, Open in External Viewer, a long comment's *Open in the markdown preview editor*, the picker's Browse button | `openInEditor`, `openExternal`, `openMarkdownPreview`, `mdBrowserBrowseFile` | `mdBrowserBrowsedFile` |
 | `sectionHistory` | The change-ids badge of a heading (`CI-3 CI-7`, `.mdb-change-ids`) in a document of a release folder (`mdContent.releaseDocument`); without the capability the change ids stay a quiet label | `sectionHistory` | `sectionHistoryAnswer` |
 
 Without `navigation` a link into the shown document (`#anchor`) is followed by the page itself; a link to another document does nothing. Section references (`OUTER > INNER`), search and the back / forward arrows *within* the document are the page's own and need no capability.
 
 The marks, comments, questions and team colours are always *rendered*; the capabilities decide only whether the reader can act on them.
+
+A capability added beside the others raises no version: page and host ship together, and an older page that shows a control of a capability its host does not declare gets the host's refusal (the remote page: *only at the desk*).
 
 ## 4. Page → host messages
 
@@ -62,10 +65,10 @@ The marks, comments, questions and team colours are always *rendered*; the capab
 | `reload` | core | — | Reads the shown document again and answers `mdContent` (with `error` when there is none). |
 | `reconnect` | core | — | Re-establishes its watch of the shown document, answers `mdContent` and then `reconnected`. |
 | `setCrlf` | core | `value` (boolean) | Turns the conversion of escaped / literal line breaks on or off and answers `mdContent` with `crlf` and `lineMap` to match. |
-| `openInEditor` | core | — | Opens the shown document in the host's text editor. No answer. |
-| `openExternal` | core | — | Opens the shown document in the system's viewer. No answer. |
+| `openInEditor` | desk | — | Opens the shown document in the host's text editor. No answer. |
+| `openExternal` | desk | — | Opens the shown document in the system's viewer. No answer. |
 | `renderMarkdown` | core | `title`, `markdown` | Renders a long comment's Markdown to safe HTML and answers `markdownHtml`; the page shows it in its overlay. |
-| `openMarkdownPreview` | core | `title`, `markdown` | Shows the same comment in a view of the host's own. No answer. |
+| `openMarkdownPreview` | desk | `title`, `markdown` | Shows the same comment in a view of the host's own. No answer. |
 | `panelSettings` | core | `settings` (`indentOn`, `indentSize`, `searchScope`: `all` / `errors`, `readingModes`: kind → `{block?, span?}`), `saveAsDefault`? | The reader changed how the page shows documents: the host keeps the settings with the page (the extension: in the panel's record, so a page revived after a reload gets them back in its `mdContent`). With `saveAsDefault` they also become the defaults new pages open with. No answer. Sent on every change and by Save as default. |
 | `applyEdit` | editing | `editId`, `filePath`, `startLine`, `endLine`, `expected`, `replacement`, `notifyOnError`? | **The guarded line edit** (§ 6.1): replaces the lines with `replacement` if they still hold `expected`. Answers `editResult` with the same `editId`, then `mdContent` with the new text when it changed. With `notifyOnError` (a one-click action without an editor to show the failure in) the host also tells the user of a refusal. |
 | `editHolder` | editing | `filePath`, `anchor`, `startLine`, `endLine`, `expected`, `replacement` | **Edit with the holder** (a section copy, `@SameAs`): the holder's section below its heading, edited. The host applies the guarded line edit to the rendition in memory, imports the result into the YAML document of record beside it and refreshes the copies (`tomspecs :spec-import-answers --section <anchor>` — only the holder's section: its narrative, form fields, list items and headlines; an edit anywhere else is refused — then `:spec-derive-fields`), and writes the document once, staged first. Answers `actionDone`, then `mdContent` when written; a refusal is told to the user and nothing is written. |
@@ -85,7 +88,7 @@ The marks, comments, questions and team colours are always *rendered*; the capab
 | `mdBrowserGetGroups` | navigation | — | Answers `mdBrowserGroups`. The page of this version does not send it: the groups arrive unasked after `webviewReady`. A host answers it all the same, for a page that asks. |
 | `mdBrowserGetFiles` | navigation | `group` | Answers `mdBrowserFiles` with the documents of that group. |
 | `mdBrowserLoadFile` | navigation | `group`, `file` | Shows that document (`mdContent`, `navState`). With `group: "other"`, `file` is a path the user typed. |
-| `mdBrowserBrowseFile` | navigation | — | Lets the user pick a file with the host's own dialog; answers `mdBrowserBrowsedFile` and shows the document. |
+| `mdBrowserBrowseFile` | desk | — | Lets the user pick a file with the host's own dialog; answers `mdBrowserBrowsedFile` and shows the document. |
 | `readableExport` | readableExchange | `filePath`, `drop`, `unmark`, `appendix` (kind lists), `appendixReferences`, `headingDivs`, `format` (`readable` / `html` / `pdf`) | Writes `<stem>.readable.md` beside the document of record (its YAML when the shown file is its rendition) through the strip of `tomAi_specRender`, then for `html` / `pdf` the page or the PDF from it (`tom_md_export`). Answers `actionDone` and tells the user what was written, with buttons to open it. |
 | `readableImport` | readableExchange | `filePath` | Lets the user pick a changed `.readable.md` with the host's own dialog, merges it onto the document in memory (the TypeScript runtime's `SpecStripMerge`, `mergeStrippedValue` per value) and answers `readableImportPreview`; a cancelled dialog answers `actionDone`. Nothing is written. |
 | `readableImportApply` | readableExchange | `filePath`, `token` | The reader's go on a preview: merges the copy again and writes the document of record and its rendition through the store's checks (refused when the document changed since the preview or the preview is not the last one). Answers `actionDone`, then `mdContent`. |
@@ -112,7 +115,7 @@ The marks, comments, questions and team colours are always *rendered*; the capab
 | `scrollToAnchor` | navigation | `anchor` | Scrolls to that anchor of the shown document (the answer to a `navigateLink` into it). |
 | `mdBrowserGroups` | navigation | `groups` (`[{id, label}]`), `projects`, `quests` | Fills the picker's first list; the `project` and `quests` groups open a second list from `projects` / `quests`. |
 | `mdBrowserFiles` | navigation | `files` | Fills the picker's file list for the group asked for. |
-| `mdBrowserBrowsedFile` | navigation | `file` | Puts the picked path into the picker's *Other file* field. |
+| `mdBrowserBrowsedFile` | desk | `file` | Puts the picked path into the picker's *Other file* field. |
 | `readableImportPreview` | readableExchange | `token`, `source` (the copy's file name), `preview` (`ok`, `error`?, `file`, `revision`, `stale`, `merged`, `placed`, `conflicts`, `refusals` — each a list of `{label, code?, message, excerpts?}` — and `canApply`) | Shows what the import would do; Apply (only with `canApply`) posts `readableImportApply` with the `token`. |
 | `revealItem` | reviewNavigation | `filePath`?, `line`?, `id`?, `kind`?, `markup`?, `occurrence`? | Scrolls to an item of the shown document and highlights it for a moment: by `line` (0-based, § 1; the file line of the item, e.g. a 1-based line a specification runtime reports, less one), or by `id` — a question's (`BQ-81`), a comment's (`C-12`) or a conflict block's (`X-1`) as their header writes it, else a heading's anchor (looked up as a link's `#anchor` is: an element id, a section id, the heading's slug or words); `kind: "proposedAnswer"` with a question id reveals the proposed answer under it. With `line`, `markup` (an inline mark's text, e.g. `{++ fast ++}`) and `occurrence` (among identical marks of that block, from 0) pick the mark. `kind` (`heading`, `question`, `comment`, `mark`, `proposedAnswer`, `conflict`) says what the item is; only `proposedAnswer` changes the lookup. A folded section around the item is opened. Sent while the document is still rendering, it is revealed once it is; a `filePath` that is not the shown document is ignored. |
 | `sectionHistoryAnswer` | sectionHistory | `text` | Shows the short answer of a `sectionHistory` that opened no history, for a few seconds. |

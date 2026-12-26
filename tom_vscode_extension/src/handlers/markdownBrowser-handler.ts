@@ -106,6 +106,14 @@ import { appendQuestionAsked, appendQuestionLogEntry } from '../services/qaJourn
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import { showMarkdownHtmlPreview } from './markdownHtmlPreview';
 import { AGENTS_MD, AGENTS_MD_GROUP_PREFIX, agentsMdGroupDir, agentsMdGroups } from '../utils/agentInstructions.js';
+import { createWebviewPageHost } from './webviewPageHost.js';
+import type { PageHost } from '../utils/pageHost.js';
+import {
+    MD_BROWSER_REMOTE_CAPABILITIES, mdBrowserFileGuard, mdBrowserImageDataUrl, mdBrowserRemoteMessageClass, mdBrowserRemoteMessagesOf,
+    mdBrowserRemoteNavigateUrl, mdBrowserRemoteSessionMessages, mdBrowserRemoteStart, MD_BROWSER_REMOTE_IMAGE_MAX_BYTES,
+} from '../utils/mdBrowserRemote.js';
+import { fillMdBrowserPageParts } from '../utils/mdBrowserPage.js';
+import { ONLY_AT_DESK, registerRemotePage } from './remoteBridge-handler.js';
 
 // ============================================================================
 // Constants
@@ -199,8 +207,9 @@ export function mdBrowserImageRoots(): string[] {
  * Multiple instances may be alive simultaneously (e.g. one live-trail panel
  * plus several static browser panels opened from the context menu).
  */
-class MdBrowserPanel {
-    private readonly _panel: vscode.WebviewPanel;
+export class MdBrowserSession {
+    private readonly _host: PageHost;
+    private readonly _ports: MdBrowserSessionPorts;
     private readonly _history: NavigationHistory;
     private readonly _context: vscode.ExtensionContext;
     private _liveMode: boolean;
@@ -222,92 +231,78 @@ class MdBrowserPanel {
     private _filePollTimer?: ReturnType<typeof setInterval>;
     /** Last observed mtime of the watched file; drives the poll's change detection. */
     private _lastMtimeMs?: number;
-    private readonly _onDisposeCallback: () => void;
-    /** This panel's id in the window's registry (utils/mdBrowserRegistry.ts). */
-    private readonly _panelId: string;
-    /** The webview said it is ready: messages posted now are received. */
+    /** The page said it is ready: messages posted now are received. */
     private _webviewReady = false;
-    /** The tomAi_askInMdBrowser bar this panel shows, sent again when the webview (re)starts. */
+    /** The tomAi_askInMdBrowser bar this page shows, sent again when the page (re)starts. */
     private _askBar?: AskMdBar;
     /** Unsubscribe from the running assist's overlay (services/assistProgress.ts). */
     private _assistUnsubscribe?: () => void;
+    /** What the page shows when it starts without a file. */
+    private readonly _startError?: string;
+    /** The page's open in-place editors (text not yet saved): kept here; a panel also reports them to the registry. */
+    private _openEditors = 0;
     /**
-     * How this panel shows its documents (indent, search category, reading modes): sent with every
-     * `mdContent`, updated by the webview's `panelSettings`, kept in the panel's record across a reload.
+     * How this page shows its documents (indent, search category, reading modes): sent with every
+     * `mdContent`, updated by the page's `panelSettings`, kept in the panel's record across a reload.
      * null: the notation's defaults.
      */
     private _settings: MdPanelSettings | null;
 
-    constructor(
-        context: vscode.ExtensionContext,
-        filePath: string,
-        liveMode: boolean,
-        onDispose: () => void,
-        restorePanel?: vscode.WebviewPanel,
-        show?: MdBrowserShowOptions,
-    ) {
+    constructor(context: vscode.ExtensionContext, host: PageHost, ports: MdBrowserSessionPorts, start: MdBrowserSessionStart) {
         this._context = context;
-        this._liveMode = liveMode;
-        // A restored panel takes back its own settings; a new one opens with the reader's defaults.
-        this._settings = show?.settings !== undefined
-            ? normalizePanelSettings(show.settings)
-            : normalizePanelSettings(context.globalState.get(MD_BROWSER_DEFAULTS_KEY));
+        this._host = host;
+        this._ports = ports;
+        this._liveMode = start.liveMode;
+        this._settings = start.settings;
         this._history = new NavigationHistory();
-        this._pendingInitialFile = filePath;
-        this._onDisposeCallback = onDispose;
-
-        if (restorePanel) {
-            // Reload-restore path: adopt the panel VS Code re-created for us.
-            // Its webview options must be re-applied (scripts/resource roots are
-            // not preserved across a reload) before we paint the HTML.
-            this._panel = restorePanel;
-            this._panel.webview.options = getMdBrowserWebviewOptions(context);
-        } else {
-            this._panel = vscode.window.createWebviewPanel(
-                PANEL_VIEW_TYPE,
-                PANEL_TITLE,
-                {
-                    viewColumn: (show?.viewColumn as vscode.ViewColumn | undefined) ?? vscode.ViewColumn.Active,
-                    preserveFocus: show?.preserveFocus === true,
-                },
-                {
-                    ...getMdBrowserWebviewOptions(context),
-                    retainContextWhenHidden: true,
-                },
-            );
-        }
-
-        this._panel.webview.html = buildHtml(this._panel.webview, context);
-
-        this._panel.webview.onDidReceiveMessage(
-            (msg) => void this._handleMessage(msg),
-            undefined,
-            context.subscriptions,
-        );
-
-        this._panel.onDidDispose(() => this._onDispose());
-
-        // Every panel — static, live, restored — is in the registry the
-        // tools read (tomAi_listMdBrowserPanels, tomAi_getOpenEditors).
-        this._panelId = mdBrowserRegistry.register({
-            filePath: resolveFilePath(filePath) ?? filePath,
-            liveMode,
-            viewColumn: this._panel.viewColumn,
-            active: this._panel.active,
-            visible: this._panel.visible,
-        });
-        allPanels.add(this);
-        this._panel.onDidChangeViewState((e) => {
-            mdBrowserRegistry.update(this._panelId, {
-                viewColumn: e.webviewPanel.viewColumn,
-                active: e.webviewPanel.active,
-                visible: e.webviewPanel.visible,
-            });
-            scheduleRememberOpenPanels();
-        }, undefined, context.subscriptions);
-        refreshPanelTitles();
-        // Grill me / Explain in detail on this panel's document: its "thinking" overlay (vscimpb65).
+        this._pendingInitialFile = start.filePath;
+        this._pendingInitialAnchor = start.anchor;
+        this._startError = start.error;
+        // Grill me / Explain in detail on this page's document: its "thinking" overlay (vscimpb65).
         this._assistUnsubscribe = assistProgress.onChange(() => this._sendAssistOverlay());
+    }
+
+    /** Whether the page is shown on a paired remote device (desk-only acts answer "only at the desk"). */
+    private get _remote(): boolean {
+        return this._host.origin.kind === 'remote';
+    }
+
+    /** A message to the page. */
+    private _post(message: unknown): void {
+        void this._host.post(message);
+    }
+
+    /**
+     * A notice with buttons: in VS Code a notification offering them (the answer is the button chosen); on the remote
+     * the text alone as a toast (the offer is a desk convenience: undo, open the exported file).
+     */
+    private _offer(level: 'info' | 'warning', text: string, actions: string[]): Thenable<string | undefined> {
+        if (this._remote || actions.length === 0) {
+            this._host.notify(level, text);
+            return Promise.resolve(undefined);
+        }
+        return level === 'warning' ? vscode.window.showWarningMessage(text, ...actions) : vscode.window.showInformationMessage(text, ...actions);
+    }
+
+    /** The page's open in-place editors, as it last reported them. */
+    get openEditors(): number {
+        return this._openEditors;
+    }
+
+    /** The file shown now (undefined before the first). */
+    get currentFile(): string | undefined {
+        return this._history.current?.filePath;
+    }
+
+    /** A message of the page. */
+    onMessage(msg: unknown): Promise<void> {
+        return this._handleMessage(msg);
+    }
+
+    /** End the session: the watchers and the overlay subscription. */
+    dispose(): void {
+        this._assistUnsubscribe?.();
+        this._stopWatching();
     }
 
     /** The running assist's overlay when it is about the document this panel shows, else none. */
@@ -316,26 +311,12 @@ class MdBrowserPanel {
         const view = assistProgress.shown();
         const current = this._history.current?.filePath;
         const mine = view && current && samePath(view.filePath, current) ? view : null;
-        void this._panel.webview.postMessage({ type: 'assistOverlay', view: mine });
-    }
-
-    /** Show the title the registry gives this panel (it names the file). */
-    refreshTitle(): void {
-        this._panel.title = mdBrowserRegistry.titleOf(this._panelId);
+        this._post({ type: 'assistOverlay', view: mine });
     }
 
     // ---- Public API --------------------------------------------------------
 
-    reveal(): void {
-        this._panel.reveal(vscode.ViewColumn.Active);
-    }
-
-    /** This panel's id in the registry. */
-    get panelId(): string {
-        return this._panelId;
-    }
-
-    /** This panel's settings, for its record (null: the notation's defaults). */
+    /** This page's settings, for its record (null: the notation's defaults). */
     get settings(): MdPanelSettings | null {
         return this._settings;
     }
@@ -348,9 +329,8 @@ class MdBrowserPanel {
         this._refreshFromDisk(absPath, 'a tool wrote it');
     }
 
-    /** Bring the panel to the front (into `viewColumn` when given) and render its file again when its text changed. */
-    revealAndRefresh(show: MdBrowserShowOptions): void {
-        this._panel.reveal(show.viewColumn as vscode.ViewColumn | undefined, show.preserveFocus === true);
+    /** Render the shown file again when its text changed (the panel was revealed). */
+    refreshShown(): void {
         const current = this._history.current;
         if (current && fs.existsSync(current.filePath)) { this._refreshFromDisk(current.filePath, 'revealed'); }
     }
@@ -373,16 +353,9 @@ class MdBrowserPanel {
     /** The file and text this panel last sent the webview (see {@link _refreshFromDisk}). */
     private _sentRaw: { filePath: string; raw: string } | undefined;
 
-    /** Close the panel (its dispose handler unregisters it). */
-    close(): void {
-        this._panel.dispose();
-    }
-
     /** Upgrade to live mode (never downgrade). */
     upgradeLiveMode(): void {
         this._liveMode = true;
-        mdBrowserRegistry.update(this._panelId, { liveMode: true });
-        refreshPanelTitles();
     }
 
     /**
@@ -392,7 +365,7 @@ class MdBrowserPanel {
     revealItem(item: MdBrowserRevealItem): void {
         const current = this._history.current;
         if (this._webviewReady && current) {
-            void this._panel.webview.postMessage({ type: 'revealItem', filePath: current.filePath, ...item });
+            this._post({ type: 'revealItem', filePath: current.filePath, ...item });
         } else {
             this._pendingReveal = item;
         }
@@ -403,34 +376,23 @@ class MdBrowserPanel {
         this._pendingInitialAnchor = anchor;
     }
 
-    navigateTo(filePath: string): void {
-        this._navigateToFile(filePath, 'other');
+    navigateTo(filePath: string, anchor?: string): void {
+        this._navigateToFile(filePath, 'other', anchor);
     }
 
     /** Show a tomAi_askInMdBrowser bar in the top area. */
     showAskBar(bar: AskMdBar): void {
         this._askBar = bar;
-        if (this._webviewReady) { void this._panel.webview.postMessage({ type: 'askBar', bar }); }
+        if (this._webviewReady) { this._post({ type: 'askBar', bar }); }
     }
 
     /** Take the bar of `requestId` off, leaving `note` in its place. */
     clearAskBar(requestId: string, note: string): void {
         if (this._askBar?.requestId === requestId) { this._askBar = undefined; }
-        void this._panel.webview.postMessage({ type: 'askBarClear', requestId, note });
+        this._post({ type: 'askBarClear', requestId, note });
     }
 
     // ---- Lifecycle ---------------------------------------------------------
-
-    private _onDispose(): void {
-        this._assistUnsubscribe?.();
-        this._stopWatching();
-        // An ask shown here ends: nobody can click its buttons any more.
-        mdBrowserAskSlot.panelClosed(this._panelId);
-        mdBrowserRegistry.unregister(this._panelId);
-        allPanels.delete(this);
-        refreshPanelTitles();
-        this._onDisposeCallback();
-    }
 
     /** Tear down the native watcher, its debounce, and the poll fallback. */
     private _stopWatching(): void {
@@ -457,10 +419,16 @@ class MdBrowserPanel {
             const absPath = resolveFilePath(filePath);
             if (!absPath || !fs.existsSync(absPath)) {
                 this._sentRaw = undefined;
-                this._panel.webview.postMessage({ type: 'mdContent', content: '', error: 'File not found: ' + filePath });
+                this._post({ type: 'mdContent', content: '', error: 'File not found: ' + filePath });
                 return;
             }
 
+            // A file this page may not open (the remote's file guard: workspace Markdown files only).
+            const refused = this._ports.fileProblem?.(absPath);
+            if (refused) {
+                this._host.notify('warning', `Markdown Browser: ${refused}`);
+                return;
+            }
             // If it's not a markdown file, open in editor instead
             if (!absPath.toLowerCase().endsWith('.md')) {
                 vscode.window.showTextDocument(vscode.Uri.file(absPath), { viewColumn: vscode.ViewColumn.Beside });
@@ -468,8 +436,7 @@ class MdBrowserPanel {
             }
 
             this._history.push({ filePath: absPath, group });
-            mdBrowserRegistry.update(this._panelId, { filePath: absPath });
-            refreshPanelTitles();
+            this._ports.report?.({ filePath: absPath });
             this._sendFileContent(absPath, anchor);
             this._watchCurrentFile(absPath);
             this._sendNavState();
@@ -488,11 +455,11 @@ class MdBrowserPanel {
     private _exchangeFile(filePath: unknown): string | undefined {
         const target = this._editableFile(filePath);
         if (typeof target !== 'string') {
-            void vscode.window.showWarningMessage(`Markdown Browser: ${target.error}`);
+            this._host.notify('warning', `Markdown Browser: ${target.error}`);
             return undefined;
         }
         if (!/\.tomspecs\.(md|yaml)$/.test(target)) {
-            void vscode.window.showWarningMessage('Markdown Browser: Export and Import work on a TomSpecs document (*.tomspecs.md, *.tomspecs.yaml).');
+            this._host.notify('warning', 'Markdown Browser: Export and Import work on a TomSpecs document (*.tomspecs.md, *.tomspecs.yaml).');
             return undefined;
         }
         return target;
@@ -520,8 +487,7 @@ class MdBrowserPanel {
         if (!current || !fs.existsSync(current.filePath) || filePath !== current.filePath) {
             return { error: 'The document shown here is no longer the current file. Reload it.' };
         }
-        const open = vscode.workspace.textDocuments.find((d) => d.uri.scheme === 'file' && samePath(d.uri.fsPath, current.filePath));
-        if (open?.isDirty) {
+        if (this._ports.dirtyInEditor(current.filePath)) {
             return { error: `${path.basename(current.filePath)} has unsaved changes in an editor. Save or revert them first.` };
         }
         return current.filePath;
@@ -549,7 +515,7 @@ class MdBrowserPanel {
     private _sendSomComments(absPath: string, raw: string, contentLength: number): void {
         if (!absPath.toLowerCase().endsWith('.md')) { return; }
         const post = (context: SomCommentContext): void => {
-            void this._panel.webview.postMessage({ type: 'somComments', filePath: absPath, contentLength, ...context });
+            this._post({ type: 'somComments', filePath: absPath, contentLength, ...context });
         };
         const cached = this._somComments;
         if (cached && cached.filePath === absPath && cached.raw === raw) {
@@ -581,7 +547,7 @@ class MdBrowserPanel {
         } catch (err) {
             debugLog(`[MdBrowser] embedded sections of ${absPath}: ${err}`, 'WARN', 'mdBrowser');
         }
-        void this._panel.webview.postMessage({ type: 'embeddedSections', filePath: absPath, contentLength, sections });
+        this._post({ type: 'embeddedSections', filePath: absPath, contentLength, sections });
     }
 
     /**
@@ -606,8 +572,8 @@ class MdBrowserPanel {
             const wsRoot = WsPaths.wsRoot || '';
             const relativePath = wsRoot ? path.relative(wsRoot, absPath) : path.basename(absPath);
 
-            this.refreshTitle();
-            this._panel.webview.postMessage({
+            this._ports.titleChanged?.();
+            this._post({
                 type: 'mdContent',
                 content,
                 filePath: absPath,
@@ -635,11 +601,11 @@ class MdBrowserPanel {
                 // the file's lines), so a block of file lines can still be edited.
                 lineMap: this._crlfMode ? crlfLineMap(raw) : null,
                 // The document's local images: each relative source as written → its webview URI, or why it is not shown.
-                images: resolveImages(absPath, raw, {
+                images: shownImages(resolveImages(absPath, raw, {
                     realpath: (p) => fs.realpathSync(p),
                     roots: mdBrowserImageRoots(),
-                    toUri: (p) => this._panel.webview.asWebviewUri(vscode.Uri.file(p)).toString(),
-                }),
+                    toUri: (p) => this._ports.imageUri(p) ?? '',
+                })),
                 // The todo ids it names that exist (vscimpb207): linked to the @TOM TODO panel.
                 todoIds: documentTodoIds(raw),
             });
@@ -647,18 +613,18 @@ class MdBrowserPanel {
             // round's members by id, for the browser's names, colours and filter.
             this._sentRaw = { filePath: absPath, raw };
             const round = roundTeamFor(absPath);
-            this._panel.webview.postMessage({ type: 'reviewTeam', filePath: absPath, members: round ? round.members : [] });
+            this._post({ type: 'reviewTeam', filePath: absPath, members: round ? round.members : [] });
             this._sendSomComments(absPath, raw, content.length);
             this._sendEmbeddedSections(absPath, raw, content.length);
         } catch (err) {
             debugLog(`[MdBrowser] sendFileContent error: ${err}`, 'ERROR', 'mdBrowser');
             this._sentRaw = undefined;
-            this._panel.webview.postMessage({ type: 'mdContent', content: '', error: String(err) });
+            this._post({ type: 'mdContent', content: '', error: String(err) });
         }
     }
 
     private _sendNavState(): void {
-        this._panel.webview.postMessage({
+        this._post({
             type: 'navState',
             canGoBack: this._history.canGoBack,
             canGoForward: this._history.canGoForward,
@@ -781,7 +747,7 @@ class MdBrowserPanel {
 
             groups.push({ id: 'other', label: 'Other file:' });
 
-            this._panel.webview.postMessage({
+            this._post({
                 type: PICKER_PREFIX + 'Groups',
                 groups,
                 projects,
@@ -796,14 +762,14 @@ class MdBrowserPanel {
         try {
             const dir = resolveGroupDir(group);
             if (!dir || !fs.existsSync(dir)) {
-                this._panel.webview.postMessage({ type: PICKER_PREFIX + 'Files', files: [] });
+                this._post({ type: PICKER_PREFIX + 'Files', files: [] });
                 return;
             }
 
             const files = group.startsWith(AGENTS_MD_GROUP_PREFIX)
                 ? [AGENTS_MD].filter((f) => fs.existsSync(path.join(dir, f)))
                 : listMdFiles(dir);
-            this._panel.webview.postMessage({
+            this._post({
                 type: PICKER_PREFIX + 'Files',
                 files,
             });
@@ -839,20 +805,25 @@ class MdBrowserPanel {
             const r = releaseOfDocument(deps, yaml);
             return r ? { product: r.release.release.product, version: r.version, kind: r.release.release.kind } : null;
         });
-        if ('text' in asked) { void this._panel.webview.postMessage({ type: 'sectionHistoryAnswer', text: asked.text }); return; }
+        if ('text' in asked) { this._post({ type: 'sectionHistoryAnswer', text: asked.text }); return; }
         const answer = JSON.parse(String(await SECTION_HISTORY_TOOL.execute(asked))) as { ok?: boolean; absolutePath?: string; error?: string };
-        if (answer.ok && answer.absolutePath) { openMarkdownBrowser(this._context, answer.absolutePath); return; }
-        void this._panel.webview.postMessage({ type: 'sectionHistoryAnswer', text: answer.error ?? 'The section history could not be written.' });
+        if (answer.ok && answer.absolutePath) { this._ports.openInNewPage(answer.absolutePath); return; }
+        this._post({ type: 'sectionHistoryAnswer', text: answer.error ?? 'The section history could not be written.' });
     }
 
     private async _handleMessage(msg: any): Promise<void> {
         try {
             if (MD_BROWSER_DEBUG) debugLog(`[MdBrowser] handleMessage type=${msg?.type}`, 'INFO', 'mdBrowser');
+            // The bridge refuses them already (utils/mdBrowserRemote.ts); a session never acts on them for a remote page.
+            if (this._remote && mdBrowserRemoteMessageClass(String(msg?.type ?? '')) === 'refused') {
+                this._host.notify('warning', `Markdown Browser: this is ${ONLY_AT_DESK}.`);
+                return;
+            }
 
             switch (msg?.type) {
                 case 'renderMarkdown':
                     // A long comment as safe HTML for the browser's markdown overlay.
-                    void this._panel.webview.postMessage({ type: 'markdownHtml', title: String(msg.title || ''), html: renderQuestLogMarkdown(String(msg.markdown || '')) });
+                    this._post({ type: 'markdownHtml', title: String(msg.title || ''), html: renderQuestLogMarkdown(String(msg.markdown || '')) });
                     break;
                 case 'openMarkdownPreview':
                     // The same comment in the markdown preview editor.
@@ -863,10 +834,13 @@ class MdBrowserPanel {
                     const next = normalizePanelSettings(msg.settings);
                     if (!next) { break; }
                     this._settings = next;
-                    scheduleRememberOpenPanels();
-                    if (msg.saveAsDefault === true) {
+                    this._ports.settingsChanged?.();
+                    if (msg.saveAsDefault === true && this._remote) {
+                        // The default for new panels belongs to the desk; the remote page keeps the setting itself.
+                        this._host.notify('info', `Markdown Browser: Save as default is ${ONLY_AT_DESK}; the setting holds for this page.`);
+                    } else if (msg.saveAsDefault === true) {
                         await this._context.globalState.update(MD_BROWSER_DEFAULTS_KEY, next);
-                        void vscode.window.setStatusBarMessage('$(check) Markdown Browser: saved as the default for new panels', 4000);
+                        this._host.notify('status', '$(check) Markdown Browser: saved as the default for new panels');
                     }
                     break;
                 }
@@ -880,7 +854,8 @@ class MdBrowserPanel {
                     break;
                 case 'editState':
                     // The webview's open in-place editors: text not yet saved.
-                    mdBrowserRegistry.update(this._panelId, { unsavedEdits: Number(msg.openEditors) > 0 });
+                    this._openEditors = Math.max(0, Number(msg.openEditors) || 0);
+                    this._ports.report?.({ unsavedEdits: this._openEditors > 0 });
                     break;
                 case 'assistQuestion': {
                     // Grill me / Explain in detail on an open question of the shown document.
@@ -892,7 +867,7 @@ class MdBrowserPanel {
                         ...(Number.isInteger(msg.answerLine) ? { answerLine: msg.answerLine } : {}),
                     }).then((outcome) => {
                         // How the question ended is told by the assist itself (notify); here only a run that did not start or failed.
-                        if (!outcome.ok) { void vscode.window.showWarningMessage(`${use === 'grillMe' ? 'Grill me' : 'Explain in detail'}: ${outcome.error}`); }
+                        if (!outcome.ok) { this._host.notify('warning', `${use === 'grillMe' ? 'Grill me' : 'Explain in detail'}: ${outcome.error}`); }
                     });
                     break;
                 }
@@ -910,18 +885,20 @@ class MdBrowserPanel {
                     // A page of another protocol version (a stale webview after an install) is refused, visibly.
                     const mismatch = mdBrowserVersionProblem(msg.protocolVersion);
                     if (mismatch) {
-                        void this._panel.webview.postMessage({ type: 'mdContent', content: '', error: mismatch });
-                        void vscode.window.showErrorMessage(`Markdown Browser: ${mismatch}`);
+                        this._post({ type: 'mdContent', content: '', error: mismatch });
+                        this._host.notify('error', `Markdown Browser: ${mismatch}`);
                         break;
                     }
                     this._webviewReady = true;
-                    if (this._askBar) { void this._panel.webview.postMessage({ type: 'askBar', bar: this._askBar }); }
+                    if (this._askBar) { this._post({ type: 'askBar', bar: this._askBar }); }
                     this._sendAssistOverlay();
                     this._sendGroups();
                     if (this._pendingInitialFile) {
                         this._navigateToFile(this._pendingInitialFile, 'other', this._pendingInitialAnchor);
                         this._pendingInitialAnchor = undefined;
                         this._pendingInitialFile = undefined;
+                    } else if (!this._history.current && this._startError) {
+                        this._post({ type: 'mdContent', content: '', error: this._startError });
                     }
                     if (this._pendingReveal) {
                         const item = this._pendingReveal;
@@ -965,7 +942,7 @@ class MdBrowserPanel {
                         const filePath = uris[0].fsPath;
                         const wsRoot = WsPaths.wsRoot || '';
                         const relPath = wsRoot ? path.relative(wsRoot, filePath) : filePath;
-                        this._panel.webview.postMessage({
+                        this._post({
                             type: PICKER_PREFIX + 'BrowsedFile',
                             file: relPath,
                         });
@@ -980,13 +957,13 @@ class MdBrowserPanel {
                 case 'headingInView':
                     // The heading the reader has in view (reviewNavigation): tomAi_listMdBrowserPanels reports it.
                     if (typeof msg.filePath === 'string') {
-                        mdBrowserRegistry.update(this._panelId, { headingInView: { filePath: msg.filePath, heading: (msg.heading ?? null) as MdBrowserHeading | null } });
+                        this._ports.report?.({ headingInView: { filePath: msg.filePath, heading: (msg.heading ?? null) as MdBrowserHeading | null } });
                     }
                     break;
                 case 'documentChanged':
                     // The shown document's text changed (reviewNavigation): tomAi_listMdBrowserPanels reports when and why.
                     if (typeof msg.filePath === 'string') {
-                        mdBrowserRegistry.update(this._panelId, { lastChange: { filePath: msg.filePath, at: new Date().toISOString(), cause: String(msg.cause || 'external') } });
+                        this._ports.report?.({ lastChange: { filePath: msg.filePath, at: new Date().toISOString(), cause: String(msg.cause || 'external') } });
                     }
                     break;
 
@@ -1017,15 +994,16 @@ class MdBrowserPanel {
                     if (!linkHref) break;
 
                     await followMdLink(linkHref, currentFile, {
-                        scrollToAnchor: (anchor, byId) => { void this._panel.webview.postMessage({ type: 'scrollToAnchor', anchor, anchorById: byId === true }); },
+                        scrollToAnchor: (anchor, byId) => { this._post({ type: 'scrollToAnchor', anchor, anchorById: byId === true }); },
                         openMarkdown: (filePath, anchor, newPanel) => {
                             if (newPanel) {
                                 // The link popup's "Open in new MD Browser".
-                                openMarkdownBrowser(this._context, filePath, { anchor });
+                                this._ports.openInNewPage(filePath, anchor);
                             } else {
                                 this._navigateToFile(filePath, 'other', anchor);
                             }
                         },
+                        host: this._host,
                     }, msg.newPanel === true);
                     break;
                 }
@@ -1065,7 +1043,7 @@ class MdBrowserPanel {
                     if (current && fs.existsSync(current.filePath)) {
                         this._sendFileContent(current.filePath);
                     } else {
-                        this._panel.webview.postMessage({
+                        this._post({
                             type: 'mdContent', content: '', error: 'No file to reload.',
                         });
                     }
@@ -1077,9 +1055,9 @@ class MdBrowserPanel {
                     // replace lines startLine..endLine of the shown file, but
                     // only when they still hold what the browser rendered.
                     const reply = (ok: boolean, error?: string): void => {
-                        this._panel.webview.postMessage({ type: 'editResult', ok, error, editId: msg.editId });
+                        this._post({ type: 'editResult', ok, error, editId: msg.editId });
                         // A one-click action has no editor to show the failure in.
-                        if (!ok && msg.notifyOnError && error) { void vscode.window.showWarningMessage(`Markdown Browser: ${error}`); }
+                        if (!ok && msg.notifyOnError && error) { this._host.notify('warning', `Markdown Browser: ${error}`); }
                     };
                     const target = this._editableFile(msg.filePath);
                     if (typeof target !== 'string') {
@@ -1115,10 +1093,10 @@ class MdBrowserPanel {
                 case 'editHolder': {
                     // Edit with the holder (a section copy, @SameAs): the holder's lines edited in the rendition,
                     // imported into the YAML of record and the copies refreshed — one staged write (tomspecs).
-                    const done = (): void => { void this._panel.webview.postMessage({ type: 'actionDone' }); };
+                    const done = (): void => { this._post({ type: 'actionDone' }); };
                     const target = this._editableFile(msg.filePath);
                     if (typeof target !== 'string') {
-                        void vscode.window.showWarningMessage(`Markdown Browser: ${target.error}`);
+                        this._host.notify('warning', `Markdown Browser: ${target.error}`);
                         done();
                         break;
                     }
@@ -1128,13 +1106,13 @@ class MdBrowserPanel {
                         anchor: String(msg.anchor ?? ''),
                     }, (f) => fs.existsSync(f));
                     if (!plan.ok) {
-                        void vscode.window.showWarningMessage(`Markdown Browser: ${plan.reason}`);
+                        this._host.notify('warning', `Markdown Browser: ${plan.reason}`);
                         done();
                         break;
                     }
                     const answer = JSON.parse(await specEditWithHolderImpl(liveSpecDeps(), { file: plan.yaml, editedRendition: plan.editedRendition, section: plan.section })) as { ok?: boolean; error?: string };
                     if (answer.ok !== true) {
-                        void vscode.window.showWarningMessage(`Markdown Browser: ${answer.error ?? 'the holder was not written'}`);
+                        this._host.notify('warning', `Markdown Browser: ${answer.error ?? 'the holder was not written'}`);
                         done();
                         break;
                     }
@@ -1146,7 +1124,7 @@ class MdBrowserPanel {
 
                 case 'readableExport': {
                     // Export: the .readable.md through the strip, then HTML or PDF through md_export (readable-exchange.ts).
-                    const done = (): void => { void this._panel.webview.postMessage({ type: 'actionDone' }); };
+                    const done = (): void => { this._post({ type: 'actionDone' }); };
                     const target = this._exchangeFile(msg.filePath);
                     if (!target) { done(); break; }
                     const kinds = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter((k) => (READABLE_KINDS as readonly string[]).includes(k)) : []);
@@ -1162,7 +1140,7 @@ class MdBrowserPanel {
                     if (!result.ok) {
                         // The readable rendition may be written although the HTML / PDF step failed: it can still be opened.
                         const actions = result.files.length ? ['Open the readable rendition'] : [];
-                        void vscode.window.showWarningMessage(`Markdown Browser export: ${result.error}`, ...actions).then((pick) => {
+                        void this._offer('warning', `Markdown Browser export: ${result.error}`, actions).then((pick) => {
                             if (pick) { openMarkdownBrowser(this._context, abs(result.files[0])); }
                         });
                         break;
@@ -1170,7 +1148,7 @@ class MdBrowserPanel {
                     const readable = result.files[0];
                     const other = result.files[1];
                     const actions = ['Open the readable rendition', ...(other ? [`Open the ${format.toUpperCase()}`] : [])];
-                    void vscode.window.showInformationMessage(`Exported ${result.files.join(' and ')}.`, ...actions).then((pick) => {
+                    void this._offer('info', `Exported ${result.files.join(' and ')}.`, actions).then((pick) => {
                         if (pick === actions[0]) { openMarkdownBrowser(this._context, abs(readable)); }
                         else if (pick && other) { openInExternalApplication(abs(other)); }
                     });
@@ -1179,7 +1157,7 @@ class MdBrowserPanel {
 
                 case 'readableImport': {
                     // Import, step 1: choose the changed copy, merge it in memory and show the preview.
-                    const done = (): void => { void this._panel.webview.postMessage({ type: 'actionDone' }); };
+                    const done = (): void => { this._post({ type: 'actionDone' }); };
                     const target = this._exchangeFile(msg.filePath);
                     if (!target) { done(); break; }
                     const picked = await vscode.window.showOpenDialog({
@@ -1196,42 +1174,42 @@ class MdBrowserPanel {
                     this._pendingImport = preview.ok && preview.revision
                         ? { token, filePath: target, edited, revision: preview.revision, source: path.basename(picked[0].fsPath) }
                         : undefined;
-                    void this._panel.webview.postMessage({ type: 'readableImportPreview', token, source: path.basename(picked[0].fsPath), preview });
+                    this._post({ type: 'readableImportPreview', token, source: path.basename(picked[0].fsPath), preview });
                     break;
                 }
 
                 case 'readableImportApply': {
                     // Import, step 2: the reader's go — merged again and written through the store's checks.
-                    const done = (): void => { void this._panel.webview.postMessage({ type: 'actionDone' }); };
+                    const done = (): void => { this._post({ type: 'actionDone' }); };
                     const pending = this._pendingImport;
                     this._pendingImport = undefined;
                     if (!pending || pending.token !== msg.token || pending.filePath !== this._exchangeFile(msg.filePath)) {
-                        void vscode.window.showWarningMessage('Markdown Browser import: the preview is no longer current. Import the copy again.');
+                        this._host.notify('warning', 'Markdown Browser import: the preview is no longer current. Import the copy again.');
                         done();
                         break;
                     }
                     const applied = await applyReadableImport(this._exchangeDeps(), pending.filePath, pending.edited, pending.revision);
                     if (!applied.ok) {
-                        void vscode.window.showWarningMessage(`Markdown Browser import: ${applied.error}`);
+                        this._host.notify('warning', `Markdown Browser import: ${applied.error}`);
                         done();
                         break;
                     }
                     this._refreshMtimeBaseline(pending.filePath);
                     this._sendFileContent(pending.filePath);
                     done();
-                    void vscode.window.showInformationMessage(`Merged ${pending.source} into ${applied.files.join(' and ')}.`);
+                    this._host.notify('info', `Merged ${pending.source} into ${applied.files.join(' and ')}.`);
                     break;
                 }
 
                 case 'reviewMark': {
                     // The browser waits (busy) until this answer or the new content.
-                    const done = (): void => { void this._panel.webview.postMessage({ type: 'actionDone' }); };
+                    const done = (): void => { this._post({ type: 'actionDone' }); };
                     // One inline mark accepted, rejected or (a comment) removed, or a
                     // comment written on a change or edited — by the TomSpecs runtime
                     // (annot4) on the block's lines.
                     const target = this._editableFile(msg.filePath);
                     if (typeof target !== 'string') {
-                        void vscode.window.showWarningMessage(`Markdown Browser: ${target.error}`);
+                        this._host.notify('warning', `Markdown Browser: ${target.error}`);
                         done();
                         break;
                     }
@@ -1239,7 +1217,7 @@ class MdBrowserPanel {
                     const decision = decisions.find((d) => d === msg.decision) ?? 'accept';
                     const markRelease = this._releaseWriterFor(target);
                     if (typeof markRelease === 'string') {
-                        void vscode.window.showWarningMessage(`Markdown Browser: ${markRelease}`);
+                        this._host.notify('warning', `Markdown Browser: ${markRelease}`);
                         done();
                         break;
                     }
@@ -1250,7 +1228,7 @@ class MdBrowserPanel {
                         ...(typeof msg.text === 'string' ? { text: msg.text } : {}),
                     }, markRelease ?? undefined);
                     if (!result.ok) {
-                        void vscode.window.showWarningMessage(`Markdown Browser: ${result.reason}`);
+                        this._host.notify('warning', `Markdown Browser: ${result.reason}`);
                         done();
                         break;
                     }
@@ -1260,13 +1238,13 @@ class MdBrowserPanel {
                 }
 
                 case 'reviewAuthorChanges': {
-                    const done = (): void => { void this._panel.webview.postMessage({ type: 'actionDone' }); };
+                    const done = (): void => { this._post({ type: 'actionDone' }); };
                     // Every change mark one member made accepted or rejected ("accept all
                     // of Bob's", SOM §11.9.8), with a way back while the file is untouched.
                     const target = this._editableFile(msg.filePath);
                     const author = typeof msg.author === 'string' ? msg.author : '';
                     if (typeof target !== 'string' || !author) {
-                        if (typeof target !== 'string') { void vscode.window.showWarningMessage(`Markdown Browser: ${target.error}`); }
+                        if (typeof target !== 'string') { this._host.notify('warning', `Markdown Browser: ${target.error}`); }
                         done();
                         break;
                     }
@@ -1274,7 +1252,7 @@ class MdBrowserPanel {
                     const before = fs.readFileSync(target, 'utf-8');
                     const authorRelease = this._releaseWriterFor(target);
                     if (typeof authorRelease === 'string') {
-                        void vscode.window.showWarningMessage(`Markdown Browser: ${authorRelease}`);
+                        this._host.notify('warning', `Markdown Browser: ${authorRelease}`);
                         done();
                         break;
                     }
@@ -1282,24 +1260,24 @@ class MdBrowserPanel {
                     try {
                         result = authorRelease ? decideChangesInRelease(before, decision, authorRelease, author) : decideAuthorChanges(before, author, decision);
                     } catch (e) {
-                        void vscode.window.showWarningMessage(`Markdown Browser: ${e instanceof Error ? e.message : String(e)}`);
+                        this._host.notify('warning', `Markdown Browser: ${e instanceof Error ? e.message : String(e)}`);
                         done();
                         break;
                     }
                     const name = path.basename(target);
                     const who = typeof msg.name === 'string' && msg.name ? msg.name : author;
                     if (result.decided === 0) {
-                        void vscode.window.showInformationMessage(`Markdown Browser: ${who} made no changes in ${name}.`);
+                        this._host.notify('info', `Markdown Browser: ${who} made no changes in ${name}.`);
                         done();
                         break;
                     }
                     this._writeAndRefresh(target, result.text);
                     done();
                     const doneText = `${decision === 'accept' ? 'Accepted' : 'Rejected'} ${result.decided} change${result.decided === 1 ? '' : 's'} of ${who} in ${name}.`;
-                    void vscode.window.showInformationMessage(`Markdown Browser: ${doneText}`, 'Undo').then((choice) => {
+                    void this._offer('info', `Markdown Browser: ${doneText}`, ['Undo']).then((choice) => {
                         if (choice !== 'Undo') { return; }
                         if (!fs.existsSync(target) || fs.readFileSync(target, 'utf-8') !== result.text) {
-                            void vscode.window.showWarningMessage(`Markdown Browser: ${name} changed since; nothing was undone.`);
+                            this._host.notify('warning', `Markdown Browser: ${name} changed since; nothing was undone.`);
                             return;
                         }
                         this._writeAndRefresh(target, before);
@@ -1308,12 +1286,12 @@ class MdBrowserPanel {
                 }
 
                 case 'reviewAllChanges': {
-                    const done = (): void => { void this._panel.webview.postMessage({ type: 'actionDone' }); };
+                    const done = (): void => { this._post({ type: 'actionDone' }); };
                     // Every change mark of the file accepted or rejected (comments
                     // and highlights stay), with a way back while the file is untouched.
                     const target = this._editableFile(msg.filePath);
                     if (typeof target !== 'string') {
-                        void vscode.window.showWarningMessage(`Markdown Browser: ${target.error}`);
+                        this._host.notify('warning', `Markdown Browser: ${target.error}`);
                         done();
                         break;
                     }
@@ -1321,7 +1299,7 @@ class MdBrowserPanel {
                     const before = fs.readFileSync(target, 'utf-8');
                     const allRelease = this._releaseWriterFor(target);
                     if (typeof allRelease === 'string') {
-                        void vscode.window.showWarningMessage(`Markdown Browser: ${allRelease}`);
+                        this._host.notify('warning', `Markdown Browser: ${allRelease}`);
                         done();
                         break;
                     }
@@ -1329,23 +1307,23 @@ class MdBrowserPanel {
                     try {
                         result = allRelease ? decideChangesInRelease(before, decision, allRelease) : decideAllChanges(before, decision);
                     } catch (e) {
-                        void vscode.window.showWarningMessage(`Markdown Browser: ${e instanceof Error ? e.message : String(e)}`);
+                        this._host.notify('warning', `Markdown Browser: ${e instanceof Error ? e.message : String(e)}`);
                         done();
                         break;
                     }
                     const name = path.basename(target);
                     if (result.decided === 0) {
-                        void vscode.window.showInformationMessage(`Markdown Browser: ${name} has no changes to ${decision}.`);
+                        this._host.notify('info', `Markdown Browser: ${name} has no changes to ${decision}.`);
                         done();
                         break;
                     }
                     this._writeAndRefresh(target, result.text);
                     done();
                     const doneText = `${decision === 'accept' ? 'Accepted' : 'Rejected'} ${result.decided} change${result.decided === 1 ? '' : 's'} in ${name}.`;
-                    void vscode.window.showInformationMessage(`Markdown Browser: ${doneText}`, 'Undo').then((choice) => {
+                    void this._offer('info', `Markdown Browser: ${doneText}`, ['Undo']).then((choice) => {
                         if (choice !== 'Undo') { return; }
                         if (!fs.existsSync(target) || fs.readFileSync(target, 'utf-8') !== result.text) {
-                            void vscode.window.showWarningMessage(`Markdown Browser: ${name} changed since; nothing was undone.`);
+                            this._host.notify('warning', `Markdown Browser: ${name} changed since; nothing was undone.`);
                             return;
                         }
                         this._writeAndRefresh(target, before);
@@ -1362,13 +1340,13 @@ class MdBrowserPanel {
                     if (current && fs.existsSync(current.filePath)) {
                         this._watchCurrentFile(current.filePath);
                         this._sendFileContent(current.filePath);
-                        this._panel.webview.postMessage({
+                        this._post({
                             type: 'reconnected',
                             filePath: current.filePath,
                             liveMode: this._liveMode,
                         });
                     } else {
-                        this._panel.webview.postMessage({
+                        this._post({
                             type: 'mdContent', content: '', error: 'No file to reconnect.',
                         });
                     }
@@ -1379,6 +1357,220 @@ class MdBrowserPanel {
             debugLog(`[MdBrowser] handleMessage error: ${err}`, 'ERROR', 'mdBrowser');
         }
     }
+}
+
+/**
+ * What a session reports to its owner and reads from it: a VS Code panel (the registry, the title, the tab records)
+ * or a remote page (the file guard, data images, a new page opened in place).
+ */
+export interface MdBrowserSessionPorts {
+    /** Whether `absPath` has unsaved changes in an editor (the master window's editors on the remote). */
+    dirtyInEditor(absPath: string): boolean;
+    /** The URL a document image at `realPath` is shown by; undefined: shown as a placeholder naming its path. */
+    imageUri(realPath: string): string | undefined;
+    /** Why this page may not open `absPath` (the remote's file guard); undefined when it may. */
+    fileProblem?(absPath: string): string | undefined;
+    /** Open `absPath` in a page of its own (a new panel at the desk). */
+    openInNewPage(absPath: string, anchor?: string): void;
+    /** What the page shows changed (the panel's registry entry). */
+    report?(change: MdBrowserReport): void;
+    /** The title may name another file now. */
+    titleChanged?(): void;
+    /** The reader changed a setting (the panel's tab record). */
+    settingsChanged?(): void;
+}
+
+/** What a session reports: the registry entry's fields it changes. */
+export interface MdBrowserReport {
+    filePath?: string;
+    unsavedEdits?: boolean;
+    headingInView?: { filePath: string; heading: MdBrowserHeading | null };
+    lastChange?: { filePath: string; at: string; cause: string };
+}
+
+/** Where a session starts. */
+export interface MdBrowserSessionStart {
+    filePath?: string;
+    /** Shown in place of a document when there is no file to start with (a refused or missing one). */
+    error?: string;
+    anchor?: string;
+    liveMode: boolean;
+    settings: MdPanelSettings | null;
+}
+
+/** The resolved images, those without a URL shown as placeholders naming their path. */
+function shownImages(images: ReturnType<typeof resolveImages>): ReturnType<typeof resolveImages> {
+    const out: ReturnType<typeof resolveImages> = {};
+    for (const [src, target] of Object.entries(images)) {
+        out[src] = 'uri' in target && target.uri === '' ? { missing: 'outsideRoots', path: src } : target;
+    }
+    return out;
+}
+
+/**
+ * One MD Browser panel in VS Code: the webview panel, its title, its tab record and its registry entry, wrapping one
+ * {@link MdBrowserSession} on the webview page host. Multiple instances may be alive simultaneously (e.g. one
+ * live-trail panel plus several static browser panels opened from the context menu).
+ */
+class MdBrowserPanel {
+    private readonly _panel: vscode.WebviewPanel;
+    private readonly _session: MdBrowserSession;
+    private readonly _onDisposeCallback: () => void;
+    /** This panel's id in the window's registry (utils/mdBrowserRegistry.ts). */
+    private readonly _panelId: string;
+
+    constructor(
+        context: vscode.ExtensionContext,
+        filePath: string,
+        liveMode: boolean,
+        onDispose: () => void,
+        restorePanel?: vscode.WebviewPanel,
+        show?: MdBrowserShowOptions,
+    ) {
+        this._onDisposeCallback = onDispose;
+        if (restorePanel) {
+            // Reload-restore path: adopt the panel VS Code re-created for us.
+            // Its webview options must be re-applied (scripts/resource roots are
+            // not preserved across a reload) before we paint the HTML.
+            this._panel = restorePanel;
+            this._panel.webview.options = getMdBrowserWebviewOptions(context);
+        } else {
+            this._panel = vscode.window.createWebviewPanel(
+                PANEL_VIEW_TYPE,
+                PANEL_TITLE,
+                {
+                    viewColumn: (show?.viewColumn as vscode.ViewColumn | undefined) ?? vscode.ViewColumn.Active,
+                    preserveFocus: show?.preserveFocus === true,
+                },
+                {
+                    ...getMdBrowserWebviewOptions(context),
+                    retainContextWhenHidden: true,
+                },
+            );
+        }
+        this._panel.webview.html = buildHtml(this._panel.webview, context);
+
+        // Every panel — static, live, restored — is in the registry the
+        // tools read (tomAi_listMdBrowserPanels, tomAi_getOpenEditors).
+        this._panelId = mdBrowserRegistry.register({
+            filePath: resolveFilePath(filePath) ?? filePath,
+            liveMode,
+            viewColumn: this._panel.viewColumn,
+            active: this._panel.active,
+            visible: this._panel.visible,
+        });
+        const webview = this._panel.webview;
+        // A restored panel takes back its own settings; a new one opens with the reader's defaults.
+        const settings = show?.settings !== undefined
+            ? normalizePanelSettings(show.settings)
+            : normalizePanelSettings(context.globalState.get(MD_BROWSER_DEFAULTS_KEY));
+        this._session = new MdBrowserSession(context, createWebviewPageHost(this._panel), {
+            dirtyInEditor: editorHasUnsavedChanges,
+            imageUri: (p) => webview.asWebviewUri(vscode.Uri.file(p)).toString(),
+            openInNewPage: (absPath, anchor) => { openMarkdownBrowser(context, absPath, { anchor }); },
+            report: (change) => {
+                mdBrowserRegistry.update(this._panelId, change);
+                if (change.filePath !== undefined) { refreshPanelTitles(); }
+            },
+            titleChanged: () => this.refreshTitle(),
+            settingsChanged: () => scheduleRememberOpenPanels(),
+        }, { filePath, liveMode, settings });
+
+        this._panel.webview.onDidReceiveMessage(
+            (msg) => void this._session.onMessage(msg),
+            undefined,
+            context.subscriptions,
+        );
+        this._panel.onDidDispose(() => this._onDispose());
+        allPanels.add(this);
+        this._panel.onDidChangeViewState((e) => {
+            mdBrowserRegistry.update(this._panelId, {
+                viewColumn: e.webviewPanel.viewColumn,
+                active: e.webviewPanel.active,
+                visible: e.webviewPanel.visible,
+            });
+            scheduleRememberOpenPanels();
+        }, undefined, context.subscriptions);
+        refreshPanelTitles();
+    }
+
+    /** Show the title the registry gives this panel (it names the file). */
+    refreshTitle(): void {
+        this._panel.title = mdBrowserRegistry.titleOf(this._panelId);
+    }
+
+    reveal(): void {
+        this._panel.reveal(vscode.ViewColumn.Active);
+    }
+
+    /** This panel's id in the registry. */
+    get panelId(): string {
+        return this._panelId;
+    }
+
+    /** This panel's settings, for its record (null: the notation's defaults). */
+    get settings(): MdPanelSettings | null {
+        return this._session.settings;
+    }
+
+    /** A tool wrote `absPath`: render it again when this panel shows it and its text changed. */
+    refreshIfShowing(absPath: string): void {
+        this._session.refreshIfShowing(absPath);
+    }
+
+    /** Bring the panel to the front (into `viewColumn` when given) and render its file again when its text changed. */
+    revealAndRefresh(show: MdBrowserShowOptions): void {
+        this._panel.reveal(show.viewColumn as vscode.ViewColumn | undefined, show.preserveFocus === true);
+        this._session.refreshShown();
+    }
+
+    /** Close the panel (its dispose handler unregisters it). */
+    close(): void {
+        this._panel.dispose();
+    }
+
+    /** Upgrade to live mode (never downgrade). */
+    upgradeLiveMode(): void {
+        this._session.upgradeLiveMode();
+        mdBrowserRegistry.update(this._panelId, { liveMode: true });
+        refreshPanelTitles();
+    }
+
+    revealItem(item: MdBrowserRevealItem): void {
+        this._session.revealItem(item);
+    }
+
+    /** The anchor to scroll to once the first file has loaded. */
+    setInitialAnchor(anchor: string | undefined): void {
+        this._session.setInitialAnchor(anchor);
+    }
+
+    navigateTo(filePath: string): void {
+        this._session.navigateTo(filePath);
+    }
+
+    showAskBar(bar: AskMdBar): void {
+        this._session.showAskBar(bar);
+    }
+
+    clearAskBar(requestId: string, note: string): void {
+        this._session.clearAskBar(requestId, note);
+    }
+
+    private _onDispose(): void {
+        this._session.dispose();
+        // An ask shown here ends: nobody can click its buttons any more.
+        mdBrowserAskSlot.panelClosed(this._panelId);
+        mdBrowserRegistry.unregister(this._panelId);
+        allPanels.delete(this);
+        refreshPanelTitles();
+        this._onDisposeCallback();
+    }
+}
+
+/** Whether `absPath` has unsaved changes in an editor of this window. */
+function editorHasUnsavedChanges(absPath: string): boolean {
+    return vscode.workspace.textDocuments.some((d) => d.uri.scheme === 'file' && d.isDirty && samePath(d.uri.fsPath, absPath));
 }
 
 // ============================================================================
@@ -1725,11 +1917,87 @@ function processActions(): typeof import('../services/processActionService') {
     return require('../services/processActionService.js') as typeof import('../services/processActionService');
 }
 
+/** The roots a remote page may read from: the workspace root and the `_ai` folder. */
+function remoteFileGuardRoots(): { workspaceRoot?: string; aiRoot?: string } {
+    return { workspaceRoot: WsPaths.wsRoot, aiRoot: WsPaths.aiRoot };
+}
+
+/** The ports of a session on a remote page: the master's editors, the file guard, data images, a new page in place. */
+function remoteSessionPorts(navigate: (absPath: string, anchor?: string) => void): MdBrowserSessionPorts {
+    return {
+        dirtyInEditor: editorHasUnsavedChanges,
+        imageUri: (p) => {
+            try {
+                if (fs.statSync(p).size > MD_BROWSER_REMOTE_IMAGE_MAX_BYTES) { return undefined; }
+                return mdBrowserImageDataUrl(p, fs.readFileSync(p));
+            } catch { return undefined; }
+        },
+        fileProblem: (absPath) => {
+            const guard = mdBrowserFileGuard(absPath, remoteFileGuardRoots(), (f) => fs.realpathSync(f));
+            return guard.ok ? undefined : guard.error;
+        },
+        openInNewPage: navigate,
+    };
+}
+
+/**
+ * The MD Browser's remote page (the idea remote_control, part-mdbrowser): panel `markdownBrowser`, scope `machine`,
+ * the remote capabilities and the allow-list of utils/mdBrowserRemote.ts. `GET /w/all/markdownBrowser?file=<path>&
+ * anchor=<id>` opens a workspace Markdown file (the file guard: `.md` inside the workspace root or `_ai`), answered and
+ * reviewed by an {@link MdBrowserSession} on the remote page host with the desk's code: the same line checks, the
+ * same release change marks. What opens in VS Code answers "only at the desk"; a todo link opens the remote todo view.
+ */
+export function registerMdBrowserRemote(context: vscode.ExtensionContext): void {
+    const refused = Object.fromEntries(mdBrowserRemoteMessagesOf('refused').map((t) => [t, (): string | undefined => undefined]));
+    const mapped = Object.fromEntries(mdBrowserRemoteMessagesOf('mapped').map((t) => [t, (m: Record<string, unknown>) => mdBrowserRemoteNavigateUrl(m)]));
+    context.subscriptions.push(registerRemotePage({
+        panelId: 'markdownBrowser',
+        scope: 'machine',
+        messages: mdBrowserRemoteSessionMessages(),
+        navigate: { ...refused, ...mapped },
+        compose: () => ({
+            html: fillMdBrowserPageParts(readMediaText('markdownBrowser', 'index.html'), {
+                markedUri: '/vendor/marked.umd.js',
+                mermaidUri: '/vendor/mermaid.min.js',
+                codiconsUri: '/vendor/codicon.css',
+                ...mdBrowserPickerParts(),
+            }),
+            init: { ...mdBrowserInit(MD_BROWSER_REMOTE_CAPABILITIES) },
+        }),
+        createSession: (host, ctx) => createRemoteMdBrowserSession(context, host, ctx.page.params),
+    }));
+}
+
+/** A remote page's session, started where its URL parameters say; `session` for the tests. */
+export function createRemoteMdBrowserSession(
+    context: vscode.ExtensionContext, host: PageHost, params: Readonly<Record<string, string>>,
+): { session: MdBrowserSession; onMessage(message: Record<string, unknown>): Promise<void>; dispose(): void } {
+    const start = mdBrowserRemoteStart(params);
+    let filePath: string | undefined;
+    let error: string | undefined;
+    if (start.file) {
+        const guard = mdBrowserFileGuard(start.file, remoteFileGuardRoots(), (f) => fs.realpathSync(f));
+        if (guard.ok) { filePath = guard.path; } else { error = guard.error; }
+    } else {
+        error = 'No document: open one from a link, or pick one in the menu.';
+    }
+    // A link's "Open in new MD Browser" (and a section history) opens in place: the remote page is one browser tab.
+    const session: MdBrowserSession = new MdBrowserSession(context, host, remoteSessionPorts((absPath, anchor) => session.navigateTo(absPath, anchor)), {
+        ...(filePath ? { filePath } : {}),
+        ...(start.anchor ? { anchor: start.anchor } : {}),
+        ...(error ? { error } : {}),
+        liveMode: false,
+        settings: normalizePanelSettings(context.globalState.get(MD_BROWSER_DEFAULTS_KEY)),
+    });
+    return { session, onMessage: (message) => session.onMessage(message), dispose: () => session.dispose() };
+}
+
 /**
  * Register the "@T: Open in MD Browser" command and the live variant.
  */
 export function registerMarkdownBrowser(context: vscode.ExtensionContext): void {
     mdBrowserContext = context;
+    registerMdBrowserRemote(context);
     // A document the spec / Markdown question tools wrote: every panel on it renders it again at once (vscimpb66b).
     const stopListening = onDocumentWritten((absPath) => { for (const panel of allPanels) { panel.refreshIfShowing(absPath); } });
     context.subscriptions.push({ dispose: stopListening });
@@ -1959,6 +2227,11 @@ export interface MdLinkTarget {
     scrollToAnchor(anchor: string, byId?: boolean): void;
     /** A Markdown file (at an anchor); `newPanel` when the link asked for a panel of its own. */
     openMarkdown(filePath: string, anchor?: string, newPanel?: boolean): void;
+    /**
+     * The page host of the page the link is in. On a remote page the file search's picker and notices go through it,
+     * and what opens in VS Code (a code file, a URL, a todo or quest command) answers "only at the desk".
+     */
+    host?: PageHost;
 }
 
 /**
@@ -1978,7 +2251,7 @@ export async function followMdLink(href: string, currentFilePath: string, target
     }
     if (resolved.action === 'error' && resolved.notFound) {
         // Not where the link says: look for the file by its name.
-        const found = await searchLinkedFile(resolved.notFound.path, currentFilePath);
+        const found = await searchLinkedFile(resolved.notFound.path, currentFilePath, remoteHostOf(target));
         if (found === 'cancelled') { return; }
         if (found) {
             followResolvedLink(resolveFoundFile(found, resolved.notFound.anchor), target, newPanel);
@@ -2022,10 +2295,12 @@ function displayDir(file: string): string {
  * first scope with a match has several, 'cancelled' when the picker was
  * dismissed, undefined when none was found (the caller warns).
  */
-async function searchLinkedFile(linkPath: string, currentFilePath: string): Promise<string | 'cancelled' | undefined> {
+async function searchLinkedFile(linkPath: string, currentFilePath: string, remote?: PageHost): Promise<string | 'cancelled' | undefined> {
     const { name } = linkSearchName(linkPath);
     if (!name) { return undefined; }
-    const status = vscode.window.setStatusBarMessage(`$(search) Looking for ${name} in the workspace…`);
+    const status = remote
+        ? (remote.notify('status', `Looking for ${name} in the workspace…`), { dispose: () => undefined })
+        : vscode.window.setStatusBarMessage(`$(search) Looking for ${name} in the workspace…`);
     let result;
     try {
         result = await findLinkedFile(linkPath, mdLinkSearchScopes(currentFilePath));
@@ -2037,12 +2312,22 @@ async function searchLinkedFile(linkPath: string, currentFilePath: string): Prom
     }
     if (result.files.length === 0 || !result.scope) {
         if (result.incomplete) {
-            void vscode.window.showWarningMessage(`File not found: ${linkPath} — the search of the workspace stopped before it was through.`);
+            const text = `File not found: ${linkPath} — the search of the workspace stopped before it was through.`;
+            if (remote) { remote.notify('warning', text); } else { void vscode.window.showWarningMessage(text); }
             return 'cancelled';
         }
         return undefined;
     }
     if (result.files.length === 1) { return result.files[0]; }
+    if (remote) {
+        const row = await remote.pick({
+            title: `${linkPath} is not at the linked path`,
+            placeholder: `${result.files.length} files named ${name} ${LINK_SEARCH_SCOPE_LABEL[result.scope.kind]} — pick the one to open`,
+            matchOnDescription: true,
+            items: result.files.map((file) => ({ label: path.basename(file), description: displayDir(file), value: file })),
+        });
+        return row?.value ?? 'cancelled';
+    }
     const picked = await vscode.window.showQuickPick(
         result.files.map((file) => ({ label: path.basename(file), description: displayDir(file), file })),
         {
@@ -2054,7 +2339,34 @@ async function searchLinkedFile(linkPath: string, currentFilePath: string): Prom
     return picked ? picked.file : 'cancelled';
 }
 
+/** The link's page host when the page is on a remote device. */
+function remoteHostOf(target: MdLinkTarget): PageHost | undefined {
+    return target.host?.origin.kind === 'remote' ? target.host : undefined;
+}
+
+/** What a link opens on a remote page: in the page (an anchor, a Markdown file), else "only at the desk" (said here). */
+function followResolvedLinkRemotely(resolved: ResolvedLink, target: MdLinkTarget, remote: PageHost): void {
+    switch (resolved.action) {
+        case 'scroll-to-anchor':
+        case 'navigate-md':
+        case 'navigate-md-anchor':
+            followResolvedLink(resolved, { ...target, host: undefined }, false);
+            return;
+        case 'run-command':
+            if (resolved.type === 'quest' && resolved.filePath) { target.openMarkdown(resolved.filePath); return; }
+            break;
+        case 'error':
+            remote.notify('warning', resolved.error || 'Link could not be resolved');
+            return;
+        default:
+            break;
+    }
+    remote.notify('warning', `This link opens ${ONLY_AT_DESK}.`);
+}
+
 function followResolvedLink(resolved: ResolvedLink, target: MdLinkTarget, newPanel: boolean): void {
+    const remote = remoteHostOf(target);
+    if (remote) { followResolvedLinkRemotely(resolved, target, remote); return; }
     switch (resolved.action) {
         case 'scroll-to-anchor':
             if (resolved.anchor) { target.scrollToAnchor(resolved.anchor, resolved.anchorById === true); }
@@ -2151,6 +2463,25 @@ function followSpecialLink(resolved: ResolvedLink, target: MdLinkTarget): void {
 // HTML generation
 // ============================================================================
 
+/** The document picker's markup, styles and script, as every host of the page shows it. */
+function mdBrowserPickerParts(): { pickerHtml: string; pickerCss: string; pickerScript: string } {
+    return {
+        pickerHtml: getDocumentPickerHtml({
+            idPrefix: PICKER_PREFIX,
+            allowOtherFile: true,
+            showGroupSelector: true,
+            groupLabel: 'Type:',
+            fileLabel: 'File:',
+        }),
+        pickerCss: getDocumentPickerCss(),
+        pickerScript: getDocumentPickerScript({
+            idPrefix: PICKER_PREFIX,
+            allowOtherFile: true,
+            showGroupSelector: true,
+        }),
+    };
+}
+
 function buildHtml(webview: vscode.Webview, context: vscode.ExtensionContext): string {
     const markedUri = webview.asWebviewUri(
         vscode.Uri.joinPath(context.extensionUri, 'node_modules', 'marked', 'lib', 'marked.umd.js'),
@@ -2162,20 +2493,7 @@ function buildHtml(webview: vscode.Webview, context: vscode.ExtensionContext): s
         vscode.Uri.joinPath(context.extensionUri, 'node_modules', '@vscode', 'codicons', 'dist', 'codicon.css'),
     );
 
-    const pickerHtml = getDocumentPickerHtml({
-        idPrefix: PICKER_PREFIX,
-        allowOtherFile: true,
-        showGroupSelector: true,
-        groupLabel: 'Type:',
-        fileLabel: 'File:',
-    });
-
-    const pickerCss = getDocumentPickerCss();
-    const pickerScript = getDocumentPickerScript({
-        idPrefix: PICKER_PREFIX,
-        allowOtherFile: true,
-        showGroupSelector: true,
-    });
+    const { pickerHtml, pickerCss, pickerScript } = mdBrowserPickerParts();
 
     // The page names nothing of VS Code: this host supplies every location and the
     // picker's pieces, and the webview loader's renderer fills the placeholders it

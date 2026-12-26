@@ -148,9 +148,9 @@
       }
     },
     {
-      "id": "core.openInEditor",
+      "id": "desk.openInEditor",
       "message": "openInEditor",
-      "capability": "core",
+      "capability": "desk",
       "title": "Open in Editor opens the document in the host's editor; nothing is posted to the page.",
       "document": "documents/small.md",
       "send": {
@@ -164,9 +164,9 @@
       }
     },
     {
-      "id": "core.openExternal",
+      "id": "desk.openExternal",
       "message": "openExternal",
-      "capability": "core",
+      "capability": "desk",
       "title": "Open in External Viewer; nothing is posted to the page.",
       "document": "documents/small.md",
       "send": {
@@ -206,9 +206,9 @@
       }
     },
     {
-      "id": "core.openMarkdownPreview",
+      "id": "desk.openMarkdownPreview",
       "message": "openMarkdownPreview",
-      "capability": "core",
+      "capability": "desk",
       "title": "The same comment in a view of the host's own; nothing is posted to the page.",
       "document": "documents/small.md",
       "send": {
@@ -1051,9 +1051,9 @@
       }
     },
     {
-      "id": "navigation.mdBrowserBrowseFile",
+      "id": "desk.mdBrowserBrowseFile",
       "message": "mdBrowserBrowseFile",
-      "capability": "navigation",
+      "capability": "desk",
       "title": "The host's file dialog picks a document: its path is put into the picker, and it is shown.",
       "document": "documents/small.md",
       "setup": {
