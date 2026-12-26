@@ -6,8 +6,9 @@ the fleet. `make_remote_ca.sh` made them.
 
 ## The key is no secret
 
-The authority's key is committed and shipped on purpose. Anyone who has the VSIX or this repository can sign
-certificates with it, so the authority is limited to what such a certificate may name:
+The authority's key is committed and shipped on purpose; every `vsce package` of the extension passes
+`--allow-package-secrets privatekey` so vsce's secret scan lets it into the VSIX. Anyone who has the VSIX or this
+repository can sign certificates with it, so the authority is limited to what such a certificate may name:
 
 - it signs server certificates only: `basicConstraints=critical,CA:true,pathlen:0`, `keyUsage=critical,keyCertSign,cRLSign`;
 - it is name-constrained (`nameConstraints=critical`) to the private and loopback addresses and `localhost`:

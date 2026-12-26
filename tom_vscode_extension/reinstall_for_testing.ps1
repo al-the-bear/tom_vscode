@@ -170,7 +170,7 @@ Write-Host ""
 # Package as VSIX
 Write-Host ""
 Write-Host "📦 Packaging extension as VSIX..." -ForegroundColor Cyan
-vsce package --allow-missing-repository --skip-license --baseContentUrl https://github.com/al-the-bear/tom/blob/main/tom_vscode_extension
+vsce package --allow-missing-repository --skip-license --allow-package-secrets privatekey --baseContentUrl https://github.com/al-the-bear/tom/blob/main/tom_vscode_extension
 
 if ($LASTEXITCODE -eq 0) {
     # Find the generated VSIX file

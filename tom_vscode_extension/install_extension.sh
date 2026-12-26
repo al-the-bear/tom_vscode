@@ -498,7 +498,9 @@ echo ""
 echo "📦 Packaging extension as VSIX..."
 # The README's relative links are rewritten against the package's folder in its
 # repository (package.json `repository`; vsce itself would drop the folder).
-$VSCE_CMD package --skip-license --readme-path MARKETPLACE.md --baseContentUrl "$(node scripts/vsix-base-url.cjs content)" --baseImagesUrl "$(node scripts/vsix-base-url.cjs images)"
+# The remote control's certificate authority key (remote/ca/ca.key) ships on purpose (remote/ca/README.md):
+# vsce's secret scan is told that private key is meant.
+$VSCE_CMD package --skip-license --allow-package-secrets privatekey --readme-path MARKETPLACE.md --baseContentUrl "$(node scripts/vsix-base-url.cjs content)" --baseImagesUrl "$(node scripts/vsix-base-url.cjs images)"
 
 if [ $? -eq 0 ]; then
     # Find the generated VSIX file

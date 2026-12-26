@@ -630,7 +630,7 @@ if ($Result -match "^[Yy]") {
         }
         $VsixBuilt = $true
     } else {
-    Invoke-Native { cmd /c npx --yes @vscode/vsce@4 package --skip-license --readme-path MARKETPLACE.md --baseContentUrl $BaseContentUrl --baseImagesUrl $BaseImagesUrl }
+    Invoke-Native { cmd /c npx --yes @vscode/vsce@4 package --skip-license --allow-package-secrets privatekey --readme-path MARKETPLACE.md --baseContentUrl $BaseContentUrl --baseImagesUrl $BaseImagesUrl }
     
     if ($LASTEXITCODE -eq 0) {
         # Find the generated VSIX file

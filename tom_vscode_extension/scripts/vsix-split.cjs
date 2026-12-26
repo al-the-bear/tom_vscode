@@ -104,7 +104,7 @@ function packageAll({ vsce, extRoot = EXT_ROOT, platforms = platformsInBin(path.
         fs.writeFileSync(ignore, ignoreText(base, platform, platforms), 'utf8');
         const out = path.join(extRoot, vsixName(platform));
         log(`\n📦 Packaging ${path.basename(out)} (only bin/${platform}/)...`);
-        const packed = run(vsce[0], [...vsce.slice(1), 'package', '--skip-license', '--readme-path', 'MARKETPLACE.md', '--target', platform, '--ignoreFile', ignore, '-o', out,
+        const packed = run(vsce[0], [...vsce.slice(1), 'package', '--skip-license', '--allow-package-secrets', 'privatekey', '--readme-path', 'MARKETPLACE.md', '--target', platform, '--ignoreFile', ignore, '-o', out,
             '--baseContentUrl', urls.content, '--baseImagesUrl', urls.images], { cwd: extRoot });
         if (packed !== 0 || !fs.existsSync(out)) {
             results.push({ platform, vsix: out, ok: false, error: 'vsce package failed' });

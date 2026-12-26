@@ -150,6 +150,7 @@ describe('one VSIX per platform', () => {
             assert.deepEqual(c.slice(0, 4), ['npx', '--yes', '@vscode/vsce', 'package']);
             assert.equal(c[c.indexOf('--target') + 1], p);
             assert.equal(c[c.indexOf('-o') + 1], path.join(dir, `tom-ai-extension-${p}.vsix`));
+            assert.equal(c[c.indexOf('--allow-package-secrets') + 1], 'privatekey', 'the shipped remote CA key is meant (remote/ca/README.md)');
             assert.ok(c.includes('--skip-license') && c[c.indexOf('--readme-path') + 1] === 'MARKETPLACE.md' && c.includes('--baseContentUrl') && c.includes('--baseImagesUrl'));
             const ignore = ignores[i];
             assert.ok(!ignore.includes(`bin/${p}/**`) && ignore.includes('src/**'), ignore);
