@@ -61,7 +61,7 @@ describe('the remote control card', () => {
         const noOpenssl = card({ status: { running: true, urls: URLS.slice(0, 1), problems: ['HTTPS off: openssl is not on the PATH: install openssl (HTTPS stays off, localhost still serves)'] } });
         assert.equal(noOpenssl.model.state, 'partly');
         assert.match(noOpenssl.html, /HTTPS off: openssl is not on the PATH: install openssl/);
-        assert.equal(noOpenssl.model.authorityUrl, undefined, 'no network address: no install URL');
+        assert.equal(noOpenssl.model.authorityInstalls, undefined, 'no network address: no install URL');
         assert.match(noOpenssl.html, /The install address appears when the master serves a network address/);
         const stopped = card({ status: { running: false, urls: [], problems: [], note: 'the master runs in another window (window w9, process 4)' }, lock: undefined }).model;
         assert.deepEqual([stopped.state, stopped.problems], ['stopped', ['the master runs in another window (window w9, process 4)']]);
@@ -86,11 +86,16 @@ describe('the remote control card', () => {
     test('RSC-3: the URLs and QR codes', () => {
         const { model, html } = card();
         assert.deepEqual(model.urls, [{ url: 'http://localhost:19400/', local: true }, { url: 'https://192.168.68.52:19400/', local: false }]);
-        assert.equal(model.authorityUrl, 'http://192.168.68.52:19401/ca.crt');
+        assert.deepEqual(model.authorityInstalls, [{ profileUrl: 'http://192.168.68.52:19401/ca.mobileconfig', certUrl: 'http://192.168.68.52:19401/ca.crt' }]);
         assert.match(html, /data-status-action="copyRemoteUrl" data-remote-url="https:\/\/192\.168\.68\.52:19400\/"/);
         assert.equal((html.match(/<svg /g) ?? []).length, 3, 'a QR code per URL and the authority\'s');
         assert.ok(actions(html).includes('openRemoteStartPage'));
-        assert.match(html, /aria-label="QR code that installs the certificate authority"/);
+        assert.match(html, /aria-label="QR code that installs the certificate authority \(http:\/\/192\.168\.68\.52:19401\/ca\.mobileconfig\)"/, 'the QR code is the iPhone profile');
+        assert.match(html, /open it in <b>Safari<\/b>/, 'the card says to open it in Safari');
+        // One install entry, and one QR code, per network address (the LAN and the VPN).
+        const both = card({ status: { running: true, urls: [...URLS, 'https://10.8.0.7:19400/', 'http://10.8.0.7:19401/ca.crt'], problems: [] } });
+        assert.deepEqual(both.model.authorityInstalls!.map((i) => i.profileUrl), ['http://192.168.68.52:19401/ca.mobileconfig', 'http://10.8.0.7:19401/ca.mobileconfig']);
+        assert.equal((both.html.match(/aria-label="QR code that installs the certificate authority/g) ?? []).length, 2);
         assert.match(card({ showAuthorityQr: true }).html, /sp-remote-qr sp-remote-qr-large/);
         const other = card({ ownWindowId: 'w2', ownQuest: 'vscode_extension', status: { running: false, urls: [], problems: [] }, masterRemote: { running: true, urls: URLS } }).model;
         assert.equal(other.urls.length, 2, 'the master\'s URLs in another window');

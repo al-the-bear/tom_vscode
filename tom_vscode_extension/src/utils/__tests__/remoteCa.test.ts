@@ -7,7 +7,8 @@
  *         keyCertSign + cRLSign only, nameConstraints critical permitting exactly 10/8, 172.16/12, 192.168/16, 127/8,
  *         ::1/128 and `localhost`
  *   RCA-3 the same as `openssl x509 -text` prints it (when openssl is on the PATH)
- *   RCA-4 the files ship: the script is committed beside them, and .vscodeignore excludes nothing of remote/ca/
+ *   RCA-4 the files ship: the scripts (making the authority, the manual name-constraint check) are committed beside
+ *         them, and .vscodeignore excludes nothing of remote/ca/
  */
 
 import test, { describe } from 'node:test';
@@ -123,7 +124,7 @@ describe('the shipped certificate authority', () => {
     });
 
     test('RCA-4: the files ship', () => {
-        for (const f of ['ca.crt', 'ca.key', 'make_remote_ca.sh', 'README.md']) { assert.ok(existsSync(join(CA, f)), `remote/ca/${f}`); }
+        for (const f of ['ca.crt', 'ca.key', 'make_remote_ca.sh', 'test_constraints.sh', 'README.md']) { assert.ok(existsSync(join(CA, f)), `remote/ca/${f}`); }
         const ignore = readFileSync(join(EXT, '.vscodeignore'), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
         assert.deepEqual(ignore.filter((l) => /^remote\b|^\*\*\/\*\.(crt|key)$|^\*\.(crt|key)$/.test(l)), [], '.vscodeignore leaves remote/ca/ in the VSIX');
     });

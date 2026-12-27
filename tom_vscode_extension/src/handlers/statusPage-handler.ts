@@ -1374,9 +1374,11 @@ export async function showStatusPageHandler(section?: string): Promise<void> {
 }
 
 /** Webview options shared by the fresh-open and reload-restore paths. */
-function getStatusPageWebviewOptions(extPath: string | undefined): vscode.WebviewOptions {
+function getStatusPageWebviewOptions(extPath: string | undefined): vscode.WebviewPanelOptions & vscode.WebviewOptions {
     return {
         enableScripts: true,
+        // Kept while another editor is in front: the page keeps its scroll position, folded sections and form edits.
+        retainContextWhenHidden: true,
         // media/ and the codicons font (the overview's icons).
         localResourceRoots: extPath
             ? [vscode.Uri.file(path.join(extPath, 'media')), vscode.Uri.file(path.join(extPath, 'node_modules', '@vscode', 'codicons', 'dist'))]

@@ -295,7 +295,9 @@ function serveAuthority(req: http.IncomingMessage, res: http.ServerResponse, rou
     res.writeHead(200, {
         ...remoteSecurityHeaders(),
         'Content-Type': remoteContentType(file),
-        'Content-Disposition': `attachment; filename="${file}"`,
+        // Inline: Safari on an iPhone hands an inline profile or certificate to Settings (Profile Downloaded); as an
+        // attachment it only lands in Files.
+        'Content-Disposition': `inline; filename="${file}"`,
         'Content-Length': String(Buffer.byteLength(body)),
     });
     res.end(req.method === 'HEAD' ? undefined : body);
@@ -471,7 +473,7 @@ export async function startRemoteServer(plan: RemoteServerPlan, deps: RemoteServ
                 await listen(server, w.address, w.port);
                 const info: RemoteListenerInfo = { address: w.address, port: w.port, kind: w.kind, url: listenerUrl(w.kind, w.address, w.port) };
                 bound.set(w.key, { server, info });
-                log(`listening: ${info.url} (${w.kind})`);
+                log(`listening: ${info.url} (${w.kind} on ${w.address})`);
             } catch (e) {
                 const code = (e as NodeJS.ErrnoException).code;
                 // ::1 missing on a machine without IPv6 loopback is no problem worth showing; it is logged.
@@ -665,7 +667,7 @@ export class RemoteServerController {
                 const server = await this.deps.bind(plan);
                 this.running = server;
                 this.lastProblem = [];
-                this.deps.log?.(`started: ${server.listeners.map((l) => l.url).join(', ')}${server.problems.length ? ` — ${server.problems.join('; ')}` : ''}`);
+                this.deps.log?.(`started: ${[...new Set(server.listeners.map((l) => l.url))].join(', ')}${server.problems.length ? ` — ${server.problems.join('; ')}` : ''}`);
                 return server;
             } catch (e) {
                 this.lastProblem = [(e as Error).message];

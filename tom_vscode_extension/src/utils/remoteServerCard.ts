@@ -71,7 +71,11 @@ export interface RemoteServerCardModel {
     running: boolean;
     urls: RemoteCardUrl[];
     /** The plain URL that installs the authority on a phone (port + 1 of a network address). */
-    authorityUrl?: string;
+    /**
+     * Where a phone installs the authority, one entry per served network address (the plain port + 1): the iPhone
+     * profile (`/ca.mobileconfig`, the QR code) and the plain certificate (`/ca.crt`, other phones).
+     */
+    authorityInstalls?: Array<{ profileUrl: string; certUrl: string }>;
     problems: string[];
     master?: { quest: string; windowId?: string; variant?: string; up: 'running' | 'notRunning' | 'closed' };
     devices: Array<RemoteCardInput['devices'][number] & { subscriptions: NonNullable<RemoteCardInput['push']>['subscriptions'] }>;
@@ -137,7 +141,7 @@ export function buildRemoteServerCardModel(input: RemoteCardInput): RemoteServer
     }
     const shownUrls = input.status.running ? input.status.urls : (!isMasterQuest && input.masterRemote?.running ? input.masterRemote.urls : []);
     const urls = shownUrls.filter((u) => !u.endsWith('/ca.crt')).map((url) => ({ url, local: /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(url) }));
-    const authorityUrl = shownUrls.find((u) => u.endsWith('/ca.crt'));
+    const authorityInstalls = shownUrls.filter((u) => u.endsWith('/ca.crt')).map((certUrl) => ({ profileUrl: certUrl.replace(/ca\.crt$/, 'ca.mobileconfig'), certUrl }));
     const subs = input.push?.subscriptions ?? [];
     const devices = input.devices.map((d) => ({ ...d, subscriptions: subs.filter((p) => p.deviceId === d.id) }));
     return {
@@ -149,7 +153,7 @@ export function buildRemoteServerCardModel(input: RemoteCardInput): RemoteServer
         canBecomeMaster: !isMasterQuest && !!input.ownQuest && input.ownQuest !== 'default',
         running: input.status.running,
         urls,
-        ...(authorityUrl ? { authorityUrl } : {}),
+        ...(authorityInstalls.length ? { authorityInstalls } : {}),
         problems: [...new Set([...problems, ...(input.settingProblems ?? []).map((p) => `${p.key} ${p.message}`)])],
         ...(master ? { master } : {}),
         devices,
@@ -246,14 +250,17 @@ export function renderRemoteServerCard(m: RemoteServerCardModel): string {
         out.push(`<div class="sp-remote-row">${escapeHtml(m.authority.subject)}, shipped with the extension, valid until ${escapeHtml(m.authority.validTo)}; name-constrained to the private ranges 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8 and localhost.</div>`);
         out.push(`<div class="sp-remote-row">SHA-256 <code class="sp-remote-fingerprint">${escapeHtml(m.authority.fingerprint256)}</code> — compare it on the phone before trusting the authority.</div>`);
     }
-    if (m.authorityUrl) {
-        out.push(`<div class="sp-remote-row">Install it on a phone: <code>${escapeHtml(m.authorityUrl)}</code></div>`);
-        out.push(`<div class="sp-remote-qr${m.showAuthorityQr ? ' sp-remote-qr-large' : ''}">${qrSvg(m.authorityUrl, { cell: m.showAuthorityQr ? 6 : 3, title: 'QR code that installs the certificate authority' })}</div>`);
+    if (m.authorityInstalls?.length) {
+        out.push(`<div class="sp-remote-row">Install it on a phone over the address it uses (a phone on the VPN: the VPN address). On an iPhone scan the QR code and open it in <b>Safari</b> (Chrome only downloads the file): allow the download, install it in <i>Settings › Profile Downloaded</i>, then turn on full trust in <i>Settings › General › About › Certificate Trust Settings</i>. Other phones: the certificate itself.</div>`);
+        for (const install of m.authorityInstalls) {
+            out.push(`<div class="sp-remote-row">iPhone profile: <code>${escapeHtml(install.profileUrl)}</code> · certificate: <code>${escapeHtml(install.certUrl)}</code></div>`);
+            out.push(`<div class="sp-remote-qr${m.showAuthorityQr ? ' sp-remote-qr-large' : ''}">${qrSvg(install.profileUrl, { cell: m.showAuthorityQr ? 6 : 3, title: `QR code that installs the certificate authority (${install.profileUrl})` })}</div>`);
+        }
     } else {
         out.push(`<div class="sp-hint">The install address appears when the master serves a network address (port + 1).</div>`);
     }
     const caControls = [button('saveRemoteAuthorityCertificate', 'Save ca.crt…')];
-    if (m.authorityUrl) { caControls.push(button('showRemoteAuthorityQr', m.showAuthorityQr ? 'Smaller QR code' : 'Larger QR code')); }
+    if (m.authorityInstalls?.length) { caControls.push(button('showRemoteAuthorityQr', m.showAuthorityQr ? 'Smaller QR code' : 'Larger QR code')); }
     if (m.masterActions) { caControls.push(button('renewRemoteCertificate', 'Renew the server certificate')); }
     out.push(`<div class="sp-controls">${caControls.join('')}</div>`);
     // The settings form (user-global only).
