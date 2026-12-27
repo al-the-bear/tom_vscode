@@ -17,6 +17,15 @@ The files the extension reads its configuration from, where each lives, and whic
 
 Both `config/extension_config.*.yaml` files are owned by `src/managers/extensionConfigStore.ts` (section-scoped reads/writes preserve unknown sections; every write under the file's lock, re-read there, written atomically). The quest layer is written with `setQuestConfigKey` / `updateQuestConfigOverlay`. A single-purpose `telegram.{questId}.json` of an older build, and an older top-level `compaction` section, are migrated into them on first access (`migrateQuestExtensionConfig`; the compaction section into `config.compaction`). Telegram is read/written by every consumer via `src/handlers/telegram-config.ts`; the resolved `botToken` is never persisted (derived from `botTokenEnv` at load). One constraint: **one `getUpdates` consumer per bot token** — a second poller on the same token gets HTTP 409, so each quest needs its own bot.
 
+### The remote control: user-global only
+
+The section `remoteControl` (the remote control's settings, `utils/remoteControlSettings.ts`) is read from the **user-global layer alone**, through the layer model (`TomAiConfiguration.layers()`), never from the merged value: the master quest must be the same for every window, and a quest layer naming another master would start a second server.
+
+- **Writes:** the layer model refuses a `remoteControl` key in any other layer, with the reason (`utils/configLayerModel.ts` `layerWriteRefusal`); the Configuration editor's section *Remote control* has only its user-global column writable; the Status Page card's Save, Start and Stop write the user-global file.
+- **Hand edits elsewhere** are ignored and listed under the Status Page's Configuration Errors (`remoteKeysOutsideUserGlobal`).
+- **Every window watches** the user-global file (`handlers/remoteServer-handler.ts`, debounced 300 ms) and reconciles the server on a change.
+- The keys and their defaults: `doc/llm_configuration.md`, *The remote control*.
+
 ## 2. The release and collaboration keys
 
 Where each key of the release and collaboration mechanisms is written, at which levels, and the module that resolves it (the user-facing reference: `doc/llm_configuration.md`; how they work together: `doc/releases_and_collaboration.md`). "Queue settings" is `runs-by-quest.<quest>.<run>.<key>` in the queue folder's `queue-settings.yaml` (`utils/runQueueSettings.ts`); "quest `config:`" is the quest layer of `extension_config.<quest>.yaml`; "quest top level" a key of its own beside the sections (`managers/extensionConfigStore.ts`).

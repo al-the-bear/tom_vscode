@@ -1187,6 +1187,39 @@ workType:
   queuedPrompt: none
 ```
 
+### The remote control (`remoteControl`)
+
+The remote control's settings (the user guide's chapter *The remote control*). They are read from the **user-global file only** (`~/.tom/vscode/tom_vscode_extension.user.yaml`, or where `userConfigPath` puts it), so every window of the machine agrees on the master. The Configuration editor writes them only there; a `remoteControl` key in another layer is ignored and named under the Status Page's Configuration Errors. Every window watches the file: a change reconciles the server (the master starts or stops, a changed port or range restarts the listeners). The Status Page's remote control card edits them with its settings form; **Start** and **Stop** write `enabled`.
+
+| Key | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | On or off; written by Start and Stop (also Stop from a remote page). Off: no listener, no lock taken. |
+| `startOnStartup` | boolean | `true` | With `enabled` on: the master starts the server by itself when its window starts or reloads; off, it waits for Start. |
+| `masterQuest` | string (a quest id) | none | The quest whose window serves. Without one nothing serves. |
+| `port` | integer, 1024–65534 | `19400` | The port of every address; port + 1 is the plain route that serves only the certificate authority (`/ca.crt`, `/ca.mobileconfig`). Changing it means adding the page to the home screen and turning notifications on again. |
+| `localNetwork` | boolean | `true` | Listeners on the local network addresses; the VPN addresses are served either way. |
+| `lanRanges` | list of CIDR ranges | `192.168.0.0/16`, `172.16.0.0/12`, `10.0.0.0/8` | Which interface addresses count as the local network (the VPN ranges taken out). |
+| `vpnRanges` | list of CIDR ranges | `10.8.0.0/16` | Which interface addresses count as the fleet VPN. |
+| `push.enabled` | boolean | `true` | Push notifications at all. |
+| `push.events` | map from push kind to boolean | see below | Which kinds send a push; a kind left out takes its default, an unknown kind is ignored and named. |
+| `push.contact` | string, an e-mail address | none | The contact the push services require; without it no push is sent. |
+
+The push kinds: on by default (what waits for you) `question` (a question, picker, tool approval or plan), `mdBrowser` (an MD Browser ask), `processDecision`, `decisionTodo`, `attention` (a Needs attention item), `failed` (a failed queue item or todo), `checkpoint` (a checkpoint or a suggested process); off by default `queueHeld` (the queue held otherwise), `answer`, `message` (a message, a suggested todo, a todo for your action), `runFinished`.
+
+A value the schema refuses (a port of 80, a range that does not parse, a contact without `@`) falls back to its default, else that listener or the push stays off; the card names the key and the problem.
+
+```yaml
+remoteControl:
+  enabled: true
+  masterQuest: al_the_bear
+  port: 19400
+  lanRanges: [192.168.0.0/16]
+  vpnRanges: [10.8.0.0/16]
+  push:
+    contact: someone@example.org
+    events: { runFinished: true }
+```
+
 ## 8. Example walk-through — a Local LLM on macpro2023 with the new defaults
 
 An Anthropic profile on this Local LLM configuration drives the conversation.

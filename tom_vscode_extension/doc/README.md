@@ -4,7 +4,7 @@ User-facing documentation for the `tom_vscode_extension` plugin. Implementation 
 
 ## Start here
 
-- [user_guide.md](user_guide.md) — end-to-end feature usage guide.
+- [user_guide.md](user_guide.md) — end-to-end feature usage guide, with the remote control (setting it up on a phone, its pages, what stays at the desk, its security).
 - [quick_reference.md](quick_reference.md) — compact command and shortcut reference.
 - [issues_and_releases_overview.md](issues_and_releases_overview.md) — an issue's way to a verified fix through a release (candidate, change item, specification, red-green evidence, delivery, close), by hand and with processes, and the emergency release.
 - [releases_and_collaboration.md](releases_and_collaboration.md) — products, runs, processes on todos, release todos, candidates, issues, leases, branches, messages, reviews and deputies: each mechanism by hand and with a process.
@@ -19,7 +19,7 @@ User-facing documentation for the `tom_vscode_extension` plugin. Implementation 
 - [chat_log_custom_editor.md](chat_log_custom_editor.md) — Markdown Browser + live-trail follow-tail behavior.
 - [md_browser_page_protocol.md](md_browser_page_protocol.md) — the Markdown Browser page's message protocol as a versioned contract: the version, the capabilities a host declares, every message with its fields and answer, and the decisions that are the host's.
 - [anthropic_sdk_integration.md](anthropic_sdk_integration.md) — the Anthropic SDK integration in full: profiles, configurations, memory, compaction, trails.
-- [llm_configuration.md](llm_configuration.md) — Local LLM, Anthropic and history-compaction settings: per-configuration overrides, tool-trail retention, the placeholders, the aspect guidelines.
+- [llm_configuration.md](llm_configuration.md) — Local LLM, Anthropic and history-compaction settings: per-configuration overrides, tool-trail retention, the placeholders, the aspect guidelines; the system-wide sections, the remote control's `remoteControl` keys among them.
 - [chat_enhancements.md](chat_enhancements.md) — chat panel feature design notes.
 - [telegram_integration.md](telegram_integration.md) — Telegram remote control and notifications: commands, per-quest configuration, the live-conversation forwarder, one receiver per bot token.
 - [tomspecs_agent_workflow.md](tomspecs_agent_workflow.md) — for agents: editing a TomSpecs specification with the spec tools and taking it through Phase 4 (CodeSpecs).
