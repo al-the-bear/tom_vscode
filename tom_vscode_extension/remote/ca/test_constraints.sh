@@ -10,9 +10,11 @@
 #   --control    the certificate names only this machine's address (inside the constraints): the phone must accept it.
 #                Run it first or after, to show that the authority is trusted at all and a refusal is the constraints'.
 #
-# Open https://<address>:<port>/ on the phone (Safari). Accepted = the page shows s_server's status text; refused =
-# Safari's "This Connection Is Not Private" (with no way to go on for an installed, fully trusted authority, iOS shows it
-# as an invalid certificate). Stop with Ctrl-C; the certificate and key are removed when it ends.
+# Open https://<address>:<port>/ on the phone (Safari). Accepted = the page shows s_server's status text (it starts
+# with the s_server command line); refused = Safari's "This Connection Is Not Private" — Safari offers to visit the site
+# anyway for any certificate it does not trust, so that button is no failure: the warning itself is the refusal. An
+# "unexpected eof" line in the terminal is the browser closing its connection. Stop with Ctrl-C; the certificate and key
+# are removed when it ends.
 #
 # Usage: remote/ca/test_constraints.sh [--control] [address] [port]
 #        address  default: the first LAN address of en0 (macOS) or the first non-loopback IPv4 address
