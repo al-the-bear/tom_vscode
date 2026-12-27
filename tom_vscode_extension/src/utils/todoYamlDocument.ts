@@ -26,7 +26,7 @@
  */
 
 import * as fs from 'fs';
-import { Document, parseDocument } from 'yaml';
+import { Document, parseDocument, Scalar, visit } from 'yaml';
 
 /** One thing the YAML parser objected to, located in the source. */
 export interface TodoYamlProblem {
@@ -96,3 +96,37 @@ export function parseTodoYaml(filePath: string, raw: string): Document {
 export function loadTodoYaml(filePath: string): Document {
     return parseTodoYaml(filePath, fs.readFileSync(filePath, 'utf8'));
 }
+
+/**
+ * The text a todo Document is written as. A multi-line string value whose node is a plain scalar is written as a
+ * literal block (`|-`), as a new multi-line value is.
+ *
+ * **Why.** `map.set(key, value)` over an existing scalar keeps that node and its style: a one-line plain `notes:`
+ * stays plain when it is replaced by a multi-line text, and the yaml package then folds it into a plain scalar that
+ * does not read back when a line starts with `- ` or a backtick after a blank line (BLOCK_AS_IMPLICIT_KEY,
+ * BAD_SCALAR_START). A literal block carries every such text; a string the package cannot write as one falls back
+ * to double quotes by itself. Quoted and folded scalars are left as written.
+ */
+export function todoYamlText(doc: Document): string {
+    visit(doc, {
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the yaml visitor's node-type key
+        Scalar(key, node: Scalar) {
+            if (key === 'key') { return; }
+            if (typeof node.value === 'string' && node.value.includes('\n') && (node.type === Scalar.PLAIN || node.type === undefined)) {
+                node.type = Scalar.BLOCK_LITERAL;
+            }
+        },
+    });
+    return doc.toString();
+}
+
+/**
+ * Refuse todo file text the parser would reject, before it is written: the same guard as the read, so a write can
+ * never leave a file the next read cannot open.
+ *
+ * @throws {TodoYamlError} naming the file and every problem; nothing is written.
+ */
+export function assertTodoYamlText(filePath: string, text: string): void {
+    parseTodoYaml(filePath, text);
+}
+

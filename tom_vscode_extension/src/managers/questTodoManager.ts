@@ -30,7 +30,7 @@ import { coarseProjectType, listedProjects } from '../services/workspaceProjects
 import { forceBlockStyle, notifyTodosRetired, questOfTodoFile as questFolderNameOf, archiveTodos as archiveTodosInFile, deleteTodos as deleteTodosInFile, type TodoMoveResult as TodoFileMoveResult } from '../utils/todoArchive';
 import { ALL_TODO_FILES, deletedTodoFileName, isArchivedOrDeletedTodoFile, isSuggestedTodoFile, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
 import { filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, type TodoDecision } from '../utils/todoDecisions';
-import { loadTodoYaml } from '../utils/todoYamlDocument';
+import { loadTodoYaml, todoYamlText } from '../utils/todoYamlDocument';
 import { formatRepeatMoment, parseRepeatMoment, repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
 import { applySnooze, type SnoozeTarget } from '../utils/todoSnooze';
 import {
@@ -418,7 +418,7 @@ function loadDocument(filePath: string): Document {
 /** Write a Document back, preserving formatting. */
 function saveDocument(filePath: string, doc: Document): void {
     configureBlockingSync();
-    writeTodoFileText(filePath, doc.toString());
+    writeTodoFileText(filePath, todoYamlText(doc));
 }
 
 /**
@@ -662,7 +662,7 @@ function schemaComment(filePath: string): string {
  * If the document already has the schema comment, it won't be duplicated.
  */
 function saveDocumentWithSchema(filePath: string, doc: Document): void {
-    let content = doc.toString();
+    let content = todoYamlText(doc);
     if (!content.startsWith('# yaml-language-server:')) {
         content = schemaComment(filePath) + content;
     }

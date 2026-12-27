@@ -19,7 +19,7 @@ import { isMap, isSeq, parse, type YAMLMap } from 'yaml';
 
 import { liveQuestTodoFiles, setBlocking, writeTodoFileText } from '../utils/todoBlockingSync';
 import { hasOpenDecisions } from '../utils/todoBlockingCascade';
-import { loadTodoYaml } from '../utils/todoYamlDocument';
+import { loadTodoYaml, todoYamlText } from '../utils/todoYamlDocument';
 import { emitNotifications } from './notificationLog';
 import {
     cleanupNote, planDependencyCleanup, summarizeCleanup,
@@ -96,7 +96,7 @@ function writeChanges(file: string, changes: readonly CleanupChange[], today: st
         }
         touched = true;
     }
-    if (touched) { writeTodoFileText(file, doc.toString()); }
+    if (touched) { writeTodoFileText(file, todoYamlText(doc)); }
     return touched;
 }
 

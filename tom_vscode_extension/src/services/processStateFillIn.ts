@@ -23,6 +23,7 @@ import { positionFromYaml } from '../utils/processStateYaml';
 import { runOfStateFile } from '../utils/legacyProcessStateFiles';
 import { isArchivedOrDeletedTodoFile } from '../utils/todoArchiveNames';
 import { writeTodoFileText } from '../utils/todoBlockingSync';
+import { todoYamlText } from '../utils/todoYamlDocument';
 import {
     MIGRATED_FROM_FIELD,
     linkProcessQueueItems,
@@ -67,7 +68,7 @@ function writeVariables(file: string, todoId: string, process: string, variables
         if (at < 0) { return false; }
         const own = isObject((entries[at] as Record<string, unknown>).variables) ? (entries[at] as { variables: Record<string, string> }).variables : {};
         doc.setIn(['todos', index, 'processes', at, 'variables'], { ...variables, ...own });
-        writeTodoFileText(file, doc.toString());
+        writeTodoFileText(file, todoYamlText(doc));
         return true;
     } finally {
         release();

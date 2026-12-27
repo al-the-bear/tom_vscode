@@ -18,6 +18,7 @@ import { buildIdPrefix } from './idPrefix';
 import { forceBlockStyle } from './todoArchive';
 import { writeTodoFileText } from './todoBlockingSync';
 import type { TodoProcessEntry } from './todoReleaseModel';
+import { todoYamlText } from './todoYamlDocument';
 
 /** The id prefix of a prompt todo. */
 export const PROMPT_TODO_PREFIX = 'prompt_';
@@ -80,7 +81,7 @@ function editFile(file: string, edit: (todos: YAMLSeq, doc: ReturnType<typeof pa
     if (!isSeq(todos)) { doc.set('todos', doc.createNode([])); todos = doc.get('todos', true); }
     edit(todos as YAMLSeq, doc);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    writeTodoFileText(file, doc.toString());
+    writeTodoFileText(file, todoYamlText(doc));
 }
 
 /** Put the prompt into a todo of `file` (the session's todo list). */

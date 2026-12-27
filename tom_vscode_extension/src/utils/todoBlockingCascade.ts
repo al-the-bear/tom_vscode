@@ -39,7 +39,7 @@ import { relativeInside } from './pathCompare';
 import { isMap, isSeq, parse, type YAMLMap } from 'yaml';
 import { isArchivedOrDeletedTodoFile, isSuggestedTodoFile } from './todoArchiveNames';
 import { liveQuestTodoFiles, setAfterTodoWriteHook, writeTodoFileText } from './todoBlockingSync';
-import { loadTodoYaml } from './todoYamlDocument';
+import { loadTodoYaml, todoYamlText } from './todoYamlDocument';
 import { emitNotifications } from '../services/notificationLog';
 import { groupDecisions, partOfRefs, type GroupRecord } from './todoGroups';
 import { TodoResolver, type TodoSource } from './todoResolver';
@@ -496,7 +496,7 @@ function writeStatusChanges(changes: readonly StatusWrite[], fileOf: ReadonlyMap
                 map.set('notes', typeof notes === 'string' && notes.trim() ? `${notes.replace(/\s+$/, '')}\n\n${line}` : line);
                 map.set('updated', today);
             }
-            writeTodoFileText(file, doc.toString());
+            writeTodoFileText(file, todoYamlText(doc));
         }
     } finally {
         applying = false;

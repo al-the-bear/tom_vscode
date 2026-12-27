@@ -18,6 +18,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Document, isMap, isScalar, isSeq, parse, YAMLMap } from 'yaml';
 import { writeFileAtomic } from './atomicWrite';
+import { assertTodoYamlText } from './todoYamlDocument';
 
 import { isArchivedOrDeletedTodoFile, isSuggestedTodoFile } from './todoArchiveNames';
 import {
@@ -143,6 +144,8 @@ function questsRootFor(filePath: string): string | undefined {
  * say); the failure is reported on the console, naming the file written.
  */
 export function writeTodoFileText(filePath: string, text: string): BlockingChange[] {
+    // Never a file the next read refuses (TodoYamlError, nothing written).
+    assertTodoYamlText(filePath, text);
     let before: string | undefined;
     try { before = fs.readFileSync(filePath, 'utf8'); } catch { before = undefined; }
     writeFileAtomic(filePath, text);

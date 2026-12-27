@@ -47,7 +47,7 @@ import {
     isTerminalTodoFile,
     liveTodoFileName,
 } from './todoArchiveNames';
-import { TodoYamlError, loadTodoYaml, parseTodoYaml } from './todoYamlDocument';
+import { TodoYamlError, loadTodoYaml, parseTodoYaml, todoYamlText } from './todoYamlDocument';
 import { toTodoDate, todayLocalDate } from './todoDates';
 import { writeTodoFileText } from './todoBlockingSync';
 // Registers the write hook that lets blocked todos follow their blockers (vscimpb121).
@@ -371,7 +371,7 @@ function moveTodosOrThrow(sourceFilePath: string, spec: MoveSpec): TodoMoveResul
         todosNode.items.splice(idx, 1);
     }
     stampUpdated(sourceDoc);
-    writeTodoFileText(sourceFilePath, sourceDoc.toString());
+    writeTodoFileText(sourceFilePath, todoYamlText(sourceDoc));
 
     assertMovePersisted(sourceFilePath, targetFile, moved);
 
@@ -528,7 +528,7 @@ function writeTodosIntoTarget(
     forceBlockStyle(seq);
     stampUpdated(doc);
 
-    let content = doc.toString();
+    let content = todoYamlText(doc);
     if (prefix && !content.startsWith('# yaml-language-server:')) {
         content = prefix + content;
     }
@@ -675,7 +675,7 @@ function restoreTodosOrThrow(siblingFilePath: string, todoIds: string[]): TodoMo
     writeTodosIntoTarget(targetFile, plainTodos, raw, sourceDoc);
     for (const idx of removeIdx.reverse()) { todosNode.items.splice(idx, 1); }
     stampUpdated(sourceDoc);
-    writeTodoFileText(siblingFilePath, sourceDoc.toString());
+    writeTodoFileText(siblingFilePath, todoYamlText(sourceDoc));
     assertMovePersisted(siblingFilePath, targetFile, moved);
     return { moved, replaced: [], skipped, targetFile };
 }

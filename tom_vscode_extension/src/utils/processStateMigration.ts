@@ -40,6 +40,7 @@ import { forceBlockStyle } from './todoArchive';
 import { writeTodoFileText } from './todoBlockingSync';
 import { appendQaBlocks, processDecisionBlock } from './qaJournal';
 import type { TodoProcessEntry } from './todoReleaseModel';
+import { todoYamlText } from './todoYamlDocument';
 
 /** Where a migrated state file goes, in the quest's `config/` folder. */
 export const MIGRATED_STATE_FOLDER = 'migrated';
@@ -263,7 +264,7 @@ function appendTodo(todoFile: string, quest: string, todo: Record<string, unknow
     (todos as YAMLSeq).add(node);
     forceBlockStyle(todos);
     doc.set('updated', today);
-    writeTodoFileText(todoFile, doc.toString());
+    writeTodoFileText(todoFile, todoYamlText(doc));
     // Read back: the migration moves the state file only once its todo is on disk.
     const back = parseYaml(fs.readFileSync(todoFile, 'utf8')) as { todos?: Array<{ id?: unknown }> } | null;
     if (!back?.todos?.some((t) => t?.id === todo.id)) { throw new Error(`todo ${String(todo.id)} is not in ${path.basename(todoFile)} after the write`); }
