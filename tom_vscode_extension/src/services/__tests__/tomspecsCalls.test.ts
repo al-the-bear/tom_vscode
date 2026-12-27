@@ -31,7 +31,7 @@ const CHECKS: Array<[string, string]> = [
     ['release-report', ':spec-release-report'], ['change-set', ':spec-change-set'], ['take-in', ':spec-take-in'], ['replay', ':spec-replay'], ['dep-update', ':spec-dep-update'], ['dep-check', ':spec-dep-check'], ['candidates-sync', ':spec-candidates-sync'],
     ['sync-check', ':spec-sync-check'], ['sync-agree', ':spec-sync-agree'], ['consolidate', ':spec-consolidate'], ['major-baseline', ':spec-major-baseline'],
     ['trace', ':spec-trace'], ['release-notes', ':spec-release-notes'], ['release-view', ':spec-release-view'], ['derivation-check', ':spec-derivation-check'],
-    ['suite-check', ':spec-suite-check'], ['red-green', ':spec-red-green'], ['root-migrate', ':spec-root-migrate'],
+    ['suite-check', ':spec-suite-check'], ['regression', ':spec-regression'], ['red-green', ':spec-red-green'], ['root-migrate', ':spec-root-migrate'],
     ['impact-walk', ':spec-impact-walk'], ['section-history', ':spec-section-history'],
 ];
 const SUBS: Array<[string, string]> = [['from-codespecs', ':ir-from-codespecs'], ['map', ':ir-map'], ['emit', ':ir-emit'], ['export', ':ir-export']];

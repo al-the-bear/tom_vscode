@@ -18,6 +18,11 @@
  *          tomAi_releaseView, tomAi_defectCheck, tomAi_defectRedGreen: the folders by convention, the results and the
  *          scratch folders where the tools put them
  *   RWT-7  the tools registered, categorised, available, documented
+ *   RWT-8  tomAi_defectCheck `regression` (`:spec-regression`): the base release's folder as `--baseline` (the PRM's
+ *          base; refused `baselineMissing` while the base has no frozen `quality/baseline/`), none for an initial
+ *          development; a `--run` per project of the product; `--release`; `final` → `--final`; `freeze` → `--freeze`
+ *          the release's own folder (outside a process step asked first, `declined`); the result in
+ *          `results/regression.json`; no projects `noProjects`; the bundled tomspecs answers `:spec-regression --help`
  */
 
 import { after, describe, test } from 'node:test';
@@ -40,6 +45,7 @@ import { DartBinaryMissing, type BinaryRun } from '../../services/dartBinariesSt
 import type { SpecReleaseCommand } from '../../services/spec-checks.js';
 import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
 import { CATEGORY_MAP } from '../../utils/toolCategories.js';
+import { spawnSync } from 'child_process';
 
 type Json = Record<string, unknown>;
 const EXT = path.join(__dirname, '..', '..', '..');
@@ -290,6 +296,55 @@ describe('release-wide tools (10_rcy1)', () => {
             assert.ok(Object.values(CATEGORY_MAP).some((list) => list.includes(n)), `${n} categorised`);
             assert.match(doc, new RegExp(`\\| \`${n}\` \\|`), `${n} in the tools' table`);
             assert.match(doc, new RegExp(`### \`${n}\``), `${n} has its section`);
+        }
+    });
+
+    test('RWT-8: the regression against the base release\'s frozen baseline', async () => {
+        const code = path.join(fx.ws, 'code', 'app_server');
+        fs.mkdirSync(code, { recursive: true });
+        const projects = { projectFolders: async (ids: string[]) => (ids.includes('app_server') ? [code] : []) };
+        const baseBaseline = path.join(fx.folder('1.0.0'), 'quality', 'baseline');
+        fs.rmSync(baseBaseline, { recursive: true, force: true });
+        fx.calls.length = 0;
+        const missing = parse(await defectCheckImpl(deps(undefined, projects), { release: 'app@1.1.0', check: 'regression' }));
+        assert.equal(missing.code, 'baselineMissing', JSON.stringify(missing));
+        assert.equal(fx.calls.length, 0, 'nothing run');
+
+        fs.mkdirSync(baseBaseline, { recursive: true });
+        const reg = parse(await withTiming('tomAi_defectCheck:regression', () => defectCheckImpl(deps(undefined, projects), { release: 'app@1.1.0', check: 'regression' })));
+        assert.equal(reg.ok, true, JSON.stringify(reg));
+        assert.equal(reg.base, 'app@1.0.0');
+        const a = fx.calls[0];
+        assert.equal(a.command, 'regression');
+        assert.equal(argOf(a.args, '--baseline'), fx.folder('1.0.0'), 'the base release\'s folder (its quality/baseline/)');
+        assert.deepEqual(argsOf(a.args, '--run'), [code], 'a run per project of the product');
+        assert.equal(argOf(a.args, '--release'), fx.folder('1.1.0'));
+        assert.equal(argOf(a.args, '--result'), path.join(fx.folder('1.1.0'), 'results', 'regression.json'));
+        assert.ok(!a.args.includes('--final') && !a.args.includes('--freeze'));
+
+        fx.calls.length = 0;
+        await defectCheckImpl(deps(undefined, projects), { release: 'app@1.1.0', check: 'regression', final: true, freeze: true });
+        assert.ok(fx.calls[0].args.includes('--final'));
+        assert.equal(argOf(fx.calls[0].args, '--freeze'), fx.folder('1.1.0'), 'the release\'s own frozen baseline');
+
+        fx.calls.length = 0;
+        const declined = parse(await defectCheckImpl(deps(undefined, { ...projects, inProcessStep: () => false, confirmWrite: async () => false }), { release: 'app@1.1.0', check: 'regression', freeze: true }));
+        assert.equal(declined.code, 'declined');
+        assert.equal(fx.calls.length, 0, 'freeze outside a process step: asked, declined, not run');
+
+        // An initial development has no base: no --baseline, every test of the run must pass.
+        const initial = parse(await defectCheckImpl(deps(undefined, projects), { release: 'app@1.0.0', check: 'regression' }));
+        assert.equal(initial.ok, true, JSON.stringify(initial));
+        assert.equal(initial.base, null);
+        assert.equal(argOf(fx.calls[0].args, '--baseline'), undefined);
+        assert.equal(parse(await defectCheckImpl(deps(), { release: 'app@1.1.0', check: 'regression' })).code, 'noProjects');
+
+        // The bundled tomspecs knows the command.
+        const bin = path.join(EXT, 'bin', `${process.platform}-${process.arch}`, process.platform === 'win32' ? 'tomspecs.exe' : 'tomspecs');
+        if (fs.existsSync(bin)) {
+            const help = spawnSync(bin, [':spec-regression', '--help'], { encoding: 'utf8' });
+            assert.match(`${help.stdout}${help.stderr}`, /Compare today's test run with the base release's frozen baseline/);
+            assert.match(help.stdout, /--freeze=<release folder>/);
         }
     });
 });

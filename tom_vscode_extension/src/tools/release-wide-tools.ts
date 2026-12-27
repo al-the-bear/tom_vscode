@@ -9,7 +9,7 @@
  *   - tomAi_specTrace        — `:spec-trace` of a change item or a section
  *   - tomAi_releaseNotes     — `:spec-release-notes`, written to a scratch folder and opened
  *   - tomAi_releaseView      — `:spec-release-view`, written to a scratch folder and opened
- *   - tomAi_defectCheck      — `:spec-derivation-check` / `:spec-suite-check`
+ *   - tomAi_defectCheck      — `:spec-derivation-check` / `:spec-suite-check` / `:spec-regression`
  *   - tomAi_defectRedGreen   — `:spec-red-green` of a category F item
  *   - tomAi_migrateSpecRoot  — `:spec-root-migrate --version 1.0.0 --progress` (services/specRootMigration.ts): two-hour limit, progress, undo
  *
@@ -508,12 +508,23 @@ async function codeFolders(deps: ReleaseWideDeps, r: ResolvedRelease): Promise<s
     return folders;
 }
 
-export interface DefectCheckInput { release: string; check: 'derivation' | 'suite' }
+export interface DefectCheckInput {
+    release: string;
+    check: 'derivation' | 'suite' | 'regression';
+    /** regression: a test still marked expected to fail is a finding (R1, gate GR, GS-REG-1). */
+    final?: boolean;
+    /** regression: write the run as the release's frozen baseline (`quality/baseline/`) when there is no finding. */
+    freeze?: boolean;
+}
+
+/** The folder of a release's frozen baseline (`:spec-regression --freeze` writes it; the next release compares with it). */
+export const RELEASE_BASELINE = path.join('quality', 'baseline');
 
 export async function defectCheckImpl(deps: ReleaseWideDeps, input: DefectCheckInput): Promise<string> {
     try {
         const r = releaseHere(deps, input.release);
-        if (input.check !== 'derivation' && input.check !== 'suite') { throw new ReleaseInputError('usageError', `Unknown check "${input.check}": derivation or suite.`); }
+        if (input.check === 'regression') { return await regressionCheck(deps, r, input); }
+        if (input.check !== 'derivation' && input.check !== 'suite') { throw new ReleaseInputError('usageError', `Unknown check "${input.check}": derivation, suite or regression.`); }
         const backlinks = path.join(r.folder, IMPACT_FILES.backlinks);
         if (!fs.existsSync(backlinks)) { throw new ReleaseInputError('backlinksMissing', `${named(r)} has no ${IMPACT_FILES.backlinks}: write the back-link index first (:codespecs-validate --backlinks).`); }
         fs.mkdirSync(path.join(r.folder, RELEASE_RESULTS), { recursive: true });
@@ -524,6 +535,41 @@ export async function defectCheckImpl(deps: ReleaseWideDeps, input: DefectCheckI
     } catch (e) {
         return thrownFailure(e);
     }
+}
+
+/**
+ * The regression (`:spec-regression`): today's runs of the product's projects (each project's newest
+ * `testlog/baseline_*.csv`) against the base release's frozen baseline — the PRM's base, by convention its release
+ * folder's `quality/baseline/`; an initial development has none, and every test of the run must pass. The planned
+ * inversions come from the release's `quality/inverted.yaml`. `freeze` writes the run as the release's own frozen
+ * baseline when there is no finding (a write: a process step writes, elsewhere it asks). The last result is kept in
+ * `results/regression.json`.
+ */
+async function regressionCheck(deps: ReleaseWideDeps, r: ResolvedRelease, input: DefectCheckInput): Promise<string> {
+    let baseline: string | undefined;
+    let base: string | null = null;
+    if (r.facts.base && r.facts.kind !== 'initial') {
+        const b = resolveRelease(deps, `${r.product}@${r.facts.base}`);
+        base = named(b);
+        if (!fs.existsSync(path.join(b.folder, RELEASE_BASELINE))) {
+            throw new ReleaseInputError('baselineMissing', `The base ${base} has no frozen baseline (${RELEASE_BASELINE}/ of its release folder): it is written by the base's regression with \`freeze\` (R1, gate GR).`, { base });
+        }
+        baseline = b.folder;
+    }
+    const runs = (await codeFolders(deps, r)).flatMap((f) => ['--run', f]);
+    if (input.freeze) {
+        refuseClosed(r);
+        const no = await asked(deps, `freeze the test run as ${named(r)}'s baseline (${RELEASE_BASELINE}/)`);
+        if (no) { return no; }
+    }
+    fs.mkdirSync(path.join(r.folder, RELEASE_RESULTS), { recursive: true });
+    const args = ['--release', r.folder, ...(baseline ? ['--baseline', baseline] : []), ...runs,
+        ...(input.final ? ['--final'] : []), ...(input.freeze ? ['--freeze', r.folder] : []), '--result', resultFile(r, 'regression')];
+    const run = await runJson(deps, 'regression', args, r.specRoot);
+    return answerOf(deps, run, {
+        release: named(r), check: 'regression', base, final: input.final === true, freeze: input.freeze === true,
+        resultFile: toWorkspacePath(deps, resultFile(r, 'regression')),
+    });
 }
 
 export interface DefectRedGreenInput { release: string; item: string; repeat?: number; dryRun?: boolean }
@@ -696,14 +742,19 @@ export const RELEASE_VIEW_TOOL: SharedToolDefinition<ReleaseViewInput> = {
 export const DEFECT_CHECK_TOOL: SharedToolDefinition<DefectCheckInput> = {
     name: 'tomAi_defectCheck',
     displayName: 'Defect Check',
-    description: 'A defect check of a release: `derivation` (tomspecs :spec-derivation-check — every criterion and example has a mapped test, every clarification its regression test) or `suite` (:spec-suite-check — every test mapped to a clarification is in the suite of the product\'s projects and passes). Reads `impact/backlinks.json` and `quality/tests_map.yaml`; writes the last result to `results/<check>.json`. Refused: `backlinksMissing`, `noProjects`.' + COMMON,
+    description: 'A defect check of a release: `derivation` (tomspecs :spec-derivation-check — every criterion and example has a mapped test, every clarification its regression test), `suite` (:spec-suite-check — every test mapped to a clarification is in the suite of the product\'s projects and passes; both read `impact/backlinks.json` and `quality/tests_map.yaml`) or `regression` (:spec-regression — today\'s runs of the product\'s projects, their newest `testlog/baseline_*.csv`, against the base release\'s frozen baseline `quality/baseline/`, the PRM\'s base; none for an initial development, every test must pass; the planned inversions of `quality/inverted.yaml`; `final`: a test still expected to fail is a finding; `freeze`: write the run as the release\'s own frozen baseline when there is no finding — in a process step it writes, elsewhere it asks you). Writes the last result to `results/<check>.json` (`results/regression.json`). Refused: `backlinksMissing`, `noProjects`, `baselineMissing` (the base was never frozen), `releaseClosed` (freeze).' + COMMON,
     tags: TAGS,
     readOnly: false,
     requiresApproval: false,
     inputSchema: {
         type: 'object',
         required: ['release', 'check'],
-        properties: { release: RELEASE, check: { type: 'string', enum: ['derivation', 'suite'] } },
+        properties: {
+            release: RELEASE,
+            check: { type: 'string', enum: ['derivation', 'suite', 'regression'] },
+            final: { type: 'boolean', description: 'regression: a test still marked expected to fail is a finding (R1, gate GR, GS-REG-1). Default false.' },
+            freeze: { type: 'boolean', description: 'regression: write the run as the release\'s frozen baseline (`quality/baseline/`) when there is no finding. Default false.' },
+        },
     },
     execute: async (input) => defectCheckImpl(live(), input ?? ({} as DefectCheckInput)),
 };

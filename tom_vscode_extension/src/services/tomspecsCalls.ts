@@ -84,6 +84,8 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'release-view': ':spec-release-view',
     'derivation-check': ':spec-derivation-check',
     'suite-check': ':spec-suite-check',
+    // Today's test run against the base release's frozen baseline (`quality/baseline/`), the planned inversions, the freeze.
+    'regression': ':spec-regression',
     'red-green': ':spec-red-green',
     'root-migrate': ':spec-root-migrate',
     // The impact walk of a release's documents as JSON (`--documents <folder> --json --out <file>`).
