@@ -17,14 +17,28 @@
 # Usage: remote/ca/test_constraints.sh [--control] [address] [port]
 #        address  default: the first LAN address of en0 (macOS) or the first non-loopback IPv4 address
 #        port     default: 19450 (not the remote control's own port)
-# Needs `openssl` (OpenSSL 1.1+ or LibreSSL); OPENSSL=<path> picks another binary. Nothing is installed or kept: the throw-away files live in a hidden folder beside this script while it runs.
+# Needs OpenSSL 1.1+ (on macOS Homebrew's, found by itself; macOS's LibreSSL is refused); OPENSSL=<path> picks one. Nothing is installed or kept: the throw-away files live in a hidden folder beside this script while it runs.
 set -euo pipefail
 
 control=false
 if [[ "${1:-}" == "--control" ]]; then control=true; shift; fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-openssl_bin="${OPENSSL:-openssl}"
+# The openssl to use: OPENSSL, else an OpenSSL on the PATH, else Homebrew's. macOS's own openssl is LibreSSL 3.3, whose
+# s_server sends no certificate to current clients (the handshake fails): it is refused.
+openssl_bin="${OPENSSL:-}"
+if [[ -z "$openssl_bin" ]]; then
+    openssl_bin=openssl
+    if openssl version 2>/dev/null | grep -q LibreSSL; then
+        for brew in /opt/homebrew/opt/openssl@3/bin/openssl /opt/homebrew/bin/openssl /usr/local/opt/openssl@3/bin/openssl; do
+            if [[ -x "$brew" ]]; then openssl_bin="$brew"; break; fi
+        done
+    fi
+fi
 command -v "$openssl_bin" >/dev/null 2>&1 || { echo "test_constraints.sh: $openssl_bin is not on the PATH" >&2; exit 2; }
+if "$openssl_bin" version 2>/dev/null | grep -q LibreSSL; then
+    echo "test_constraints.sh: $openssl_bin is LibreSSL, whose s_server cannot serve this check; install OpenSSL (brew install openssl@3) or pass OPENSSL=<path to an OpenSSL>" >&2
+    exit 2
+fi
 [[ -r "$here/ca.crt" && -r "$here/ca.key" ]] || { echo "test_constraints.sh: ca.crt and ca.key are not in $here" >&2; exit 2; }
 
 address="${1:-}"
@@ -71,4 +85,7 @@ echo "$what"
 echo "Subject alternative names: $san"
 echo "Open on the phone: https://$address:$port/"
 echo "Stop with Ctrl-C."
-"$openssl_bin" s_server -accept "$port" -cert "$work/server.crt" -key "$work/server.key" -cert_chain "$here/ca.crt" -www
+# No chain is sent: the server certificate is signed by the authority itself, which the phone holds as a trusted root
+# (and LibreSSL, macOS's openssl, knows no -cert_chain).
+echo "Served by: $("$openssl_bin" version)"
+"$openssl_bin" s_server -accept "$port" -cert "$work/server.crt" -key "$work/server.key" -www
