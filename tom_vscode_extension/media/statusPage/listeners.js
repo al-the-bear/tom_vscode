@@ -9,6 +9,108 @@
 // 'vscode' provided by the host, and on window.__statusAvailableLlmTools (set by the
 // host before this script runs). @ts-nocheck: legacy verbatim extraction.
 /* global vscode */
+// ---- The status body replaced on a refresh (spApplyStatusHtml) -----------------------------------------------
+// Both hosts (the Status Page and the @WS Settings section) replace the whole body on every refresh. What the user
+// is doing survives it: the folded sections, the values typed into a field and not saved yet, the focused field with
+// its caret, and the scroll position. A typed value is kept until the refreshed body shows the same value (saved), so
+// a refresh that arrives while typing never throws the input away.
+
+/** The values typed per field since the last render that showed them: key → value (a checkbox: true / false). */
+var spEditedFields = {};
+
+/** A field's stable key across renders: its id, its name, or its data-* attributes; '' when it has none. */
+function spFieldKey(el) {
+    if (!el || !el.tagName) { return ''; }
+    if (el.id) { return '#' + el.id; }
+    if (el.name) { return 'n:' + el.name; }
+    var data = [];
+    for (var i = 0; i < el.attributes.length; i++) {
+        var a = el.attributes[i];
+        if (a.name.indexOf('data-') === 0) { data.push(a.name + '=' + a.value); }
+    }
+    return data.length ? el.tagName + ':' + data.join('&') : '';
+}
+
+function spFieldValue(el) {
+    return el.type === 'checkbox' || el.type === 'radio' ? !!el.checked : el.value;
+}
+
+function spSetFieldValue(el, value) {
+    if (el.type === 'checkbox' || el.type === 'radio') { el.checked = !!value; } else { el.value = value; }
+}
+
+function spIsField(el) {
+    return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
+}
+
+/** Track what the user types into the status body (bound once per document). */
+function spTrackEditedFields() {
+    if (document.__spEditTracking) { return; }
+    document.__spEditTracking = true;
+    var remember = function (e) {
+        var el = e.target;
+        if (!spIsField(el) || !el.closest || !el.closest('#settings-status-panel, .sp-panel')) { return; }
+        var key = spFieldKey(el);
+        if (key) { spEditedFields[key] = spFieldValue(el); }
+    };
+    document.addEventListener('input', remember, true);
+    document.addEventListener('change', remember, true);
+}
+
+/** Replace the status body with `html`, keeping folds, typed values, focus and scroll; then wire its listeners. */
+function spApplyStatusHtml(panel, html) {
+    if (!panel) { return; }
+    spTrackEditedFields();
+    var savedCollapseStates = {};
+    panel.querySelectorAll('.sp-collapse-content').forEach(function (el) {
+        if (el.id) { savedCollapseStates[el.id] = el.classList.contains('sp-collapsed'); }
+    });
+    var active = document.activeElement;
+    var focusKey = spIsField(active) && panel.contains(active) ? spFieldKey(active) : '';
+    var selection = focusKey && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
+    var scroller = document.scrollingElement || document.documentElement;
+    var scrollTop = scroller ? scroller.scrollTop : 0;
+    var panelScroll = panel.scrollTop;
+
+    panel.innerHTML = html || '<div class="sp-loading">No data</div>';
+
+    Object.keys(savedCollapseStates).forEach(function (elId) {
+        var el = document.getElementById(elId);
+        if (!el) { return; }
+        var icon = el.previousElementSibling ? el.previousElementSibling.querySelector('.sp-collapse-icon') : null;
+        if (savedCollapseStates[elId]) {
+            el.classList.add('sp-collapsed');
+            if (icon) { icon.textContent = '▶'; }
+        } else {
+            el.classList.remove('sp-collapsed');
+            if (icon) { icon.textContent = '▼'; }
+        }
+    });
+    var seen = {};
+    panel.querySelectorAll('input, textarea, select').forEach(function (el) {
+        var key = spFieldKey(el);
+        if (!key || seen[key]) { return; }
+        seen[key] = true;
+        if (!Object.prototype.hasOwnProperty.call(spEditedFields, key)) { return; }
+        if (spFieldValue(el) === spEditedFields[key]) { delete spEditedFields[key]; return; }
+        spSetFieldValue(el, spEditedFields[key]);
+    });
+    Object.keys(spEditedFields).forEach(function (key) { if (!seen[key]) { delete spEditedFields[key]; } });
+    if (focusKey) {
+        panel.querySelectorAll('input, textarea, select').forEach(function (el) {
+            if (spFieldKey(el) !== focusKey || document.activeElement === el) { return; }
+            el.focus();
+            if (selection && typeof el.setSelectionRange === 'function') {
+                try { el.setSelectionRange(selection[0], selection[1]); } catch (e) { /* a field without a caret */ }
+            }
+        });
+    }
+    if (scroller) { scroller.scrollTop = scrollTop; }
+    panel.scrollTop = panelScroll;
+
+    if (typeof attachStatusPanelListeners === 'function') { attachStatusPanelListeners(); }
+}
+
 function attachStatusPanelListeners() {
     var panel = document.getElementById('settings-status-panel') || document.querySelector('.sp-panel');
     if (!panel) return;

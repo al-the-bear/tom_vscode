@@ -52,7 +52,7 @@ import {
     type OpensslInfo, type OpensslMissing, type RemoteAuthority,
 } from '../services/remoteCertificates';
 import { RemoteMasterLock, REMOTE_LOCK_HEARTBEAT_MS, remoteFolder, type RemoteLockOwner } from '../services/remoteMasterLock';
-import { getLocalFolder, writeWindowRemote } from '../services/windowState';
+import { getLocalFolder, loadAllWindowStates, writeWindowRemote } from '../services/windowState';
 import { REMOTE_CONTROL_SECTION, resolveRemoteControlSettings, userGlobalRemoteControl } from '../utils/remoteControlSettings';
 import { TomAiConfiguration } from '../utils/tomAiConfiguration';
 
@@ -961,6 +961,28 @@ export function getRemoteServerSession(): RemoteServerSession | undefined {
     return activeSession;
 }
 
+/**
+ * `onChange` only when `signature()` differs from the one at its last call (or at the start): what the remote control
+ * card shows, without the heartbeats that change every few seconds.
+ */
+export function remoteCardChangeFilter(signature: () => string, onChange: () => void): () => void {
+    let last = signature();
+    return () => {
+        const now = signature();
+        if (now === last) { return; }
+        last = now;
+        onChange();
+    };
+}
+
+/** What the card shows of the stores and the master's window: the lock's owner, the master's `remote` block, the devices, the subscriptions. */
+export function liveRemoteCardSignature(folder: string = remoteFolder()): string {
+    const read = (file: string): string => { try { return fs.readFileSync(path.join(folder, file), 'utf8'); } catch { return ''; } };
+    const lock = new RemoteMasterLock(folder).read();
+    const master = lock ? loadAllWindowStates().find((w) => w.windowId === lock.windowId) : undefined;
+    return JSON.stringify([lock ? [lock.windowId, lock.pid, lock.quest] : null, master ? (master as { remote?: unknown }).remote ?? null : null, read('devices.json'), read(path.join('push', 'subscriptions.json'))]);
+}
+
 /** Watch a folder's files (`filter` by name); `onChange` debounced. Nothing when the folder cannot be watched. */
 export function watchFolder(folder: string, onChange: () => void, filter: (name: string) => boolean = () => true, debounceMs = 300): { dispose(): void } {
     let timer: NodeJS.Timeout | undefined;
@@ -1032,8 +1054,12 @@ export function registerRemoteServer(context: vscode.ExtensionContext, opts: { w
             void session.reconcile().catch((e) => log(`reconcile failed: ${(e as Error).message}`)).finally(() => opts.onStatusChange?.());
         }),
         // The card's stores (the lock, the devices, the push subscriptions) and the window state files (the master's
-        // `remote` block): the Status Page refreshes, debounced; it does nothing while closed.
-        ...(opts.onStatusChange ? [watchFolder(remoteFolder(), () => opts.onStatusChange!()), watchFolder(getLocalFolder() ?? '', () => opts.onStatusChange!(), (name) => name.endsWith('.window-state.json'))] : []),
+        // `remote` block): the Status Page refreshes, debounced, only when what the card shows changed — every window
+        // rewrites its state file and the lock its heartbeat every few seconds, and each refresh replaced the page.
+        ...(opts.onStatusChange ? (() => {
+            const changed = remoteCardChangeFilter(liveRemoteCardSignature, opts.onStatusChange!);
+            return [watchFolder(remoteFolder(), changed), watchFolder(getLocalFolder() ?? '', changed, (name) => name.endsWith('.window-state.json'))];
+        })() : []),
         { dispose: () => { void session.dispose(); } },
     );
     const initial = readSettings();

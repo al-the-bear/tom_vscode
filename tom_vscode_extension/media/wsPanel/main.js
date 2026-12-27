@@ -20,7 +20,7 @@
 // itself), the questTodo fragment exposes
 // `qtHandleMessage`, and the status-listeners fragment exposes
 // `attachStatusPanelListeners`. Declared here so `no-undef` lint passes.
-/* global vscode, isExpanded, toggleSection, qtHandleMessage,
+/* global vscode, isExpanded, toggleSection, qtHandleMessage, spApplyStatusHtml,
    attachStatusPanelListeners, docs_getEffectiveGroup, docs_getSelectedFile,
    docs_updateUI, docs_selectGroup, qlogHandleLinkClick */
 
@@ -385,28 +385,7 @@ window.addEventListener('message', function(e) {
     if (typeof msg.type === 'string' && msg.type.startsWith('qt')) {
         qtHandleMessage(msg);
     } else if (msg.type === 'statusData') {
-        var panel = document.getElementById('settings-status-panel');
-        if (panel) {
-            // Preserve collapse/expand states before replacing HTML
-            var __savedCollapseStates = {};
-            panel.querySelectorAll('.sp-collapse-content').forEach(function(el) {
-                if (el.id) __savedCollapseStates[el.id] = el.classList.contains('sp-collapsed');
-            });
-            panel.innerHTML = msg.html || '<div class="sp-loading">No data</div>';
-            // Restore collapse/expand states after replacing HTML
-            Object.keys(__savedCollapseStates).forEach(function(elId) {
-                var el = document.getElementById(elId);
-                if (!el) return;
-                var icon = el.previousElementSibling ? el.previousElementSibling.querySelector('.sp-collapse-icon') : null;
-                if (__savedCollapseStates[elId]) {
-                    el.classList.add('sp-collapsed');
-                    if (icon) icon.textContent = '▶';
-                } else {
-                    el.classList.remove('sp-collapsed');
-                    if (icon) icon.textContent = '▼';
-                }
-            });
-        }
-        attachStatusPanelListeners();
+        // The shared refresh (media/statusPage/listeners.js): folds, typed values, focus and scroll kept.
+        spApplyStatusHtml(document.getElementById('settings-status-panel'), msg.html);
     }
 });
