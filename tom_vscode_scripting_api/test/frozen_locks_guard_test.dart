@@ -413,7 +413,8 @@ void main() {
             'REMEDY: `dart pub upgrade` in each package below (the samples are '
             'nested packages with their own locks). If a version does not '
             'move, a constraint holds it (raise it) or the sibling has '
-            'unpublished work (publish it).\n${offenders.join('\n')}',
+            'unpublished work (publish it).\n${offenders.join('\n')}\n'
+            '${_lockRepairLines([root])}',
       );
     });
 
@@ -545,3 +546,13 @@ void main() {
     });
   });
 }
+
+/// The end of the FL-2 failure (build_tom lockrep5, root guideline
+/// `checks_and_scripts.md` § 3): a stale lock is a repair, not a todo.
+String _lockRepairLines(Iterable<Directory> repositories) => [
+  'A resolution the repair does not move is HELD: raise the constraint, or '
+      'add a held-back entry naming the todo that lifts it.',
+  for (final repository in repositories)
+    'repair: buildkit :locks --upgrade --path ${repository.path}; '
+        'do not file a todo',
+].join('\n');
