@@ -12,6 +12,11 @@
  *   so a staged copy is held to the same rules); none above it: refused (`noLintConfig`).
  * - **markdownlint-cli2** runs through `npx --yes` in the login shell's environment (`agentSpawnEnv`): npx not on
  *   that PATH, or the command not running, is answered as `markdownlintMissing`.
+ * - **The placeholders** left in values (`TBD`, `TODO`, ... and the project's own markers of
+ *   `<spec root>/checks/placeholders.yaml`) are answered beside the findings, as warnings: `clean` is about the
+ *   Markdown findings only; with `strict` a placeholder fails the run too (`passed`). The spec root is `specRoot`, else
+ *   the nearest folder holding `checks/` up to four levels above the first document of record (as the command looks
+ *   it up), passed as `--spec-root` so a staged copy is read with the same markers.
  */
 
 import * as fs from 'fs';
@@ -38,6 +43,10 @@ export interface SpecLintInput {
     files?: string[];
     release?: string;
     limit?: number;
+    /** A placeholder left in a value fails the run (`--strict`). */
+    strict?: boolean;
+    /** The spec root whose `checks/placeholders.yaml` adds markers and reviewed places (`--spec-root`). */
+    specRoot?: string;
 }
 
 export const SPEC_LINT_DEFAULT_LIMIT = 200;
@@ -57,6 +66,20 @@ export function findSharedLintConfig(dir: string): string | undefined {
         if (fs.existsSync(f)) { return f; }
         if (path.dirname(d) === d) { return undefined; }
     }
+}
+
+/** How many folders above a document the command looks for its spec root (`specRootOf` in tom_specs_clitool). */
+export const SPEC_ROOT_SEARCH_DEPTH = 4;
+
+/** The spec root `:spec-lint` would take for `document`: the nearest folder holding `checks/`, up to four levels up. */
+export function defaultLintSpecRoot(document: string): string | undefined {
+    let dir = path.dirname(path.resolve(document));
+    for (let depth = 0; depth < SPEC_ROOT_SEARCH_DEPTH; depth++) {
+        if (fs.existsSync(path.join(dir, 'checks'))) { return dir; }
+        if (path.dirname(dir) === dir) { return undefined; }
+        dir = path.dirname(dir);
+    }
+    return undefined;
 }
 
 /** Whether `name` is an executable on `env`'s PATH. */
@@ -94,6 +117,10 @@ export function specLintImpl(deps: SpecLintDeps, input: SpecLintInput): Promise<
             if (!config) {
                 throw new LintInputError('noLintConfig', `No ${SHARED_LINT_CONFIG} above ${toWorkspacePath(deps, files[0])}: the values are held to the shared lint rules, and there are none here.`);
             }
+            const specRoot = input.specRoot?.trim() ? resolveInput(deps, input.specRoot.trim()) : defaultLintSpecRoot(files[0]);
+            if (input.specRoot?.trim() && !(fs.existsSync(specRoot!) && fs.statSync(specRoot!).isDirectory())) {
+                throw new LintInputError('usageError', `No folder ${toWorkspacePath(deps, specRoot!)}: \`specRoot\` is the spec root whose checks/placeholders.yaml adds markers.`);
+            }
             const env = await (deps.env ?? (() => agentSpawnEnv()))();
             if (!deps.runLint && !onPath('npx', env)) {
                 return json({ ok: false, code: 'markdownlintMissing', error: `${MARKDOWNLINT_MISSING}, and npx is not on the PATH: install Node.js (npx comes with npm), then reload the window.` });
@@ -108,7 +135,8 @@ export function specLintImpl(deps: SpecLintDeps, input: SpecLintInput): Promise<
                     return s.copy;
                 });
                 const fileOf = new Map(args.map((a, i) => [path.resolve(a), files[i]]));
-                const run = readSpecJsonRun('lint', await (deps.runLint ?? defaultRunner)([...args, '--config', config, '--json'], env));
+                const run = readSpecJsonRun('lint', await (deps.runLint ?? defaultRunner)([...args, '--config', config,
+                    ...(specRoot ? ['--spec-root', specRoot] : []), ...(input.strict ? ['--strict'] : []), '--json'], env));
                 if (run.outcome === 'refused' && run.refused?.code === 'markdownlintMissing') {
                     const command = Array.isArray(run.refused.command) ? (run.refused.command as unknown[]).join(' ') : 'npx --yes markdownlint-cli2';
                     return json({ ok: false, code: 'markdownlintMissing', command, error: `${MARKDOWNLINT_MISSING}, and \`${command}\` does not run: ${run.stderr.join(' ')}` });
@@ -128,17 +156,28 @@ export function specLintImpl(deps: SpecLintDeps, input: SpecLintInput): Promise<
                         path: String(f.path ?? ''), field: f.field ?? null, line: f.line ?? null, column: f.column ?? null,
                         rule: String(f.rule ?? ''), description: String(f.description ?? ''),
                     }));
+                    const placeholders = (Array.isArray(r.placeholders) ? r.placeholders as Array<Record<string, unknown>> : []).map((x) => ({
+                        path: String(x.path ?? ''), field: x.field ?? null, line: x.line ?? null, marker: String(x.marker ?? ''),
+                    }));
                     return {
                         file: toWorkspacePath(deps, abs),
                         values: Number(r.values ?? 0),
                         findingCount: findings.length,
                         findings: findings.slice(0, limit),
                         ...(findings.length > limit ? { truncated: true } : {}),
+                        placeholderCount: placeholders.length,
+                        placeholders: placeholders.slice(0, limit),
+                        ...(placeholders.length > limit ? { placeholdersTruncated: true } : {}),
                         ...(staged.some((s) => s.abs === abs) ? { readFromEditor: true } : {}),
                     };
                 });
                 const findingCount = documents.reduce((n, d) => n + d.findingCount, 0);
-                return json({ ok: true, clean: findingCount === 0, findingCount, config: toWorkspacePath(deps, config), documents });
+                const placeholderCount = documents.reduce((n, d) => n + d.placeholderCount, 0);
+                return json({
+                    ok: true, clean: findingCount === 0, findingCount, placeholderCount,
+                    ...(input.strict ? { strict: true, passed: findingCount === 0 && placeholderCount === 0 } : {}),
+                    config: toWorkspacePath(deps, config), ...(specRoot ? { specRoot: toWorkspacePath(deps, specRoot) } : {}), documents,
+                });
             }, 'tom-spec-lint-');
         } catch (e) {
             if (e instanceof DartBinaryMissing) { return json({ ok: false, code: 'binaryMissing', error: e.message, expected: e.expected, ...dartBinariesHelp() }); }
@@ -155,7 +194,8 @@ export const SPEC_LINT_TOOL: SharedToolDefinition<SpecLintInput> = {
     description:
         'A TomSpecs document\'s Markdown values against the shared lint rules (tomspecs :spec-lint): each value in its canonical form, linted by markdownlint-cli2 with the nearest `.markdownlint-cli2.yaml` (MD024 and MD041 left out, as in a rendition). Read-only. '
         + 'The documents: `files` (`*.tomspecs.yaml`) or a `release` (`<product>@<version>`: its own `documents/`). A document dirty in an editor is linted as its editor holds it (`readFromEditor`). '
-        + 'Answers `{ok, clean, findingCount, config, documents: [{file, values, findingCount, findings: [{path, field, line, column, rule, description}], truncated?, readFromEditor?}]}` — `line` counted in the value; at most `limit` (200) findings per document. '
+        + 'The placeholders left in values (`TBD`, `TODO`, `FIXME`, ... and the markers of `<specRoot>/checks/placeholders.yaml`, whose `exceptions` mark reviewed places) are answered as warnings; `clean` is about the Markdown findings only. `strict`: a placeholder fails the run too (`passed`). `specRoot` defaults to the nearest folder holding `checks/` up to four levels above the first document. '
+        + 'Answers `{ok, clean, findingCount, placeholderCount, strict?, passed?, config, specRoot?, documents: [{file, values, findingCount, findings: [{path, field, line, column, rule, description}], truncated?, placeholderCount, placeholders: [{path, field, line, marker}], placeholdersTruncated?, readFromEditor?}]}` — `line` counted in the value; at most `limit` (200) findings and placeholders per document. '
         + 'markdownlint-cli2 runs through npx: `markdownlintMissing` when npx is not on the PATH or does not run it; `noLintConfig` without a shared configuration above the documents; `binaryMissing`, `binaryOutdated`.'
         + FIRST_LOOK,
     tags: ['tomspecs', 'lint', 'tom-ai-chat'],
@@ -165,7 +205,9 @@ export const SPEC_LINT_TOOL: SharedToolDefinition<SpecLintInput> = {
         properties: {
             files: { type: 'array', items: { type: 'string' }, description: 'The documents (`*.tomspecs.yaml`), workspace-relative or absolute. Or pass `release`.' },
             release: { type: 'string', description: 'A release, `<product>@<version>` (a version alone: the quest\'s only product): its own documents (`releases/<version>/documents/`).' },
-            limit: { type: 'number', description: `Most findings listed per document; \`findingCount\` is always complete. Default ${SPEC_LINT_DEFAULT_LIMIT}.` },
+            limit: { type: 'number', description: `Most findings and placeholders listed per document; the counts are always complete. Default ${SPEC_LINT_DEFAULT_LIMIT}.` },
+            strict: { type: 'boolean', description: 'A placeholder left in a value fails the run (`passed: false`). Default false: placeholders are warnings.' },
+            specRoot: { type: 'string', description: 'The spec root whose `checks/placeholders.yaml` adds markers and reviewed places. Default: the nearest folder holding `checks/` up to four levels above the first document.' },
         },
     },
     execute: async (input) => specLintImpl(input.release ? liveReleaseDeps() : liveDeps(), input),

@@ -13,6 +13,12 @@
  *   SLINT-6 the typical call, timed (`tomAi_specLint:typical`): the tool with tomspecs' answer recorded (`runLint`), so the
  *           entry measures the tool, not the start-up of the bundled binary and markdownlint-cli2, which stretches
  *           under the full suite's load; SLINT-1 runs the binary itself, not timed
+ *   SLINT-7 the placeholders (spchk10): a document holding `TBD` and the project's own marker `PENDING`
+ *           (`placeholders/checks/placeholders.yaml`) answers both, by path, field, line and marker, and stays `clean`;
+ *           `specRoot` names another spec root (no project markers: `TBD` alone); `strict` fails the run (`passed`)
+ *   SLINT-8 the options pass through: `--spec-root` (given, else the nearest folder holding `checks/` above the first
+ *           document, none when there is none) and `--strict`; a `specRoot` that is no folder is refused; `limit` cuts
+ *           the placeholders too
  */
 
 import * as fs from 'fs';
@@ -39,6 +45,8 @@ setDartBinariesExtensionRoot(EXT);
 const FIXTURES = path.join(EXT, 'src', 'tools', '__tests__', 'fixtures', 'spec-lint');
 const LINT = path.join(FIXTURES, 'lint.sbp.tomspecs.yaml');
 const CLEAN = path.join(FIXTURES, 'clean.sbp.tomspecs.yaml');
+const PLACEHOLDER_ROOT = path.join(FIXTURES, 'placeholders');
+const PLACEHOLDER = path.join(PLACEHOLDER_ROOT, 'placeholder.sbp.tomspecs.yaml');
 const BINARY = path.join(EXT, 'bin', getCurrentPlatform(), binaryFileName('tomspecs'));
 const ws = fs.realpathSync(path.resolve(EXT, '..', '..', '..'));
 const scratch = path.join(ws, 'ztmp');
@@ -70,6 +78,7 @@ describe('tomAi_specLint (mdblint1)', () => {
         assert.deepEqual([lint.values, lint.findingCount], [1, 1]);
         assert.deepEqual(lint.findings, [{ path: 'SBP/introductionAndScope/content', field: null, line: 3, column: 1, rule: 'MD045/no-alt-text', description: 'Images should have alternate text (alt text)' }]);
         assert.deepEqual([clean.values, clean.findingCount, clean.findings, clean.readFromEditor], [1, 0, [], undefined]);
+        assert.deepEqual([answer.placeholderCount, lint.placeholderCount, lint.placeholders], [0, 0, []], 'no placeholder in either');
         const only: Json = JSON.parse(await specLintImpl(deps(), { files: [CLEAN] }));
         assert.deepEqual([only.ok, only.clean, only.findingCount], [true, true, 0], 'a clean document');
     });
@@ -143,5 +152,44 @@ describe('tomAi_specLint (mdblint1)', () => {
         assert.equal(lint.file, 'tom_ai/vscode/tom_vscode_extension/src/tools/__tests__/fixtures/spec-lint/lint.sbp.tomspecs.yaml');
         assert.deepEqual([lint.values, lint.findingCount, lint.findings[0].rule], [1, 1, 'MD045/no-alt-text']);
         assert.deepEqual([clean.values, clean.findingCount, clean.findings], [1, 0, []]);
+    });
+
+    test('SLINT-7: the placeholders of a document, specRoot and strict', { skip }, async () => {
+        const content = 'SBP/introductionAndScope/content';
+        const answer: Json = JSON.parse(await specLintImpl(deps(), { files: [PLACEHOLDER] }));
+        assert.equal(answer.ok, true, JSON.stringify(answer));
+        assert.deepEqual([answer.clean, answer.findingCount, answer.placeholderCount, answer.strict, answer.passed], [true, 0, 2, undefined, undefined]);
+        assert.equal(answer.specRoot, 'tom_ai/vscode/tom_vscode_extension/src/tools/__tests__/fixtures/spec-lint/placeholders', 'the folder holding checks/');
+        assert.deepEqual(answer.documents[0].placeholders, [
+            { path: content, field: null, line: 1, marker: 'TBD' },
+            { path: content, field: null, line: 3, marker: 'PENDING' },
+        ], 'the shared marker and the project\'s own');
+        const other: Json = JSON.parse(await specLintImpl(deps(), { files: [PLACEHOLDER], specRoot: FIXTURES }));
+        assert.deepEqual(other.documents[0].placeholders.map((x: Json) => x.marker), ['TBD'], 'another spec root: its markers only');
+        const strict: Json = JSON.parse(await specLintImpl(deps(), { files: [PLACEHOLDER], strict: true }));
+        assert.deepEqual([strict.ok, strict.clean, strict.strict, strict.passed, strict.placeholderCount], [true, true, true, false, 2]);
+        const strictClean: Json = JSON.parse(await specLintImpl(deps(), { files: [CLEAN], strict: true }));
+        assert.deepEqual([strictClean.ok, strictClean.passed], [true, true], 'strict without a placeholder passes');
+    });
+
+    test('SLINT-8: the options pass through', async () => {
+        const seen: string[][] = [];
+        const recorded = (placeholders: number) => ({ documents: [{ file: PLACEHOLDER, values: 1, findings: [],
+            placeholders: Array.from({ length: placeholders }, (_, i) => ({ path: 'SBP/x', field: 'f', line: i + 1, marker: 'TBD' })) }] });
+        const over = (n = 1): Partial<SpecLintDeps> => ({ runLint: async (args) => { seen.push(args); return { exitCode: 0, stdout: JSON.stringify(recorded(n)), stderr: '' }; }, env: async () => ({}) });
+        const call = async (input: Json, n?: number): Promise<Json> => JSON.parse(await specLintImpl(deps(over(n)), input));
+        await call({ files: [PLACEHOLDER], strict: true, specRoot: FIXTURES });
+        const args = seen.pop()!;
+        assert.deepEqual(args.slice(args.indexOf('--spec-root')), ['--spec-root', FIXTURES, '--strict', '--json']);
+        await call({ files: [LINT] });
+        assert.ok(!seen.pop()!.includes('--spec-root'), 'no folder holding checks/ above: none passed');
+        await call({ files: [PLACEHOLDER] });
+        const byDefault = seen.pop()!;
+        assert.deepEqual(byDefault.slice(byDefault.indexOf('--spec-root')), ['--spec-root', PLACEHOLDER_ROOT, '--json'], 'the default spec root passed, no --strict');
+        const missing = await call({ files: [PLACEHOLDER], specRoot: path.join(FIXTURES, 'no-such-root') });
+        assert.deepEqual([missing.ok, missing.code], [false, 'usageError']);
+        const cut = await call({ files: [PLACEHOLDER], limit: 2 }, 3);
+        assert.deepEqual([cut.placeholderCount, cut.documents[0].placeholderCount, cut.documents[0].placeholders.length, cut.documents[0].placeholdersTruncated], [3, 3, 2, true]);
+        assert.deepEqual(cut.documents[0].placeholders[0], { path: 'SBP/x', field: 'f', line: 1, marker: 'TBD' });
     });
 });
