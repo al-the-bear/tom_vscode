@@ -127,7 +127,7 @@ ancestor of that package repository's `HEAD`, or a commit touching the
 package's `lib/`, `bin/` or `pubspec.yaml` came after it — the versioner's
 stamp (`lib/**/*.versioner.dart`, committed after each build) left out. A
 stale tool is rebuilt in its package with `buildkit --scan . --not-recursive
-:versioner :compiler` (`:pubget` first without a `package_config.json`),
+:versioner --force :compiler --force` (`:pubget` first without a `package_config.json`),
 `TOM_BINARY_PATH` set to the layer. `buildkit` goes first; its package opts
 out of being compiled by buildkit (`skip-compile-with-buildkit`), so it gets
 the versioner from its source and `dart compile exe` to `buildkit.new`, the

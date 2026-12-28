@@ -145,7 +145,7 @@ It runs end to end:
    commit is not in the history of the package repository's `HEAD`, or a
    commit touching the package's `lib/`, `bin/` or `pubspec.yaml` came after
    it (the versioner's own stamp, `*.versioner.dart`, does not count). A stale
-   tool is rebuilt in its package with `buildkit :versioner :compiler` into the
+   tool is rebuilt in its package with `buildkit :versioner --force :compiler --force` into the
    layer; `buildkit` itself, which is not compiled by buildkit, with its
    versioner and `dart compile exe`, swapped in beside the running one (first,
    so the others are built by the current one). Each package's new

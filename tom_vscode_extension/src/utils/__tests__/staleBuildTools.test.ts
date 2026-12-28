@@ -9,7 +9,8 @@
  *   ST-2 the rule on fixtures: a current binary (the versioner commit after its build does not count), one older
  *        than its source, one missing, one whose build commit is on a branch HEAD does not contain; a tool no
  *        buildkit.yaml declares is named, not checked; --check rebuilds nothing
- *   ST-3 a rebuild: the stale tools rebuilt with buildkit `:versioner :compiler` (TOM_BINARY_PATH the layer),
+ *   ST-3 a rebuild: the stale tools rebuilt with buildkit `:versioner --force :compiler --force` (its input cache
+ *        cannot skip a build the commits call for; TOM_BINARY_PATH the layer),
  *        reported old → new, each package's versioner stamp committed by path; the record names them, and publish
  *        commits their binaries, buildkit.json and step records into the layer (and consumes the record)
  *   ST-4 a failed build: reported with its output's tail, exit 1, the tools after it not built; a versioner stamp
@@ -65,6 +66,8 @@ function stubBuildkit(file: string, commit: string): void {
         'name=$(basename "$PWD" | sed "s/^pkg_//")',
         'echo "buildkit $* in $name"',
         'if [ -f FAIL ]; then echo "compile error in $name"; exit 1; fi',
+        // As the real buildkit: without --force its input cache may call both steps up to date and write nothing.
+        'case " $* " in *":versioner --force :compiler --force"*) ;; *) echo ":compiler up to date (inputs unchanged; --force runs it)"; exit 0;; esac',
         'c=$(git rev-parse --short HEAD)',
         'printf "// stamp\\nconst gitCommit = \'%s\'; // $(date +%s%N)\\n" "$c" > lib/src/version.versioner.dart',
         'out="$TOM_BINARY_PATH/$TOM_BINARIES_HOST_PLATFORM"',

@@ -17,7 +17,7 @@
  * - stale (isStale) when the binary is missing, its build commit is not an
  *   ancestor of the package repository's HEAD, or a source commit came after
  *   it. A stale tool is rebuilt in its package with
- *   `buildkit --scan . --not-recursive :versioner :compiler` (`:pubget` first
+ *   `buildkit --scan . --not-recursive :versioner --force :compiler --force` (`:pubget` first
  *   when the package has no package_config), TOM_BINARY_PATH set to the layer,
  *   so the binary and its step files land there. A package that opts out of
  *   being compiled by buildkit (`skip-compile-with-buildkit: true`, buildkit
@@ -210,7 +210,9 @@ function rebuild(name, source, { layer, platform }) {
     }
     const buildkit = buildkitRunner(platformDir, platform);
     if (!buildkit) { return { ok: false, output: 'No buildkit to build with: none in the binaries layer and none on PATH.' }; }
-    const commands = [...(packageConfigMissing(dir) ? [':pubget'] : []), ':versioner', ':compiler'];
+    // Why --force: the tool is stale by its commits, but buildkit's own input cache may still call the versioner and
+    // compiler up to date (it answered "inputs unchanged" for testkit after a source commit) and write no binary.
+    const commands = [...(packageConfigMissing(dir) ? [':pubget'] : []), ':versioner', '--force', ':compiler', '--force'];
     return { ok: step(buildkit, ['--scan', '.', '--not-recursive', ...commands]), output };
 }
 
