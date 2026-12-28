@@ -748,8 +748,11 @@ describe('every tool over MCP, in a sandbox', () => {
         assert.ok(prompts.prompts.length > 0, 'prompts');
     });
 
-    test('MA-2: every registered tool answers', async () => {
-        // The process tools work on a run of their own: the `default` run runs no process.
+    test('MA-2: every registered tool answers', async (t) => {
+        // The process tools work on a run of their own: the `default` run runs no process. The window goes back to
+        // `default` when the test ends, failed or not: the tests after it queue on `default` (MA-10 names its session
+        // unqualified), and an assertion failing half-way must not leave the window on mcpRun.
+        t.after(() => { ProcessStateStore.instance!.selectRun('default'); });
         const run = ProcessStateStore.instance!.createRun('mcpRun', undefined, 'user', true);
         assert.equal(run.ok, true, JSON.stringify(run));
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -844,7 +847,7 @@ describe('every tool over MCP, in a sandbox', () => {
         assert.match(answerOf('tomAi_specMergeReviews'), /nothingReturned/);
         assert.match(answerOf('tomAi_specDecideConflicts'), /unknownConflict/);
         assert.match(answerOf('tomAi_mdInsertQuestion'), /"written": ?false[\s\S]*\*\*❓ RQ-1/);
-        // The tests after this one queue on `default` again; MA-5 names mcpRun.
+        // The tests after this one queue on `default` again (also t.after above); MA-5 names mcpRun.
         assert.equal(ProcessStateStore.instance!.selectRun('default').ok, true);
     });
 
@@ -932,6 +935,9 @@ describe('every tool over MCP, in a sandbox', () => {
     });
 
     test('MA-10: tomAi_listQueue shows the session an item was queued with', async () => {
+        // Queued in the window's run `default`: a session of another run is qualified (`per-todo@<run>`).
+        assert.equal(ProcessStateStore.instance!.selectRun('default').ok, true);
+        assert.equal(ProcessStateStore.instance!.currentRun, 'default');
         const call = async (name: string, args: Record<string, unknown>): Promise<Json> => {
             const r = await client.callTool({ name, arguments: args });
             return JSON.parse((r.content as Array<{ text: string }>)[0].text);
