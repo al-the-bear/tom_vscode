@@ -18,6 +18,11 @@
  *   QTRS-7 the registration: panel, scope, allow-list, the VS Code-only messages mapped, the page composed in the
  *          fragment shell (the shell's `vscode`, the shared scripts, `__INIT__`, then main.js)
  *   QTRS-8 at the desk each webview is one session on the webview page host and behaves as before
+ *   QTRS-9 (rmcfollow1) a list over several quests (a scope of q1 and q2, `__all_quests__`) marks each quest's todos
+ *          from that quest's own queue (q2's z1 from q2's queue entry files, q1's rows not by q2's items); another
+ *          quest's todo carries its process badge, its light the run's state in that quest's window state file
+ *          (waiting for user: needs you), not clickable here; the same on a list of that quest alone, and idle when no
+ *          window of it is open
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- todo YAML keys */
@@ -268,5 +273,58 @@ describe('the Quest Todos View on the remote', () => {
         assert.equal(posted.at(-1).type, 'qtRuns');
         await handleQuestTodoMessage({ type: 'qtGetDoneNotification' }, todoPageSessionOf(webview));
         assert.ok(posted.some((m) => m.type === 'qtDoneNotification'), 'the desk-only messages still served');
+    });
+
+    test('QTRS-9: marks and process badges for every quest a list shows', async () => {
+        const q2File = path.join(WS, '_ai/quests/q2/todos.q2.todo.yaml');
+        const before = fs.readFileSync(q2File, 'utf8');
+        fs.appendFileSync(q2File, [
+            '  - id: a1', '    title: Same id as q1\'s a1', '    status: not-started',
+            '  - id: z3', '    title: Z3', '    status: in-progress', '    processes:', '      - process: design', '        run: lane2',
+            '        position:', '          levels:', '            - process: design', '              phase: draft', '              phaseIteration: 1',
+            '              step: write', '              stepIteration: 1', '              substep: ""', '              substepIteration: 1', '',
+        ].join('\n'));
+        // q2's window (another VS Code window): alive, its run lane2 waiting for the user.
+        const stateFile = path.join(WS, '_ai/local/w2_host.window-state.json');
+        fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+        fs.writeFileSync(stateFile, JSON.stringify({
+            windowId: 'w2_host', workspace: 'q2', activeQuest: 'q2', status: [], heartbeat: new Date().toISOString(), pid: 1,
+            runs: [{ run: 'lane2', state: 'waiting for user', pending: 1, detail: 'an open question' }],
+        }));
+        try {
+            const posted: Json[] = [];
+            const webview: Json = { postMessage: async (m: Json) => { posted.push(JSON.parse(JSON.stringify(m))); return true; } };
+            const session = todoPageSessionOf(webview);
+            await handleQuestTodoMessage({ type: 'qtInitConfig', config: { scopeInstance: 'rmcfollow1' } }, session);
+            await handleQuestTodoMessage({ type: 'qtSetScope', scope: { kind: 'all', picked: ['q1', 'q2'] } }, session);
+            posted.length = 0;
+            await handleQuestTodoMessage({ type: 'qtGetTodos', questId: '__all_quests__', file: 'all' }, session);
+            const list = posted.filter((m) => m.type === 'qtTodos').pop();
+            assert.equal(list.questId, '__all_quests__');
+            const row = (quest: string, id: string): Json => list.todos.find((t: Json) => t.id === id && String(t.sourceFile).startsWith(`${quest}/`));
+            assert.ok(row('q2', 'z1').queued, 'q2\'s z1 marked from q2\'s queue entry files');
+            assert.deepEqual(row('q2', 'z1').queuedRuns, ['default']);
+            assert.equal(row('q2', 'z2').queued, undefined);
+            assert.equal(row('q1', 'a1').queued, undefined, 'q1\'s rows not by q2\'s items');
+            assert.equal(row('q2', 'a1').queued, undefined);
+            const badges = row('q2', 'z3').processBadges;
+            assert.equal(badges.length, 1);
+            assert.deepEqual([badges[0].process, badges[0].light, badges[0].quest], ['design', 'needs-you', 'q2']);
+            assert.match(badges[0].text, /needs you$/);
+            assert.equal(badges[0].detail, 'the run lane2 of q2: waiting for user — an open question');
+            // The list of q2 alone: the same badge; no window of q2: idle, said.
+            posted.length = 0;
+            await handleQuestTodoMessage({ type: 'qtGetTodos', questId: 'q2', file: 'all' }, session);
+            const own = posted.filter((m) => m.type === 'qtTodos').pop();
+            assert.equal(own.todos.find((t: Json) => t.id === 'z3').processBadges[0].light, 'needs-you');
+            fs.rmSync(stateFile);
+            posted.length = 0;
+            await handleQuestTodoMessage({ type: 'qtGetTodos', questId: 'q2', file: 'all' }, session);
+            const closed = posted.filter((m) => m.type === 'qtTodos').pop().todos.find((t: Json) => t.id === 'z3').processBadges[0];
+            assert.deepEqual([closed.light, closed.detail], ['idle', 'no window of q2 is open']);
+        } finally {
+            fs.writeFileSync(q2File, before);
+            fs.rmSync(stateFile, { force: true });
+        }
     });
 });

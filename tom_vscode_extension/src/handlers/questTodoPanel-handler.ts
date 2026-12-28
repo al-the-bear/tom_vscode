@@ -30,7 +30,7 @@ import { DuplicateSubmitGuard } from '../utils/duplicateSubmitGuard';
 import { isTodoAlreadyQueued } from '../utils/todoQueueDuplicates';
 import type { PromptQueueManager } from '../managers/promptQueueManager';
 import { resolveTodoButtonTemplate, todoButtonTemplateUse, TODO_BUTTON_TEMPLATE_INFO, type TodoButtonTemplateUse } from '../utils/todoButtonTemplates';
-import { queuedTodoPatterns, todoIdPatternMatches, todoIdPatternOf, todoQueueMarkEntries, todoQueueMarkTitle, type QueueItemForMarks } from '../utils/todoQueueMarks';
+import { queuedTodoPatterns, rowQuestOf, todoIdPatternMatches, todoIdPatternOf, todoQueueMarkEntries, todoQueueMarksByQuest, todoQueueMarkTitle, type QueueItemForMarks, type TodoQueueMarkEntry } from '../utils/todoQueueMarks';
 import { wireQuestHintMessages } from './questHint-handler';
 import * as vscode from 'vscode';
 import { questShortDescription, windowWorkspaceQuests, workspaceQuestChoices } from '../services/aiWorkspaceLive';
@@ -39,7 +39,9 @@ import * as path from 'path';
 import { realPathOf, relativeInside } from '../utils/pathCompare';
 import * as questTodo from '../managers/questTodoManager.js';
 import * as YAML from 'yaml';
-import { listGetsProcessBadges, rowProcessBadges, type ProcessBadge } from '../utils/todoProcessBadges';
+import { ALL_QUESTS_LIST, listGetsProcessBadges, rowProcessBadges, type ProcessBadge } from '../utils/todoProcessBadges';
+import { foreignProcessBadges, type ForeignTodoProcess } from '../utils/foreignProcessBadges';
+import { liveWindowsOf } from '../utils/windowHeartbeat';
 import { todoListItem, withResolvedPointers, withTodoGroups, type TodoListItem } from '../utils/todoListItem';
 import { normaliseTodoResources, releaseModelShapeError } from '../utils/todoReleaseModel';
 import { liveTodoResolver } from '../services/todoResolverLive';
@@ -270,24 +272,71 @@ function _processBadges(questId: string): Map<string, ProcessBadge[]> {
     return out;
 }
 
+/**
+ * The process badges of another quest's todos (rmcfollow1): each `processes` entry's position, its light that of its
+ * run as the quest's open windows report it in their window state files (utils/foreignProcessBadges.ts).
+ */
+function _foreignProcessBadges(quest: string): Map<string, ProcessBadge[]> {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: see _queueItemsForMarks
+        const { listTodoProcesses } = require('../managers/todoProcessPositions') as typeof import('../managers/todoProcessPositions');
+        // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/naming-convention -- the class's name
+        const { ProcessStateStore } = require('../managers/processStateStore') as typeof import('../managers/processStateStore');
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { positionText } = require('../utils/processActionPrompt') as typeof import('../utils/processActionPrompt');
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { loadAllWindowStates } = require('../services/windowState') as typeof import('../services/windowState');
+        const processes = listTodoProcesses(quest).map((r): ForeignTodoProcess => {
+            const top = r.levels[r.levels.length - 1];
+            const def = ProcessStateStore.instance?.entry(top.process)?.definition ?? null;
+            return {
+                todoId: r.todoId, process: r.process, ...(r.owner ? { owner: r.owner } : {}), run: r.run,
+                position: def ? positionText(def, top) : [top.phase, top.step].filter(Boolean).join(' › '),
+                completed: r.levels[0]?.completed === true,
+            };
+        });
+        if (!processes.length) { return new Map(); }
+        return foreignProcessBadges(quest, processes, liveWindowsOf(loadAllWindowStates(), quest, Date.now()));
+    } catch {
+        return new Map();
+    }
+}
+
 /** `m` with the queue marks and the process badges on its todos when it is a todo list. */
 function _withQueueMarks(m: any, webview: TodoPageSession): any {
     if (!m || m.type !== 'qtTodos' || !Array.isArray(m.todos)) { return m; }
     _markedWebviews.add(webview);
     _ensureQueueMarksListener();
     const windowQuest = WsPaths.getWorkspaceQuestId() ?? '';
-    // A list of a quest this window's queue does not serve: the marks from that quest's queue entry files.
     const listQuest = typeof m.questId === 'string' ? m.questId : '';
     const otherQuest = !!listQuest && !listQuest.startsWith('__') && listQuest !== windowQuest;
-    const marks = todoQueueMarkEntries(otherQuest ? questEntryMarksOf(listQuest) : _queueItemsForMarks(), m.todos, { walks: m.questId === windowQuest || otherQuest });
-    // The window quest's process badges: on a list of that quest, and on its rows of a scoped list (02b_rcy3za).
+    // Each quest's marks from its own queue: this window's for its quest, the queue entry files for another
+    // (rmcfollow1: a list over several quests groups its rows by their quest).
+    const itemsOf = (quest: string): readonly QueueItemForMarks[] => (quest === windowQuest ? _queueItemsForMarks() : questEntryMarksOf(quest));
+    const rowMarks: Map<unknown, TodoQueueMarkEntry[]> = listQuest === ALL_QUESTS_LIST
+        ? todoQueueMarksByQuest(m.todos as Array<{ id: string; sourceFile?: string }>, itemsOf, windowQuest)
+        : (() => {
+            const byId = todoQueueMarkEntries(otherQuest ? questEntryMarksOf(listQuest) : _queueItemsForMarks(), m.todos, { walks: listQuest === windowQuest || otherQuest });
+            return new Map<unknown, TodoQueueMarkEntry[]>((m.todos as Array<{ id: string }>).filter((t) => byId.has(t.id)).map((t) => [t, byId.get(t.id)!]));
+        })();
+    // The window quest's process badges: on a list of that quest, and on its rows of a scoped list (02b_rcy3za);
+    // another quest's from its todos' `processes` entries and its windows' run states (rmcfollow1).
     const badges = listGetsProcessBadges(m.questId, windowQuest) ? _processBadges(windowQuest) : new Map<string, ProcessBadge[]>();
-    if (marks.size === 0 && badges.size === 0) { return m; }
+    const foreign = new Map<string, Map<string, ProcessBadge[]>>();
+    const foreignOf = (quest: string): Map<string, ProcessBadge[]> => {
+        if (!foreign.has(quest)) { foreign.set(quest, _foreignProcessBadges(quest)); }
+        return foreign.get(quest)!;
+    };
+    const foreignBadges = (t: { id: string; sourceFile?: string }): ProcessBadge[] | undefined => {
+        const quest = otherQuest ? listQuest : listQuest === ALL_QUESTS_LIST ? rowQuestOf(t) : '';
+        return quest && quest !== windowQuest ? foreignOf(quest).get(t.id) : undefined;
+    };
+    if (rowMarks.size === 0 && badges.size === 0 && !otherQuest && listQuest !== ALL_QUESTS_LIST) { return m; }
     return {
         ...m,
         todos: m.todos.map((t: { id: string; sourceFile?: string }) => {
-            const entries = marks.get(t.id);
-            const processBadges = rowProcessBadges(m.questId, windowQuest, t, badges);
+            const entries = rowMarks.get(t);
+            const processBadges = rowProcessBadges(m.questId, windowQuest, t, badges) ?? foreignBadges(t);
             // `queued`: the numbers as each run's tab of the queue editor shows them; `queuedRuns`: their runs.
             return {
                 ...t,

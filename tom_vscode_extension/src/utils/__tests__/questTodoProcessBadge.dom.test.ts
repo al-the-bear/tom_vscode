@@ -6,6 +6,8 @@
  *          tooltip; a row without shows none
  *   QTPB-2 a row of a scoped list of several quests (`__all_quests__`) shows its badge as well
  *   QTPB-3 a click on the badge posts `qtOpenProcess` with the todo, the process and its owner (Open process, pinned)
+ *   QTPB-4 (rmcfollow1) another quest's badge (`quest`) is drawn with its light, names its quest in the tooltip and opens
+ *          nothing here (its process runs in that quest's window)
  */
 
 import test, { describe } from 'node:test';
@@ -74,5 +76,23 @@ describe('the todo panel: the process badge', () => {
         assert.ok(badge, 'the badge is drawn');
         badge.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
         assert.deepEqual(JSON.parse(JSON.stringify(posted.filter((m) => m.type === 'qtOpenProcess'))), [{ type: 'qtOpenProcess', todoId: 'ca1', process: 'review', owner: 'qa' }]);
+    });
+
+    test('QTPB-4: another quest\'s badge is shown, not opened here', (t) => {
+        const { w, posted } = setup(t);
+        const foreign = { process: 'design', owner: '', text: 'Draft › Write · needs you', light: 'needs-you', detail: 'the run lane2 of q2: waiting for user', quest: 'q2' };
+        const todos = [{ id: 'z3', title: 'Z3', status: 'in-progress', sourceFile: 'q2/todos.q2.todo.yaml', processBadges: [foreign] }];
+        w.eval(`qtCurrentQuestId = '__all_quests__'; qtScopeMulti = true; qtTodos = ${JSON.stringify(todos)};`);
+        w.qtExpandAllGroups();
+        w.qtRenderList();
+        const badge = w.document.querySelector('.qt-process-badge');
+        assert.ok(badge, 'drawn');
+        assert.ok(badge.classList.contains('light-needs-you'));
+        assert.equal(badge.textContent, 'Draft › Write · needs you');
+        assert.equal(badge.getAttribute('data-qt-open-process'), null, 'not an Open process target');
+        assert.equal(badge.getAttribute('data-qt-process-quest'), 'q2');
+        assert.match(badge.getAttribute('title'), /a process of q2: open it in its window/);
+        badge.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        assert.deepEqual(posted.filter((m) => m.type === 'qtOpenProcess'), [], 'nothing opened here');
     });
 });

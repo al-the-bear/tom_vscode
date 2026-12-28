@@ -169,6 +169,42 @@ export function todoQueueMarkEntries(items: readonly QueueItemForMarks[], todos:
     return marks;
 }
 
+/** The quest of a row of a list over several quests: the first segment of its `<quest>/<file>` source; '' when none. */
+export function rowQuestOf(row: { sourceFile?: string }): string {
+    const source = row.sourceFile ?? '';
+    const slash = source.indexOf('/');
+    return slash > 0 ? source.slice(0, slash) : '';
+}
+
+/**
+ * The queue marks of a list over several quests (rmcfollow1): the rows grouped by their quest (`rowQuestOf`), each
+ * group marked from that quest's queue items only (`itemsOf`: this window's queue for its own quest, the quest's queue
+ * entry files for another), walks included — a walk walks its own quest. A row without a quest takes `fallbackQuest`'s
+ * items. Answers each row's entries, by row (a todo id can be in two quests).
+ */
+export function todoQueueMarksByQuest<T extends TodoForMarks & { sourceFile?: string }>(
+    rows: readonly T[], itemsOf: (quest: string) => readonly QueueItemForMarks[], fallbackQuest: string,
+): Map<T, TodoQueueMarkEntry[]> {
+    const groups = new Map<string, T[]>();
+    for (const row of rows) {
+        const quest = rowQuestOf(row) || fallbackQuest;
+        const list = groups.get(quest) ?? [];
+        list.push(row);
+        groups.set(quest, list);
+    }
+    const out = new Map<T, TodoQueueMarkEntry[]>();
+    for (const [quest, group] of groups) {
+        const items = quest ? itemsOf(quest) : [];
+        if (!items.length) { continue; }
+        const byId = todoQueueMarkEntries(items, group, { walks: true });
+        for (const row of group) {
+            const entries = byId.get(row.id);
+            if (entries) { out.set(row, entries); }
+        }
+    }
+    return out;
+}
+
 /** An entry as the mark writes it: `#2`, or `#2 (run chg1)` outside the default run. */
 export function todoQueueMarkLabel(entry: TodoQueueMarkEntry): string {
     return entry.run === 'default' ? `#${entry.number}` : `#${entry.number} (run ${entry.run})`;

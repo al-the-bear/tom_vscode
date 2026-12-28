@@ -1347,7 +1347,14 @@ function qtProductChoiceFor(quest) {
 function qtProcessBadges(t) {
     if (!t || !Array.isArray(t.processBadges) || !t.processBadges.length) { return ''; }
     return t.processBadges.map(function(b) {
-        return '<span class="qt-process-badge light-' + qtEsc(b.light) + '" title="' + qtEsc('The process ' + b.process + (b.owner ? ' (' + b.owner + ')' : '') + ': ' + b.text + (b.detail ? ' — ' + b.detail : '') + ' — click: Open process') + '"' +
+        var what = 'The process ' + b.process + (b.owner ? ' (' + b.owner + ')' : '') + ': ' + b.text + (b.detail ? ' — ' + b.detail : '');
+        // Another quest's process runs in that quest's window: shown, but opened there, not here (rmcfollow1).
+        if (b.quest) {
+            return '<span class="qt-process-badge light-' + qtEsc(b.light) + '" title="' + qtEsc(what + ' — a process of ' + b.quest + ': open it in its window') + '"' +
+                ' data-qt-process-quest="' + qtEsc(b.quest) + '">' +
+                '<span class="qt-light"></span>' + qtEsc(b.text) + '</span>';
+        }
+        return '<span class="qt-process-badge light-' + qtEsc(b.light) + '" title="' + qtEsc(what + ' — click: Open process') + '"' +
             ' data-qt-open-process="' + qtEsc(t.id) + '" data-qt-process-id="' + qtEsc(b.process) + '" data-qt-process-owner="' + qtEsc(b.owner || '') + '">' +
             '<span class="qt-light"></span>' + qtEsc(b.text) + '</span>';
     }).join('');
