@@ -97,7 +97,7 @@ export interface SetupUi {
     /** The configuration carries the build machine's settings and paths. */
     showConfigNote(configFile: string): Promise<void>;
     /**
-     * The `_ai` merge drivers are not all this extension's (vscimpb142c): register them for the `_ai`
+     * The `_ai` merge drivers are not all buildkit's (vscimpb142c, mergedrv1): register them for the `_ai`
      * repository (`local`, only offered when `_ai` is in one), for every repository (`global`), or not.
      * Optional: a UI without it skips the offer.
      */

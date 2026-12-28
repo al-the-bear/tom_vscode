@@ -45,7 +45,7 @@ import {
 import { readTrailFile } from '../../tools/prompt-history-utils';
 import { compactTrailMaxEntries, hostTrailTurnsToKeep } from '../compactTrailTrim';
 import { canonicalSessionName, DEFAULT_RUN_SESSION } from '../runSessions';
-import { makeBuiltinMerger } from '../aiMergeDriversBundle';
+import { makeBuiltinMerger } from '../aiMergeDrivers';
 
 const SESSION_SUFFIX = '.session.json';
 /** The old session history: stays in `history/sessions/<s>/` for the quest history's first build. */

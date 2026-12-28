@@ -29,6 +29,7 @@ import test, { after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 
 const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(EXT_ROOT, '..', '..', '..', 'ztmp', 'vscode_extension_261120_gsel3_roles-')));
@@ -88,7 +89,7 @@ import { parseInboxItem as parseInboxFile, planInboxConversion, serializeInboxIt
 import { parse as parseYaml } from 'yaml';
 import { cachedTodoRoles } from '../../handlers/queueEditor-handler.js';
 import { LiveTrailWriter, promptHeaderLines } from '../../services/live-trail.js';
-import { aiMergeDrivers } from '../../utils/aiMergeDriversBundle.js';
+import { makeBuiltinMerger } from '../../utils/aiMergeDrivers.js';
 import { registerLiveHostPorts } from '../../handlers/hostPortsLive.js';
 // The live tools and services reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
 registerLiveHostPorts();
@@ -400,9 +401,12 @@ describe('roles per todo, item and run default', () => {
         const block = (ts: string, role: string, body: string): string => `## \u{1F680} PROMPT ${ts} [direct / opus · role ${role} (todo)]\n\n${body}\n`;
         const ours = `<!-- tom-ai live-trail -->\n\n${block('20261121_100000', 'writer', 'ours')}`;
         const theirs = `<!-- tom-ai live-trail -->\n\n${block('20261121_090000', 'idea_author', 'theirs')}\n${block('20261121_100000', 'writer', 'ours longer')}`;
-        const merged = aiMergeDrivers().mergeWith('ai-trail', { ours, theirs });
-        assert.equal(merged.status, 'merged', JSON.stringify(merged));
-        const text = (merged as { text: string }).text;
+        const sides = fs.mkdtempSync(path.join(os.tmpdir(), 'roles-trail-'));
+        fs.writeFileSync(path.join(sides, 'ours.md'), ours);
+        fs.writeFileSync(path.join(sides, 'theirs.md'), theirs);
+        const text = makeBuiltinMerger()('ai-trail', path.join(sides, 'ours.md'), path.join(sides, 'theirs.md'));
+        fs.rmSync(sides, { recursive: true, force: true });
+        assert.ok(text !== undefined, 'merged by buildkit :merge-driver ai-trail');
         assert.equal(promptHeaderLines(text.split('\n')).length, 2, 'two blocks');
         assert.ok(text.indexOf('role idea_author') < text.indexOf('role writer'), 'sorted by time');
         assert.match(text, /role writer \(todo\)\]\n\nours longer/, 'one block per prompt, the longer side');

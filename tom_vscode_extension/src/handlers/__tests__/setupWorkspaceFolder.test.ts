@@ -389,9 +389,10 @@ describe('Setup New Workspace Folder', () => {
         const target = dir('drivers');
         await runSetupWorkspaceFolder(ext, scriptedUi(target, { mergeDrivers: 'global' }));
         assert.match(fs.readFileSync(path.join(target, '_ai', '.gitattributes'), 'utf8'), /merge=ai-trail/);
-        // The bundle the build carries (out/merge_drivers/, from tom_binaries), every one of the six drivers.
-        assert.match(fs.readFileSync(cfg, 'utf8'), /\[merge "ai-history-md"\][\s\S]*out\/merge_drivers\/ai_merge_drivers\.cjs\\?" ai-history-md %O %A %B %L %P/);
-        assert.match(fs.readFileSync(cfg, 'utf8'), /\[merge "ai-md-sections"\][\s\S]*ai_merge_drivers\.cjs\\?" ai-md-sections %O %A %B %L %P/);
+        // buildkit's drivers (buildkit :merge-drivers --register), every one of the six; not the two L1 drivers.
+        assert.match(fs.readFileSync(cfg, 'utf8'), /\[merge "ai-history-md"\][\s\S]*buildkit\\?" :merge-driver ai-history-md %O %A %B %L %P/);
+        assert.match(fs.readFileSync(cfg, 'utf8'), /\[merge "ai-md-sections"\][\s\S]*buildkit\\?" :merge-driver ai-md-sections %O %A %B %L %P/);
+        assert.doesNotMatch(fs.readFileSync(cfg, 'utf8'), /ai_merge_drivers\.cjs|generated-newer-wins/);
         assert.match(fs.readFileSync(path.join(target, '_ai', '.gitattributes'), 'utf8'), /merge=ai-md-sections/);
     });
 });

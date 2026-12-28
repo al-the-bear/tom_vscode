@@ -192,7 +192,7 @@ import { migrateV11NotesMemoryQa } from './formatV11/notesMemoryQa';
 import { migrateV11HostSessions, untrackIgnoredV11 } from './formatV11/hostSessions';
 import { migrateV11CopilotLeftovers } from './formatV11/copilotLeftovers';
 
-/** The reconcile's merge drivers (al_the_bear `.claude/skills/_lib/merge_drivers/`). */
+/** The reconcile's merge drivers (buildkit `:merge-driver`, utils/aiMergeDrivers.ts). */
 /**
  * The Telegram settings of the removed AI Conversation panel's notifications,
  * which nothing reads (format version 7): dropped from every quest's

@@ -573,18 +573,19 @@ their runs and show **Reload required**: the prompts still running, each with
 Interrupt, and Reload window. Their panels show only that the window needs a
 reload, and new chat sends are refused until it is reloaded.
 
-The migration merges with the `_ai` merge drivers the extension carries, so it
-needs neither git nor registered drivers. They are al_the_bear's bundle
-`tom_binaries/merge_drivers/ai_merge_drivers.cjs` (built from
-`.claude/skills/_lib/merge_drivers/ts/`), which `npm run compile` copies into
-`out/merge_drivers/`: a build without a tom_binaries checkout beside `tom_ai`
-(or `TOM_MERGE_DRIVERS_DIR`) fails and says so. The same six drivers serve
-git: the page (and Setup New Workspace Folder) registers them — `<VS Code's
-Node> out/merge_drivers/ai_merge_drivers.cjs <driver> %O %A %B %L %P`, for the
-`_ai` repository or globally — and binds them in `_ai/.gitattributes`; the
-fleet skills' registration of the same bundle in tom_binaries counts as the
-same drivers, and a window offers to update drivers that point to an older
-install. In a checkout the same migration runs from the
+The migration merges with buildkit's `_ai` merge drivers (`buildkit
+:merge-driver <driver>` on scratch copies), so it needs neither git nor
+registered drivers. The buildkit is the build tools' one: the workspace's
+binaries layer, `$TOM_BINARY_PATH`, the PATH, then the copy the extension
+bundles in `bin/<platform>/`; it must be 1.103.0 or later. The same six drivers
+serve git: the page (and Setup New Workspace Folder) registers them —
+globally with `buildkit :merge-drivers --register`, the registration the fleet
+skills make, or for the `_ai` repository with the same lines, `"<buildkit>"
+:merge-driver <driver> %O %A %B %L %P` — and binds them in
+`_ai/.gitattributes`. Another buildkit's registration, or the fleet's Node
+bundle in `tom_binaries/merge_drivers/` on a host with an older buildkit,
+counts as the same drivers and is left as it is; a window offers to update
+drivers whose buildkit or bundle is gone. In a checkout the same migration runs from the
 command line (in this folder, after `npm run compile`):
 
 ```bash

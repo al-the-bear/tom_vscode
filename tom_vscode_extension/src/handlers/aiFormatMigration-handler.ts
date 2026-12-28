@@ -73,7 +73,7 @@ export interface MigrationPageState {
 export interface MergeDriversView {
     /** One line per driver, then what is missing. */
     lines: string[];
-    /** Every driver is this extension's and bound. */
+    /** Every driver is buildkit's (this host's, another's, or the same bundle from tom_binaries) and bound. */
     ok: boolean;
     /** `_ai` is in a git repository (registering for it alone is possible). */
     repo: boolean;
@@ -99,7 +99,7 @@ export interface MigrationPageDeps {
     emergency?(): boolean;
     /** The merge drivers' report (vscimpb142c); none: the page leaves the section out. */
     mergeDrivers?(): AiMergeDriverReport | undefined;
-    /** Register the extension's drivers (`local`: the `_ai` repository; `global`) and bind them; answers what was done. */
+    /** Register buildkit's drivers (`local`: the `_ai` repository; `global`: `buildkit :merge-drivers --register`) and bind them; answers what was done. */
     setUpMergeDrivers?(scope: 'local' | 'global'): string;
 }
 

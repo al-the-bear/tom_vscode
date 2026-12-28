@@ -144,7 +144,7 @@ describe('the _ai format migration page', () => {
         const base = deps(ws, 'w1', new Set(['w1']));
         assert.equal(mergeDriversView(base), undefined, 'a window without the check: no section');
         const report = {
-            aiRoot: '/ai', repoRoot: '/ai', unboundDrivers: [] as never[], ok: false,
+            aiRoot: '/ai', repoRoot: '/ai', buildkit: '/ws/tom_binaries/tom/darwin-arm64/buildkit', unboundDrivers: [] as never[], ok: false,
             drivers: [
                 { driver: 'ai-yaml-smart', state: 'current', scope: 'local' },
                 { driver: 'ai-trail', state: 'outdated', scope: 'local' },
@@ -161,7 +161,7 @@ describe('the _ai format migration page', () => {
             setUpMergeDrivers: (scope) => { calls.push(scope); if (scope === 'global') { throw new Error('no git'); } return 'Registered.'; },
         };
         const view = mergeDriversView(d, 'note')!;
-        assert.deepEqual(view.lines, ["ai-yaml-smart: this extension's (local)", 'ai-trail: an older registration (to update) (local)', "ai-block-history: another tool's (global)", 'ai-history-json: not registered', 'ai-history-md: not registered', 'ai-md-sections: the same drivers from tom_binaries/merge_drivers (global)']);
+        assert.deepEqual(view.lines, ["ai-yaml-smart: buildkit's (this host's buildkit) (local)", 'ai-trail: an older registration (to update) (local)', "ai-block-history: another tool's (global)", 'ai-history-json: not registered', 'ai-history-md: not registered', "ai-md-sections: the same drivers (another buildkit's, or the bundle from tom_binaries/merge_drivers) (global)"]);
         assert.deepEqual([view.ok, view.repo, view.outdated, view.note], [false, true, true, 'note']);
         assert.equal(setUpMergeDriversFromPage(d, 'local'), 'Registered.');
         assert.equal(setUpMergeDriversFromPage(d, 'global'), 'Not registered: no git');

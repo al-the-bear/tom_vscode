@@ -159,7 +159,7 @@ function checkMergeDriverUpgrade(context: vscode.ExtensionContext, aiRoot: strin
         try { update = outdatedDriverUpdate(checkAiMergeDrivers(aiRoot)); } catch { return; }
         if (!update) { return; }
         const u = update;
-        void vscode.window.showInformationMessage(`Tom AI: the _ai merge drivers git uses (${u.drivers.join(', ')}) point to an older Tom AI install.`, UPDATE_DRIVERS)
+        void vscode.window.showInformationMessage(`Tom AI: the _ai merge drivers git uses (${u.drivers.join(', ')}) point to a buildkit or bundle that is gone, or to the bundle an older Tom AI carried.`, UPDATE_DRIVERS)
             .then((picked) => {
                 if (picked !== UPDATE_DRIVERS) { return; }
                 try {
