@@ -39,7 +39,8 @@
  * The lookups on a listing are in services/projectLookups.ts.
  *
  * buildkit does not descend into a nested buildkit workspace (a folder with its
- * own `buildkit_master.yaml`): {@link findNestedWorkspaceRoots} finds them and
+ * own `buildkit_master.yaml`): {@link findNestedWorkspaceRoots} finds them (not below a
+ * `tom_skip.yaml`, which buildkit skips) and
  * {@link listWorkspaceTreeProjects} lists a root with every one merged in.
  *
  * vscode-free.
@@ -731,6 +732,9 @@ export function scriptingProjectInfo(p: WorkspaceProject, workspaceRoot: string,
 /** The file that makes a folder a buildkit workspace. */
 export const BUILDKIT_MASTER_FILE = 'buildkit_master.yaml';
 
+/** The marker of a folder buildkit skips with everything below it. */
+export const BUILDKIT_SKIP_FILE = 'tom_skip.yaml';
+
 /** How deep below a root nested workspaces are looked for. */
 export const NESTED_WORKSPACE_DEPTH = 8;
 
@@ -752,6 +756,8 @@ export function findNestedWorkspaceRoots(root: string, maxDepth = NESTED_WORKSPA
         for (const e of entries) {
             if (!e.isDirectory() || e.name.startsWith('.') || NESTED_SCAN_SKIPPED.has(e.name)) { continue; }
             const child = path.join(dir, e.name);
+            // A folder buildkit skips (tom_skip.yaml) is skipped here too, with everything below it.
+            if (isFileOnDisk(path.join(child, BUILDKIT_SKIP_FILE))) { continue; }
             if (isFileOnDisk(path.join(child, BUILDKIT_MASTER_FILE))) { found.push(child); }
             visit(child, depth + 1);
         }

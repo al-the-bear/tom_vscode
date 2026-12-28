@@ -18,7 +18,7 @@
  *        without a root, `{file, error}` for a file that does not parse; documented in the tool description and
  *        doc/llm_tools.md
  *   LR-8 nested buildkit workspaces (vscimpb192): every `buildkit_master.yaml` folder below the root is found (one
- *        inside another too; none in node_modules or a dot-folder); the root and each nested workspace inside a
+ *        inside another too; none in node_modules, a dot-folder or below a `tom_skip.yaml`); the root and each nested workspace inside a
  *        repository are listed (no `unmanaged:` clone, no folder outside every repository), `projectRoots` names
  *        them, and their projects land in their repositories, a project listed twice once
  *   LR-9 a failing nested listing (or the root's) is in `projectsErrors` with its root while the others still
@@ -257,7 +257,9 @@ const master = (rel: string): void => {
 };
 // The agent workspace, a workspace inside it, a test copy beside it; none in node_modules or a dot-folder; not at loose
 // folders outside every repository.
-for (const rel of ['ws/agent', 'ws/agent/tom_ai/deep', 'ws/agent_testclone', 'ws/agent/node_modules/pkg', 'ws/agent/.cache/x', 'loose']) { master(rel); }
+for (const rel of ['ws/agent', 'ws/agent/tom_ai/deep', 'ws/agent_testclone', 'ws/agent/node_modules/pkg', 'ws/agent/.cache/x', 'loose', 'ws/skipped', 'ws/skipped/inner']) { master(rel); }
+// A folder buildkit skips (tom_skip.yaml): neither it nor anything below it is a nested workspace.
+fs.writeFileSync(path.join(TREE, 'ws', 'skipped', 'tom_skip.yaml'), 'reason: a copy\n');
 fs.mkdirSync(path.join(TREE, 'c2dart'), { recursive: true });
 
 const abs = (rel: string): string => path.join(TREE, ...rel.split('/'));
@@ -386,7 +388,7 @@ describe('tomAi_getWorkspaceInfo include repos: workspaces (wsview1)', () => {
 describe('tomAi_listRepositories: nested buildkit workspaces', () => {
     test('RETO-8: a nested workspace\'s projects land in their repositories', async () => {
         assert.deepEqual(findNestedWorkspaceRoots(TREE).map(relOf), ['loose', 'ws/agent', 'ws/agent/tom_ai/deep', 'ws/agent_testclone'],
-            'every buildkit_master.yaml below the root, inside a nested one too; none in node_modules or a dot-folder');
+            'every buildkit_master.yaml below the root, inside a nested one too; none in node_modules, a dot-folder or below a tom_skip.yaml');
         const listed: string[] = [];
         const r = await run({ includeProjects: true }, treeSource({}, listed), 'nested');
         assert.deepEqual(listed.sort(), ['.', 'ws/agent', 'ws/agent/tom_ai/deep'], 'the root and the nested workspaces inside a repository; no unmanaged clone, no loose folder');

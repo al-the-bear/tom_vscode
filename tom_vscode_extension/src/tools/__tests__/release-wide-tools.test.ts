@@ -23,6 +23,9 @@
  *          development; a `--run` per project of the product; `--release`; `final` → `--final`; `freeze` → `--freeze`
  *          the release's own folder (outside a process step asked first, `declined`); the result in
  *          `results/regression.json`; no projects `noProjects`; the bundled tomspecs answers `:spec-regression --help`
+ *   RWT-9  the live project lookup of a product's projects reads the tree listing (the Tom root and the workspaces
+ *          nested below it, where buildkit's listing of the root skips a nested workspace's projects): by id, in the
+ *          listing's order; a failed listing finds none
  */
 
 import { after, describe, test } from 'node:test';
@@ -46,6 +49,7 @@ import type { SpecReleaseCommand } from '../../services/spec-checks.js';
 import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
 import { CATEGORY_MAP } from '../../utils/toolCategories.js';
 import { spawnSync } from 'child_process';
+import { projectFolders } from '../releaseWideLive.js';
 
 type Json = Record<string, unknown>;
 const EXT = path.join(__dirname, '..', '..', '..');
@@ -346,5 +350,19 @@ describe('release-wide tools (10_rcy1)', () => {
             assert.match(`${help.stdout}${help.stderr}`, /Compare today's test run with the base release's frozen baseline/);
             assert.match(help.stdout, /--freeze=<release folder>/);
         }
+    });
+
+    test('RWT-9: a product\'s projects found in the nested workspaces too', async () => {
+        const listed: string[] = [];
+        const tree = async (root: string) => {
+            listed.push(root);
+            return { ok: true, projects: [
+                { id: 'ROOTP', absolutePath: '/r/rootp' },
+                { id: 'VSAPI', absolutePath: '/r/ws/tom_ai/vscode/tom_vscode_scripting_api' },
+            ] };
+        };
+        assert.deepEqual(await projectFolders('/r', ['VSAPI', 'NONE'], tree), ['/r/ws/tom_ai/vscode/tom_vscode_scripting_api']);
+        assert.deepEqual(listed, ['/r'], 'the tree of the Tom root listed once');
+        assert.deepEqual(await projectFolders('/r', ['VSAPI'], async () => ({ ok: false })), []);
     });
 });

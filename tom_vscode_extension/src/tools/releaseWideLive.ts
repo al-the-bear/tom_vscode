@@ -79,10 +79,18 @@ async function askMd(abs: string, buttons: Array<{ id: string; label: string }>,
     return answer.button ?? null;
 }
 
-/** The folders of buildkit projects by id, from the project listing. */
-async function projectFolders(root: string, ids: string[]): Promise<string[]> {
-    const { listedProjects } = require('../services/workspaceProjects') as typeof import('../services/workspaceProjects');
-    const projects = await listedProjects(root);
+/** A project listing of a root and the workspaces nested below it, unmanaged clones left out (repository-tools.ts). */
+export type TreeLister = (root: string) => Promise<{ ok: boolean; projects?: Array<{ id: string; absolutePath: string }> }>;
+
+/**
+ * The folders of buildkit projects by id. Why the tree listing: a product's projects usually live in a workspace
+ * folder nested below the Tom root (its own buildkit_master.yaml), which buildkit's listing of the root skips.
+ */
+export async function projectFolders(root: string, ids: string[], list?: TreeLister): Promise<string[]> {
+    const lister: TreeLister = list
+        ?? ((r) => (require('./repository-tools') as typeof import('./repository-tools')).listWindowTreeProjects(r));
+    const listing = await lister(root);
+    const projects = listing.ok ? listing.projects ?? [] : [];
     return ids.flatMap((id) => projects.filter((p) => p.id === id).map((p) => p.absolutePath));
 }
 
