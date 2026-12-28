@@ -305,6 +305,7 @@ export const AVAILABLE_LLM_TOOLS = [
     // TomSpecs document set (the bundled tomspecs :spec-sync-report …)
     'tomAi_specSyncReport',
     'tomAi_specLint',
+    'tomAi_specTextReferences',
     'tomAi_specBackfill',
     'tomAi_specPrefill',
     'tomAi_specDeriveFields',

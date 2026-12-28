@@ -1,0 +1,4 @@
+# The project's own identifier patterns (tomspecs :spec-text-references, checks/text_references.yaml).
+kinds:
+  rule: ['^BR-[0-9]+$']
+exceptions: []

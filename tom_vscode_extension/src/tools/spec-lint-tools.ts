@@ -192,11 +192,11 @@ export const SPEC_LINT_TOOL: SharedToolDefinition<SpecLintInput> = {
     name: 'tomAi_specLint',
     displayName: 'TomSpecs: Lint Values',
     description:
-        'A TomSpecs document\'s Markdown values against the shared lint rules (tomspecs :spec-lint): each value in its canonical form, linted by markdownlint-cli2 with the nearest `.markdownlint-cli2.yaml` (MD024 and MD041 left out, as in a rendition). Read-only. '
-        + 'The documents: `files` (`*.tomspecs.yaml`) or a `release` (`<product>@<version>`: its own `documents/`). A document dirty in an editor is linted as its editor holds it (`readFromEditor`). '
-        + 'The placeholders left in values (`TBD`, `TODO`, `FIXME`, ... and the markers of `<specRoot>/checks/placeholders.yaml`, whose `exceptions` mark reviewed places) are answered as warnings; `clean` is about the Markdown findings only. `strict`: a placeholder fails the run too (`passed`). `specRoot` defaults to the nearest folder holding `checks/` up to four levels above the first document. '
-        + 'Answers `{ok, clean, findingCount, placeholderCount, strict?, passed?, config, specRoot?, documents: [{file, values, findingCount, findings: [{path, field, line, column, rule, description}], truncated?, placeholderCount, placeholders: [{path, field, line, marker}], placeholdersTruncated?, readFromEditor?}]}` — `line` counted in the value; at most `limit` (200) findings and placeholders per document. '
-        + 'markdownlint-cli2 runs through npx: `markdownlintMissing` when npx is not on the PATH or does not run it; `noLintConfig` without a shared configuration above the documents; `binaryMissing`, `binaryOutdated`.'
+        'A TomSpecs document\'s Markdown values against the shared lint rules (tomspecs :spec-lint): each value in its canonical form, linted by markdownlint-cli2 with the nearest `.markdownlint-cli2.yaml`. Read-only. '
+        + '`files` (`*.tomspecs.yaml`) or a `release` (`<product>@<version>`: its own `documents/`); a document dirty in an editor is linted as its editor holds it (`readFromEditor`). '
+        + 'The placeholders left in values (`TBD`, `TODO`, ... and `<specRoot>/checks/placeholders.yaml`) are warnings: `clean` is about the Markdown findings; `strict` fails the run on a placeholder (`passed`). `specRoot` defaults to the nearest folder holding `checks/` up to four levels above. '
+        + 'Answers `{ok, clean, findingCount, placeholderCount, strict?, passed?, config, specRoot?, documents: [{file, values, findingCount, findings: [{path, field, line, column, rule, description}], truncated?, placeholderCount, placeholders: [{path, field, line, marker}], placeholdersTruncated?, readFromEditor?}]}`; `limit` (200) per list. '
+        + 'Refused: `markdownlintMissing` (npx), `noLintConfig`, `binaryMissing`, `binaryOutdated`. Long form: doc/llm_tools.md §10.'
         + FIRST_LOOK,
     tags: ['tomspecs', 'lint', 'tom-ai-chat'],
     readOnly: true,

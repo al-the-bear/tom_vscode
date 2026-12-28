@@ -267,7 +267,7 @@ export const SPEC_VALIDATE_TOOL: SharedToolDefinition<SpecValidateInput> = {
     name: 'tomAi_specValidate',
     displayName: 'Spec: Validate',
     description:
-        'Is a TomSpecs document valid? The three tiers of `tomspecs :spec-validate`: decode, schema (the root\'s DocSpecs schema over the Markdown rendition) and instance (types, enums, references, stated counts). Answers `{passed, summary, tiers, notRun, violations: [{tier, code, file, line, path, message}]}`, `path` the document path to fix. `files` validates fragments of one document as one; `path` keeps findings at or below it.' + FIRST_LOOK,
+        'Is a TomSpecs document valid? The three tiers of `tomspecs :spec-validate`: decode, schema (the root\'s DocSpecs schema over the Markdown rendition) and instance (types, enums, references, stated counts; a section id a text names that resolves to nothing: `danglingProseReference`). Answers `{passed, summary, tiers, notRun, violations: [{tier, code, file, line, path, message}]}`, `path` the document path to fix. `files` validates fragments of one document as one; `path` keeps findings at or below it.' + FIRST_LOOK,
     tags: ['tomspecs', 'som', 'docspecs', 'validate', 'tom-ai-chat'],
     readOnly: true,
     inputSchema: {

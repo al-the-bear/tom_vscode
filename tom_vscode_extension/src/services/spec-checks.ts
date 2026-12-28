@@ -267,7 +267,7 @@ export function importWentThrough(report: SpecCheckReport): boolean {
 // ---------------------------------------------------------------------------
 
 /** The document-set commands (`tomspecs :spec-<command> … --json`, spec_sync_cli.dart in tom_specs_clitool). */
-export type SpecSyncCommand = 'sync-report' | 'backfill' | 'prefill' | 'derive-fields' | 'rename-id' | 'normalize' | 'lint';
+export type SpecSyncCommand = 'sync-report' | 'backfill' | 'prefill' | 'derive-fields' | 'rename-id' | 'normalize' | 'lint' | 'text-references';
 
 /** Run a document-set command: `tomspecs :spec-<command> <args>` (the caller adds `--json`). */
 export function runSpecSync(command: SpecSyncCommand, args: string[], options: { extensionRoot?: string } = {}): Promise<BinaryRun> {
@@ -374,6 +374,11 @@ function lastJsonObject(stdout: string): Record<string, unknown> | undefined {
             if (value && typeof value === 'object' && !Array.isArray(value)) { return value as Record<string, unknown>; }
         } catch { /* not this line */ }
     }
+    // A command that prints its report indented (`:spec-text-references --json`): the whole output is the object.
+    try {
+        const value = JSON.parse(stdout.trim()) as unknown;
+        if (value && typeof value === 'object' && !Array.isArray(value)) { return value as Record<string, unknown>; }
+    } catch { /* no JSON object */ }
     return undefined;
 }
 

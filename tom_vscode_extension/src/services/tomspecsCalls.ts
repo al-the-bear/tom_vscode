@@ -56,6 +56,8 @@ export const SPEC_COMMANDS: Readonly<Record<string, string>> = {
     'normalize': ':spec-normalize',
     // A document's Markdown values against the shared lint rules (spec_lint.dart; markdownlint-cli2 through npx).
     'lint': ':spec-lint',
+    // The identifiers a text names in code spans, use-case extensions and REST shapes, as warnings (spec_text_references; exit 0).
+    'text-references': ':spec-text-references',
     // The release commands (spec_release_cli.dart): `--json` prints one JSON object (a refusal `{"refused": …}`).
     'release-create': ':spec-release-create',
     'round-end': ':spec-round-end',
