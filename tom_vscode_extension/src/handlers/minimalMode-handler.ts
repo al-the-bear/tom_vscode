@@ -32,6 +32,7 @@ const MIGRATE_AI_FORMATS_COMMAND = 'tomAi.migrateAiFormats';
 const FALLBACK_VIEW_IDS = [
     'tomAi.chatPanel',
     'tomAi.wsPanel',
+    'tomAi.logsPanel',
     'tomAi.vscodeNotes',
     'tomAi.process',
     'tomAi.questTodos',

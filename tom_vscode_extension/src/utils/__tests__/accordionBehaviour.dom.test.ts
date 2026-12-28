@@ -1,13 +1,14 @@
 /**
  * The bottom-panel accordion's behaviour (media/shared/accordion.js, tomAccordion): the one implementation of @CHAT
- * (media/chatPanel/main.js) and of every panel built with handlers/accordionPanel.ts (@WS and the others), driven by
- * header and pin clicks in a JSDOM running each panel's real script.
+ * (media/chatPanel/main.js), @LOGS (media/logsPanel/main.js) and every panel built with handlers/accordionPanel.ts
+ * (@WS and the others), driven by header and pin clicks in a JSDOM running each panel's real script.
  *
  *   AB-1 the rules on the generic panel: a header click opens a section and closes the open ones that are not
  *        pinned; a pinned section stays open when another opens; a header click closes a pinned section too; the last
  *        open section stays open; the pin button pins (opening a closed section) and unpins; the state is saved
  *        merged into the webview state (a fragment's own key is kept)
- *   AB-2 the same clicks on the @CHAT panel give the same open sections at every step
+ *   AB-2 the one-section panels @CHAT and @LOGS follow the same rules: their last open section stays open, the pin
+ *        button pins and unpins, the state is saved merged
  *   AB-3 the consumers' calls: isExpanded / toggleSection (wsPanel's expandSection, the Logs viewer) go through the
  *        accordion
  */
@@ -65,15 +66,15 @@ function generic(t: { after(fn: () => void): void }): Panel {
     return drive(w, () => saved);
 }
 
-/** The @CHAT panel (sections anthropic, logs), anthropic open. */
-function chat(t: { after(fn: () => void): void }): Panel {
-    const dom = new JSDOM(media('chatPanel', 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
+/** A one-section panel loaded from media/<panel>/ (@CHAT: anthropic, @LOGS: logs), its section open. */
+function single(t: { after(fn: () => void): void }, panel: 'chatPanel' | 'logsPanel', id: string): Panel {
+    const dom = new JSDOM(media(panel, 'index.html').replace(/<script[\s\S]*?<\/script>/g, ''), { runScripts: 'outside-only' });
     const w = dom.window as Win;
     t.after(() => w.close());
-    let saved: Record<string, unknown> = { expanded: ['anthropic'], pinned: [], qlog_tab: 'trail' };
+    let saved: Record<string, unknown> = { expanded: [id], pinned: [], qlog_tab: 'trail' };
     w.acquireVsCodeApi = () => ({ postMessage: () => undefined, getState: () => saved, setState: (s: Record<string, unknown>) => { saved = s; } });
     w.__INIT__ = {};
-    w.eval(media('shared', 'accordion.js') + '\n;\n' + media('chatPanel', 'main.js'));
+    w.eval(media('shared', 'accordion.js') + '\n;\n' + media(panel, 'main.js'));
     return drive(w, () => saved);
 }
 
@@ -103,23 +104,18 @@ describe('the bottom-panel accordion behaves the same in every panel', () => {
         assert.deepEqual((p.saved().expanded as string[]).slice().sort(), ['a', 'd']);
     });
 
-    test('ACBE-2: the @CHAT panel answers the same clicks the same way', (t) => {
-        const p = chat(t);
-        assert.deepEqual(p.open(), ['anthropic']);
-        p.header('logs');
-        assert.deepEqual(p.open(), ['logs'], 'opening one closes the unpinned other');
-        p.pin('logs');
-        p.header('anthropic');
-        assert.deepEqual(p.open(), ['anthropic', 'logs'], 'the pinned one stays open');
-        p.header('logs');
-        assert.deepEqual(p.open(), ['anthropic'], 'a header click closes a pinned section');
-        assert.deepEqual(p.saved().pinned, ['logs']);
-        p.header('anthropic');
-        assert.deepEqual(p.open(), ['anthropic'], 'the last open section stays open');
-        p.pin('anthropic');
-        p.pin('anthropic');
-        assert.deepEqual(p.saved().pinned, ['logs']);
-        assert.equal(p.saved().qlog_tab, 'trail', 'saved merged');
+    test('ACBE-2: the one-section panels @CHAT and @LOGS follow the same rules', (t) => {
+        for (const [panel, id] of [['chatPanel', 'anthropic'], ['logsPanel', 'logs']] as const) {
+            const p = single(t, panel, id);
+            assert.deepEqual(p.open(), [id], panel);
+            p.header(id);
+            assert.deepEqual(p.open(), [id], `${panel}: the last open section stays open`);
+            p.pin(id);
+            assert.deepEqual(p.saved().pinned, [id], `${panel}: pinned`);
+            p.pin(id);
+            assert.deepEqual(p.saved().pinned, [], `${panel}: unpinned`);
+            assert.equal(p.saved().qlog_tab, 'trail', `${panel}: saved merged`);
+        }
     });
 
     test('ACBE-3: the consumers\' calls go through the accordion', (t) => {
@@ -127,9 +123,12 @@ describe('the bottom-panel accordion behaves the same in every panel', () => {
         assert.equal(p.w.eval('isExpanded("a")'), true);
         p.w.eval('toggleSection("c")');
         assert.deepEqual(p.open(), ['c']);
-        const c = chat(t);
-        c.w.eval('toggleSection("logs")');
-        assert.deepEqual(c.open(), ['logs']);
-        assert.equal(c.w.eval('isExpanded("logs")'), true);
+        const c = single(t, 'chatPanel', 'anthropic');
+        assert.equal(c.w.eval('isExpanded("anthropic")'), true);
+        c.w.eval('toggleSection("anthropic")');
+        assert.deepEqual(c.open(), ['anthropic'], 'the last open section stays open');
+        // The Logs viewer polls only while isExpanded('logs') says so.
+        const l = single(t, 'logsPanel', 'logs');
+        assert.equal(l.w.eval('isExpanded("logs")'), true);
     });
 });

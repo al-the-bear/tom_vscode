@@ -111,6 +111,11 @@
           "id": "tomAi-ws-panel",
           "title": "@WS",
           "icon": "$(beaker)"
+        },
+        {
+          "id": "tomAi-logs-panel",
+          "title": "@LOGS",
+          "icon": "$(output)"
         }
       ]
     },
@@ -459,6 +464,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.logsPanel.focus",
+        "title": "@T: Focus @LOGS Panel",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.tomSidebar.focus",
         "title": "@T: Focus @TOM Sidebar",
         "category": "@Tom"
@@ -778,6 +788,14 @@
           "id": "tomAi.wsPanel",
           "name": "@WS",
           "icon": "$(beaker)"
+        }
+      ],
+      "tomAi-logs-panel": [
+        {
+          "type": "webview",
+          "id": "tomAi.logsPanel",
+          "name": "@LOGS",
+          "icon": "$(output)"
         }
       ],
       "tomAi-sidebar": [

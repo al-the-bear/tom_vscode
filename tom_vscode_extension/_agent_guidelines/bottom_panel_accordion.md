@@ -4,7 +4,8 @@ Reusable accordion component for webview section containers. Source: [accordion.
 
 ## Used by
 
-- [chatPanel-handler.ts](../src/handlers/chatPanel-handler.ts) — `@CHAT` webview with the ANTHROPIC/LLM subpanel and the Logs section.
+- [chatPanel-handler.ts](../src/handlers/chatPanel-handler.ts) — `@CHAT` webview with the ANTHROPIC/LLM subpanel.
+- [logsPanel-handler.ts](../src/handlers/logsPanel-handler.ts) — `@LOGS` webview with the Logs section (`media/logsPanel/`).
 - [wsPanel-handler.ts](../src/handlers/wsPanel-handler.ts) — `@WS` workspace webview.
 - [questTodoPanel-handler.ts](../src/handlers/questTodoPanel-handler.ts) — quest todo panel.
 - [minimalMode-handler.ts](../src/handlers/minimalMode-handler.ts) — minimal-mode variants.

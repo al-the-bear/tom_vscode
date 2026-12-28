@@ -12,7 +12,7 @@ The Anthropic handler owns a shared loop over four leaf primitives —
 Direct, Agent SDK, VS Code LM, Local LLM — each a one-round API call
 (or the full SDK stream for Agent SDK). The queue sees only
 `anthropic`. @CHAT has the ANTHROPIC/LLM subpanel with its queue
-buttons, and the Logs section. The Local LLM leaf calls the
+buttons; @LOGS has the Logs section. The Local LLM leaf calls the
 public `callLocalLlmOnce` entry point on `LocalLlmManager`, the
 single-round HTTP primitive.
 

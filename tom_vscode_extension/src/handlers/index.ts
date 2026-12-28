@@ -51,6 +51,7 @@ export { readEffectiveTelegramRaw, readEffectiveTelegramConfig, writeQuestTelegr
 export { registerDsNotesViews } from './sidebarNotes-handler';
 export { registerChatPanel } from './chatPanel-handler';
 export { registerWsPanel } from './wsPanel-handler';
+export { registerLogsPanel } from './logsPanel-handler';
 export { registerChatVariablesEditorCommand } from './chatVariablesEditor-handler';
 export { registerQueueEditorCommand } from './queueEditor-handler';
 export { registerTimedRequestsEditorCommand } from './timedRequestsEditor-handler';

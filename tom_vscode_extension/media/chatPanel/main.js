@@ -30,14 +30,10 @@ var vscode = acquireVsCodeApi();
 // Publish the host bridge so shared webview components (media/shared/*.js,
 // e.g. completion.js) reuse it — acquireVsCodeApi() may be called only once.
 window.__tomVscodeApi = vscode;
+// The session logs are a panel of their own, @LOGS (media/logsPanel/).
 var sectionsConfig = [
-    { id: 'anthropic', icon: '<span class="codicon codicon-sparkle"></span>', title: 'Anthropic/LLM' },
-    { id: 'logs', icon: '<span class="codicon codicon-output"></span>', title: 'Logs' }
+    { id: 'anthropic', icon: '<span class="codicon codicon-sparkle"></span>', title: 'Anthropic/LLM' }
 ];
-// The Logs section: one Anthropic session's files (media/questLogs/main.js, loaded after this script).
-// The host hands over its HTML and the viewer's config; these globals are what that script reads.
-var questLogsInit = (window.__INIT__ && window.__INIT__.questLogs) || {};
-var qlogViewers = (questLogsInit.config && questLogsInit.config.viewers) || [];
 var state = { expanded: ['anthropic'], pinned: [] };
 var profiles = { anthropic: [] };
 var anthropicConfigurations = [];
@@ -259,13 +255,19 @@ function initToggleButtons() {
 function loadState() {
     try {
         var s = vscode.getState();
-        if (s && s.expanded && Array.isArray(s.expanded)) {state.expanded = s.expanded;}
-        if (s && s.pinned && Array.isArray(s.pinned)) {state.pinned = s.pinned;}
+        // Only this panel's sections: a saved state may still name one that moved to another panel (the Logs
+        // section, now @LOGS); when it names none of them, the Anthropic subpanel opens.
+        var known = sectionsConfig.map(function (c) { return c.id; });
+        if (s && s.expanded && Array.isArray(s.expanded)) {
+            var open = s.expanded.filter(function (id) { return known.indexOf(id) >= 0; });
+            state.expanded = (open.length || !s.expanded.length) ? open : ['anthropic'];
+        }
+        if (s && s.pinned && Array.isArray(s.pinned)) {state.pinned = s.pinned.filter(function (id) { return known.indexOf(id) >= 0; });}
         if (s && s.queuePending && typeof s.queuePending === 'object') {state.queuePending = s.queuePending;}
     } catch(e) {}
 }
 
-// The webview state is shared with the Logs viewer (its `qlog_*` keys): merge, never replace.
+// Merge into the saved state, never replace it: keys of earlier versions stay readable.
 function saveState() {
     var all = vscode.getState() || {};
     all.expanded = state.expanded;
@@ -531,7 +533,7 @@ function getSectionContent(id) {
                 '<button class="icon-btn" data-action="addToQueueNextPanelTarget" data-id="anthropic" title="Queue next — asks where: the last choice or a run, the role, the session in that run; sent next in that run, with this panel&#39;s profile and template; when a repeating item of that run is sending, between its iterations"><span class="codicon codicon-account"></span><span class="codicon codicon-debug-step-out"></span></button>' +
                 // Add control item (pefix11), into this panel's run.
                 '<button class="icon-btn" data-action="addControlItemPanelTarget" data-id="anthropic" title="Add control item — asks the run (the last choice or a run): start, pause, interrupt or resume a run, silence or lift the silence, notify you, wait (for a todo, a run, a barrier, a time, your Continue), or set a variable, a guideline choice or night mode, proceed a run, the quest keeper\'s heartbeat now, send to another quest; never sent to a model"><span class="codicon codicon-account"></span><span class="codicon codicon-zap"></span></button>' +
-                // The trail, history and memory buttons are in the @CHAT Logs panel, behind its session switch;
+                // The trail, history and memory buttons are in the @LOGS panel, behind its session switch;
                 // the Prompt Queue button is in the status bar below the input.
                 '',
 
@@ -613,7 +615,6 @@ function getSectionContent(id) {
                 '</span></div>',
         })
     };
-    if (id === 'logs') { return questLogsInit.html || '<div class="qlog-empty">No logs viewer.</div>'; }
     return contents[id] || '<div>Unknown section</div>';
 }
 

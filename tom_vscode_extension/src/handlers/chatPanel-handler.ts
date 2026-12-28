@@ -7,8 +7,7 @@
  * - Rotate: collapsed sections show as vertical tabs
  * 
  * Sections:
- * - Anthropic
- * - Logs
+ * - Anthropic (the session logs are the @LOGS panel, logsPanel-handler.ts)
  */
 
 import { confirmManualQueue } from '../services/manualQueueGuard';
@@ -80,7 +79,6 @@ import { wireCompletionMessages } from '../utils/completionWiring';
 import { NO_API_KEY_LABEL, directApiKeyEnvVar, profileKeyStates } from '../utils/anthropicApiKeyCheck';
 
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
-import { getQuestLogsClientConfig, getQuestLogsHtmlFragment, handleQuestLogsMessage } from './questLogs-handler';
 import { isPlanModeActive, leavePlanModeByUser, onPlanModeChanged, registerPlanDecider, type PlanDecision } from '../tools/planning-tools';
 import { usageSummaryLine } from '../utils/usageCost';
 import { PROCESS_SUBJECT_VARIABLE } from '../utils/processDefinition';
@@ -355,8 +353,6 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                     placeholderHelp: PLACEHOLDER_HELP,
                     // The Extension Tools overlay's groups and entries (no commands).
                     extensionTools: extensionToolsForWebview(),
-                    // The Logs section (questLogs-handler.ts): its HTML and the viewer's config.
-                    questLogs: { html: getQuestLogsHtmlFragment(), config: getQuestLogsClientConfig(['logs']) },
                     // The status bar's Promote memory button shows only with this setting on.
                     promoteMemoryButton: promoteMemoryButtonEnabled(),
                 }
@@ -389,11 +385,6 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
 
         // Handle messages from the webview
         const handleMessage = async (message: any): Promise<void> => {
-                // The Logs section's viewer (prefixed with 'qlog').
-                if (typeof message?.type === 'string' && message.type.startsWith('qlog')) {
-                    await handleQuestLogsMessage(message, webviewView.webview);
-                    return;
-                }
                 switch (message.type) {
                     case 'togglePin':
                         // Pin state is handled client-side via localStorage
@@ -1706,7 +1697,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
     /**
      * A per-session action for the given sessions: the raw trail viewer, the
      * trail summary, the history, the live trail, the memory panel, clearing the
-     * history. The @CHAT Logs panel calls it for its selected session
+     * history. The @LOGS panel calls it for its selected session
      * (runChatSessionAction); the panel's own handlers for the sessions picked.
      */
     async runSessionAction(action: ChatSessionAction, names: string[]): Promise<void> {
@@ -2106,7 +2097,7 @@ export function postChatAspectsToPanel(): void {
 export type ChatSessionAction = 'rawTrail' | 'trailSummary' | 'history' | 'liveTrail' | 'memory' | 'clearHistory';
 export const CHAT_SESSION_ACTIONS: readonly ChatSessionAction[] = ['rawTrail', 'trailSummary', 'history', 'liveTrail', 'memory', 'clearHistory'];
 
-/** Run a per-session action for `session` (the @CHAT Logs panel's buttons). */
+/** Run a per-session action for `session` (the @LOGS panel's session buttons, questLogs-handler.ts). */
 export async function runChatSessionAction(action: ChatSessionAction, session: string): Promise<void> {
     if (!_provider) { vscode.window.showWarningMessage('The chat panel is not ready yet.'); return; }
     await _provider.runSessionAction(action, [session]);

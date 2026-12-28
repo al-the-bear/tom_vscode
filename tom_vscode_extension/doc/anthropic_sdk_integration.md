@@ -9,7 +9,7 @@
 
 ## 1. Overview
 
-The bottom panel's @CHAT has the **ANTHROPIC/LLM** subpanel and the **Logs** section. The ANTHROPIC/LLM subpanel is driven by the Anthropic handler, which reaches a model through one of four transports chosen by the profile's configuration:
+The bottom panel's @CHAT has the **ANTHROPIC/LLM** subpanel; the session's **Logs** are the @LOGS bottom panel. The ANTHROPIC/LLM subpanel is driven by the Anthropic handler, which reaches a model through one of four transports chosen by the profile's configuration:
 
 - **Anthropic SDK** (`@anthropic-ai/sdk`, `transport: 'direct'`) and the **Claude Agent SDK** (`agentSdk`), with a model dropdown populated live from the Anthropic API (empty if the API is unreachable — no fallback)
 - **VS Code LM API** (`vscodeLm`)
@@ -711,7 +711,7 @@ When a write tool is requested, the panel receives an `anthropicToolApproval` me
     [Allow]  [Allow All this session]  [Deny]  [Deny All this session]
 ```
 
-The request is brought in front of you wherever the bottom panel is: the @CHAT view comes to the front (keyboard focus stays where it is; a view never opened is opened) and its ANTHROPIC/LLM subpanel expands, so the dialog is seen while the Logs or any other tab was showing. Requests that arrive while one is shown wait their turn and are answered one at a time; one settled elsewhere (Stop, a queue cancel) leaves the dialog. The relay is `src/utils/approvalRelay.ts`; the handler announces settled requests with `onApprovalSettled`.
+The request is brought in front of you wherever the bottom panel is: the @CHAT view comes to the front (keyboard focus stays where it is; a view never opened is opened) and its ANTHROPIC/LLM subpanel expands, so the dialog is seen even when the subpanel was collapsed. Requests that arrive while one is shown wait their turn and are answered one at a time; one settled elsewhere (Stop, a queue cancel) leaves the dialog. The relay is `src/utils/approvalRelay.ts`; the handler announces settled requests with `onApprovalSettled`.
 
 "Allow All" and "Deny All" set a per-session bypass. Both reset at session end. The `toolApprovalMode` config field controls the default: `'always'` (prompt for every writer), `'acceptEdits'` (file edits go through, commands and every other writer prompt — one rule for every transport, `toolNeedsApproval` in `src/utils/agentSdkPermissionMode.ts`), `'never'` (auto-allow all — not recommended).
 

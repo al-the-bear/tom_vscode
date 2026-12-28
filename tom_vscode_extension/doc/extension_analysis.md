@@ -37,7 +37,8 @@ graph TB
         
         subgraph "UI Layer"
             EXP["Explorer Sidebar<br/>8 webview views"]
-            T2["@CHAT Bottom Panel<br/>Accordion: ANTHROPIC/LLM/Logs"]
+            T2["@CHAT Bottom Panel<br/>Accordion: ANTHROPIC/LLM"]
+            T4["@LOGS Bottom Panel<br/>Accordion: Logs"]
             T3["@WS Bottom Panel<br/>Accordion: Guidelines/Docs/Settings/Issues/Tests/QuestTodo"]
             CE["Custom Editors<br/>Quest TODO, Trail Viewer"]
             WP["Standalone Webview Panels<br/>8 editors + Status Page + MD Browser"]
@@ -91,11 +92,12 @@ graph TB
     end
     
     EXT --> CMD & CHORD & SM & COMB
-    EXT --> EXP & T2 & T3 & CE & WP
+    EXT --> EXP & T2 & T3 & T4 & CE & WP
     EXT --> CVS & PQM & TE
     EXT --> LMT & CVR
     
     T2 --> PT & TRAIL
+    T4 --> TRAIL
     T3 --> QTM & WSTS
     
     CMD --> BRIDGE & TELE & TRAIL
@@ -232,7 +234,7 @@ Handler: `wsPanel-handler.ts`
 |---------|------|---------|
 | Guidelines | `book` | Guidelines browser with project/quest dropdowns |
 | Documentation | `note` | Project documentation browser |
-| Logs | `output` | In @CHAT: one Anthropic session on this machine — three sub-tabs (Trail: its turns of this machine's trail as prompt/answer pairs; Live Trail; Live Source) via `questLogs-handler.ts`; the quest's documents are sub-tabs of Documentation |
+| Logs | `output` | In @LOGS: one Anthropic session on this machine — three sub-tabs (Trail: its turns of this machine's trail as prompt/answer pairs; Live Trail; Live Source) via `questLogs-handler.ts`; the quest's documents are sub-tabs of Documentation |
 | Settings | `settings-gear` | Embedded status page and configuration |
 | Issues | `issues` | GitHub issue tracking |
 | Tests | `beaker` | Test results |

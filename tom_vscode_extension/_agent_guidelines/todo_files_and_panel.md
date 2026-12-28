@@ -450,7 +450,7 @@ _ai/quests/<quest>/history/<host>/sessions/<session>/session-todos.todo.yaml
   session is deleted (`removeSessionStorage` removes the storage root); the
   SESSIONS view's confirmation names the open todos that go with it.
 - The SESSION TODOS view's **session switch** is `planSessionSwitch`
-  (`utils/sessionSwitch.ts`, the @CHAT Logs one) over the sessions that have
+  (`utils/sessionSwitch.ts`, the @LOGS one) over the sessions that have
   todos, most recently written first; each chip shows the open count. The
   SESSIONS view shows `☑ <open>` per session.
 - The former per-machine file `session-todo.<host>.<quest>.todo.yaml` (and the

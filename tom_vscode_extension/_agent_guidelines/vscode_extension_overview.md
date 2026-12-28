@@ -19,14 +19,15 @@ Activated on VS Code startup. Contributes:
 src/
   extension.ts                  activation, command registration
   handlers/                     UI entry points + webview providers
-    chatPanel-handler.ts          @CHAT webview: ANTHROPIC/LLM subpanel + Logs
+    chatPanel-handler.ts          @CHAT webview: ANTHROPIC/LLM subpanel
+    logsPanel-handler.ts          @LOGS webview: the Logs section
     anthropic-handler.ts          direct-SDK Anthropic loop, profiles, live trail
     agent-sdk-transport.ts        @anthropic-ai/claude-agent-sdk bridge
     localLlm-handler.ts           LocalLlmManager: Local LLM client (Ollama / OpenAI-compatible)
     markdownBrowser-handler.ts    MD Browser custom editor
     statusPage-handler.ts         @Tom configuration / health page
     questTodoPanel-handler.ts     quest todo custom editor + panel
-    questLogs-handler.ts          @CHAT Logs + @WS Documentation quest-document viewers
+    questLogs-handler.ts          @LOGS Logs + @WS Documentation quest-document viewers
     trailViewer-handler.ts        *.prompts.md / *.answers.md viewer
     [globalTemplateEditor, issuesPanel, memoryPanel,
      queueEditor, timedRequests-editor, sidebarNotes, etc.]
@@ -53,7 +54,7 @@ Layer rule: handlers talk to services/managers; services own persistence; tools 
 
 ### `@CHAT` (`tomAi.chatPanel`)
 
-One webview, accordion layout, the chat subpanel and the **Logs** section (described under `@WS` below, with the Documentation viewer it shares its engine with). See [anthropic_chat.md](anthropic_chat.md) for routing details.
+One webview, accordion layout, the chat subpanel. See [anthropic_chat.md](anthropic_chat.md) for routing details.
 
 | Subpanel | Transport | Config key | Backing handler |
 | --- | --- | --- | --- |
@@ -61,11 +62,15 @@ One webview, accordion layout, the chat subpanel and the **Logs** section (descr
 
 Features: document picker, queue buttons, config buttons, shortcut chords (see [keybindings_and_commands.md](keybindings_and_commands.md)). Accordion/pin/rotate behavior lives in [bottom_panel_accordion.md](bottom_panel_accordion.md) and [tab_navigation.md](tab_navigation.md).
 
+### `@LOGS` (`tomAi.logsPanel`)
+
+One webview, accordion layout, the **Logs** section (described under `@WS` below, with the Documentation viewer it shares its engine with). Its host (`logsPanel-handler.ts`, `media/logsPanel/`) passes the viewer's HTML and config (`__INIT__.questLogs`) and routes the `qlog*` messages to `handleQuestLogsMessage`.
+
 ### `@WS` (`tomAi.wsPanel`)
 
 Workspace operations surface. Sections: Guidelines, Documentation, Settings, Issues, Tests, Quest TODO. Links into `_agent_guidelines/` and the documentation folders; embeds the quest todo panel with a refresh watcher.
 
-The @CHAT **Logs** section and the quest-document sub-tabs of **Documentation** are read-only viewers over the active quest's files, sharing one engine (`questLogs-handler.ts` + `media/questLogs/`, one viewer per section; each panel hosts its own — `getQuestLogsClientConfig(viewerIds)`). **Logs** has three sub-tabs over one Anthropic session on this machine — Trail (its turns of this host's trail `history/trail.<host>.md` as prompt/answer pairs, newest first, with per-pair actions; `utils/sessionTrailTurns.ts`), Live Trail and Live Source (its `live-trail.md`, rendered and as source) — with a session switch above them (one button per session, most recently used first; a dropdown of every session when there are more than four; `utils/sessionSwitch.ts`); the chosen session is one for all Logs sub-tabs, kept in the webview state (`qlog_logs.session`; `qlogSavedSession` reads the per-tab `sessions` map older state kept). **Documentation** has the Documents pane and seven quest-document sub-tabs: Quest Progress, Quest Overview, Quest Notes, Quest keeper, DocUpdate, Deferred, Q&A. Two of those are **journals** the assistant appends to as work happens: `deferred.<quest>.md` (steps put off) and this host's Q&A journal `qa.<host>.<quest>.md` (every question asked of the user — `askUser`, `askUserPicker`, `askInMdBrowser`, an intercepted Agent SDK `AskUserQuestion` — when it is asked, its answer as a block naming it, the answers of `tomAi_answerUser` and the process decisions; `utils/qaJournal.ts`). The tab catalogue is the pure table `QUEST_LOG_TABS` in `utils/questLogFiles.ts`; each entry declares its `section` (`logs` or `docs`), its `view` (`rendered` markdown, highlighted `source`, or `turns` — the Trail tab's pairs, built by the host from this host's trail), its `newestAt` end, and its `area` via `questLogLocation(tab, quest, session)` (`quest` for the quest folder, `questHistory` for its `history/`: this host's trail, the session's storage). A file larger than 256 KB is read as a window from that end — the **tail** for the appended-to files (both live-trail tabs and the two journals) and the **head** for the quest documents that are prepended to or rewritten wholesale — and the view opens scrolled to it, staying pinned there while the reader has not scrolled away. Adding a sub-tab means adding one row to `QUEST_LOG_TABS` and one `case` to `questLogLocation`; the tab strip, the client-side id list and the read/anchor behaviour all derive from the table.
+The @LOGS **Logs** section and the quest-document sub-tabs of **Documentation** are read-only viewers over the active quest's files, sharing one engine (`questLogs-handler.ts` + `media/questLogs/`, one viewer per section; each panel hosts its own — `getQuestLogsClientConfig(viewerIds)`). **Logs** has three sub-tabs over one Anthropic session on this machine — Trail (its turns of this host's trail `history/trail.<host>.md` as prompt/answer pairs, newest first, with per-pair actions; `utils/sessionTrailTurns.ts`), Live Trail and Live Source (its `live-trail.md`, rendered and as source) — with a session switch above them (one button per session, most recently used first; a dropdown of every session when there are more than four; `utils/sessionSwitch.ts`); the chosen session is one for all Logs sub-tabs, kept in the webview state (`qlog_logs.session`; `qlogSavedSession` reads the per-tab `sessions` map older state kept). **Documentation** has the Documents pane and seven quest-document sub-tabs: Quest Progress, Quest Overview, Quest Notes, Quest keeper, DocUpdate, Deferred, Q&A. Two of those are **journals** the assistant appends to as work happens: `deferred.<quest>.md` (steps put off) and this host's Q&A journal `qa.<host>.<quest>.md` (every question asked of the user — `askUser`, `askUserPicker`, `askInMdBrowser`, an intercepted Agent SDK `AskUserQuestion` — when it is asked, its answer as a block naming it, the answers of `tomAi_answerUser` and the process decisions; `utils/qaJournal.ts`). The tab catalogue is the pure table `QUEST_LOG_TABS` in `utils/questLogFiles.ts`; each entry declares its `section` (`logs` or `docs`), its `view` (`rendered` markdown, highlighted `source`, or `turns` — the Trail tab's pairs, built by the host from this host's trail), its `newestAt` end, and its `area` via `questLogLocation(tab, quest, session)` (`quest` for the quest folder, `questHistory` for its `history/`: this host's trail, the session's storage). A file larger than 256 KB is read as a window from that end — the **tail** for the appended-to files (both live-trail tabs and the two journals) and the **head** for the quest documents that are prepended to or rewritten wholesale — and the view opens scrolled to it, staying pinned there while the reader has not scrolled away. Adding a sub-tab means adding one row to `QUEST_LOG_TABS` and one `case` to `questLogLocation`; the tab strip, the client-side id list and the read/anchor behaviour all derive from the table.
 
 The **Trail** sub-tab is the session's view of this host's trail (`sessionView` of `services/hostTrail.ts`); other hosts' trails are not read. The host renders the newest 200 pairs as HTML (`renderSessionTrailHtml`); a pair's buttons post `qlogTurnAction` (`copyPrompt`, `copyAnswer`, `markdown` — answered with `qlogMarkdown`, shown with the shared `media/shared/mdOverlay.js` — and `open`, the turn at its block in its trail file) and its todo links `qlogGotoTodo` (`gotoWorkspaceTodo`).
 

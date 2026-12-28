@@ -26,10 +26,11 @@ function setup(t: { after(fn: () => void): void }) {
     const w = dom.window as Win;
     t.after(() => w.close());
     const posted: Array<Record<string, unknown>> = [];
+    // The user collapsed the Anthropic subpanel.
     w.acquireVsCodeApi = () => ({
         postMessage: (m: Record<string, unknown>) => posted.push(JSON.parse(JSON.stringify(m))),
         setState: () => undefined,
-        getState: () => ({ expanded: ['logs'], pinned: [] }),
+        getState: () => ({ expanded: [], pinned: [] }),
     });
     w.__INIT__ = {};
     w.eval(media('shared', 'accordion.js') + '\n;\n' + media('chatPanel', 'main.js'));

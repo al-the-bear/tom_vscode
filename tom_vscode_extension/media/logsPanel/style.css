@@ -1,0 +1,9 @@
+/* The @LOGS bottom panel: the accordion (shared/accordion.css) and the viewer (questLogs/style.css) bring the rest. */
+body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--vscode-font-family);
+    font-size: var(--vscode-font-size);
+    color: var(--vscode-foreground);
+}
