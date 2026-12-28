@@ -11,6 +11,9 @@
  *   QK-5 compaction: after a heartbeat and a what-changed prompt; the summary kept (at most three), the
  *        conversation forgotten, the re-seed queued with the summaries; ended by the re-seed; one at a time
  *   QK-6 the prompts, the summary, the base chain and the view SESSIONS shows
+ *   QK-7 the read-in's state follows the queue: recorded `queued` while its item was sent (its finish missed), it is
+ *        done (with its summary) and nothing waits; its item in error: failed; its item gone: forgotten, a new
+ *        read-in queued on the next need; while its item is pending it still waits
  */
 
 import test, { describe } from 'node:test';
@@ -224,5 +227,40 @@ describe('the informed session', () => {
         assert.deepEqual([informed.state, informed.summary], ['informed', 'R']);
         assert.equal(keeperView({ ...state, readIn: { itemId: 'k1', status: 'done', need: 'planning', queuedAt: 't' }, compaction: { itemId: 'k2', stage: 'summarise', after: 'k0' } }, []).state, 'compacting');
         assert.equal(keeperView({ summaries: [], readIn: { itemId: 'k1', status: 'failed', need: 'planning', queuedAt: 't' } }, []).state, 'read-in failed');
+    });
+
+    test('QUKE-7: the read-in follows the queue', async () => {
+        // Its item was sent, but the finish was never recorded (a reload while it ran): done, nothing waits.
+        const f = fake();
+        const k = new QuestKeeper(f);
+        const r = await k.ensureInformed('heartbeat');
+        assert.match(k.waitReason('default@planning')!, /^waits for the read-in of default@quest-keeper$/, 'pending: it waits');
+        const item = f.queued.find((i) => i.id === r.readInId)!;
+        item.status = 'sent';
+        item.answerText = 'Read.\n\n## Summary\n\nAll read.';
+        assert.equal(k.waitReason('default@planning'), undefined, 'sent: nothing waits any more');
+        assert.equal(f.state.readIn?.status, 'done');
+        assert.equal(f.state.readInSummary?.text, 'All read.');
+        assert.equal(k.isInformed(), true);
+        assert.equal(ofKind(f, 'read-in').length, 1, 'no second read-in');
+
+        // Its item is in error: failed, said so.
+        const g = fake();
+        const kg = new QuestKeeper(g);
+        const rg = await kg.ensureInformed('heartbeat');
+        g.queued.find((i) => i.id === rg.readInId)!.status = 'error';
+        assert.match(kg.waitReason('default@planning')!, /it failed \(the read-in item is in error\); retry it in the quest-keeper lane/);
+        assert.equal(g.state.readIn?.status, 'failed');
+
+        // Its item is gone from the queue: forgotten, a new read-in queued on the next need.
+        const h = fake();
+        const kh = new QuestKeeper(h);
+        const rh = await kh.ensureInformed('heartbeat');
+        h.queued = h.queued.filter((i) => i.id !== rh.readInId);
+        assert.match(kh.waitReason('default@planning')!, /queued now/);
+        await settle();
+        assert.equal(ofKind(h, 'read-in').length, 1, 'a new read-in');
+        assert.notEqual(h.state.readIn?.itemId, rh.readInId);
+        assert.equal(h.state.readIn?.status, 'queued');
     });
 });

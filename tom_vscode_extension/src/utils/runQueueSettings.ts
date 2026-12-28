@@ -37,6 +37,12 @@ export interface RunQueueSettings {
      * hold is over (the blocker completed, the todo out of decision-needed). Default on.
      */
     autoResumeHeld: boolean;
+    /**
+     * A standard run's lane (planning, quest-keeper, quest-master) got its send defaults once: Auto-Start and
+     * auto-send on, Auto-Pause off (services/standardRunLanes.ts). Set, a later change of them is the user's and is
+     * kept. Unset on every other run.
+     */
+    standardLaneDefaults?: boolean;
     /** Continuations a walk iteration gets while its todo is not completed. */
     walkContinuations: number;
     defaultTransport: RunQueueTransport;
@@ -118,6 +124,7 @@ export const RUN_QUEUE_SETTING_KEYS: Readonly<Record<StoredRunQueueSetting, stri
     autoPause: 'auto-pause-enabled',
     autoContinue: 'auto-continue-enabled',
     autoResumeHeld: 'auto-resume-held',
+    standardLaneDefaults: 'standard-lane-defaults',
     walkContinuations: 'walk-continuations',
     defaultAnthropicProfileId: 'default-anthropic-profile-id',
     defaultAnthropicConfigId: 'default-anthropic-config-id',
@@ -150,6 +157,8 @@ export function applyRunQueueKeys(base: Readonly<RunQueueSettings>, raw: unknown
     for (const flag of ['autoSend', 'autoStart', 'autoPause', 'autoContinue', 'autoResumeHeld'] as const) {
         if (typeof r[k[flag]] === 'boolean') { out[flag] = r[k[flag]] as boolean; }
     }
+    // The standard lane's send defaults applied: a boolean, '' unset.
+    if (typeof r[k.standardLaneDefaults] === 'boolean') { out.standardLaneDefaults = r[k.standardLaneDefaults] as boolean; } else if (r[k.standardLaneDefaults] === '') { delete out.standardLaneDefaults; }
     // Hidden: a boolean, '' unset (the run's default).
     if (typeof r[k.hidden] === 'boolean') { out.hidden = r[k.hidden] as boolean; } else if (r[k.hidden] === '') { delete out.hidden; }
     // The lease switch: on / off; inherit or '' unset.
@@ -208,7 +217,7 @@ export function runQueueSettingsToKeys(s: Readonly<RunQueueSettings>, fields: Re
  * level, gsel4), and so does its work type (its quest level is the quest's `workType` section).
  */
 export const DEFAULT_SETTING_FIELDS: ReadonlyArray<StoredRunQueueSetting> = Object.freeze(
-    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld' && f !== 'hidden' && f !== 'workType' && f !== 'branchesAutoMerge' && f !== 'leases' && f !== 'deputy' && f !== 'review'),
+    ALL_FIELDS.filter((f) => f !== 'walkContinuations' && f !== 'guidelines' && f !== 'autoResumeHeld' && f !== 'standardLaneDefaults' && f !== 'hidden' && f !== 'workType' && f !== 'branchesAutoMerge' && f !== 'leases' && f !== 'deputy' && f !== 'review'),
 );
 
 /** The start values once "Make default" took `from`'s shown settings: `start` with {@link DEFAULT_SETTING_FIELDS} of `from`. */
@@ -238,6 +247,7 @@ export function readRunQueueSettings(file: unknown): StoredRunQueueSettings {
     const start = applyRunQueueKeys(BUILTIN_RUN_QUEUE_SETTINGS, file);
     // The work type has no workspace level: a top-level `work-type` is no start value (05_cex1).
     delete start.workType;
+    delete start.standardLaneDefaults;
     delete start.branchesAutoMerge;
     delete start.leases;
     delete start.review;

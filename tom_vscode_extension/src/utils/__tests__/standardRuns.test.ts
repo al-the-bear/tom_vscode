@@ -12,6 +12,8 @@
  *        setting read and written in the settings file
  *   SR-5 the Runs list: hidden runs left out unless shown, a hidden run that needs the user shown all the same,
  *        release lanes apart, grouped by product, by version
+ *   SR-6 the standard lanes send by themselves: a new lane and an older one (once) get Auto-Start and auto-send on,
+ *        Auto-Pause off, marked `standard-lane-defaults`; a later change is kept; the marker read and written
  */
 
 import test, { describe } from 'node:test';
@@ -20,7 +22,7 @@ import assert from 'node:assert/strict';
 import {
     STANDARD_RUNS, hiddenByDefault, isReleaseRun, isRunHidden, isStandardRun, parseReleaseRunName, releaseRunName, runNameError,
 } from '../processRuns.js';
-import { ensureStandardRunLanes, type StandardLaneDeps } from '../../services/standardRunLanes.js';
+import { STANDARD_LANE_SEND, ensureStandardRunLanes, type StandardLaneDeps } from '../../services/standardRunLanes.js';
 import { BUILTIN_RUN_QUEUE_SETTINGS, applyRunQueueKeys, runQueueSettingsToKeys } from '../runQueueSettings.js';
 import { runsForDisplay, type RunActivityState } from '../runActivity.js';
 
@@ -54,7 +56,7 @@ describe('standard runs and release lanes', () => {
     });
 
     test('STRU-3: the lanes at start', () => {
-        const settings = new Map<string, { defaultRole?: string; workType?: Record<string, string> }>();
+        const settings = new Map<string, { defaultRole?: string; workType?: Record<string, string>; autoStart?: boolean; autoSend?: boolean; autoPause?: boolean; standardLaneDefaults?: boolean }>();
         const sessions = new Map<string, { mode: string; basedOn?: string }>();
         const roles = new Set(['todo_planner']);
         const deps: StandardLaneDeps = {
@@ -64,6 +66,7 @@ describe('standard runs and release lanes', () => {
             // The work type (05_cex1): only `planning` has its category's default process here.
             defaultProcessOf: (category) => (category === 'planning' ? 'planning' : undefined),
             setRunSettings: (run, patch) => settings.set(run, { ...(settings.get(run) ?? {}), ...patch }),
+            laneDefaultsApplied: (run) => settings.get(run)?.standardLaneDefaults === true,
             roleExists: (role) => roles.has(role),
             sessionExists: (name) => sessions.has(name),
             createSession: (name, opts) => {
@@ -74,6 +77,7 @@ describe('standard runs and release lanes', () => {
         };
         const first = ensureStandardRunLanes(deps);
         assert.deepEqual(first.lanes, ['quest-keeper', 'planning', 'quest-master']);
+        assert.deepEqual(first.sendDefaults, ['quest-keeper', 'planning', 'quest-master']);
         assert.deepEqual(first.roles, ['planning'], 'only the roles that exist');
         assert.deepEqual(first.errors, []);
         assert.deepEqual(Object.fromEntries(sessions), {
@@ -95,10 +99,45 @@ describe('standard runs and release lanes', () => {
         roles.add('quest_master');
         settings.set('quest-master', { ...settings.get('quest-master'), defaultRole: 'my_role' });
         const second = ensureStandardRunLanes(deps);
-        assert.deepEqual(second, { lanes: [], roles: ['quest-keeper'], sessions: [], workTypes: ['quest-keeper'], errors: [] });
+        assert.deepEqual(second, { lanes: [], roles: ['quest-keeper'], sessions: [], workTypes: ['quest-keeper'], sendDefaults: [], errors: [] });
         assert.deepEqual(settings.get('planning')?.workType, { queuedPrompt: 'none' }, 'chosen: kept');
         assert.equal(settings.get('quest-master')?.defaultRole, 'my_role');
-        assert.deepEqual(ensureStandardRunLanes(deps), { lanes: [], roles: [], sessions: [], workTypes: [], errors: [] }, 'nothing left to do');
+        assert.deepEqual(ensureStandardRunLanes(deps), { lanes: [], roles: [], sessions: [], workTypes: [], sendDefaults: [], errors: [] }, 'nothing left to do');
+    });
+
+    test('STRU-6: the standard lanes send by themselves', () => {
+        assert.deepEqual({ ...STANDARD_LANE_SEND }, { autoStart: true, autoSend: true, autoPause: false, standardLaneDefaults: true });
+        // Lanes made before the send defaults existed: Auto-Start off, Auto-Pause on (the built-in), no marker.
+        const off = { autoStart: false, autoSend: false, autoPause: true };
+        const settings = new Map<string, Record<string, unknown>>([['quest-keeper', { ...off }], ['planning', { ...off }], ['quest-master', { ...off }]]);
+        const deps: StandardLaneDeps = {
+            hasRunSettings: (run) => settings.has(run),
+            runRole: () => undefined,
+            runWorkType: () => ({ todo: 'none' }),
+            setRunSettings: (run, patch) => settings.set(run, { ...(settings.get(run) ?? {}), ...patch }),
+            laneDefaultsApplied: (run) => settings.get(run)?.standardLaneDefaults === true,
+            roleExists: () => false,
+            sessionExists: () => true,
+            createSession: () => ({ ok: true }),
+        };
+        const first = ensureStandardRunLanes(deps);
+        assert.deepEqual(first.sendDefaults, ['quest-keeper', 'planning', 'quest-master'], 'an older lane gets them once');
+        for (const run of ['quest-keeper', 'planning', 'quest-master']) {
+            assert.deepEqual(settings.get(run), { autoStart: true, autoSend: true, autoPause: false, standardLaneDefaults: true }, run);
+        }
+        // The user turns Auto-Start of a lane off again: kept.
+        settings.set('quest-master', { ...settings.get('quest-master'), autoStart: false, autoPause: true });
+        assert.deepEqual(ensureStandardRunLanes(deps).sendDefaults, [], 'applied once');
+        assert.equal(settings.get('quest-master')?.autoStart, false);
+        // The marker in the settings file.
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the settings file's key
+        const s = applyRunQueueKeys(BUILTIN_RUN_QUEUE_SETTINGS, { 'standard-lane-defaults': true });
+        assert.equal(s.standardLaneDefaults, true);
+        assert.equal(runQueueSettingsToKeys(s)['standard-lane-defaults'], true);
+        assert.equal(runQueueSettingsToKeys(BUILTIN_RUN_QUEUE_SETTINGS)['standard-lane-defaults'], '', 'unset written as ""');
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the settings file's key
+        assert.equal(applyRunQueueKeys(s, { 'standard-lane-defaults': '' }).standardLaneDefaults, undefined);
+        assert.equal(BUILTIN_RUN_QUEUE_SETTINGS.standardLaneDefaults, undefined, 'no other run carries it');
     });
 
     test('STRU-4: hidden', () => {

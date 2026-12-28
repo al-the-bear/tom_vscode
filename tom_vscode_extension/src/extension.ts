@@ -67,7 +67,7 @@ import * as os from 'os';
 import { DartBridgeClient } from './vscode-bridge';
 
 // Command handlers
-import { bridgeLog, reportException, getBridgeClient, initializeBridgeClient, executeInTomAiBuildHandler, executeAsScriptHandler, restartBridgeHandler, switchBridgeProfileHandler, runTestsHandler, reloadWindowHandler, startCliServerHandler, startCliServerCustomPortHandler, stopCliServerHandler, startProcessMonitorHandler, toggleBridgeDebugLoggingHandler, printConfigurationHandler, showHelpHandler, LocalLlmManager, setLocalLlmManager, registerChordMenuCommands, registerCommandlineCommands, registerCombinedCommands, registerStateMachineCommands, registerDsNotesViews, registerChatPanel, registerWsPanel, registerChatVariablesEditorCommand, registerQueueEditorCommand, registerTimedRequestsEditorCommand, registerGlobalTemplateEditorCommand, registerRolesEditorCommands, registerReusablePromptEditorCommand, telegramTestHandler, telegramToggleHandler, telegramConfigureHandler, initTelegramCommands, disposeTelegramStandalone, readEffectiveTelegramRaw, showStatusPageHandler, registerStatusPageSerializer, toggleTrailHandler, getConfigPath, registerTrailViewerCommands, setExtensionPath } from './handlers';
+import { bridgeLog, reportException, getBridgeClient, initializeBridgeClient, executeInTomAiBuildHandler, executeAsScriptHandler, restartBridgeHandler, switchBridgeProfileHandler, runTestsHandler, reloadWindowHandler, startCliServerHandler, startCliServerCustomPortHandler, stopCliServerHandler, startProcessMonitorHandler, toggleBridgeDebugLoggingHandler, printConfigurationHandler, showHelpHandler, LocalLlmManager, setLocalLlmManager, registerChordMenuCommands, registerCommandlineCommands, registerCombinedCommands, registerStateMachineCommands, registerDsNotesViews, registerChatPanel, registerWsPanel, registerLogsPanel, registerChatVariablesEditorCommand, registerQueueEditorCommand, registerTimedRequestsEditorCommand, registerGlobalTemplateEditorCommand, registerRolesEditorCommands, registerReusablePromptEditorCommand, telegramTestHandler, telegramToggleHandler, telegramConfigureHandler, initTelegramCommands, disposeTelegramStandalone, readEffectiveTelegramRaw, showStatusPageHandler, registerStatusPageSerializer, toggleTrailHandler, getConfigPath, registerTrailViewerCommands, setExtensionPath } from './handlers';
 
 import { registerQuestTodoCustomEditor } from './handlers/questTodoEditor-handler';
 import { registerMarkdownBrowser } from './handlers/markdownBrowser-handler';
@@ -638,6 +638,11 @@ export async function activate(context: vscode.ExtensionContext) {
     registerWsPanel(context);
     timeStep('wsPanel', stepStart);
 
+    // Register the @LOGS panel (the session logs viewer)
+    stepStart = performance.now();
+    registerLogsPanel(context);
+    timeStep('logsPanel', stepStart);
+
     // Register Chat Variables Editor command
     stepStart = performance.now();
     registerChatVariablesEditorCommand(context);
@@ -1158,7 +1163,8 @@ export async function activate(context: vscode.ExtensionContext) {
             const lanes = ensureStandardRunLanes({
                 hasRunSettings: (run) => qm.hasOwnRunSettings(run),
                 runRole: (run) => qm.runQueueSettings(run).defaultRole,
-                setRunSettings: (run, patch) => qm.setRunQueueSettings(run, patch),
+                setRunSettings: (run, patch) => qm.setRunQueueSettings(run, patch, 'the standard lane\'s send defaults'),
+                laneDefaultsApplied: (run) => qm.runQueueSettings(run).standardLaneDefaults === true,
                 // The work type (05_cex1): explicit values, the queued prompts the category's default process.
                 runWorkType: (run) => qm.runQueueSettings(run).workType,
                 defaultProcessOf: (category) => { const f = WsPaths.ai('processes', category, `${category}.process.yaml`); return f && fs.existsSync(f) ? category : undefined; },
@@ -1166,8 +1172,8 @@ export async function activate(context: vscode.ExtensionContext) {
                 sessionExists: (name) => !!readSession(sessionsDir, name),
                 createSession: (name, opts) => createSession(sessionsDir, name, opts),
             });
-            if (lanes.lanes.length || lanes.sessions.length || lanes.errors.length) {
-                bridgeLog(`Standard runs: lanes ${lanes.lanes.join(', ') || 'none'} created, sessions ${lanes.sessions.join(', ') || 'none'}${lanes.errors.length ? `; ${lanes.errors.join('; ')}` : ''}`, lanes.errors.length ? 'ERROR' : 'INFO');
+            if (lanes.lanes.length || lanes.sessions.length || lanes.sendDefaults.length || lanes.errors.length) {
+                bridgeLog(`Standard runs: lanes ${lanes.lanes.join(', ') || 'none'} created, sessions ${lanes.sessions.join(', ') || 'none'}, send defaults (Auto-Start on, Auto-Pause off) ${lanes.sendDefaults.join(', ') || 'none'}${lanes.errors.length ? `; ${lanes.errors.join('; ')}` : ''}`, lanes.errors.length ? 'ERROR' : 'INFO');
             }
         }
     } catch (err) {

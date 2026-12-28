@@ -241,7 +241,37 @@ export class QuestKeeper {
 
     /** Whether the read-in is done (its answer came). */
     isInformed(): boolean {
-        return this.port.readState().readIn?.status === 'done';
+        return this.reconciledState().readIn?.status === 'done';
+    }
+
+    /**
+     * The state, its read-in checked against the queue first. A read-in recorded `queued` whose item was sent is done:
+     * its finish was not recorded (the window reloaded while it ran, the keeper's listener was not up yet, the item
+     * was sent by another window of the quest), so items based on the informed session would wait for it forever.
+     * One whose item is in error is failed; one whose item is gone from the queue (removed before it was sent, or
+     * cleared) is forgotten, so the next need queues a new read-in. Written back when it changed.
+     */
+    private reconciledState(): KeeperState {
+        const state = this.port.readState();
+        const readIn = state.readIn;
+        if (!readIn || readIn.status !== 'queued') { return state; }
+        const item = this.port.items().find((i) => i.id === readIn.itemId);
+        if (item && OPEN(item.status)) { return state; }
+        const now = this.port.now().toISOString();
+        if (item?.status === 'sent') {
+            state.readIn = { ...readIn, status: 'done', doneAt: now };
+            if (item.answerText) { state.readInSummary = { at: now, kind: 'read-in', text: extractSummary(item.answerText) }; }
+            state.summaries = [];
+            this.port.log(`Quest keeper: read-in ${readIn.itemId} was sent; its finish had not been recorded — now done`);
+        } else if (item?.status === 'error') {
+            state.readIn = { ...readIn, status: 'failed', error: 'the read-in item is in error' };
+            this.port.log(`Quest keeper: read-in ${readIn.itemId} is in error — recorded as failed`);
+        } else {
+            delete state.readIn;
+            this.port.log(`Quest keeper: read-in ${readIn.itemId} is no longer in the queue — forgotten; the next need queues a new one`);
+        }
+        this.port.writeState(state);
+        return state;
     }
 
     /**
@@ -249,7 +279,7 @@ export class QuestKeeper {
      * one (`readInId`).
      */
     async ensureInformed(need: KeeperNeed): Promise<{ queued: boolean; readInId?: string }> {
-        const state = this.port.readState();
+        const state = this.reconciledState();
         if (state.readIn && state.readIn.status !== 'failed') { return { queued: false }; }
         // A failed read-in is retried like any item while it is in the queue; gone, a new one is queued.
         if (state.readIn?.status === 'failed' && this.port.items().some((i) => i.id === state.readIn!.itemId && i.status !== 'sent')) { return { queued: false }; }
@@ -286,7 +316,7 @@ export class QuestKeeper {
      */
     waitReason(session: string | undefined): string | undefined {
         if (!basedOnKeeper(session, (n) => this.port.sessionBase(n))) { return undefined; }
-        const state = this.port.readState();
+        const state = this.reconciledState();
         if (!state.readIn) {
             void this.ensureInformed('based item').catch((err) => this.port.log(`Quest keeper: the read-in could not be queued: ${String(err)}`));
             return `waits for the read-in of ${KEEPER_SESSION} (queued now)`;
