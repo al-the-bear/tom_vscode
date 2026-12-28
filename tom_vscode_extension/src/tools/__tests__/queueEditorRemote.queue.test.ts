@@ -10,7 +10,10 @@
  *         Hard interrupt asks first on a phone (declined: nothing); a type not on the list answers "not available on
  *         the remote"
  *   QER-4 two sessions keep their own settings run and their own collapsed details
- *   QER-5 the registration's allow-list: the four actions and the unblocking ones; nothing that edits the queue
+ *   QER-5 the registration's allow-list: the four actions and the unblocking ones, the toolbar's sending switch; nothing
+ *         that edits the queue or its other settings
+ *   QER-6 (rmcfollow2) the toolbar's sending switch on a phone is the run bar's Pause / Resume of the run it names (the
+ *         device the source); at the desk it is not handled here (the queue setting's own toggle)
  */
 
 import test, { after, describe } from 'node:test';
@@ -44,7 +47,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
-import { QUEUE_REMOTE_MESSAGES, createQueueEditorRemoteSession, remoteQueueState, REMOTE_SENT_ITEMS } from '../../handlers/queueEditor-handler.js';
+import { QUEUE_REMOTE_MESSAGES, createQueueEditorRemoteSession, handleControlMessage, remoteQueueState, REMOTE_SENT_ITEMS } from '../../handlers/queueEditor-handler.js';
 import type { PageHost, PageNotifyLevel, PageConfirmRequest } from '../../utils/pageHost.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -159,13 +162,30 @@ describe('the queue editor on a phone', () => {
     });
 
     test('QER-5: the allow-list', () => {
-        for (const t of ['getState', 'runControl', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
+        for (const t of ['getState', 'runControl', 'toggleAutoSend', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
             'continueOnProfile', 'continueCheckpoint', 'interruptActiveForContinuation', 'hardInterruptNow', 'skipBlockedTodo', 'runBlockedTodoAnyway',
             'proceedAnywayLeases', 'proceedAnywayPhaseHold', 'messageRunningItem', 'answerItemAsk', 'setSettingsRun', 'setDetailsExpanded']) {
             assert.ok(QUEUE_REMOTE_MESSAGES.includes(t), t);
         }
-        for (const t of ['addPrompt', 'removeItem', 'clearAll', 'clearSent', 'toggleAutoSend', 'pickRole', 'openItemLiveTrail']) {
+        for (const t of ['addPrompt', 'removeItem', 'clearAll', 'clearSent', 'toggleAutoStart', 'toggleAutoPause', 'toggleAutoContinue', 'makeRunSettingsDefault', 'pickRole', 'openItemLiveTrail']) {
             assert.ok(!QUEUE_REMOTE_MESSAGES.includes(t), t);
         }
+    });
+
+    test('QER-6: the toolbar\'s sending switch on a phone', async () => {
+        const qm = PromptQueueManager.instance;
+        const p = open();
+        qm.setRunAutoSend('r1', true, 'test');
+        await p.s.onMessage({ type: 'toggleAutoSend', run: 'r1' });
+        assert.equal(qm.runQueueSettings('r1').autoSend, false, 'paused');
+        assert.equal(qm.controlNotes.r1, 'paused by remote:iPhone', 'the device the source, as the run bar');
+        await p.s.onMessage({ type: 'toggleAutoSend', run: 'r1' });
+        assert.equal(qm.runQueueSettings('r1').autoSend, true, 'resumed');
+        assert.ok(!p.notes.some(([, text]) => text === 'not available on the remote'), 'not refused');
+        // At the desk the control path leaves it to the queue setting's own toggle.
+        const desk = fakeHost();
+        assert.equal(await handleControlMessage({ host: desk.host, remote: false, collapsed: new Set() } as never, { type: 'toggleAutoSend', run: 'r1' }), false);
+        assert.equal(qm.runQueueSettings('r1').autoSend, true, 'unchanged by the control path');
+        qm.setRunAutoSend('r1', false, 'test');
     });
 });

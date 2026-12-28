@@ -481,6 +481,16 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
             refresh();
             return true;
         }
+        case 'toggleAutoSend': {
+            // The toolbar's sending switch on a remote page (rmcfollow2): Pause or Resume of the shown run, the device
+            // named as the source, as the run bar does. At the desk it stays the queue setting's toggle (handleMessageUnsafe).
+            if (!session.remote) { return false; }
+            const run = typeof msg.run === 'string' && msg.run ? msg.run : session.settingsRun ?? qm.windowRun;
+            const action: RunControlAction = qm.runQueueSettings(run).autoSend ? 'pause' : 'resume';
+            if (!qm.applyRunControl(action, run, { by: controlBy(session) })) { say('info', `Run ${run}: nothing to ${action}.`); }
+            refresh();
+            return true;
+        }
         case 'proceedRun': {
             // The run bar's Proceed: the PROCESS view's checks through this page's host (handlers/processProceedFlow.ts).
             const run = typeof msg.run === 'string' && msg.run ? msg.run : qm.windowRun;
@@ -612,7 +622,7 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
 /** The page messages a remote page may send (DP-part-queue-1); the rest answer "not available on the remote". */
 export const QUEUE_REMOTE_MESSAGES: readonly string[] = [
     'getState', 'renderMarkdown', 'setSettingsRun', 'setDetailsExpanded', 'setAllDetailsExpanded',
-    'runControl', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
+    'runControl', 'toggleAutoSend', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
     'continueOnProfile', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
     'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
     'messageRunningItem', 'messageWaitingItem', 'answerItemAsk',
