@@ -105,16 +105,20 @@ function queueItemKindOf(item) {
 }
 
 /**
- * The ids of the items placed in front of a held item (todo-blocked, decision-needed) of their run: before it in
- * queue order, pending, sending or interrupted (utils/queueLanes.ts aheadOfHeldIds). They run first, so the editor
+ * The ids of the items placed in front of the first held item (todo-blocked, decision-needed) of their run: before
+ * it in queue order, pending, sending or interrupted (utils/queueLanes.ts aheadOfHeldIds). They run first, so the editor
  * shows them above it (rank -1); the held item goes on after them.
  */
 function aheadOfHeldIds(items) {
   var out = {};
   var runOf = function(i) { return (i.processRun && i.processRun.run) || i.run || 'default'; };
+  // Only a lane's first held item: the lane waits there, so an item behind it is in front of nothing.
+  var lanesHeld = {};
   for (var h = 0; h < items.length; h++) {
     var held = items[h];
     if (held.status !== 'todo-blocked' && held.status !== 'decision-needed') { continue; }
+    if (lanesHeld[runOf(held)]) { continue; }
+    lanesHeld[runOf(held)] = true;
     for (var a = 0; a < h; a++) {
       var it = items[a];
       if ((it.status === 'pending' || it.status === 'sending' || it.status === 'interrupted') && runOf(it) === runOf(held)) { out[it.id] = true; }

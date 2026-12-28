@@ -15,10 +15,16 @@
  *   QL-8 (pefix2a) an item placed in front of a held item starts; itemsAheadOfHeld / aheadOfHeldIds name the
  *        pending, sending and interrupted items before a held item of its lane (not staged or sent ones, not other
  *        lanes)
+ *   QL-9 only the items in front of a lane's FIRST held item run first: an item behind one held item is not "in
+ *        front" of a later one (two blocked walks with pending walks between them); the extension's rule, its
+ *        webview twin (media/shared/queueEntryUtils.js) and pickLaneStarts agree
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import vm from 'node:vm';
 
 import {
     aheadOfHeldIds, isLaneHeld, itemsAheadOfHeld, itemRun, laneConflict, laneOf, laneSummaries, pickLaneStarts,
@@ -98,5 +104,17 @@ describe('queue lanes', () => {
         assert.deepEqual([...itemsAheadOfHeld(items)].map(([h, a]) => [h, ids(a)]), [['b', ['a']]]);
         assert.deepEqual([...aheadOfHeldIds(items)], ['a'], 'not o: another lane');
         assert.equal(itemsAheadOfHeld([it('b', 'todo-blocked', 'r1'), it('c', 'pending', 'r1')]).size, 0, 'nothing in front');
+    });
+
+    test('QL-9: only the items in front of the first held item of a lane run first', () => {
+        // tom_uam, 2026-12-28: 05m_wst* held at the lane's front, two pending walks, 13_rcy* held behind them.
+        const items = [it('h1', 'todo-blocked'), it('p1', 'pending'), it('p2', 'pending'), it('h2', 'todo-blocked'), it('o', 'pending', 'r2'), it('q', 'pending', 'r2'), it('h3', 'decision-needed', 'r2')];
+        assert.deepEqual(ids(pickLaneStarts(items, on, target)), ['o'], 'the default lane waits at h1; r2 starts o');
+        assert.deepEqual([...itemsAheadOfHeld(items)].map(([h, a]) => [h, ids(a)]), [['h3', ['o', 'q']]], 'p1 and p2 stand behind h1: in front of nothing');
+        assert.deepEqual([...aheadOfHeldIds(items)].sort(), ['o', 'q']);
+        const context: Record<string, any> = {};
+        vm.createContext(context);
+        vm.runInContext(readFileSync(join(__dirname, '..', '..', '..', 'media', 'shared', 'queueEntryUtils.js'), 'utf-8'), context);
+        assert.deepEqual(Object.keys(context.aheadOfHeldIds(items)).sort(), ['o', 'q'], 'the webview twin shows the same items first');
     });
 });

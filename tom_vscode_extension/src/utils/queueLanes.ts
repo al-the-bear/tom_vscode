@@ -33,15 +33,19 @@ export const HELD_LANE_STATUSES: readonly string[] = ['todo-blocked', 'decision-
 const AHEAD_STATUSES: readonly string[] = ['pending', 'sending', 'interrupted'];
 
 /**
- * The items standing in front of each held item of its lane (queue order: before it, pending, sending or
+ * The items standing in front of the first held item of each lane (queue order: before it, pending, sending or
  * interrupted), by the held item's id; a held item with none is not listed. Those run while it is held; it is
- * its lane's head again once they are done.
+ * its lane's head again once they are done. Only a lane's first held item counts: the lane waits there
+ * ({@link pickLaneStarts}), so an item behind it stands in front of nothing, even when a later held item follows.
  */
 export function itemsAheadOfHeld<T extends LaneItem>(items: readonly T[]): Map<string, T[]> {
     const out = new Map<string, T[]>();
+    const lanesHeld = new Set<string>();
     items.forEach((held, at) => {
         if (!HELD_LANE_STATUSES.includes(held.status)) { return; }
         const lane = laneOf(held);
+        if (lanesHeld.has(lane)) { return; }
+        lanesHeld.add(lane);
         const ahead = items.slice(0, at).filter((i) => AHEAD_STATUSES.includes(i.status) && laneOf(i) === lane);
         if (ahead.length) { out.set(held.id, ahead); }
     });
