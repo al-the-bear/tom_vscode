@@ -8,7 +8,8 @@
  *   3. **The lane** `rel-<product>-<x>_<y>_<z>` (the release start's own flag; its work type locked for the release),
  *      and the release's agent group `<product>@<version>`, supervised by the lane as `release_master` (part of the
  *      start, confirmed with it: never asked per group; taken down when the release ends or is withdrawn).
- *   4. **The process** — `tom_specs` on the release todo in that lane, at its first position, with `release-version`,
+ *   4. **The process** — `tom_specs` on the release todo in that lane, at its first position, with `release-version`
+ *      (the version `x.y.z`, never the reference `<product>@<version>`),
  *      `release-folder`, `release-kind`, `release-line` and `process-subject`; the `PRM`'s status set `inWork` and its
  *      actual start dated. Nothing is queued.
  *   5. **The lease** `named://release/<product>@<line>` (an emergency claims none).
@@ -226,7 +227,7 @@ export async function startRelease(ports: ReleaseStartPorts, input: StartRelease
     // 4. The process, and the PRM in work.
     const folder = `${p.folder}/releases/${version}`;
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the process's chat variable names
-    const variables = { 'release-version': release, 'release-folder': folder, 'release-kind': kind, 'release-line': line, 'process-subject': `${p.product} ${version} (${kind})` };
+    const variables = { 'release-version': version, 'release-folder': folder, 'release-kind': kind, 'release-line': line, 'process-subject': `${p.product} ${version} (${kind})` };
     const pr = ports.startProcess(p.quest, rt.id, lane, variables);
     if (!pr.ok) { return rollback(pr); }
     const marked = await ports.markInWork(p, version);

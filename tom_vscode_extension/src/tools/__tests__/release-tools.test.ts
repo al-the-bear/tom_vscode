@@ -4,7 +4,8 @@
  *
  *   RTL-1 the version proposal per kind and the base
  *   RTL-2 tomAi_startRelease's steps in order: the folder, the release todo with its title, the lane, the release's agent
- *         group supervised by the lane (relgroups1), tom_specs with its variables, the PRM in work, the lease, the change
+ *         group supervised by the lane (relgroups1), tom_specs with its variables (`release-version` the version x.y.z,
+ *         not the release reference), the PRM in work, the lease, the change
  *         set handed over, the selection; a planned folder completed
  *   RTL-3 the undo after a failing step (the lease held, the change set refused, the lane refused), the agent group
  *         taken down with it
@@ -107,12 +108,17 @@ describe('the remaining release tools (10_rcy12)', () => {
             'todo app@1.2.0 "The App 1.2.0 (minor)"',
             'lane rel-app-1_2_0',
             'group app@1.2.0 q rel-app-1_2_0',
-            `process rel1 rel-app-1_2_0 ${JSON.stringify({ 'release-version': 'app@1.2.0', 'release-folder': '/r/products/app/releases/1.2.0', 'release-kind': 'minor', 'release-line': '1.x', 'process-subject': 'app 1.2.0 (minor)' })}`,
+            `process rel1 rel-app-1_2_0 ${JSON.stringify({ 'release-version': '1.2.0', 'release-folder': '/r/products/app/releases/1.2.0', 'release-kind': 'minor', 'release-line': '1.x', 'process-subject': 'app 1.2.0 (minor)' })}`,
             'inWork 1.2.0',
             'lease app@1.2.0 minor',
             'materialise app@1.2.0',
             'select app@q app@1.2.0',
         ]);
+        // The process's run variable is the version alone (x.y.z): tom_specs builds `<product>@${release-version}` and
+        // `release/${release-version}` from it, the lease tools take its line, the prompt queue its `${release-version}`.
+        const processLine = f.log.find((l) => l.startsWith('process '))!;
+        const vars = JSON.parse(processLine.slice(processLine.indexOf('{'))) as Record<string, string>;
+        assert.match(vars['release-version'], /^\d+\.\d+\.\d+$/, 'release-version is x.y.z, not the release reference');
         assert.deepEqual([r.release, r.releaseTodo, r.lane, r.line, r.base, r.lease, r.changeSet, r.selected], ['app@1.2.0', 'rel1', 'rel-app-1_2_0', '1.x', '1.1.0', 'named://release/app@1.x', { group: 'cs1', items: 2 }, true]);
         assert.equal(f.asks.length, 0, 'yours: no ask');
         // A change set planned for another version is retargeted first; a start not from a view selects nothing.
