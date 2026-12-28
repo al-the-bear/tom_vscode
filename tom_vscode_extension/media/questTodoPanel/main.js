@@ -4191,6 +4191,16 @@ function qtAttachTagPickerItemHandlers() {
     });
 }
 
+/**
+ * A list field of the form as the save sends it. The detail form (an existing todo, qtDetailTodo) sends an emptied
+ * list as [], so the host removes the field: undefined means "leave it as it is" there, and the last entry removed
+ * would stay in the file. The new-todo form (no qtDetailTodo) writes nothing for an empty list.
+ */
+function qtFormList(list) {
+    if (list.length) { return list; }
+    return qtDetailTodo ? [] : undefined;
+}
+
 function qtCollectFormData() {
     var tags = qtFormTags.slice();
     // Collect blocked-by and deps from badges in the detail todo
@@ -4233,9 +4243,9 @@ function qtCollectFormData() {
         // Its chat variables; null clears them, undefined (no section) leaves them.
         chat_variables: qtReadChatVarsForm(),
         description: document.getElementById('qt-d-desc') ? document.getElementById('qt-d-desc').value : '',
-        tags: tags.length ? tags : undefined,
-        dependencies: deps.length ? deps : undefined,
-        blocked_by: blockedBy.length ? blockedBy : undefined,
+        tags: qtFormList(tags),
+        dependencies: qtFormList(deps),
+        blocked_by: qtFormList(blockedBy),
         // A group's members, in order; [] clears them. Absent when the todo has none and is no group.
         comprised_of: newMembers
             ? (newMembers.length ? newMembers : undefined)
@@ -4244,8 +4254,8 @@ function qtCollectFormData() {
         notes: document.getElementById('qt-d-notes') ? document.getElementById('qt-d-notes').value || undefined : undefined,
         // null removes a scope the todo had and the form emptied; one it never had is not written.
         scope: qtFormScope || (qtDetailTodo && qtDetailTodo.scope ? null : undefined),
-        references: qtFormRefs.length ? qtFormRefs : undefined,
-        decisions: qtFormDecisions.length ? qtFormDecisions : undefined,
+        references: qtFormList(qtFormRefs),
+        decisions: qtFormList(qtFormDecisions),
         created: createdValue || undefined,
         // '' clears the date (the host removes it); absent when the form has no Due field.
         due: dueEl ? dueEl.value.trim() : undefined,

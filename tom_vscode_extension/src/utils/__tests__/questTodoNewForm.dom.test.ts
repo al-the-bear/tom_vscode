@@ -9,7 +9,7 @@
  *   TNF-2 what the new form is given is what it creates: dependencies, blocked-by, members — members make it a
  *         group (status `group`)
  *   TNF-3 an edit after the create (the created todo shown, its notes changed): the save (qtSaveTodo) carries none of
- *         the group's members, dependencies, blocked-by or scope
+ *         the group's members, dependencies, blocked-by or scope (the lists sent empty, `[]`)
  *   TNF-4 (addtodo1) the host asks the id and the placement: Create is disabled until it answers (a second click posts
  *         nothing); cancelled, Create is usable again and the form keeps what it holds; Mass Add keeps its overlay and
  *         rows until the host says created, then closes it
@@ -97,8 +97,10 @@ describe('the new-todo form', () => {
         assert.ok(save, 'saved');
         assert.equal(save.notes, 'Edited.');
         assert.equal(save.comprised_of, undefined, 'no members');
-        assert.equal(save.dependencies, undefined);
-        assert.equal(save.blocked_by, undefined);
+        // The detail form sends an empty list as [] (the host removes the field, or writes nothing when it never had it):
+        // none of the group's dependencies or blocked-by.
+        assert.deepEqual(save.dependencies, []);
+        assert.deepEqual(save.blocked_by, []);
         assert.equal(save.scope, undefined);
         assert.equal(posted.filter((m) => m.type === 'qtSaveTodo').pop().todoId, record.id, 'saved into the new todo');
     });
