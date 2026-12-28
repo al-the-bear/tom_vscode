@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../../../yaml_graph_core/graph-types/state-machine/v1/state-machine.schema.json
+# yaml-language-server: $schema=../../../../yaml_graph_core/graph-types/state-machine/v1/state-machine.schema.json
 # Issue Tracking Lifecycle State Machine
 # Models the tom_issues workflow from discovery to resolution
 # Based on issue_tracking.md from tom_issue_kit

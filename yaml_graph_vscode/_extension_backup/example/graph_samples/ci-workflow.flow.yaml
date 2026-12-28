@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../../../yaml_graph_core/graph-types/flowchart/v1/flowchart.schema.json
+# yaml-language-server: $schema=../../../../yaml_graph_core/graph-types/flowchart/v1/flowchart.schema.json
 # CI/CD Pipeline Workflow
 # Uses shape/type/subtype hierarchy with domain: ci-pipeline/v1
 meta:

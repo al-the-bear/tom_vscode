@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../../../yaml_graph_core/graph-types/er-diagram/v1/er-diagram.schema.json
+# yaml-language-server: $schema=../../../../yaml_graph_core/graph-types/er-diagram/v1/er-diagram.schema.json
 # Business Data Model - E-Commerce Domain
 # Entity-Relationship diagram for core business entities
 meta:

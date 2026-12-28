@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=../../../yaml_graph_core/graph-types/er-diagram/v1/er-diagram.schema.json
+# yaml-language-server: $schema=../../../../yaml_graph_core/graph-types/er-diagram/v1/er-diagram.schema.json
 # Database Schema - User Authorization Management
 # Physical database design for UAM system
 meta:
