@@ -293,7 +293,7 @@ binary itself in a test without `withTiming`.
 Invoked via `npm run audit:tools` or as the last stage of `npm test`.
 
 ```bash
-npm test              # = scripts/run-test-stages.cjs: lint:media, every test:<area>, audit:tools — all of them
+npm test              # = scripts/run-test-stages.cjs: compile, typecheck:media, lint:media, every test:<area>, audit:tools — all of them
 npm run test:tools    # node --test out/tools/__tests__/*.test.js  (writes the report)
 npm run audit:tools   # node scripts/audit-tool-coverage.cjs       (reads the compiled registry + the report, gates)
 ```
@@ -304,14 +304,40 @@ The globs are one level deep (`out/<area>/__tests__/*.test.js`), so a test in a
 new folder needs its own `test:<area>` script or it never runs. Adding the script
 is enough: `scripts/run-test-stages.cjs` runs every `test:*` script of
 `package.json` in the order it lists them, between `lint:media` and
-`audit:tools`.
+`audit:tools`. The build steps `compile` and `typecheck:media` are its first
+stages (there is no `pretest`); a failed `compile` skips the stages after it.
 
 **Every stage runs.** The runner does not stop at a failing stage: the output
 of each streams as it runs, and a summary at the end lists every stage with
 `ok` / `FAILED`, its time and node:test's counts, then names the failed stages;
 the exit code is 1 if any failed. (A `&&` chain used to stop at the first
 failure, so a failing `test:tools` silently skipped everything after it.)
-`run-test-stages.test.ts` (RS-1 … RS-5) holds the runner to that.
+`run-test-stages.test.ts` (RS-1 … RS-9) holds the runner to that.
+
+**Reading the timings.** The runner adds a second reporter to every `node
+--test` stage (`scripts/test-timing-reporter.cjs`, one JSON line per test into
+`out/test-timings/<stage>.jsonl`) beside the TAP reporter streaming to the
+console, and merges the lines into `out/test-timings.json`: `stages` (time and
+exit code), `files` (each file's time — the sum of its top-level tests — its
+test count and status) and `tests` (every test with its nesting). The summary
+lists the 20 slowest files and, per stage, the time in its tests, the time
+outside them and its slowest file. The time outside is process start-up and
+module loading (node:test starts one process per file): a stage where it is
+large is slow by its file count, not by its tests. A file that crashed before
+reporting a time has none and is left out of the slowest list. To find the
+slowest tests of a file:
+
+```bash
+node -e "const t=require('./out/test-timings.json').tests; console.log(t.filter(r=>r.file.endsWith('x.test.js')).sort((a,b)=>b.durationMs-a.durationMs).slice(0,10))"
+```
+
+**One stage, one file, readable output.** Run a stage's command yourself with
+the spec reporter, after `npm run compile`:
+
+```bash
+node --test --test-concurrency=1 --test-reporter=spec out/utils/__tests__/*.test.js
+node --test --test-reporter=spec out/utils/__tests__/runActivity.test.js
+```
 
 **One build at a time on a checkout.** `npm test`, `npm run compile`, `npm run
 codespecs:build` and the install scripts (`compile_and_install.*`,

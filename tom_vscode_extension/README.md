@@ -884,7 +884,7 @@ npm run check:bridges    # tom_vscode_bridge's bridges_fresh_test.dart: are the 
 npm run check:bridge-lock  # scripts/bridge-lock-preflight.cjs --warn: is a tom_* package of the bridge's pubspec.lock behind its newest release (a from-source install runs it with --fix)
 npm run compile      # wipe out/, tsc -p ./, copy config json to out/config/, write out/build-info.json
 npm run watch        # incremental rebuild
-npm test             # every stage: lint media, each test:<area> suite, tool-coverage audit; a summary per stage at the end
+npm test             # every stage: compile, typecheck media, lint media, each test:<area> suite, tool-coverage audit; a summary per stage and the slowest test files at the end
 ```
 
 `npm run som:pack` also removes the installed SOM packages and their lockfile
@@ -897,9 +897,15 @@ output is a pure function of `src/`: `tsc` never removes an output whose source
 was deleted, and the test scripts glob `out/**/__tests__/*.test.js`, so a
 deleted test would otherwise keep running from its old build.
 
-`npm test` (`scripts/run-test-stages.cjs`) runs every stage — `lint:media`, each
-`test:*` script of package.json in its order, `audit:tools` last — whatever the
-earlier ones did, and ends with a summary per stage.
+`npm test` (`scripts/run-test-stages.cjs`) runs every stage — `compile`,
+`typecheck:media`, `lint:media`, each `test:*` script of package.json in its
+order, `audit:tools` last — whatever the earlier ones did (only a failed
+`compile` skips the stages after it), and ends with a summary: each stage with
+its result, time and counts, the 20 slowest test files, and per stage the time
+in its tests, the time outside them (process start-up and module loading) and
+its slowest file. Every test's duration is written to `out/test-timings.json`
+(the stages, each file's time, each test's time); `compile` wipes it with the
+rest of `out/`.
 `src/tools/__tests__/mcp-all-tools.test.ts`, in `test:tools`, calls every
 registered tool through the standalone MCP server in a sandbox workspace
 (`_agent_guidelines/tool_testing.md`).
@@ -973,7 +979,7 @@ source tree; they are not part of this documentation.
 | Version | 0.2.1 (every published VSIX raises it) |
 | VS Code engine | `^1.96.0` |
 | Node.js | ≥ 20 (targets v25) |
-| Tests | 200 test files (`npm test` runs every stage — the tools, services, utils, managers and handlers suites and the tool-coverage audit — and summarizes each) |
+| Tests | About 1,000 test files (`npm test` runs every stage — the build, the tools, services, utils, managers and handlers suites and the tool-coverage audit — and summarizes each, with the slowest files) |
 | License | BSD-3-Clause |
 
 ---

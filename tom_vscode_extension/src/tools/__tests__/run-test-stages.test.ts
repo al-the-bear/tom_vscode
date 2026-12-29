@@ -5,11 +5,21 @@
  * failure in test:tools meant utils, managers, handlers and the audit never
  * ran — and the output gave no sign of it.
  *
- *   RS-1 the stages: lint:media, every `test:*` script of package.json in its order, audit:tools last
- *   RS-2 a failing stage does not stop the run: every stage runs, the exit code is 1; all passing → 0
- *   RS-3 node:test's summary lines give each stage's counts; a stage without them reports none
+ *   RS-1 the stages: compile and typecheck:media first, lint:media, every `test:*` script of package.json in its
+ *        order, audit:tools last
+ *   RS-2 a failing stage does not stop the run: every stage runs, the exit code is 1; all passing → 0; a failed
+ *        compile skips the stages after it (reported SKIPPED)
+ *   RS-3 node:test's summary lines give each stage's counts (the spec reporter's `ℹ` and the TAP reporter's `#`); a
+ *        stage without them reports none
  *   RS-4 the summary lists every stage with its result and names the failed ones
- *   RS-5 `npm test` is the runner
+ *   RS-5 `npm test` is the runner; no `pretest` runs the build a second time
+ *   RS-6 (testtiming1) a `node --test` stage gets the timing reporter beside the console's TAP reporter, any other
+ *        script none; each stage its own file under out/test-timings/
+ *   RS-7 the reporter's lines become `{stage, file, durationMs}` rows: a file's time is the sum of its top-level
+ *        tests', a file that crashed with no duration has null and counts as failed; a cut-off line is left out
+ *   RS-8 the summary lists the N slowest files in descending order and each stage's time outside its tests and its
+ *        slowest file; without timings the summary is the same as before
+ *   RS-9 the reporter itself writes one line per test with its file, name, nesting, duration and status
  */
 
 import test, { describe } from 'node:test';
@@ -23,10 +33,17 @@ const runner = require(path.join(EXT_ROOT, 'scripts', 'run-test-stages.cjs')) as
     stagesOf(scripts: Record<string, string>): string[];
     runStages(stages: string[], run: (stage: string) => Promise<{ code: number; output: string }>): Promise<StageResult[]>;
     parseCounts(output: string): { tests: number; pass: number; fail: number } | null;
-    summarize(results: StageResult[]): string;
+    summarize(results: StageResult[], files?: FileTiming[]): string;
     exitCode(results: StageResult[]): number;
+    timedCommand(script: string, timingFile: string): string | null;
+    timingFileOf(stage: string): string;
+    parseTimings(stage: string, text: string): TestTiming[];
+    fileTimings(rows: TestTiming[]): FileTiming[];
+    slowestFiles: number;
 };
-interface StageResult { stage: string; code: number; ms: number; counts: { tests: number; pass: number; fail: number } | null }
+interface StageResult { stage: string; code: number; ms: number; counts: { tests: number; pass: number; fail: number } | null; skipped?: string }
+interface TestTiming { stage: string; file: string; test: string; nesting: number; durationMs: number | null; status: string }
+interface FileTiming { stage: string; file: string; durationMs: number | null; tests: number; status: string }
 
 const PKG = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
 
@@ -35,11 +52,12 @@ const NODE_TEST_TAIL = 'ℹ tests 12\nℹ suites 3\nℹ pass 11\nℹ fail 1\nℹ
 describe('run-test-stages', () => {
     test('RS-1: the stages come from package.json', () => {
         // A scripts block as package.json has it: names with colons, in the order written.
-        const scripts = Object.fromEntries(['lint:media', 'test:b', 'compile', 'test:a', 'audit:tools'].map((name) => [name, 'x']));
+        const scripts = Object.fromEntries(['lint:media', 'test:b', 'compile', 'test:a', 'audit:tools', 'typecheck:media', 'watch'].map((name) => [name, 'x']));
         const stages = runner.stagesOf(scripts);
-        assert.deepEqual(stages, ['lint:media', 'test:b', 'test:a', 'audit:tools']);
+        assert.deepEqual(stages, ['compile', 'typecheck:media', 'lint:media', 'test:b', 'test:a', 'audit:tools']);
+        assert.deepEqual(runner.stagesOf(Object.fromEntries([['test:a', 'x']])), ['test:a'], 'a missing build step is no stage');
         const real = runner.stagesOf(PKG.scripts);
-        assert.equal(real[0], 'lint:media');
+        assert.deepEqual(real.slice(0, 3), ['compile', 'typecheck:media', 'lint:media']);
         assert.equal(real[real.length - 1], 'audit:tools');
         for (const name of Object.keys(PKG.scripts).filter((k) => k.startsWith('test:'))) {
             assert.ok(real.includes(name), `${name} is a stage`);
@@ -59,10 +77,18 @@ describe('run-test-stages', () => {
         assert.equal(runner.exitCode(ok), 0);
         const broken = await runner.runStages(['a', 'b'], async (s) => { if (s === 'a') { throw new Error('spawn failed'); } return { code: 0, output: '' }; });
         assert.deepEqual(broken.map((r) => r.code), [1, 0], 'a stage that cannot start counts as failed, and the run goes on');
+        const ranAfter: string[] = [];
+        const noBuild = await runner.runStages(['compile', 'typecheck:media', 'test:a'], async (stage) => { ranAfter.push(stage); return { code: stage === 'compile' ? 2 : 0, output: '' }; });
+        assert.deepEqual(ranAfter, ['compile'], 'nothing runs against an out/ a failed compile wiped');
+        assert.deepEqual(noBuild.map((r) => [r.code, r.skipped]), [[2, undefined], [1, 'compile'], [1, 'compile']]);
+        assert.match(runner.summarize(noBuild), /test:a\s+SKIPPED/);
+        const typecheckFailed = await runner.runStages(['typecheck:media', 'test:a'], async (stage) => ({ code: stage === 'typecheck:media' ? 1 : 0, output: '' }));
+        assert.deepEqual(typecheckFailed.map((r) => r.code), [1, 0], 'only compile blocks');
     });
 
     test('RS-3: the counts', () => {
         assert.deepEqual(runner.parseCounts(`noise\n${NODE_TEST_TAIL}`), { tests: 12, pass: 11, fail: 1 });
+        assert.deepEqual(runner.parseCounts('ok 1 - a\n1..1\n# tests 4\n# suites 0\n# pass 3\n# fail 1\n'), { tests: 4, pass: 3, fail: 1 }, 'TAP, what node:test streams into a pipe');
         assert.equal(runner.parseCounts('✖ 712 problems (0 errors, 712 warnings)'), null);
     });
 
@@ -79,5 +105,78 @@ describe('run-test-stages', () => {
 
     test('RS-5: npm test is the runner', () => {
         assert.equal(PKG.scripts.test, 'node scripts/run-test-stages.cjs');
+        assert.equal(PKG.scripts.pretest, undefined, 'compile and typecheck:media are stages, not a pretest');
+    });
+
+    test('RS-6: the timing reporter goes into every node --test stage', () => {
+        const file = runner.timingFileOf('test:tools');
+        assert.equal(file, 'out/test-timings/test_tools.jsonl');
+        assert.equal(runner.timedCommand('node --test --test-concurrency=1 out/tools/__tests__/*.test.js', file),
+            'node --test --test-reporter=tap --test-reporter-destination=stdout --test-reporter=./scripts/test-timing-reporter.cjs '
+            + '--test-reporter-destination=out/test-timings/test_tools.jsonl --test-concurrency=1 out/tools/__tests__/*.test.js');
+        assert.equal(runner.timedCommand('eslint media --ext js', file), null);
+        assert.equal(runner.timedCommand('node scripts/audit-tool-coverage.cjs', file), null);
+        for (const [name, script] of Object.entries(PKG.scripts).filter(([k]) => k.startsWith('test:'))) {
+            assert.ok(runner.timedCommand(script, runner.timingFileOf(name)), `${name} is timed`);
+        }
+    });
+
+    const LINES = [
+        { file: 'out/a.test.js', test: 'A-1', nesting: 0, durationMs: 150, status: 'pass' },
+        { file: 'out/a.test.js', test: 'suite', nesting: 0, durationMs: 250, status: 'fail' },
+        { file: 'out/a.test.js', test: 'A-2', nesting: 1, durationMs: 240, status: 'fail' },
+        { file: 'out/b.test.js', test: 'B-1', nesting: 0, durationMs: 4000, status: 'pass' },
+        { file: 'out/crash.test.js', test: 'out/crash.test.js', nesting: 0, status: 'fail' },
+    ].map((l) => JSON.stringify(l)).join('\n') + '\n{"file": "out/cut';
+
+    test('RS-7: the reporter lines become file rows', () => {
+        const rows = runner.parseTimings('test:x', LINES);
+        assert.equal(rows.length, 5, 'the cut-off last line is left out');
+        assert.deepEqual(rows[4], { stage: 'test:x', file: 'out/crash.test.js', test: 'out/crash.test.js', nesting: 0, durationMs: null, status: 'fail' });
+        const files = runner.fileTimings(rows);
+        assert.deepEqual(files, [
+            { stage: 'test:x', file: 'out/a.test.js', durationMs: 400, tests: 3, status: 'fail' },
+            { stage: 'test:x', file: 'out/b.test.js', durationMs: 4000, tests: 1, status: 'pass' },
+            { stage: 'test:x', file: 'out/crash.test.js', durationMs: null, tests: 1, status: 'fail' },
+        ]);
+        assert.deepEqual(runner.parseTimings('test:x', ''), []);
+    });
+
+    test('RS-8: the slowest files and each stage\'s overhead', async () => {
+        const results = await runner.runStages(['compile', 'test:x', 'test:y'], async () => ({ code: 0, output: '' }));
+        results[1].ms = 10_000;
+        results[2].ms = 30_000;
+        const many = Array.from({ length: 25 }, (_, i) => JSON.stringify({ file: `out/y${i}.test.js`, test: 't', nesting: 0, durationMs: (i + 1) * 1000, status: 'pass' })).join('\n');
+        const files = runner.fileTimings([...runner.parseTimings('test:x', LINES), ...runner.parseTimings('test:y', many)]);
+        const text = runner.summarize(results, files);
+        const listed = [...text.matchAll(/^\s+([\d.]+) s\s+(test:\S+)\s+(\S+)/gm)].map((m) => [Number(m[1]), m[2], m[3]]);
+        assert.equal(listed.length, runner.slowestFiles);
+        assert.deepEqual(listed[0], [25, 'test:y', 'out/y24.test.js']);
+        assert.ok(listed.every((row, i) => i === 0 || (row[0] as number) <= (listed[i - 1][0] as number)), 'descending');
+        assert.match(text, /test:x\s+3 files, tests 4\.4 s, outside 5\.6 s, slowest out\/b\.test\.js 4\.0 s/);
+        assert.match(text, /test:y\s+25 files, tests 325\.0 s, outside 0\.0 s, slowest out\/y24\.test\.js 25\.0 s/, 'never below zero');
+        assert.doesNotMatch(text, /compile\s+\d+ files/, 'a stage without timings has no line');
+        assert.equal(runner.summarize(results, []), runner.summarize(results), 'without timings, the summary as before');
+        assert.doesNotMatch(runner.summarize(results), /Slowest|Per stage/);
+    });
+
+    test('RS-9: the reporter', async () => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const reporter = require(path.join(EXT_ROOT, 'scripts', 'test-timing-reporter.cjs')) as (source: AsyncIterable<unknown>) => AsyncIterable<string>;
+        /* eslint-disable @typescript-eslint/naming-convention -- node:test's event fields */
+        async function* events() {
+            yield { type: 'test:start', data: { name: 'x', nesting: 0 } };
+            yield { type: 'test:pass', data: { name: 'A-1', nesting: 1, file: path.join(EXT_ROOT, 'out', 'a.test.js'), details: { duration_ms: 12.5 } } };
+            yield { type: 'test:pass', data: { name: 'S', nesting: 0, file: path.join(EXT_ROOT, 'out', 'a.test.js'), skip: true, details: { duration_ms: 0.1 } } };
+            yield { type: 'test:fail', data: { name: 'out/crash.test.js', nesting: 0, details: {} } };
+        }
+        /* eslint-enable @typescript-eslint/naming-convention */
+        const out: unknown[] = [];
+        for await (const line of reporter(events())) { out.push(JSON.parse(line)); }
+        assert.deepEqual(out, [
+            { file: 'out/a.test.js', test: 'A-1', nesting: 1, durationMs: 12.5, status: 'pass' },
+            { file: 'out/a.test.js', test: 'S', nesting: 0, durationMs: 0.1, status: 'skip' },
+            { file: null, test: 'out/crash.test.js', nesting: 0, durationMs: null, status: 'fail' },
+        ]);
     });
 });
