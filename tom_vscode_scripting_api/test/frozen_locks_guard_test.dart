@@ -41,7 +41,7 @@
 //     — the cache-blind case -2 cannot see; observed while pub's index lagged
 //       the 1.1.3 publish, before any fault was injected
 //
-// REMEDY when F-VSC-LOCK-2 fires: `./_bin/check_frozen_locks.py tom_ai/vscode`
+// REMEDY when F-VSC-LOCK-2 fires: `buildkit :locks --check --all --path tom_ai/vscode`
 // from the workspace root lists the packages; run `dart pub upgrade` in each
 // (the samples are nested packages with their own locks). If an upgrade does
 // NOT move a version, either a constraint holds it (raise it) or the sibling
