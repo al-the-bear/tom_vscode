@@ -69,7 +69,7 @@ import { SoftInterruptRegistry, type HoldRelease } from '../../services/softInte
 import { currentQueueItemId } from '../../services/userWaits.js';
 import { continueWithChoice } from '../../handlers/queueEditor-handler.js';
 import { RESEND_INTERRUPTED_NOTE } from '../../utils/pendingQuestion.js';
-import { settleQueue, wait } from './_queueWait.js';
+import { settleQueue, wait, waitForQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -162,7 +162,7 @@ async function startItem(text: string, extra: Record<string, unknown> = {}): Pro
     reset();
     const item = await queue().enqueue({ originalText: text, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...extra } as never);
     queue().autoSendEnabled = true;
-    await wait(150);
+    await waitForQueue(() => turns.length >= 1, { what: `the turn of "${text}" to start` });
     assert.equal(turns.length, 1, 'its turn runs');
     return item;
 }
