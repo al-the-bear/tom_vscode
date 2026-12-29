@@ -6,12 +6,14 @@
  *   RFR-2 master frames encoded with their version; one above 8 MB not encoded
  *   RFR-3 `seq` and the replay buffer: a resume inside the buffer gets what it missed, nothing missed answers [], a
  *         gap larger than the buffer and a `lastSeq` ahead answer undefined
+ *   RFR-4 (rmcfollow2) a page's `log` frame: its level (error, else info), its text with whitespace folded and cut at
+ *         MAX_PAGE_LOG_CHARS; no text refused
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { MAX_PAGE_FRAME_BYTES, MAX_POST_BYTES, REPLAY_KEEP, ReplayBuffer, encodeFrame, parsePageFrame } from '../remoteFrames.js';
+import { MAX_PAGE_FRAME_BYTES, MAX_PAGE_LOG_CHARS, MAX_POST_BYTES, REPLAY_KEEP, ReplayBuffer, encodeFrame, parsePageFrame } from '../remoteFrames.js';
 
 describe('the live channel frames', () => {
     test('RFR-1: page frames', () => {
@@ -62,5 +64,15 @@ describe('the live channel frames', () => {
         assert.equal(b.since(9), undefined, 'ahead of the buffer');
         assert.equal(b.since(-1), undefined);
         assert.equal(REPLAY_KEEP, 200);
+    });
+
+    test('RFR-4: the log frame', () => {
+        assert.deepEqual(parsePageFrame(JSON.stringify({ v: 1, t: 'log', level: 'error', text: 'script error:\n  x is undefined' })),
+            { ok: true, frame: { t: 'log', level: 'error', text: 'script error: x is undefined' } });
+        assert.deepEqual(parsePageFrame(JSON.stringify({ t: 'log', level: 'shout', text: 'tap' })), { ok: true, frame: { t: 'log', level: 'info', text: 'tap' } });
+        const long = parsePageFrame(JSON.stringify({ t: 'log', text: 'y'.repeat(MAX_PAGE_LOG_CHARS + 50) }));
+        assert.equal(long.ok && long.frame.t === 'log' ? long.frame.text.length : 0, MAX_PAGE_LOG_CHARS);
+        const none = parsePageFrame(JSON.stringify({ t: 'log', text: '  ' }));
+        assert.match(!none.ok ? none.error : '', /log: a text is needed/);
     });
 });

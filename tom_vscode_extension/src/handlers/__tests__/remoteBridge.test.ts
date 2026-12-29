@@ -16,6 +16,8 @@
  *         boot data, an unknown page 404, a window page under `/w/all/` 404, a reloaded window redirected
  *   RBR-7 the devices with a page in front: a channel open counts until its page's `visible` frame says false, again
  *         with true; a malformed one refused; gone with the channel (part-notifications: no push to them)
+ *   RBR-8 (rmcfollow2) a page's `log` frames are written to the Remote Server channel with the device and the page —
+ *         a session's and a relayed page's alike —, at most REMOTE_PAGE_LOGS a connection; nothing is answered
  *   RBR-6 localhost integration: the test page served (and its files) for a paired device; over the live channel its
  *         `ready` reaches its session and its posts come back; an action for a second window through the real request
  *         folder comes back as `result`
@@ -40,8 +42,7 @@ installVscodeStub({});
 import { WebSocket } from 'ws';
 import { createRemotePageHost } from '../remotePageHost.js';
 import {
-    NOT_ON_REMOTE, ONLY_AT_DESK, RemoteBridge, registerRemotePage, type RemoteBridgeDeps, type RemotePageContext, type RemotePageRegistration,
-} from '../remoteBridge-handler.js';
+    NOT_ON_REMOTE, ONLY_AT_DESK, RemoteBridge, registerRemotePage, type RemoteBridgeDeps, type RemotePageContext, type RemotePageRegistration, REMOTE_PAGE_LOGS } from '../remoteBridge-handler.js';
 import { getRemoteServerHooks, startRemoteServer, type RemoteLiveChannel } from '../remoteServer-handler.js';
 import { configureWindowRequests, postWindowRequest, readRequestReply, takeWindowRequests } from '../../services/windowRequests.js';
 import type { RemoteWindowInfo } from '../../utils/remoteNav.js';
@@ -53,19 +54,20 @@ const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
 function fakeChannel(deviceId = 'd1') {
     const frames: any[] = [];
     const closed: Array<[number, string]> = [];
-    let onMessage: ((m: any) => void) | undefined;
+    // Several message listeners, as the real channel keeps them (the relay adds its own beside the bridge's).
+    const onMessage: Array<(m: any) => void> = [];
     let onClose: ((code: number) => void) | undefined;
     const channel: RemoteLiveChannel = {
         id: `c${Math.random()}`,
         deviceId,
         send: (text) => { frames.push(JSON.parse(text)); },
         close: (code, reason) => { closed.push([code, reason]); onClose?.(code); },
-        onMessage: (l) => { onMessage = l; },
+        onMessage: (l) => { onMessage.push(l); },
         onClose: (l) => { onClose = l; },
     };
     return {
         channel, frames, closed,
-        emit: (frame: unknown) => onMessage?.({ deviceId, message: typeof frame === 'string' ? frame : JSON.stringify(frame) }),
+        emit: (frame: unknown) => { for (const l of [...onMessage]) { l({ deviceId, message: typeof frame === 'string' ? frame : JSON.stringify(frame) }); } },
         drop: () => onClose?.(1006),
         of: (t: string) => frames.filter((f) => f.t === t),
     };
@@ -388,5 +390,39 @@ describe('the Remote Bridge', () => {
         await until('the result', () => frames.some((f) => f.t === 'result'));
         assert.deepEqual(frames.find((f) => f.t === 'result'), { v: 1, t: 'result', ref: 2, ok: true, state: 'done', text: 'done' });
         ws.close();
+    });
+
+    test('RBR-8: the page\'s log frames', () => {
+        const lines: string[] = [];
+        const bridge = bridgeWith({ log: (l) => lines.push(l) });
+        const phone = fakeChannel('d1');
+        bridge.attach(phone.channel);
+        phone.emit(openFrame());
+        const before = phone.frames.length;
+        phone.emit({ v: 1, t: 'log', level: 'error', text: 'script error: x is undefined (/media/queueEditor/main.js:12:3)' });
+        phone.emit({ v: 1, t: 'log', level: 'info', text: 'tap while reconnecting: button.run-tab "lane1"' });
+        assert.deepEqual(lines.filter((l) => l.includes(' page ')), [
+            '[bridge] device d1 page remoteTestPage of all: error — script error: x is undefined (/media/queueEditor/main.js:12:3)',
+            '[bridge] device d1 page remoteTestPage of all: info — tap while reconnecting: button.run-tab "lane1"',
+        ]);
+        assert.equal(phone.frames.length, before, 'nothing answered');
+        for (let i = 0; i < REMOTE_PAGE_LOGS + 5; i++) { phone.emit({ v: 1, t: 'log', level: 'error', text: `loop ${i}` }); }
+        assert.equal(lines.filter((l) => l.includes(' page ')).length, REMOTE_PAGE_LOGS, 'capped per connection');
+        assert.match(lines.filter((l) => l.includes(' page ')).at(-1)!, /further page logs of this connection dropped/);
+        // A relayed page (another window's): logged here too; its frames still go to the owning window unchanged.
+        const relayedFrames: string[] = [];
+        const relayLines: string[] = [];
+        const relaying = bridgeWith({
+            log: (l) => relayLines.push(l),
+            relay: { connect: async (ch: any) => { ch.onMessage((m: any) => relayedFrames.push(m.message)); } } as never,
+        });
+        (relaying as any).relayOf = () => ({ windowId: 'w2' });
+        const phone2 = fakeChannel('d1');
+        relaying.attach(phone2.channel);
+        phone2.emit(openFrame('w2', 'windowPage'));
+        phone2.emit({ v: 1, t: 'log', level: 'error', text: 'script error in the relayed page' });
+        assert.ok(relayLines.some((l) => l.endsWith('error — script error in the relayed page')), relayLines.join('\n'));
+        bridge.disposeAll();
+        relaying.disposeAll();
     });
 });

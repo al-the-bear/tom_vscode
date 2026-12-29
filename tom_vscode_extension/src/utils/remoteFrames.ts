@@ -42,7 +42,12 @@ export type PageFrame =
     | { v?: 1; t: 'msg'; seq: number; message: Record<string, unknown> & { type: string } }
     | { v?: 1; t: 'reply'; askId: string; value: unknown }
     /** The page came to the front or left it (`visibilitychange`): a device with a page in front gets no push. */
-    | { v?: 1; t: 'visible'; visible: boolean };
+    | { v?: 1; t: 'visible'; visible: boolean }
+    /** What went wrong on the page (rmcfollow2): a script error, a rejected promise, a tap while disconnected — logged at the desk. */
+    | { v?: 1; t: 'log'; level: 'error' | 'info'; text: string };
+
+/** The most characters of a page's `log` frame kept. */
+export const MAX_PAGE_LOG_CHARS = 2000;
 
 /** The kind of an ask. */
 export type RemoteAskKind = 'confirm' | 'pick' | 'input';
@@ -111,6 +116,11 @@ export function parsePageFrame(text: string): ParsedPageFrame {
         case 'visible':
             if (typeof raw.visible !== 'boolean') { return { ok: false, error: 'visible: true or false is needed' }; }
             return { ok: true, frame: { t: 'visible', visible: raw.visible } };
+        case 'log': {
+            if (typeof raw.text !== 'string' || !raw.text.trim()) { return { ok: false, error: 'log: a text is needed' }; }
+            const text = raw.text.replace(/\s+/g, ' ').trim().slice(0, MAX_PAGE_LOG_CHARS);
+            return { ok: true, frame: { t: 'log', level: raw.level === 'error' ? 'error' : 'info', text } };
+        }
         default:
             return { ok: false, error: `unknown frame "${String(raw.t)}"` };
     }

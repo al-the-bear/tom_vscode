@@ -12,6 +12,8 @@
  *         dropped connection closes them
  *   RHO-5 the clipboard messages kept in the page; `notify` and `result` as toasts; `navigate`; `gone` with its links;
  *         4001 "stopped"
+ *   RHO-7 (rmcfollow2) the page's reports as `log` frames: a script error and a rejected promise (kept until the socket is
+ *         open, then sent), a tap swallowed while disconnected naming the button and the state; at most 30 a page load
  *   RHO-6 the header bar: drawn before the page's content, Home, the title and workspace, the tabs (active, badge),
  *         "N waiting in other windows", the note, the connection slot
  */
@@ -227,5 +229,39 @@ describe('the remote host script', () => {
         const bare = load({ home: '/', title: 'All windows', tabs: [], waitingElsewhere: 0 });
         assert.equal(bare.$('.tom-nav-tabs'), null, 'no tabs on a machine-wide page');
         assert.equal(bare.$('.tom-nav-elsewhere'), null);
+    });
+
+    test('RHO-7: the page\'s reports', async () => {
+        const p = load();
+        p.runPage();
+        const s = p.socket();
+        p.w.dispatchEvent(new p.w.ErrorEvent('error', { message: 'x is undefined', filename: 'https://192.168.68.52:19400/media/queueEditor/main.js', lineno: 12, colno: 3 }));
+        const logs = (): any[] => s.sent.filter((f: any) => f.t === 'log');
+        assert.deepEqual(logs(), [], 'kept until the socket is open');
+        s.open();
+        s.frame({ v: 1, t: 'opened', sessionId: 's1', init: {}, fresh: true, lastSeq: 0 });
+        assert.deepEqual(logs(), [{ v: 1, t: 'log', level: 'error', text: 'script error: x is undefined (/media/queueEditor/main.js:12:3)' }]);
+        const rejection = new p.w.Event('unhandledrejection');
+        rejection.reason = new Error('no state');
+        p.w.dispatchEvent(rejection);
+        assert.equal(logs().at(-1).text, 'unhandled rejection: no state');
+        // Disconnected: a tap on a button is swallowed by the page's state, and said.
+        s.drop();
+        assert.ok(p.w.document.body.classList.contains('tom-remote-offline'));
+        const b = p.w.document.createElement('button');
+        b.className = 'run-tab';
+        b.textContent = 'lane1';
+        p.w.document.body.appendChild(b);
+        b.click();
+        p.w.__tomRemoteHost.reconnectNow();
+        const replacement = p.socket();
+        assert.notEqual(replacement, s, 'a new socket');
+        replacement.open();
+        replacement.frame({ v: 1, t: 'opened', sessionId: 's1', init: {}, fresh: false, lastSeq: 0 });
+        assert.deepEqual(replacement.sent.filter((f: any) => f.t === 'log').map((f: any) => f.text), ['tap while reconnecting: button.run-tab "lane1"']);
+        // At most 30 a page load.
+        for (let i = 0; i < 40; i++) { p.w.dispatchEvent(new p.w.ErrorEvent('error', { message: `loop ${i}` })); }
+        const all = [...s.sent, ...replacement.sent].filter((f: any) => f.t === 'log');
+        assert.equal(all.length, 30);
     });
 });

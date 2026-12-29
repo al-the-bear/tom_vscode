@@ -11,7 +11,9 @@
 //     reconnecting"); before the first connection the page's messages wait for it;
 //   - toasts (`notify`, `result`), the `confirm` / `pick` / `input` dialogs (`ask`, `cancel`), `navigate`, `gone`;
 //   - the clipboard messages (`copyPrompt`, `copyRecord`) done here with the browser's clipboard: the master never
-//     sees them.
+//     sees them;
+//   - what goes wrong on the page as `log` frames, written to the desk's Remote Server output channel: a script error,
+//     a rejected promise, a tap while the page counts as disconnected (at most 30 a page load; kept until connected).
 // Boot data: window.__TOM_REMOTE__ = { page: {windowId, panelId, params}, nav, readyTypes }.
 (function () {
     var boot = window.__TOM_REMOTE__ || {};
@@ -133,6 +135,40 @@
         return true;
     }
 
+    // ---- the page's reports (log frames) ----
+
+    var logsLeft = 30;
+    var pendingLogs = [];
+
+    function pageLog(level, text) {
+        if (logsLeft <= 0) { return; }
+        logsLeft -= 1;
+        var frame = { t: 'log', level: level, text: String(text).slice(0, 2000) };
+        if (!send(frame)) { pendingLogs.push(frame); }
+    }
+
+    function flushLogs() {
+        var queued = pendingLogs;
+        pendingLogs = [];
+        queued.forEach(function (f) { if (!send(f)) { pendingLogs.push(f); } });
+    }
+
+    window.addEventListener('error', function (e) {
+        var where = e && e.filename ? ' (' + String(e.filename).replace(location.origin, '') + ':' + (e.lineno || 0) + ':' + (e.colno || 0) + ')' : '';
+        pageLog('error', 'script error: ' + ((e && (e.message || (e.error && e.error.message))) || 'unknown') + where);
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+        var r = e && e.reason;
+        pageLog('error', 'unhandled rejection: ' + (r && r.message ? r.message : String(r)));
+    });
+    // A tap that the disconnected state swallows (the buttons take no pointer events then): say so, with the state.
+    document.addEventListener('click', function (e) {
+        if (!document.body || !document.body.classList.contains('tom-remote-offline')) { return; }
+        var t = e.target && e.target.closest ? e.target.closest('button, [role="button"], a') : null;
+        var what = t ? t.tagName.toLowerCase() + (t.id ? '#' + t.id : '') + (t.className ? '.' + String(t.className).split(/\s+/).join('.') : '') + ' "' + (t.textContent || '').trim().slice(0, 40) + '"' : 'the page';
+        pageLog('info', 'tap while ' + (window.__tomRemoteConnectionState || 'disconnected') + ': ' + what);
+    }, true);
+
     function sendMessage(message) {
         outSeq += 1;
         send({ t: 'msg', seq: outSeq, message: message });
@@ -175,6 +211,7 @@
                 connected = true;
                 backoff = BACKOFF_MIN;
                 setState('connected');
+                flushLogs();
                 if (fresh) {
                     lastSeq = 0;
                     var first = !everOpened;

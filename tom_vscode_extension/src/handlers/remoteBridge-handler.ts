@@ -64,6 +64,9 @@ export const REMOTE_OPEN_TIMEOUT_MS = 10_000;
 /** How often open sessions check that their window still exists (ms). */
 export const REMOTE_GONE_CHECK_MS = 30_000;
 
+/** The most `log` frames of one live channel written to the output channel (a page in a loop of errors stays readable). */
+export const REMOTE_PAGE_LOGS = 30;
+
 /** The answer a message type is refused with. */
 export const NOT_ON_REMOTE = 'not available on the remote';
 export const ONLY_AT_DESK = 'only at the desk';
@@ -348,12 +351,22 @@ export class RemoteBridge implements RemoteBridgeHook {
             channel.send(text ?? encodeFrame({ t: 'notify', level: 'error', text: 'A message was too large for the remote.' })!);
         };
         let relayed = false;
+        let pageName = '';
+        let logged = 0;
+        // A page's own report (rmcfollow2): a script error, a tap while disconnected; at most REMOTE_PAGE_LOGS a channel.
+        const pageLog = (frame: { level: string; text: string }): void => {
+            logged += 1;
+            if (logged > REMOTE_PAGE_LOGS) { return; }
+            this.log(`device ${channel.deviceId} page ${pageName || '?'}: ${frame.level} — ${frame.text}${logged === REMOTE_PAGE_LOGS ? ' (further page logs of this connection dropped)' : ''}`);
+        };
         this.channels.set(channel.id, { deviceId: channel.deviceId, visible: true });
         channel.onMessage((m) => {
             if (relayed) {
-                // A relayed page's frames go through unchanged; whether it is in front is still the master's to know.
-                const visible = parsePageFrame(m.message);
-                if (visible.ok && visible.frame.t === 'visible') { this.channels.set(channel.id, { deviceId: channel.deviceId, visible: visible.frame.visible }); }
+                // A relayed page's frames go through unchanged; whether it is in front is still the master's to know, and
+                // what the page reports is logged here too (the owning window logs it in its own channel).
+                const peek = parsePageFrame(m.message);
+                if (peek.ok && peek.frame.t === 'visible') { this.channels.set(channel.id, { deviceId: channel.deviceId, visible: peek.frame.visible }); }
+                if (peek.ok && peek.frame.t === 'log') { pageLog(peek.frame); }
                 return;
             }
             const parsed = parsePageFrame(m.message);
@@ -364,9 +377,11 @@ export class RemoteBridge implements RemoteBridgeHook {
             }
             const frame = parsed.frame;
             if (frame.t === 'visible') { this.channels.set(channel.id, { deviceId: channel.deviceId, visible: frame.visible }); return; }
+            if (frame.t === 'log') { pageLog(frame); return; }
             if (frame.t === 'open') {
                 if (session) { send({ t: 'notify', level: 'error', text: 'This connection has a page open already.' }); return; }
                 clearTimeout(openTimer);
+                pageName = `${frame.page.panelId} of ${frame.page.windowId}`;
                 const relay = this.relayOf(frame.page);
                 if (relay) {
                     // The page's window runs it: from here on every frame goes through unchanged.
