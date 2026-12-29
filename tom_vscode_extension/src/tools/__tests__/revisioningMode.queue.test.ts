@@ -73,6 +73,7 @@ import { setQueueBranchCreator } from '../../services/queueBranches.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { runLane } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -107,7 +108,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -134,10 +134,6 @@ function reset(): void {
     turns.length = 0;
     script = () => 'done';
 }
-async function runLane(ms = 600, run = 'r1'): Promise<void> {
-    queue().setRunAutoSend(run, true, 'test');
-    await wait(ms);
-}
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
     queue().enqueue({ run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
 
@@ -155,7 +151,7 @@ describe('the revisioning mode in the queue', () => {
         const fits = await enqueue({ originalText: 'Do', repeatCount: 'todo:q1/t2', processChoice: 'explicit', workType: 'todo_main' });
         const any = await enqueue({ originalText: 'Do', repeatCount: 'todo:q1/t3', processChoice: 'explicit', workType: 'todo_any' });
         const misfit = await enqueue({ originalText: 'Do', repeatCount: 'todo:q1/t1', processChoice: 'explicit', workType: 'todo_rel' });
-        await runLane(3000);
+        await runLane();
         assert.equal(live(misfit).status, 'error');
         assert.match(String(live(misfit).error), /todo_rel (works|runs) in the revisioning modes releasebranch-strict, releasebranch-free, (but the unit's mode is|not in the quest's) main/);
         assert.equal(turns.some((t) => /Release for t1/.test(t)), false, 'stopped before its first prompt');
@@ -169,7 +165,7 @@ describe('the revisioning mode in the queue', () => {
         reset();
         writeTodos([{ id: 'w1', status: 'not-started' }, { id: 'w2', status: 'not-started' }]);
         await enqueue({ originalText: 'Walk ${repeatTodoId}', repeatCount: 'w*', todoIdPattern: 'w*', processChoice: 'explicit', workType: 'todo_rel' });
-        await runLane(2500);
+        await runLane();
         const started = queue().items.filter((i) => i.process?.id === 'todo_rel');
         assert.ok(started.length >= 1, 'the walk started the process on a walked todo');
         assert.equal(started[0].status, 'error');
@@ -184,13 +180,13 @@ describe('the revisioning mode in the queue', () => {
             { id: 'm1', status: 'not-started', revisioning_mode: 'releasebranch-free' },
         ]);
         const group = await enqueue({ originalText: 'Group', repeatCount: 'group:q1/g1', processChoice: 'explicit', workType: 'group_any' });
-        await runLane(2500);
+        await runLane();
         assert.notEqual(live(group).status, 'error', String(live(group).error));
         assert.ok(turns.some((t) => /Any for m1\./.test(t)), 'the member\'s own mode is not applied inside its group');
         reset();
         writeTodos([{ id: 'm1', status: 'not-started', revisioning_mode: 'releasebranch-free' }]);
         const alone = await enqueue({ originalText: 'Alone', repeatCount: 'todo:q1/m1', processChoice: 'none', workType: 'none' });
-        await runLane(1500);
+        await runLane();
         assert.equal(live(alone).status, 'error');
         assert.match(String(live(alone).error), /releasebranch-free \(from the todo m1\).*belongs to no release/);
     });
@@ -206,7 +202,7 @@ describe('the revisioning mode in the queue', () => {
             ]);
             const inside = await enqueue({ originalText: 'Inside', repeatCount: 'todo:q1/t2', processChoice: 'explicit', workType: 'todo_rel' });
             const outside = await enqueue({ originalText: 'Outside', repeatCount: 'todo:q1/t1', processChoice: 'explicit', workType: 'todo_rel' });
-            await runLane(3000);
+            await runLane();
             assert.equal(live(outside).status, 'error');
             assert.match(String(live(outside).error), /releasebranch-strict \(the quest's\).*belongs to no release: no release todo up its chain and no release run queuing it/);
             assert.ok(turns.some((t) => /Release for t2\./.test(t)), JSON.stringify([turns, queue().items.map((i) => [i.status, i.error])]));
@@ -226,7 +222,7 @@ describe('the revisioning mode in the queue', () => {
         writeQuestRevisioningMode(undefined, QUEST);
         writeTodos([{ id: 't1', status: 'not-started' }]);
         await enqueue({ originalText: 'Do', repeatCount: 'todo:q1/t1', processChoice: 'explicit', workType: 'todo_when' });
-        await runLane(2500);
+        await runLane();
         assert.ok(turns.some((t) => /On main t1\./.test(t)), JSON.stringify(turns));
         assert.equal(turns.some((t) => /On a branch t1/.test(t)), false, JSON.stringify(turns));
     });

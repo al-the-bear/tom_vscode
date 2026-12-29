@@ -64,6 +64,7 @@ import { WAIT_RESUME_NOTE } from '../../utils/waitFor.js';
 import { configureNotificationLog, readNotificationEvents } from '../../services/notificationLog.js';
 import { waitMessageViews } from '../../utils/itemWaitMessages.js';
 import { qaJournalText } from './_qaJournal.js';
+import { settleQueue, wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -101,7 +102,6 @@ after(() => {
 });
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** Each send: its options, the tool's answer when its prompt asks to wait, and the function that ends its turn. */
 interface Send { opts: Json; tool?: Promise<string>; finish(text?: string): void }
@@ -190,7 +190,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         assert.equal(statusOf(b), 'sending', 'b goes first');
         assert.equal(statusOf(a), 'pending');
         last().finish();
-        await wait(250);
+        await settleQueue();
         assert.equal(statusOf(b), 'sent');
         assert.equal(statusOf(a), 'sending', 'a runs again');
         assert.ok(String(last().opts.userText).startsWith(WAIT_RESUME_NOTE), 'its stage is sent again with the note');
@@ -200,7 +200,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         assert.equal(queue().interruptWaitFor(a.id), true);
         await last().tool;
         last().finish('note again');
-        await wait(250);
+        await settleQueue();
         assert.equal(statusOf(a), 'staged', 'nothing followed in its lane this time');
         queue().autoSendEnabled = false;
     });

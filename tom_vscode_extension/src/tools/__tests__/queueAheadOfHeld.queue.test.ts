@@ -89,6 +89,7 @@ import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -122,7 +123,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -147,7 +147,7 @@ function reset(): void {
 async function run(repeatCount: string, opts: Record<string, unknown> = {}): Promise<QueuedPrompt> {
     const item = await queue().enqueue({ originalText: 'walk ${repeatTodoId}', repeatCount, transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-items', deferSend: true, initialStatus: 'pending', ...opts } as never);
     queue().autoSendEnabled = true;
-    await wait(500);
+    await settleQueue();
     return item;
 }
 const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
@@ -172,7 +172,7 @@ describe('items in front of a held item', () => {
         assert.equal(runAutoSend(), false, 'the hold switched the run off');
 
         await queue().enqueue({ originalText: 'other job1', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-other', deferSend: true, initialStatus: 'pending', position: 0 } as never);
-        await wait(600);
+        await settleQueue();
         assert.deepEqual(turns.map(walkedIn), ['da1_x', 'job1'], 'the item in front ran');
         assert.equal(autoSendInTurn, true, 'the run sent it: auto-send lent');
         assert.equal(live(walk).status, 'decision-needed', 'held again: the todo is still decision-needed');
@@ -182,11 +182,11 @@ describe('items in front of a held item', () => {
 
         updateTodo(QUEST, 'da2_x', { decisions: [{ summary: 'which one', decision_needed: '(a) or (b)', decision: '(a)' }] } as never);
         queue().recheckHeldItems();
-        await wait(300);
+        await settleQueue();
         assert.equal(live(walk).status, 'decision-needed', 'answering alone does not release it (pefix1)');
         setStatus('da2_x', 'not-started');
         queue().recheckHeldItems();
-        await wait(800);
+        await settleQueue();
         assert.deepEqual(turns.map(walkedIn), ['da1_x', 'job1', 'da2_x', 'da3_x'], 'goes on at the same todo');
         assert.equal(live(walk).status, 'sent');
     });
@@ -205,7 +205,7 @@ describe('items in front of a held item', () => {
         assert.equal(runAutoSend(), false);
         const next = await queue().enqueueNext({ originalText: 'other job2', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-other', deferSend: true } as never);
         assert.ok(queue().items.indexOf(live(next)) < queue().items.indexOf(live(walk)), 'Send next puts it in front of the held item');
-        await wait(900);
+        await settleQueue();
         assert.deepEqual(turns.map(walkedIn), ['job2', 'db1_x', 'db2_x'], 'the item in front, then the walk at the same todo');
         assert.equal(live(walk).status, 'sent');
         assert.equal(todoOf('grpb1_x').status, 'completed');
@@ -223,15 +223,15 @@ describe('items in front of a held item', () => {
         try {
             const asker = await queue().enqueue({ originalText: 'other ask', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-other', deferSend: true, initialStatus: 'pending' } as never);
             queue().autoSendEnabled = true;
-            await wait(300);
+            await settleQueue();
             assert.equal(live(asker).status, 'sending', 'waiting in its turn (an ask)');
             const later = await queue().enqueue({ originalText: 'other later', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-later', deferSend: true, initialStatus: 'pending' } as never);
             queue().move(later.id, 'front');
-            await wait(300);
+            await settleQueue();
             assert.equal(live(later).status, 'pending', 'not sent beside the item in its turn');
             assert.deepEqual(turns.map(walkedIn), ['ask']);
             release();
-            await wait(600);
+            await settleQueue();
             assert.deepEqual(turns.map(walkedIn), ['ask', 'later']);
         } finally {
             handler.sendMessage = async (opts: Json) => { turns.push(opts); return { text: script(opts, turns.length), turnsUsed: 1, toolCallCount: 0 }; };

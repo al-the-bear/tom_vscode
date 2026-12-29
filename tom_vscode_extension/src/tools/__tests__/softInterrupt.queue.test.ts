@@ -69,6 +69,7 @@ import { SoftInterruptRegistry, type HoldRelease } from '../../services/softInte
 import { currentQueueItemId } from '../../services/userWaits.js';
 import { continueWithChoice } from '../../handlers/queueEditor-handler.js';
 import { RESEND_INTERRUPTED_NOTE } from '../../utils/pendingQuestion.js';
+import { settleQueue, wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -109,7 +110,6 @@ after(() => {
 });
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** A scripted turn: its options, whether it was cancelled, and its controls. */
 interface Turn {
@@ -201,7 +201,7 @@ describe('interrupt for continuation — soft first', () => {
         const item = await startItem('task two');
         soft.timeoutMs = 120;
         queue().interruptActiveItemForContinuation(item.id);
-        await wait(300);
+        await settleQueue();
         assert.equal(turns[0].cancelled, true, 'the turn was cancelled');
         assert.equal(live(item).status, 'interrupted');
         assert.equal(live(item).interruptNote, true);
@@ -326,7 +326,7 @@ describe('interrupt for continuation — soft first', () => {
         queue().interruptActiveItemForContinuation(item.id);
         assert.equal(soft.stateOf(item.id)?.kind, 'wait', 'held at once');
         assert.equal(soft.stateOf(item.id)?.tool, 'background work');
-        await wait(300);
+        await settleQueue();
         assert.equal(live(item).status, 'sending', 'no hard interrupt after the wait');
         delete live(item).backgroundWait;
         queue().autoSendEnabled = true;
@@ -393,7 +393,7 @@ describe('interrupt for continuation — soft first', () => {
         queue().interruptActiveItemForContinuation(item.id);
         assert.equal(queue().interruptActiveItemForContinuation(item.id), true, 'the second press');
         assert.equal(soft.stateOf(item.id)?.unlimited, true);
-        await wait(300);
+        await settleQueue();
         assert.equal(live(item).status, 'sending', 'no hard interrupt by the timer');
         assert.ok(!turns[0].cancelled, 'not cancelled');
         let released: HoldRelease | undefined;

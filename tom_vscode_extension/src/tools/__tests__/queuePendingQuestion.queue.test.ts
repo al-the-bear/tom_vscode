@@ -68,6 +68,7 @@ import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { initPendingQuestionUi, openQuestionIds, showPendingQuestion, SHOW_PENDING_QUESTION_COMMAND } from '../../handlers/askUser-handler.js';
 import { continueWithChoice } from '../../handlers/queueEditor-handler.js';
 import { QUESTION_CLOSED_BY_RESEND, QUESTION_CLOSED_BY_SKIP, QUESTION_CLOSED_BY_STOP, RESEND_INTERRUPTED_NOTE } from '../../utils/pendingQuestion.js';
+import { settleQueue, wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -115,7 +116,6 @@ function completeTodoIn(text: string): void {
 }
 
 const registry = (): AskUserRegistry => AskUserRegistry.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** The turns sent, the ones running (not cancelled), the answers the question tool received. */
 const sent: string[] = [];
@@ -255,7 +255,7 @@ describe('a queue item waiting for an answer', () => {
         const item = await startWalk('qb', ['qb1_x']);
         assert.ok(queue().pendingQuestionOf(item.id));
         const continued = queue().continueSending(item.id);
-        await wait(300);
+        await settleQueue();
         assert.deepEqual(toolAnswers, [QUESTION_CLOSED_BY_SKIP], 'the turn is told the question was closed');
         assert.equal(registry().hasPending(), false);
         assert.deepEqual(todoIds(), ['qb1_x', 'qb2_x']);
@@ -271,7 +271,7 @@ describe('a queue item waiting for an answer', () => {
         const item = await startWalk('qc', ['qc1_x']);
         assert.ok(queue().pendingQuestionOf(item.id));
         const resent = queue().resendSendingStage(item.id);
-        await wait(300);
+        await settleQueue();
         assert.deepEqual(toolAnswers, [QUESTION_CLOSED_BY_RESEND]);
         assert.deepEqual(todoIds(), ['qc1_x', 'qc1_x'], 'the same todo again, nothing else');
         assert.ok(sent[1].startsWith(RESEND_INTERRUPTED_NOTE), 'the agent is told its turn was interrupted');
@@ -292,7 +292,7 @@ describe('a queue item waiting for an answer', () => {
         const item = await startWalk('qd', []);
         running.shift(); // that turn only ends by the cancel now
         const resent = queue().resendSendingStage(item.id);
-        await wait(300);
+        await settleQueue();
         assert.deepEqual(todoIds(), ['qd1_x', 'qd1_x']);
         assert.equal(inFlight, 1);
         await finishTurn();
@@ -339,13 +339,13 @@ describe('a queue item waiting for an answer', () => {
         // Skip: closes the question and goes on.
         pick = 'Skip to the next todo';
         void continueWithChoice(queue(), item.id);
-        await wait(300);
+        await settleQueue();
         assert.deepEqual(toolAnswers, [QUESTION_CLOSED_BY_SKIP]);
         assert.deepEqual(todoIds(), ['qf1_x', 'qf2_x']);
         // Not waiting: no Answer now; Resend resends the running stage.
         pick = 'Resend this stage';
         void continueWithChoice(queue(), item.id);
-        await wait(300);
+        await settleQueue();
         assert.deepEqual(shown[3].slice(2), ['Resend this stage', 'Skip to the next todo'], 'Resend and Skip always');
         assert.deepEqual(todoIds(), ['qf1_x', 'qf2_x', 'qf2_x']);
         reset();

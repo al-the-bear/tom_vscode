@@ -88,6 +88,7 @@ import { configureResourceLog, resourceLog } from '../../services/resourceLog.js
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { runLane, settleQueue, wait, waitForQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -122,7 +123,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -145,10 +145,6 @@ function reset(): void {
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
     script = () => 'done';
-}
-async function runLane(ms = 600, run = 'r1'): Promise<void> {
-    queue().setRunAutoSend(run, true, 'test');
-    await wait(ms);
 }
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
     queue().enqueue({ run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
@@ -231,7 +227,7 @@ describe('leases in the queue', () => {
         need('t2', [`${R}#b/`]);
         queue().setRunQueueSettings('r1', { leases: 'on' });
         await enqueue({ originalText: 'Do t1', repeatCount: 'todo:q1/t1', processChoice: 'none', workType: 'none' });
-        await runLane(2000);
+        await runLane();
         assert.deepEqual(seen[0], [`t1: ${R}#a/`], 'held while its prompt runs');
         assert.deepEqual(held(), [], 'released after');
         assert.deepEqual(calls, [`claim t1 ${R}#a/`, 'release t1']);
@@ -240,7 +236,7 @@ describe('leases in the queue', () => {
         need('t2', [`${R}#b/`]);
         queue().setRunQueueSettings('r1', { leases: 'off' });
         await enqueue({ originalText: 'Do t2', repeatCount: 'todo:q1/t2', processChoice: 'none', workType: 'none' });
-        await runLane(2000);
+        await runLane();
         assert.deepEqual(calls, [`check t2 ${R}#b/`]);
         assert.deepEqual(seen[0], [], 'nothing held');
         // releasebranch-strict claims whatever the switch; releasebranch-free claims nothing.
@@ -250,7 +246,7 @@ describe('leases in the queue', () => {
             writeTodos([{ id: 'rel', title: 'Release', status: 'group', group_kind: 'release', release: 'app@1.2.0', comprised_of: ['t3'] }, { id: 't3', status: 'not-started' }]);
             need('t3', [`${R}#c/`]);
             await enqueue({ originalText: 'Do t3', repeatCount: 'todo:q1/t3', processChoice: 'none', workType: 'none' });
-            await runLane(2000);
+            await runLane();
             assert.deepEqual(calls, expected, mode);
         }
         writeQuestRevisioningMode(undefined, QUEST);
@@ -271,7 +267,7 @@ describe('leases in the queue', () => {
         const working: Array<string | undefined> = [];
         script = (text) => { if (/^Do m\d/.test(text)) { working.push(queue().currentTodoOfRun('r1')); } return agent(text); };
         await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/g1', processChoice: 'none', workType: 'none' });
-        await runLane(3000);
+        await runLane();
         assert.deepEqual(working, ['m1', 'm2'], 'currentTodoOfRun: the member each prompt works on');
         assert.equal(queue().currentTodoOfRun('r1'), undefined, 'nothing sends: none');
         assert.deepEqual(calls.filter((c) => c.startsWith('claim')), [`claim group g1 ${R}#g/`, `claim m1 ${R}#m1/`], 'm1 claims (its own mode not applied) only what it adds; m2 adds nothing');
@@ -291,24 +287,28 @@ describe('leases in the queue', () => {
         const since = new Date();
         table = occupied(table, since);
         const waiting = await enqueue({ originalText: 'Do t4', repeatCount: 'todo:q1/t4', processChoice: 'none', workType: 'none' });
-        await runLane(600);
+        await runLane();
+        // A waiting item is todo-blocked between its retries, which settling counts as idle: wait for the retries.
+        await waitForQueue(() => calls.filter((c) => c.startsWith('claim t4')).length >= 2, { what: 't4 claimed twice' });
         // It waits (held between its attempts, pending for a moment at each retry).
         assert.equal(live(waiting).leaseWork?.wait?.text, `waiting for leases: ${R}#busy/x held by q2/r9/t9 on bomber since ${since.toISOString()}`);
         assert.ok(['todo-blocked', 'pending', 'sending'].includes(live(waiting).status));
         assert.equal(turns.length, 0, 'nothing sent while it waits');
         assert.ok(calls.filter((c) => c.startsWith('claim t4')).length >= 2, 'it retried');
         table = releaseInTable(table, OTHER).table;
-        await wait(1500);
+        await waitForQueue(() => turns.some((t) => t.startsWith('Do t4')), { what: 'Do t4 sent after its retry' });
+        await settleQueue();
         assert.notEqual(live(waiting).status, 'todo-blocked');
         assert.ok(turns.some((t) => t.startsWith('Do t4')), 'sent once the lease was free');
         // Proceed anyway.
         table = occupied(table, new Date());
         const proceed = await enqueue({ originalText: 'Do t5', repeatCount: 'todo:q1/t5', processChoice: 'none', workType: 'none' });
-        await runLane(600);
+        await runLane();
         assert.ok(live(proceed).leaseWork?.wait, 'it waits');
         assert.equal(turns.some((t) => t.startsWith('Do t5')), false);
         assert.equal(queue().proceedAnywayLeases(proceed.id), true);
-        await wait(1500);
+        await waitForQueue(() => turns.some((t) => t.startsWith('Do t5')), { what: 'Do t5 sent after Proceed anyway' });
+        await settleQueue();
         assert.ok(turns.some((t) => t.startsWith('Do t5')), JSON.stringify(turns));
         assert.deepEqual(live(proceed).leaseWork?.notProtected, [`${R}#busy/y`]);
         assert.deepEqual(seen.at(-1), [`t9: ${R}#busy/`, `t5: ${R}#free/`], 'the free part claimed, the other holder untouched');
@@ -322,7 +322,7 @@ describe('leases in the queue', () => {
         writeTodos([{ id: 't6', status: 'not-started' }]);
         need('t6', [`${R}#a/`], ['ghost_pkg']);
         const item = await enqueue({ originalText: 'Do t6', repeatCount: 'todo:q1/t6', processChoice: 'none', workType: 'none' });
-        await runLane(1500);
+        await runLane();
         assert.deepEqual(live(item).leaseWork?.unknownPackages, ['ghost_pkg']);
         assert.match(queue().leaseSummaryOf(live(item)) ?? '', /package `ghost_pkg` not found: not claimed/);
     });
@@ -341,7 +341,7 @@ describe('leases in the queue', () => {
             return agent(text);
         };
         await enqueue({ originalText: 'Group', repeatCount: 'group:q1/pg', processChoice: 'explicit', workType: 'group_any' });
-        await runLane(5000);
+        await runLane();
         assert.deepEqual(calls, [
             `claim group pg ${R}#pg/`, `claim p1 ${R}#p1/`, 'release p1', `claim p2 ${R}#p2/`, 'release p2', `claim p3 ${R}#p3/`, 'release p3', 'release group pg',
         ], JSON.stringify(turns));
@@ -366,13 +366,13 @@ describe('leases in the queue', () => {
             return 'done';
         };
         await enqueue({ originalText: 'Todo', repeatCount: 'todo:q1/a1', processChoice: 'explicit', workType: 'todo_any' });
-        await runLane(2000);
+        await runLane();
         assert.deepEqual(abortedHeld, [`a1: ${R}#a1/`]);
         assert.deepEqual(held(), [], 'released on abort');
         // A failed item keeps its leases until it is removed.
         script = () => { throw new Error('the API failed'); };
         const failing = await enqueue({ originalText: 'Do e1', repeatCount: 'todo:q1/e1', processChoice: 'none', workType: 'none' });
-        await runLane(1500);
+        await runLane();
         assert.ok(['retry', 'error'].includes(String(live(failing).status)), String(live(failing).status));
         assert.deepEqual(held(), [`e1: ${R}#e1/`], 'kept while it is in error');
         queue().remove(failing.id);
@@ -390,13 +390,13 @@ describe('leases in the queue', () => {
         let during: unknown;
         script = (text) => { if (text.startsWith('Unleased')) { during = processSettingsRuntime.value('r1', 'leases'); } return agent(text); };
         await enqueue({ originalText: 'Todo', repeatCount: 'todo:q1/u1', processChoice: 'explicit', workType: 'todo_no_leases' });
-        await runLane(2500);
+        await runLane();
         assert.equal(during, 'off', 'set for the run while the process runs');
         assert.deepEqual(calls, [`check u1 ${R}#u1/`], 'checked, not claimed');
         assert.equal(processSettingsRuntime.value('r1', 'leases'), undefined, 'restored after it');
         calls.length = 0;
         await enqueue({ originalText: 'Do u2', repeatCount: 'todo:q1/u2', processChoice: 'none', workType: 'none' });
-        await runLane(1500);
+        await runLane();
         assert.deepEqual(calls, [`claim u2 ${R}#u2/`, 'release u2'], 'the run\'s own switch again');
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
@@ -405,7 +405,7 @@ describe('leases in the queue', () => {
         fresh();
         queue().setRunQueueSettings('r1', { leases: 'on' });
         await enqueue({ originalText: 'Just a prompt' });
-        await runLane(1500);
+        await runLane();
         assert.ok(turns.some((t) => t.startsWith('Just a prompt')));
         assert.deepEqual(calls, []);
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
@@ -421,15 +421,15 @@ describe('leases in the queue', () => {
             need('k3', [`${R}#k3/`]);
             queue().setRunQueueSettings('r1', { leases: 'on' });
             const on = await enqueue({ originalText: 'Do k1', repeatCount: 'todo:q1/k1', processChoice: 'none', workType: 'none' });
-            await runLane(1500);
+            await runLane();
             assert.equal(live(on).guidelines?.leases, 'on', 'claims: the aspect goes with its prompts');
             queue().setRunQueueSettings('r1', { leases: 'off' });
             const off = await enqueue({ originalText: 'Do k2', repeatCount: 'todo:q1/k2', processChoice: 'none', workType: 'none' });
-            await runLane(1500);
+            await runLane();
             assert.equal(live(off).guidelines?.leases, undefined, 'only checks: not sent');
             queue().setRunQueueSettings('r1', { leases: 'on' });
             await enqueue({ originalText: 'Todo', repeatCount: 'todo:q1/k3', processChoice: 'explicit', workType: 'todo_no_leases' });
-            await runLane(2000);
+            await runLane();
             const switches = resourceLog()!.entries({ kind: 'process-switch' }).map((e) => e.detail);
             assert.deepEqual(switches, ['leases off, set by a process', 'leases back to the run\'s own']);
         } finally {
@@ -451,7 +451,8 @@ describe('leases in the queue: a waiting walk', () => {
         table = occupied(table, new Date());
         const item = await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/wg', processChoice: 'none', workType: 'none' });
         // Wait, retry, retry: the other run still holds busy/.
-        await runLane(700);
+        await runLane();
+        await waitForQueue(() => calls.filter((c) => c.startsWith('claim w1')).length >= 2, { what: 'w1 claimed twice' });
         const statuses = (): Record<string, string> => {
             const doc = YAML.parse(fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8')) as { todos: Array<{ id: string; status: string }> };
             return Object.fromEntries(doc.todos.filter((t) => t.id.startsWith('w') && t.id !== 'wg').map((t) => [t.id, t.status]));
@@ -463,7 +464,8 @@ describe('leases in the queue: a waiting walk', () => {
         assert.ok(live(item).leaseWork?.wait, 'the item waits');
         // The lease is free: every member once, in order, then the walk ends.
         table = releaseInTable(table, OTHER).table;
-        await wait(3000);
+        await waitForQueue(() => turns.some((t) => /^\*\*Group end\*\*/.test(t)), { what: 'the group end sent' });
+        await settleQueue();
         const sent = turns.map((t) => (/^\*\*Group start\*\*/.test(t) ? 'start' : /^\*\*Group end\*\*/.test(t) ? 'end' : /^Do (w\d)/.exec(t)?.[1] ?? t.slice(0, 40)));
         assert.deepEqual(sent, ['start', 'w1', 'w2', 'w3', 'end'], 'the start once, every member once and in order, the group end last');
         assert.deepEqual(statuses(), { w1: 'completed', w2: 'completed', w3: 'completed' });
@@ -482,7 +484,7 @@ describe('leases in the queue: a waiting walk', () => {
         need('hg', [`${R}#grp/`]);
         need('ot', [`${R}#grp/x`]);
         const item = await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/hg', processChoice: 'none', workType: 'none' });
-        await runLane(1500);
+        await runLane();
         // h1 ran under the group's lease; h2 waits for hx: the item is held and holds nothing.
         assert.ok(turns.some((t) => /^Do h1/.test(t)), `h1 was sent: ${turns.join(' | ')}`);
         assert.equal(live(item).status, 'todo-blocked', 'held at h2');
@@ -491,7 +493,7 @@ describe('leases in the queue: a waiting walk', () => {
         assert.equal(table.leases.some((l) => l.holder.group === 'hg'), false, `the group's lease is free: ${held().join(' | ')}`);
         // Another lane's TODO item claims the resource and runs.
         const other = await enqueue({ run: 'r2', originalText: 'Do ot', repeatCount: 'todo:q1/ot', processChoice: 'none', workType: 'none' });
-        await runLane(1500, 'r2');
+        await runLane('r2');
         assert.ok(calls.some((c) => c === `claim ot ${R}#grp/x`), `the other lane claimed it: ${calls.join(' | ')}`);
         assert.ok(turns.some((t) => /^Do ot/.test(t)), `the other item was sent: ${turns.join(' | ')}`);
         assert.equal(live(other).leaseWork?.wait, undefined, 'it did not wait');
@@ -499,7 +501,7 @@ describe('leases in the queue: a waiting walk', () => {
         const claimsBefore = calls.filter((c) => c.startsWith('claim group hg')).length;
         updateTodo(QUEST, 'hx', { status: 'completed' });
         queue().recheckHeldItems();
-        await runLane(2500);
+        await runLane();
         assert.ok(calls.filter((c) => c.startsWith('claim group hg')).length > claimsBefore, `claimed again: ${calls.join(' | ')}`);
         assert.ok(turns.some((t) => /^Do h2/.test(t)), `h2 was sent after the hold: ${turns.join(' | ')}`);
         assert.equal(live(item)?.leaseWork?.givenBack, undefined, 'the note goes once it holds them again');
@@ -518,7 +520,7 @@ describe('leases in the queue: a waiting walk', () => {
             return doc.todos.find((t) => t.id === id)!.status;
         };
         const fileBefore = fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8');
-        await runLane(250);
+        await runLane();
         assert.ok(live(item).leaseWork?.wait, 'it waits');
         assert.equal(statusOf('wa1'), 'not-started', 'its todo is not claimed while it waits');
         assert.equal(fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8'), fileBefore, 'the todo file is not written while it waits');
@@ -528,7 +530,7 @@ describe('leases in the queue: a waiting walk', () => {
         await wait(20);
         assert.equal(calls.filter((c) => c.startsWith('claim wa1')).length, claims, 'a recheck sends nothing');
         assert.equal(live(item).status, 'todo-blocked', 'still waiting');
-        await wait(600);
+        await waitForQueue(() => retryAttempts.length >= 2, { what: 'two retries by the timer' });
         assert.ok(retryAttempts.length >= 2 && retryAttempts.every((a, i) => i === 0 || a > retryAttempts[i - 1]), `the attempts grow: ${retryAttempts.join(',')}`);
         assert.equal(statusOf('wa1'), 'not-started', 'still not claimed');
         assert.deepEqual(turns, [], 'nothing sent while it waits');
@@ -555,7 +557,7 @@ describe('leases in the queue: a waiting walk', () => {
         };
         const item = await enqueue({ originalText: 'Do ${repeatTodoId}\nid: ${repeatTodoId}', repeatCount: 'tk*', processChoice: 'none', workType: 'none' });
         itemId = item.id;
-        await runLane(2500);
+        await runLane();
         assert.equal(duringTk2.length, 1, `tk2 was sent: ${turns.join(' | ')}`);
         assert.equal(duringTk2[0].some((h) => h.startsWith('tk1-tool')), false, `the tool lease of tk1 is gone during tk2: ${duringTk2[0].join(' | ')}`);
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });

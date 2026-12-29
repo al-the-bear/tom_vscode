@@ -73,6 +73,7 @@ import { registerUnitBranchPlanner, type BranchPlan, type PlannedUnit } from '..
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { runLane } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -107,7 +108,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -130,10 +130,6 @@ function reset(): void {
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
     script = () => 'done';
-}
-async function runLane(ms = 600, run = 'r1'): Promise<void> {
-    queue().setRunAutoSend(run, true, 'test');
-    await wait(ms);
 }
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
     queue().enqueue({ run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
@@ -183,7 +179,7 @@ describe('the queue acts on the revisioning mode', () => {
             writeTodos(RELEASE);
             const group = await enqueue({ originalText: 'Work ${repeatTodoId} in ${branchWorktrees}', repeatCount: 'group:q1/g1', processChoice: 'none', workType: 'none' });
             const single = await enqueue({ originalText: 'Work t3 in ${branchWorktrees}', repeatCount: 'todo:q1/t3', processChoice: 'none', workType: 'none' });
-            await runLane(3000);
+            await runLane();
             assert.deepEqual(made.map((m) => [m.plan.kind, m.plan.id, m.plan.release, m.plan.endsWithUnit, m.unit.kind, m.unit.id]),
                 [['release', '1.2.0', 'app@1.2.0', false, 'group', 'g1'], ['release', '1.2.0', 'app@1.2.0', false, 'todo', 't3']],
                 'the group\'s members work on the group\'s branches: none made for them');
@@ -211,7 +207,7 @@ describe('the queue acts on the revisioning mode', () => {
         ]);
         const group = await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/fxg', processChoice: 'none', workType: 'none' });
         const single = await enqueue({ originalText: 'Do fx2', repeatCount: 'todo:q1/fx2', processChoice: 'none', workType: 'none' });
-        await runLane(4000);
+        await runLane();
         const members = membersOf('fxg');
         assert.deepEqual(members.slice(0, 2), ['fx1', 'fxr']);
         assert.equal(members.length, 3, JSON.stringify(members));
@@ -239,7 +235,7 @@ describe('the queue acts on the revisioning mode', () => {
             { id: 'fx3', status: 'not-started' }, { id: 'fx4', status: 'not-started' },
         ]);
         const group = await enqueue({ originalText: 'Group', repeatCount: 'group:q1/fxg2', processChoice: 'explicit', workType: 'group_any' });
-        await runLane(4000);
+        await runLane();
         const members = membersOf('fxg2');
         assert.equal(members.length, 2, JSON.stringify(members));
         assert.ok(turns.some((t) => t.startsWith(`Any for ${members[1]}`)), `the process walks the merge todo: ${JSON.stringify(turns)}`);
@@ -248,7 +244,7 @@ describe('the queue acts on the revisioning mode', () => {
         reset();
         script = agent;
         const single = await enqueue({ originalText: 'Todo', repeatCount: 'todo:q1/fx4', processChoice: 'explicit', workType: 'todo_any' });
-        await runLane(3000);
+        await runLane();
         assert.ok(turns.some((t) => /^Any for fx4 in \{"app":"\/w\/app@fixture-fx4"\}/.test(t)), JSON.stringify(turns));
         assert.equal(mergeItems().length, 1);
         assert.equal(live(single).branchWork?.mergeItem, mergeItems()[0].id);
@@ -266,7 +262,7 @@ describe('the queue acts on the revisioning mode', () => {
         try {
             await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/fxg3', processChoice: 'none', workType: 'none' });
             await enqueue({ originalText: 'Do fx6', repeatCount: 'todo:q1/fx6', processChoice: 'none', workType: 'none' });
-            await runLane(3000);
+            await runLane();
             assert.deepEqual(membersOf('fxg3'), ['fx5'], 'no merge todo');
             assert.deepEqual(mergeItems(), [], 'no merge item');
         } finally {
@@ -275,12 +271,12 @@ describe('the queue acts on the revisioning mode', () => {
         reset();
         script = agent;
         const own = await enqueue({ originalText: 'Group', repeatCount: 'group:q1/fxg4', processChoice: 'explicit', workType: 'group_own_merge' });
-        await runLane(3000);
+        await runLane();
         assert.deepEqual(membersOf('fxg4'), ['fx7'], 'the process merges in its own way');
         assert.ok(['sent', 'done'].includes(String(live(own)?.status ?? 'sent')) || !live(own), String(live(own)?.status));
         assert.equal(processSettingsRuntime.value('r1', 'branches.autoMerge'), undefined, 'restored after the process');
         await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/fxg5', processChoice: 'none', workType: 'none' });
-        await runLane(3000);
+        await runLane();
         assert.equal(membersOf('fxg5').length, 2, 'the run\'s own value again');
     });
 
@@ -296,7 +292,7 @@ describe('the queue acts on the revisioning mode', () => {
             };
             const running = await enqueue({ originalText: 'First ${repeatTodoId} ${branchWorktrees}', repeatCount: 'group:q1/g1', processChoice: 'none', workType: 'none' });
             const waiting = await enqueue({ originalText: 'Then t3', repeatCount: 'todo:q1/t3', processChoice: 'none', workType: 'none' });
-            await runLane(3000);
+            await runLane();
             const firsts = turns.filter((t) => t.startsWith('First'));
             assert.equal(firsts.length, 2, JSON.stringify(turns));
             for (const t of firsts) { assert.match(t, /app@release-1\.2\.0/, 'the running item keeps its branches after the change'); }
@@ -314,14 +310,14 @@ describe('the queue acts on the revisioning mode', () => {
         script = agent;
         writeTodos([{ id: 'm1', status: 'not-started' }, { id: 'fx9', status: 'not-started' }]);
         const onMain = await enqueue({ originalText: 'Main ${branchWorktrees}', repeatCount: 'todo:q1/m1', processChoice: 'none', workType: 'none' });
-        await runLane(2000);
+        await runLane();
         assert.equal(live(onMain).guidelines?.branches, undefined);
         assert.ok(turns.length > 0 && turns.every((t) => !t.includes('/w/')), `no worktrees on main: ${JSON.stringify(turns)}`);
         assert.match(turns[0], /^Main\n/, 'branchWorktrees is empty on the main clones');
         refuseAll = true;
         try {
             const stopped = await enqueue({ originalText: 'Never', repeatCount: 'todo:q1/fx9', processChoice: 'none', workType: 'none' });
-            await runLane(2000);
+            await runLane();
             assert.equal(live(stopped).status, 'error');
             assert.match(String(live(stopped).error), /fixture\/fx9 could not be made in any repository: app: notCloned/);
             assert.equal(turns.some((t) => t === 'Never'), false, 'stopped before its first prompt');
@@ -336,7 +332,7 @@ describe('the queue acts on the revisioning mode', () => {
         made.length = 0;
         writeTodos([{ id: 'fxw1', status: 'not-started' }, { id: 'fxw2', status: 'not-started' }]);
         const walk = await enqueue({ originalText: 'Walk ${repeatTodoId} in ${branchWorktrees}', repeatCount: 'fxw*', todoIdPattern: 'fxw*', processChoice: 'none', workType: 'none' });
-        await runLane(4000);
+        await runLane();
         assert.deepEqual(made.map((m) => [m.plan.kind, m.unit.id]), [['fixture', 'fxw1'], ['fixture', 'fxw2']]);
         assert.ok(turns.some((t) => /^Walk fxw1 in \{"app":"\/w\/app@fixture-fxw1"\}/.test(t)), JSON.stringify(turns));
         assert.ok(turns.some((t) => /^Walk fxw2 in \{"app":"\/w\/app@fixture-fxw2"\}/.test(t)), JSON.stringify(turns));

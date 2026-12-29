@@ -69,6 +69,7 @@ import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { positionFromYaml } from '../../utils/processStateYaml.js';
+import { runLane, settleQueue, wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -102,7 +103,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -129,10 +129,6 @@ function reset(): void {
 }
 async function processItem(todo: string, process = 'todo_main', opts: Record<string, unknown> = {}): Promise<QueuedPrompt> {
     return queue().enqueue({ originalText: '', process: { id: process, todo }, run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
-}
-async function runLane(ms = 600): Promise<void> {
-    queue().setRunAutoSend('r1', true, 'test');
-    await wait(ms);
 }
 
 
@@ -172,7 +168,7 @@ describe('queued processes that run on their own', () => {
             }
             return 'done';
         };
-        await runLane(1500);
+        await runLane();
         assert.ok(turns.includes('Work.') || turns.some((t) => /Work\./.test(t)), JSON.stringify(turns));
         assert.ok(turns.some((t) => /Review\./.test(t)), 'the judged gate let it go on without you');
         assert.equal(turns.some((t) => /Ship\./.test(t)), false, 'the user\'s gate holds');
@@ -196,7 +192,7 @@ describe('queued processes that run on their own', () => {
         const item = queue().items.find((i) => i.process?.id === 'two_gates')!;
         const options = asks[0].input.choices.map((c) => c.label);
         click(asks[0], options[0]);
-        await wait(800);
+        await settleQueue();
         assert.ok(turns.some((t) => /Ship\./.test(t)), JSON.stringify({ turns, status: live(item).status, hold: live(item).processHold }));
         assert.equal(live(item).status, 'sent');
         assert.equal(live(item).openAsk, undefined, 'the record goes with the answer');
@@ -218,7 +214,7 @@ describe('queued processes that run on their own', () => {
             }
             return 'done';
         };
-        await runLane(1500);
+        await runLane();
         assert.equal(asks.length, 1);
         asks[0].answer('The answers, numbered like the questions:\n1. I am not sure yet');
         await wait(100);
@@ -228,7 +224,7 @@ describe('queued processes that run on their own', () => {
         assert.equal(decided.ok, true);
         assert.equal(live(item).openAsk, undefined, 'the ask closes');
         click(asks[1], asks[1].input.choices[1].label);
-        await wait(800);
+        await settleQueue();
         assert.equal(asks.length, 2, 'the late answer is ignored');
         assert.deepEqual(moves('t2').filter(([b]) => b !== 'agent').map(([b]) => b), ['judge'], 'g2 decided by the agent, no user move');
     });
@@ -246,7 +242,7 @@ describe('queued processes that run on their own', () => {
             }
             return 'done';
         };
-        await runLane(1500);
+        await runLane();
         assert.equal(asks.length, 1);
         const before = asks[0];
         // The reload: the window's runner goes, its open asks with it; the new window installs its runner.
@@ -257,7 +253,7 @@ describe('queued processes that run on their own', () => {
         assert.equal(asks.length, 2, 'the ask is opened again');
         assert.deepEqual(asks[1].input, before.input);
         click(asks[1], asks[1].input.choices[0].label);
-        await wait(800);
+        await settleQueue();
         assert.ok(turns.some((t) => /Ship\./.test(t)));
         assert.equal(live(item).status, 'sent');
         before.answer('The user clicked the choice "x" (id option-2, answer).');

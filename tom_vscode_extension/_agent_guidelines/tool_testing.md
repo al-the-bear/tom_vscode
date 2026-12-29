@@ -56,9 +56,9 @@ registry, `ALL_SHARED_TOOLS`, and fails for a tool without a timing entry, and
 
 ---
 
-## The three shared helpers
+## The shared helpers
 
-All three live under `src/tools/__tests__/` (with leading underscore so the
+All of them live under `src/tools/__tests__/` (with leading underscore so the
 test runner glob `*.test.js` skips them).
 
 ### `_vscode-stub.ts`
@@ -209,6 +209,25 @@ returns `wsRoot`, `questFolder`, `questId`):
 
 Always pair with `after(() => fixture.cleanup())`. `cleanup()` is
 idempotent — second call is a no-op.
+
+### `_queueWait.ts`
+
+For the queue tests (`*.queue.test.ts`): wait for the queue, never sleep a
+fixed time.
+
+- `runLane(run = 'r1')` switches the run's auto-send on and settles.
+- `settleQueue()` waits until nothing in the queue's items changed for 300 ms,
+  or for 50 ms once nothing is sending and no run that sends has a pending
+  item. `extra` adds state to watch (the scripted handler's turns).
+- `waitForQueue(predicate, { what })` polls every 10 ms until the predicate
+  holds, and fails naming `what` at the timeout. Use it where settling is not
+  enough: an item waiting for a lease is `todo-blocked` between its timer's
+  retries, which counts as idle, so wait for the retries themselves.
+- `wait(ms)` is left for waits that check that something does not happen, at
+  most 200 ms. A wait for a time-based cache in the code under test (the
+  process definitions' 2 s) says so in a comment.
+
+`queueWaitHelper.test.ts` (QWH-1 … QWH-5) holds the helper to that.
 
 ---
 

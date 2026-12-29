@@ -66,6 +66,7 @@ import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { currentQueueRole } from '../../services/queueRoleContext.js';
+import { runLane } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -100,7 +101,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -130,10 +130,6 @@ function reset(): void {
     sessions.length = 0;
     roles.length = 0;
 }
-async function runLane(ms = 600, run = 'r1'): Promise<void> {
-    queue().setRunAutoSend(run, true, 'test');
-    await wait(ms);
-}
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
     queue().enqueue({ run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
 
@@ -162,7 +158,7 @@ describe('the review todo in the queue', () => {
             { id: 't1', status: 'not-started' }, { id: 't2', status: 'not-started' },
         ]);
         await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/g1', processChoice: 'none', workType: 'none' });
-        await runLane(4000);
+        await runLane();
         const members = membersOf('g1');
         assert.equal(members.length, 3, JSON.stringify(members));
         const review = members[2];
@@ -182,7 +178,7 @@ describe('the review todo in the queue', () => {
             { id: 't1', status: 'completed' }, { id: 't2', status: 'not-started' }, { id: 'rv', status: 'not-started', review_round: 1, tags: ['review'] },
         ]);
         await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/g1', processChoice: 'none', workType: 'none' });
-        await runLane(1500);
+        await runLane();
         assert.deepEqual(membersOf('g1'), ['t1', 't2', 'rv'], 'an open review todo: none added');
     });
 
@@ -191,7 +187,7 @@ describe('the review todo in the queue', () => {
         script = agent;
         writeTodos([{ id: 's1', status: 'not-started', review: 'review' }, { id: 's2', status: 'not-started' }]);
         const single = await enqueue({ originalText: 'Do s1', repeatCount: 'todo:q1/s1', processChoice: 'none', workType: 'none' });
-        await runLane(3000);
+        await runLane();
         assert.deepEqual(queue().items.map((i) => i.id), [single.id], 'no review item of its own');
         assert.equal(turns.length, 2, JSON.stringify(turns));
         assert.ok(turns[0].startsWith('Do s1') && turns[1].startsWith('**Review** — the todo s1'), 'the todo, then its review');
@@ -207,7 +203,7 @@ describe('the review todo in the queue', () => {
         reset();
         script = agent;
         await enqueue({ originalText: 'Do s2', repeatCount: 'todo:q1/s2', processChoice: 'none', workType: 'none' });
-        await runLane(2000);
+        await runLane();
         assert.equal(turns.filter((t) => t.startsWith('**Review**')).length, 0, 'review off: no review');
         assert.equal(queue().items[0].walkStageRuns, undefined);
     });
@@ -220,7 +216,7 @@ describe('the review todo in the queue', () => {
             { id: 'p1', status: 'not-started' },
         ]);
         await enqueue({ originalText: 'Group', repeatCount: 'group:q1/pg', processChoice: 'explicit', workType: 'group_any' });
-        await runLane(4000);
+        await runLane();
         const members = membersOf('pg');
         assert.equal(members.length, 2, JSON.stringify(members));
         assert.match(members[1], /^p2_[a-zäñößü]{4}-review1-pg$/);
@@ -234,7 +230,7 @@ describe('the review todo in the queue', () => {
         try {
             writeTodos([{ id: 'og', title: 'OG', status: 'group', comprised_of: ['o1'] }, { id: 'o1', status: 'not-started' }]);
             await enqueue({ originalText: 'Group', repeatCount: 'group:q1/og', processChoice: 'explicit', workType: 'group_own_review' });
-            await runLane(3500);
+            await runLane();
             assert.deepEqual(membersOf('og'), ['o1'], 'the process\'s no_review over the run\'s review');
             assert.equal(queue().runQueueSettings('r1').review, 'review', 'the run\'s own value stays');
         } finally {
@@ -252,7 +248,7 @@ describe('the review todo in the queue', () => {
         ]);
         await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/rg', processChoice: 'none', workType: 'none' });
         await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/wg', processChoice: 'none', workType: 'none' });
-        await runLane(4000);
+        await runLane();
         assert.equal(membersOf('rg').length, 2, `reviewed by default: ${JSON.stringify(membersOf('rg'))}`);
         assert.deepEqual(membersOf('wg'), ['w1t'], 'a generated wrapper: not reviewed');
     });

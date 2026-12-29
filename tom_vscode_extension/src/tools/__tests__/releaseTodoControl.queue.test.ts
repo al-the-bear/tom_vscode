@@ -84,6 +84,7 @@ import { queueReleaseTodo } from '../../services/releaseTodoQueueService.js';
 import { releaseItemActionCommand, releaseTodoActionImpl, liveReleaseControlPorts, releaseTodoChecks, startReleaseControlWatch } from '../release-todo-control-tools.js';
 import { startAgentMessages } from '../agentMessagesLive.js';
 import type { QueueDialogAnswer, QueueDialogModel } from '../../utils/releaseTodoQueue.js';
+import { wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 const storage = path.join(SANDBOX, 'storage');
@@ -150,7 +151,6 @@ after(() => {
     fs.rmSync(SANDBOX, { recursive: true, force: true });
 });
 
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const live = (id: string): QueuedPrompt | undefined => queue().getById(id) as QueuedPrompt | undefined;
 const walked = (): string[] => turns.map((t) => /^Do (\S+)\.$/m.exec(t)?.[1] ?? /^id: (\S+)$/m.exec(t)?.[1] ?? '?').filter((x) => x !== '?');
 async function until(what: string, cond: () => boolean, ms = 8000): Promise<void> {
@@ -300,7 +300,8 @@ describe('failures, stops and changes of a release todo', () => {
         assert.equal(r.ok, true, JSON.stringify(r));
         const item = String(r.item);
         fs.rmSync(processDir('gone_main'), { recursive: true, force: true });
-        await wait(2100); // the queue re-reads the definitions after 2 s
+        // Not the queue: the process definitions are cached for 2 s (DEFINITIONS_TTL_MS, services/queuedProcessLive.ts), so this wait outlasts it.
+        await wait(2100);
         dialogAnswer = undefined;
         queue().setRunQueueSettings(RUN, { autoSend: true, autoPause: false });
         void queue().sendNext();

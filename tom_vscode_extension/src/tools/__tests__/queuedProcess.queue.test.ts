@@ -99,6 +99,7 @@ import { readNotificationEvents, configureNotificationLog } from '../../services
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { positionFromYaml } from '../../utils/processStateYaml.js';
+import { runLane, settleQueue, wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -132,7 +133,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -168,10 +168,6 @@ function reset(): void {
 }
 async function processItem(todo: string, process = 'todo_main', opts: Record<string, unknown> = {}): Promise<QueuedPrompt> {
     return queue().enqueue({ originalText: '', process: { id: process, todo }, run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
-}
-async function runLane(ms = 600): Promise<void> {
-    queue().setRunAutoSend('r1', true, 'test');
-    await wait(ms);
 }
 
 describe('the process item', () => {
@@ -213,7 +209,7 @@ describe('the process item', () => {
         writeTodos([{ id: 't1', status: 'not-started' }, { id: 't2', status: 'not-started' }]);
         await processItem('t1');
         await processItem('t2');
-        await runLane(900);
+        await runLane();
         assert.deepEqual(turns.map((t) => /(One|Two) for (t\d)/.exec(t)!.slice(1).join(' ')), ['One t1', 'Two t1', 'One t2', 'Two t2'], 'one after the other');
 
         reset();
@@ -228,7 +224,7 @@ describe('the process item', () => {
         assert.match(live(item).processHold!.text, new RegExp(`driven by the item ${other.id}`));
         queue().remove(other.id);
         await queue().sendNext();
-        await wait(500);
+        await settleQueue();
         assert.deepEqual(turns.map((t) => /(One|Two) for/.exec(t)![1]), ['Two'], 'taken over where the process stood');
         assert.equal(live(item).status, 'sent');
         assert.equal(where('t1', 'todo_main'), 'todo_main:a/s2 (completed)');
@@ -254,7 +250,7 @@ describe('the process item', () => {
             }
             return 'ok';
         };
-        await runLane(1200);
+        await runLane();
         const short = turns.map((t) => (/One for|Two for|child work|ordinary work|a message/.exec(t)?.[0] ?? t));
         assert.deepEqual(short, ['One for', 'child work', 'a message', 'Two for', 'ordinary work']);
         const child = queue().items.find((i) => i.originalText === 'child work')!;
@@ -278,7 +274,7 @@ describe('the process item', () => {
         assert.deepEqual(queue().decideProcessItem(item.id, 'nonsense').ok, false);
         const decided = queue().decideProcessItem(item.id, 'gate-passed');
         assert.equal(decided.ok, true);
-        await wait(600);
+        await settleQueue();
         assert.ok(turns[2], `no third prompt: ${JSON.stringify({ status: live(item).status, hold: live(item).processHold, error: live(item).error, where: where('t1', 'gated') })}`);
         assert.match(turns[2], /Ship\./);
         assert.equal(live(item).status, 'sent');
@@ -362,7 +358,7 @@ describe('the process item', () => {
             return 'ok';
         };
         const item = await processItem('g1', 'group_main');
-        await runLane(1500);
+        await runLane();
         assert.deepEqual(turns.map((t) => /(One|Two) for (m\d)/.exec(t)!.slice(1).join(' ')), ['One m1', 'Two m1', 'One m2', 'Two m2']);
         assert.equal(nested[0], 'group_main:a/todos > todo_main:a/s1', 'the member\'s process is a nested level of the group\'s entry');
         assert.equal(live(item).status, 'sent');
@@ -383,7 +379,7 @@ describe('the process item', () => {
         };
         await queue().enqueue({ originalText: 'work on ${repeatTodoId}', repeatCount: `group:${QUEST}/g1`, run: 'default', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending' } as never);
         queue().setRunAutoSend('default', true, 'test');
-        await wait(800);
+        await settleQueue();
         assert.deepEqual(turns.map((t) => /(wa\d_x)/.exec(t)?.[1]).filter(Boolean), ['wa1_x', 'wa2_x'], JSON.stringify(queue().items.map((i) => [i.status, i.error, i.run, i.repeatCount])));
     });
 
@@ -401,7 +397,7 @@ describe('the process item', () => {
             return 'ok';
         };
         const item = await processItem('t1', 'group_main');
-        await runLane(900);
+        await runLane();
         assert.deepEqual(turns.map((t) => /(One|Two) for (t\d)/.exec(t)!.slice(1).join(' ')), ['One t1', 'Two t1']);
         assert.match(wrapperAtFirst.id, /^auto_[a-zäñößü]{4}-t1$/, 'filed before the first prompt');
         assert.deepEqual([wrapperAtFirst.status, wrapperAtFirst.comprised_of, wrapperAtFirst.generated, wrapperAtFirst.review, wrapperAtFirst._sourceFile],
@@ -427,7 +423,7 @@ describe('the process item', () => {
             return 'ok';
         };
         const item = await processItem('g1', 'group_main');
-        await runLane(1500);
+        await runLane();
         assert.equal(turns.length, 4);
         assert.deepEqual(anyWrapper(), []);
         assert.deepEqual(live(item).process, { id: 'group_main', todo: 'g1' });
@@ -476,7 +472,7 @@ describe('the process item', () => {
         writeTodos([{ id: 't1', title: 'Todo one', status: 'not-started', review: 'review' }]);
         script = (text) => { const id = /Two for (\S+)\./.exec(text)?.[1]; if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); } return 'ok'; };
         await processItem('t1', 'group_main');
-        await runLane(1500);
+        await runLane();
         const reviewed = wrapperOf('t1');
         assert.equal(reviewed.review, 'review', 'the todo\'s flag taken over');
         assert.equal(reviewed.comprised_of.length, 2, JSON.stringify(reviewed.comprised_of));
@@ -488,7 +484,7 @@ describe('the process item', () => {
         reset();
         writeTodos([{ id: 't2', title: 'Todo two', status: 'not-started' }]);
         await processItem('t2', 'group_main');
-        await runLane(900);
+        await runLane();
         const plain = wrapperOf('t2');
         assert.equal(plain.review, undefined);
         assert.deepEqual(plain.comprised_of, ['t2'], 'no review todo added');
@@ -499,7 +495,7 @@ describe('the process item', () => {
         writeTodos([{ id: 'g0', status: 'group', comprised_of: ['t1'] }, { id: 't1', status: 'not-started' }]);
         script = (text) => { if (/Two for t1/.test(text)) { updateTodo(QUEST, 't1', { status: 'completed' } as never); } return 'ok'; };
         const inGroup = await processItem('t1', 'group_main');
-        await runLane(900);
+        await runLane();
         assert.equal(turns.length, 2, JSON.stringify({ status: live(inGroup).status, answer: live(inGroup).answerText, error: live(inGroup).error, process: live(inGroup).process, hold: live(inGroup).processHold }));
         assert.ok(wrapperOf('t1'), 'wrapped for this run');
         assert.deepEqual(findTodoById(QUEST, 'g0')!.comprised_of, ['t1'], 'its real group unchanged');
@@ -538,7 +534,7 @@ describe('the process item', () => {
             return 'ok';
         };
         const item = await processItem('t1', 'set_proc');
-        await runLane(900);
+        await runLane();
         assert.equal(turns.length, 2);
         assert.equal(during[0].review, 'no_review', 'the fixture switch at run level');
         assert.equal(during[0].leases, 'off', 'the lease switch at run level (06_cex5)');

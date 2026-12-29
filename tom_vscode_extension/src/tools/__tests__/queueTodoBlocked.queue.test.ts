@@ -85,6 +85,7 @@ import { configureNotificationLog, emitNotifications, readNotificationEvents } f
 import { USER_DISMISSED_FILE, readDismissed, userNotificationRows } from '../../utils/userNotifications.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { settleQueue, wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -118,7 +119,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -151,7 +151,7 @@ function reset(): void {
 async function runWalk(prefix: string, opts: Record<string, unknown> = {}): Promise<QueuedPrompt> {
     const item = await queue().enqueue({ originalText: 'work on ${repeatTodoId}', repeatCount: `${prefix}*`, transport: 'anthropic', anthropicProfileId: 'sdk', session: `s-${prefix}`, deferSend: true, initialStatus: 'pending', ...opts } as never);
     queue().autoSendEnabled = true;
-    await wait(400);
+    await settleQueue();
     return item;
 }
 const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
@@ -201,14 +201,14 @@ describe('a queue item whose todo is blocked', () => {
         assert.deepEqual(draft.user!.details, ['The item is held: todo ta1_x waits for q1/gate1 (in-progress).', 'It goes back to pending once the blocker is completed; resume the run then.']);
         // Resumed while the blocker is still open: held again, nothing sent.
         queue().autoSendEnabled = true;
-        await wait(300);
+        await settleQueue();
         assert.equal(turns.length, 0);
         assert.equal(live(item).status, 'todo-blocked');
         // The blocker is completed: it leaves the todo's blocked_by; resuming releases the item and the walk runs.
         setStatus('gate1', 'completed');
         assert.equal(todoOf('ta1_x').blocked_by, undefined, 'the done blocker left blocked_by');
         queue().autoSendEnabled = true;
-        await wait(500);
+        await settleQueue();
         assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))), ['ta1_x', 'ta2_x']);
         assert.equal(live(item).status, 'sent');
         assert.equal(live(item).blockedOn, undefined);
@@ -250,7 +250,7 @@ describe('a queue item whose todo is blocked', () => {
         } as never);
         const blocked = await add('te1_x');
         queue().autoSendEnabled = true;
-        await wait(300);
+        await settleQueue();
         assert.equal(turns.length, 0, 'its prompt does not go out');
         assert.equal(live(blocked).status, 'todo-blocked');
         assert.equal(live(blocked).blockedOn, 'todo te1_x waits for q1/gate5 (in-progress)');
@@ -258,7 +258,7 @@ describe('a queue item whose todo is blocked', () => {
         const free = await add('te2_x');
         const releasable = await add('te3_x');
         queue().autoSendEnabled = true;
-        await wait(500);
+        await settleQueue();
         assert.equal(turns.length, 0, 'nothing after the held item runs before it');
         assert.equal(live(free).status, 'pending');
         assert.equal(live(releasable).status, 'pending');
@@ -266,7 +266,7 @@ describe('a queue item whose todo is blocked', () => {
         // Its blocker completed: released and sent first, then the others in their order.
         setStatus('gate5', 'completed');
         queue().autoSendEnabled = true;
-        await wait(700);
+        await settleQueue();
         assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))), ['te1_x', 'te2_x', 'te3_x']);
         for (const i of [blocked, free, releasable]) { assert.equal(live(i).status, 'sent'); }
     });
@@ -309,7 +309,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.equal(live(walk).blockedTodo, 'tj1_x');
         assert.deepEqual(queue().blockedItemActions(walk.id), { canSkip: true, canRunAnyway: true });
         assert.equal(queue().skipBlockedTodo(walk.id), true);
-        await wait(500);
+        await settleQueue();
         assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))), ['tj2_x'], 'the walk went on with the next todo');
         assert.equal(live(walk).status, 'sent');
         assert.equal(todoOf('tj1_x').status, 'not-started', 'the skipped todo is left as it was');
@@ -320,7 +320,7 @@ describe('a queue item whose todo is blocked', () => {
         const anyway = await runWalk('tk');
         assert.equal(live(anyway).status, 'todo-blocked');
         assert.equal(queue().runBlockedTodoAnyway(anyway.id), true);
-        await wait(500);
+        await settleQueue();
         assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))), ['tk1_x'], 'run without waiting for gate8');
         assert.equal(live(anyway).status, 'sent');
 
@@ -328,7 +328,7 @@ describe('a queue item whose todo is blocked', () => {
         writeTodoFile('tl', [['tl1_x', 'not-started', ['gate8']], ['tl2_x', 'not-started', ['gate8']]]);
         const single = await queue().enqueue({ originalText: 'do tl1_x', todoIdPattern: 'tl1_x', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-tl1', deferSend: true, initialStatus: 'pending' } as never);
         queue().autoSendEnabled = true;
-        await wait(300);
+        await settleQueue();
         assert.equal(live(single).status, 'todo-blocked');
         assert.deepEqual(queue().blockedItemActions(single.id), { canSkip: false, canRunAnyway: true }, 'a single todo has no next one');
         assert.equal(queue().skipBlockedTodo(single.id), false);
@@ -338,7 +338,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.equal(live(single).blockedTodo, undefined);
         const other = await queue().enqueue({ originalText: 'do tl2_x', todoIdPattern: 'tl2_x', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-tl2', deferSend: true, initialStatus: 'pending' } as never);
         queue().autoSendEnabled = true;
-        await wait(300);
+        await settleQueue();
         assert.equal(live(other).status, 'todo-blocked');
         assert.equal(queue().interruptActiveItemForContinuation(), true, 'Interrupt takes the held item too');
         assert.equal(live(other).status, 'staged');
@@ -363,7 +363,7 @@ describe('a queue item whose todo is blocked', () => {
         // The blocker is completed (another run, window or quest): the watcher's recheck releases and resumes.
         setStatus('gate9', 'completed');
         queue().recheckHeldItems();
-        await wait(500);
+        await settleQueue();
         // The run went on by itself (Auto-Pause switches it off again once its lane is empty).
         assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))), ['tm1_x', 'tm2_x']);
         assert.equal(live(item).status, 'sent');
@@ -408,7 +408,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.equal(live(item).holdPausedRun, undefined, 'the hold no longer decides the resume');
         setStatus('gate10', 'completed');
         queue().recheckHeldItems();
-        await wait(300);
+        await settleQueue();
         assert.equal(live(item).status, 'pending', 'released');
         assert.equal(queue().autoSendEnabled, false, 'the run stays paused');
         assert.equal(turns.length, 0);
@@ -425,7 +425,7 @@ describe('a queue item whose todo is blocked', () => {
             assert.equal(live(item).status, 'todo-blocked');
             setStatus('gate11', 'completed');
             queue().recheckHeldItems();
-            await wait(300);
+            await settleQueue();
             assert.equal(live(item).status, 'pending');
             assert.equal(queue().autoSendEnabled, false, 'not resumed');
             assert.equal(turns.length, 0);
@@ -457,14 +457,14 @@ describe('a queue item whose todo is blocked', () => {
         // The user answers the last decision in the todo panel: the status and the hold stay as they are.
         fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('        decision_needed: (a) or (b)\n', '        decision_needed: (a) or (b)\n        decision: (a)\n'));
         queue().recheckHeldItems();
-        await wait(500);
+        await settleQueue();
         assert.equal(todoOf('tp1_x').status, 'decision-needed', 'an answer never moves the todo out of decision-needed');
         assert.equal(live(item).status, 'decision-needed', 'the item stays held');
         assert.equal(turns.length, 0, 'nothing sent');
         // The user leaves the status by hand: released, and the run goes on.
         fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('status: decision-needed', 'status: not-started'));
         queue().recheckHeldItems();
-        await wait(500);
+        await settleQueue();
         // The run went on by itself (Auto-Pause switches it off again once its lane is empty).
         assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))), ['tp1_x', 'tp2_x']);
         assert.equal(live(item).status, 'sent');
@@ -503,7 +503,7 @@ describe('a queue item whose todo is blocked', () => {
             assert.equal(rows.some((r) => r.type === 'queueHolding' && r.kind === 'decision-needed'), false, 'the hold notice is gone');
             assert.equal(rows.some((r) => r.type === 'queueHolding' && r.kind === 'paused'), true, 'the run\'s pause notice stays');
             assert.equal(rows.some((r) => r.kind === 'decision-needed' && r.todo?.id === 'tq2_x'), true, 'the todo\'s decision row stays');
-            await wait(500);
+            await settleQueue();
             assert.equal(live(behind).status, 'sent', 'the run the hold paused went on');
             assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText)) ?? 'plain'), ['tq1_x', 'plain']);
 
@@ -511,7 +511,7 @@ describe('a queue item whose todo is blocked', () => {
             fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('        decision_needed: (a) or (b)\n', '        decision_needed: (a) or (b)\n        decision: (a)\n').replace('status: decision-needed', 'status: not-started'));
             queue().autoSendEnabled = true;
             assert.equal(queue().setStatus(walk.id, 'pending'), true);
-            await wait(600);
+            await settleQueue();
             assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText)) ?? 'plain'), ['tq1_x', 'plain', 'tq2_x', 'tq3_x'], 'resumed at tq2_x');
             assert.equal(live(walk).status, 'sent');
 
@@ -554,7 +554,7 @@ describe('a queue item whose todo is blocked', () => {
         };
         try {
             queue().autoSendEnabled = true;
-            await wait(900);
+            await settleQueue();
         } finally { script = plain; }
         assert.equal(flagged, true, 'the item after the running GROUP walk may go between its iterations');
         assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText)) ?? 'between'), ['tq1_x', 'between', 'tq2_x']);

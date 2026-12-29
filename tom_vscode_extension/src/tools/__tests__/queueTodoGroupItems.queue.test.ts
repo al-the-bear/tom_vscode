@@ -99,6 +99,7 @@ import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -132,7 +133,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -157,7 +157,7 @@ function reset(): void {
 async function run(repeatCount: string, opts: Record<string, unknown> = {}): Promise<QueuedPrompt> {
     const item = await queue().enqueue({ originalText: 'walk ${repeatTodoId}', repeatCount, transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-items', deferSend: true, initialStatus: 'pending', ...opts } as never);
     queue().autoSendEnabled = true;
-    await wait(500);
+    await settleQueue();
     return item;
 }
 const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
@@ -193,7 +193,7 @@ describe('TODO and GROUP items', () => {
         reset();
         script = (_opts, n) => { if (n === 2) { setStatus('solo2_x', 'completed'); } return `turn ${n}`; };
         await run(todoWalkValue('todo', QUEST, 'solo2_x'));
-        await wait(500);
+        await settleQueue();
         assert.equal(turns.length, 2, 'the first turn left it in-progress: one continuation');
         assert.equal(turns[1].session ?? turns[1].sessionName ?? 's-items', turns[0].session ?? turns[0].sessionName ?? 's-items', 'the same session');
         assert.equal(todoOf('solo2_x').status, 'completed');
@@ -203,7 +203,7 @@ describe('TODO and GROUP items', () => {
         reset();
         script = (opts) => { const id = walkedIn(opts); if (id) { setStatus(id, 'completed'); } return `did ${id}`; };
         const item = await run(todoWalkValue('group', QUEST, 'grp1_x'));
-        await wait(800);
+        await settleQueue();
         assert.deepEqual(turns.map(walkedIn), ['mem3_x', 'mem1_x', 'wait1_x', 'mem2_x'],
             'comprised_of order; the user\'s and the completed are passed, other/x9 is not walked; wait1_x is released once solo2_x (its blocker) is done');
         assert.equal(todoOf('mine1_x').status, 'not-started', 'the user\'s todo is left to the user');
@@ -235,7 +235,7 @@ describe('TODO and GROUP items', () => {
         assert.ok(queue().setGroupSelection(item.id, { member: 'sel2_x', checked: true }), 'a completed member checked by hand');
         assert.ok(queue().setGroupSelection(item.id, { member: 'sel3_x', checked: false }));
         assert.deepEqual(marks(), ['sel1_x:todo:true', 'sel2_x:todo:true', 'sel3_x:todo:false', 'sel4_x:todo:false']);
-        await wait(300);
+        await settleQueue();
         assert.match(entryText(item.id), /group-selection:\s*\n\s+checked:\s*\n\s+- sel2_x\s*\n\s+unchecked:\s*\n\s+- sel3_x/, 'persisted in the entry file');
 
         // The tools: listQueue shows the members with their marker; updateQueueItem takes groupSelection.
@@ -253,7 +253,7 @@ describe('TODO and GROUP items', () => {
         script = (opts) => { const id = walkedIn(opts); if (id) { setStatus(id, 'completed'); } return `did ${id}`; };
         queue().setStatus(item.id, 'pending');
         queue().autoSendEnabled = true;
-        await wait(900);
+        await settleQueue();
         assert.deepEqual(turns.map(walkedIn), ['sel2_x', 'sel4_x'], 'a completed and a user-action member checked; the open unchecked ones passed');
         assert.equal(todoOf('sel1_x').status, 'not-started');
         assert.equal(todoOf('sel3_x').status, 'not-started');
@@ -283,7 +283,7 @@ describe('TODO and GROUP items', () => {
             return `did ${id}`;
         };
         const item = await run(todoWalkValue('group', QUEST, 'grp3_x'));
-        await wait(500);
+        await settleQueue();
         assert.deepEqual(turns.map(walkedIn), ['gw1_x', 'gw3_x']);
         assert.equal(live(item).status, 'sent');
         const done = todoOf('grp3_x');
@@ -294,7 +294,7 @@ describe('TODO and GROUP items', () => {
         reset();
         assert.equal(todoOf('grp4_x').status, 'group', 'written outside the todo writer: nothing followed yet');
         const before = await run(todoWalkValue('group', QUEST, 'grp4_x'));
-        await wait(300);
+        await settleQueue();
         assert.equal(turns.length, 0, 'nothing left to walk');
         assert.ok(live(before), 'the item ran (a walk over nothing ends as an empty walk)');
         assert.equal(todoOf('grp4_x').status, 'completed', 'the walk\'s end settles the group');

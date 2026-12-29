@@ -59,6 +59,7 @@ import { applyBackgroundWaitAction, continueWithChoice } from '../../handlers/qu
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
+import { wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -96,7 +97,6 @@ after(() => {
 });
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const sends: Json[] = [];
 let finishTurn: ((result?: Json) => void) | undefined;
 handler.sendMessage = (opts: Json) => new Promise((resolve) => {

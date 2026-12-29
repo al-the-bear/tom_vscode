@@ -66,6 +66,7 @@ import { positionFromYaml } from '../../utils/processStateYaml.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { runLane } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -99,7 +100,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -122,10 +122,6 @@ function reset(): void {
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
     script = () => 'done';
-}
-async function runLane(ms = 600, run = 'r1'): Promise<void> {
-    queue().setRunAutoSend(run, true, 'test');
-    await wait(ms);
 }
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
     queue().enqueue({ run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
@@ -152,7 +148,7 @@ describe('the process of a queued todo, group or walk', () => {
         // The agent of the plain prompt completes its todo, as a walk iteration expects.
         script = (text) => { if (/Plain t2/.test(text)) { updateTodo(QUEST, 't2', { status: 'completed' }); } return 'ok'; };
         const byType = await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'todo:q1/t3', processChoice: 'workType' });
-        await runLane(3000);
+        await runLane();
         assert.ok(turns.some((t) => /Alt for t1\./.test(t)), JSON.stringify(turns));
         assert.equal(doneAt('t1', 'todo_alt'), 'todo_alt:s1 (completed)', 'the entry in t1');
         assert.equal(live(explicit).process?.id, 'todo_alt');
@@ -167,7 +163,7 @@ describe('the process of a queued todo, group or walk', () => {
         reset();
         writeTodos([{ id: 'g1', title: 'G', status: 'group', comprised_of: ['m1', 'm2'] }, { id: 'm1', status: 'not-started' }, { id: 'm2', status: 'not-started' }]);
         const item = await enqueue({ originalText: 'Group ${repeatTodoId}', repeatCount: 'group:q1/g1', processChoice: 'explicit', workType: 'group_main' });
-        await runLane(2500);
+        await runLane();
         assert.equal(live(item).process?.id, 'group_main');
         assert.ok(entryOf('g1', 'group_main'), 'the entry on the group todo');
         assert.deepEqual(turns.filter((t) => /for m\d/.test(t)).map((t) => /(One|Two) for (m\d)/.exec(t)!.slice(1).join(' ')), ['One m1', 'Two m1', 'One m2', 'Two m2'], 'the members through its loop');
@@ -177,7 +173,7 @@ describe('the process of a queued todo, group or walk', () => {
         reset();
         writeTodos([{ id: 'w1', status: 'not-started' }, { id: 'w2', status: 'not-started' }]);
         const walk = await enqueue({ originalText: 'Walk ${repeatTodoId}', repeatCount: 'w*', todoIdPattern: 'w*', processChoice: 'explicit', workType: 'todo_alt' });
-        await runLane(2500);
+        await runLane();
         assert.deepEqual(turns.map((t) => /Alt for (w\d)/.exec(t)?.[1] ?? t), ['w1', 'w2'], 'the process on each walked todo in turn, no walk prompt');
         assert.equal(doneAt('w1', 'todo_alt'), 'todo_alt:s1 (completed)');
         assert.equal(doneAt('w2', 'todo_alt'), 'todo_alt:s1 (completed)');
@@ -191,7 +187,7 @@ describe('the process of a queued todo, group or walk', () => {
         writeTodos([{ id: 'w1', status: 'not-started', work_type: 'todo_alt' }, { id: 'w2', status: 'not-started' }]);
         script = (text) => { if (/Walk w2/.test(text)) { updateTodo(QUEST, 'w2', { status: 'completed' }); } return 'ok'; };
         await enqueue({ originalText: 'Walk ${repeatTodoId}', repeatCount: 'w*', todoIdPattern: 'w*', processChoice: 'workType' });
-        await runLane(2500);
+        await runLane();
         queue().setRunQueueSettings('r1', { workType: { todo: 'todo_main' } });
         assert.ok(turns.some((t) => /Alt for w1\./.test(t)), JSON.stringify(turns));
         assert.ok(turns.some((t) => /Walk w2/.test(t)), 'no work type: the walk\'s prompt');
