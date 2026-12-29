@@ -144,12 +144,24 @@ const run = async (impl: (d: SpecToolDeps, i: any) => Promise<string>, input: ob
 const read = (name: string): string => fs.readFileSync(path.join(ws, name), 'utf8');
 
 let counter = 0;
-/** A fresh Meridian copy whose summary holds the annotated value. */
+/** The text of a small Solution Blueprint holding only the annotated value, written once (testtiming4). */
+let annotatedText: string | undefined;
+/**
+ * A fresh copy of a small Solution Blueprint whose root content holds the annotated value. Small, not Meridian: the
+ * tests that use it touch only that value, and every write on the 124 KB sample costs six times the CPU of one on
+ * this. The document is made once through the tools; each test gets its own copy of the text.
+ */
 async function annotated(): Promise<string> {
+    if (annotatedText === undefined) {
+        const base = 'annotated-base.tomspecs.yaml';
+        const made = await run(specCreateDocumentImpl, { file: base, root: 'SBP' });
+        assert.equal(made.ok, true, JSON.stringify(made));
+        const set = await run(specSetContentImpl, { file: base, path: VALUE, text: ANNOTATED });
+        assert.equal(set.ok, true, JSON.stringify(set));
+        annotatedText = read(base);
+    }
     const file = `a${++counter}.tomspecs.yaml`;
-    fs.writeFileSync(path.join(ws, file), MERIDIAN_YAML);
-    const set = await run(specSetContentImpl, { file, path: VALUE, text: ANNOTATED });
-    assert.equal(set.ok, true, JSON.stringify(set));
+    fs.writeFileSync(path.join(ws, file), annotatedText);
     return file;
 }
 const list = async (file: string, extra: object = {}): Promise<Json> => run(specAnnotationsImpl, { file, ...extra });

@@ -14,7 +14,9 @@
  *        answers is refused (exit 2)
  *   SK-4 the question register's `write`: the counts rewritten in the index through the store (a runner standing in)
  *   SK-5 no binary for the platform: `binaryMissing` with the expected path, `help` and `page`
- *   SK-6 Tom UAM, when the workspace holds it: each tool's verdict and finding count equal the binary's own run
+ *   SK-6 Tom UAM, when the workspace holds it: each tool's verdict and finding count equal what the real binary
+ *        printed. The binary's run is the one the tool made (recorded by a runner around the real one), checked to
+ *        name the files a direct call names: each check starts the binary once, not twice (testtiming4)
  *   SK-7 registration, the tool descriptions and doc/llm_tools.md
  *   SK-8 FREM from git (a runner standing in): the document where it is, `--dry-run` or `--rendition` (given, or the
  *        `.md` beside it), a document or rendition dirty in an editor and a document past `expectedRevision` refused
@@ -43,8 +45,7 @@ import { withTiming } from './_timing.js';
 import { SomModelService } from '../../services/som-model-service.js';
 import { SomDocumentStore, nodeSomDocumentIo } from '../../services/som-document-store.js';
 import { DartBinaryMissing, binaryFileName, setDartBinariesExtensionRoot } from '../../services/dartBinariesStatus.js';
-import { importWentThrough, readSpecCheckRun, type SpecCheck } from '../../services/spec-checks.js';
-import { SPEC_COMMANDS } from '../../services/tomspecsCalls.js';
+import { importWentThrough, readSpecCheckRun, runSpecChecks, type SpecCheck } from '../../services/spec-checks.js';
 import { getCurrentPlatform } from '../../utils/executableResolver.js';
 import {
     SPEC_CHECKS_TOOLS, specAuthorizationCheckImpl, specBlueprintCoverageImpl, specCoverageImpl, specFeatureRegisterImpl, specFillFremImpl,
@@ -296,7 +297,22 @@ describe('TomSpecs process checks', () => {
         if (why) { t.skip(why); return; }
         const B = 'tom_uam/tom_specs/documents';
         const P2 = 'tom_uam/tom_specs/phase2_solution_blueprint';
-        const live = deps({ wsRoot: WORKSPACE });
+        // The real binary, run by the tools; each run is recorded, so the test compares with the run the tool read
+        // instead of starting the binary a second time on the 16 MB Blueprint.
+        const ran: Array<{ check: SpecCheck; args: string[]; stdout: string; exitCode: number }> = [];
+        const recording: SpecChecksDeps['runChecks'] = async (check, args, options) => {
+            const run = await runSpecChecks(check, args, options);
+            ran.push({ check, args, stdout: run.stdout, exitCode: run.exitCode });
+            return run;
+        };
+        /** The binary run the tool made for `check`, checked to name every file a direct call names. */
+        const runOf = (check: SpecCheck, files: string[]): { stdout: string; exitCode: number } => {
+            const r = ran.find((x) => x.check === check);
+            assert.ok(r, `${check}: the tool ran the binary`);
+            for (const f of files) { assert.ok(r.args.includes(f), `${check}: the binary was given ${f} (${r.args.join(' ')})`); }
+            return r;
+        };
+        const live = deps({ wsRoot: WORKSPACE, runChecks: recording });
         const cases: Array<[string, Promise<string>, string[]]> = [
             ['required-fields', specRequiredFieldsImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
             ['feature-register', specFeatureRegisterImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
@@ -308,10 +324,7 @@ describe('TomSpecs process checks', () => {
         ];
         for (const [check, call, args] of cases) {
             const tool = JSON.parse(await call);
-            let exitCode = 0;
-            let stdout = '';
-            try { stdout = execFileSync(BINARY, [SPEC_COMMANDS[check], ...args.map((a) => path.join(WORKSPACE, a))], { encoding: 'utf8', maxBuffer: 256 << 20 }); }
-            catch (e) { exitCode = (e as { status: number }).status; stdout = String((e as { stdout: string }).stdout); }
+            const { stdout, exitCode } = runOf(check as SpecCheck, args.map((a) => path.join(WORKSPACE, a)));
             assert.equal(tool.exitCode, exitCode, check);
             const findingLines = stdout.split('\n').filter((l) => /^(MISSING|TYPE|FEATURES|COVERAGE|REGISTER|UNKNOWN|uncovered)\s/.test(l)).length;
             if (check !== 'authorization') { assert.equal(tool.findingCount, findingLines, check); }
@@ -321,7 +334,7 @@ describe('TomSpecs process checks', () => {
         const sample = path.join(AI_BUILD, 'tom_som_conformance', 'samples', 'exercise_full_model.tomspecs.yaml');
         if (fs.existsSync(sample)) {
             const cov = JSON.parse(await specCoverageImpl(live, { sample: path.relative(WORKSPACE, sample), file: `${B}/tom_uam.sbp.tomspecs.yaml` }));
-            const out = execFileSync(BINARY, [SPEC_COMMANDS['coverage'], sample, path.join(WORKSPACE, B, 'tom_uam.sbp.tomspecs.yaml')], { encoding: 'utf8', maxBuffer: 256 << 20 });
+            const out = runOf('coverage', [sample, path.join(WORKSPACE, B, 'tom_uam.sbp.tomspecs.yaml')]).stdout;
             assert.deepEqual(cov.summary.table, out.split(/\r?\n/).filter((l) => l.trim() !== ''));
         }
         // The import, as a dry run: what the binary's --dry-run reports, nothing written. On a copy in the sandbox:
@@ -333,11 +346,13 @@ describe('TomSpecs process checks', () => {
         fs.cpSync(path.join(UAM, 'checks'), path.join(ws, 'tom_uam', 'tom_specs', 'checks'), { recursive: true });
         const yaml = path.join(ws, B, 'tom_uam.sbp.tomspecs.yaml');
         const before = fs.statSync(yaml).mtimeMs;
-        const imp = JSON.parse(await specImportAnswersImpl(deps(), { file: `${B}/tom_uam.sbp.tomspecs.yaml`, rendition: `${B}/tom_uam.sbp.tomspecs.md`, dryRun: true }));
-        let impOut = '';
-        let impCode = 0;
-        try { impOut = execFileSync(BINARY, [SPEC_COMMANDS['import-answers'], '--dry-run', yaml, path.join(ws, B, 'tom_uam.sbp.tomspecs.md')], { encoding: 'utf8', maxBuffer: 256 << 20 }); }
-        catch (e) { impCode = (e as { status: number }).status; impOut = String((e as { stdout: string }).stdout); }
+        const imp = JSON.parse(await specImportAnswersImpl(deps({ runChecks: recording }), { file: `${B}/tom_uam.sbp.tomspecs.yaml`, rendition: `${B}/tom_uam.sbp.tomspecs.md`, dryRun: true }));
+        // The import runs the binary on staged copies of the two files (spec-staging.ts), which is what a direct
+        // `--dry-run` on them reports: compare with that run.
+        const importRun = ran.find((x) => x.check === 'import-answers');
+        assert.ok(importRun, 'the import ran the binary');
+        assert.deepEqual(importRun.args.slice(-2).map((a) => path.basename(a)), ['tom_uam.sbp.tomspecs.yaml', 'tom_uam.sbp.tomspecs.md'], importRun.args.join(' '));
+        const { stdout: impOut, exitCode: impCode } = importRun;
         assert.equal(imp.exitCode, impCode);
         const counts = /import\s+(\d+) answer\(s\), (\d+) other value\(s\)/.exec(impOut);
         if (counts) { assert.deepEqual([imp.summary.answers, imp.summary.otherValues], [Number(counts[1]), Number(counts[2])]); }
