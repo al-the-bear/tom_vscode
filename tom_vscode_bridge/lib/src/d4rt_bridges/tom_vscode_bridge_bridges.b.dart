@@ -1,6 +1,6 @@
 // D4rt Bridge - Generated file, do not edit
-// Sources: 34 files
-// Generated: 2026-12-24T11:56:36.469108 by tom_d4rt_generator 1.81.0
+// Sources: 35 files
+// Generated: 2026-12-28T23:36:39.504146 by tom_d4rt_generator 1.86.4
 
 // ignore_for_file: unused_import, deprecated_member_use, prefer_function_declarations_over_variables, implementation_imports, sort_child_properties_last, non_constant_identifier_names, avoid_function_literals_in_foreach_calls, invalid_use_of_protected_member, unnecessary_non_null_assertion, invalid_use_of_visible_for_testing_member, unnecessary_cast, unused_local_variable, no_leading_underscores_for_local_identifiers, prefer_is_empty, unnecessary_question_mark, unreachable_switch_case, unintended_html_in_doc_comment, empty_constructor_bodies, prefer_const_constructors_in_immutables, prefer_final_fields, unused_field, must_call_super, no_logic_in_create_state, use_key_in_widget_constructors, annotate_overrides, non_const_argument_for_const_parameter, unnecessary_import
 // ignore_for_file: type=lint, strict_raw_type, inference_failure_on_instance_creation, inference_failure_on_function_invocation
@@ -14,6 +14,7 @@ import 'package:tom_todo_model/tom_todo_model.dart' as $tom_todo_model_1;
 import 'package:tom_todo_model/tom_todo_model.dart' as $tom_todo_model_2;
 import 'package:tom_todo_model/tom_todo_model.dart' as $tom_todo_model_3;
 import 'package:tom_todo_model/tom_todo_model.dart' as $tom_todo_model_4;
+import 'package:tom_todo_model/tom_todo_model.dart' as $tom_todo_model_5;
 import 'package:tom_vscode_bridge/bridge_server.dart' as $tom_vscode_bridge_1;
 import 'package:tom_vscode_bridge/script_api.dart' as $tom_vscode_bridge_2;
 import 'package:tom_vscode_scripting_api/script_globals.dart' as $tom_vscode_scripting_api_1;
@@ -491,7 +492,7 @@ class AllBridge {
       'TomTodoDecision': $tom_todo_model_3.TomTodoDecision,
       'TomTodoScope': $tom_todo_model_3.TomTodoScope,
       'TomTodoReference': $tom_todo_model_3.TomTodoReference,
-      'TomTodoRepeat': $tom_todo_model_4.TomTodoRepeat,
+      'TomTodoRepeat': $tom_todo_model_5.TomTodoRepeat,
       'TodoEntry': $tom_vscode_scripting_api_15.TodoEntry,
       'InvalidTodo': $tom_vscode_scripting_api_15.InvalidTodo,
       'TodoWire': $tom_vscode_scripting_api_15.TodoWire,
@@ -773,6 +774,7 @@ class AllBridge {
       'CanUseTool',
       'ToolHandler',
       'TomItemTypeContextOf',
+      'TomJournalNames',
       'BridgedConstructorCallable',
       'BridgedMethodAdapter',
       'BridgedStaticMethodAdapter',
@@ -795,6 +797,7 @@ class AllBridge {
       'CanUseTool': (required: 3, max: 3),
       'ToolHandler': (required: 1, max: 1),
       'TomItemTypeContextOf': (required: 1, max: 1),
+      'TomJournalNames': (required: 1, max: 1),
       'BridgedConstructorCallable': (required: 3, max: 3),
       'BridgedMethodAdapter': (required: 5, max: 5),
       'BridgedStaticMethodAdapter': (required: 4, max: 4),
@@ -920,15 +923,15 @@ class AllBridge {
           },
         },
       ),
-      BridgedEnumDefinition<$tom_todo_model_4.TomTodoRepeatRule>(
+      BridgedEnumDefinition<$tom_todo_model_5.TomTodoRepeatRule>(
         name: 'TomTodoRepeatRule',
-        values: $tom_todo_model_4.TomTodoRepeatRule.values,
+        values: $tom_todo_model_5.TomTodoRepeatRule.values,
         getters: {
-          'wire': (visitor, target) => (target as $tom_todo_model_4.TomTodoRepeatRule).wire,
+          'wire': (visitor, target) => (target as $tom_todo_model_5.TomTodoRepeatRule).wire,
         },
         staticMethods: {
           'fromWire': (visitor, positional, named, typeArgs) {
-            return Function.apply($tom_todo_model_4.TomTodoRepeatRule.fromWire, positional, named.map((k, v) => MapEntry(Symbol(k), v)));
+            return Function.apply($tom_todo_model_5.TomTodoRepeatRule.fromWire, positional, named.map((k, v) => MapEntry(Symbol(k), v)));
           },
         },
       ),
@@ -1045,12 +1048,23 @@ class AllBridge {
   /// Returns all bridged extension definitions.
   static List<BridgedExtensionDefinition> bridgedExtensions() {
     return [
+      BridgedExtensionDefinition(
+        name: 'TomTodoRepeatSchedule',
+        onTypeName: 'TomTodoRepeat',
+        methods: {
+          'nextAfter': (visitor, target, positional, named, typeArgs) {
+            final t = target as $tom_todo_model_5.TomTodoRepeat;
+            return Function.apply(t.nextAfter, positional, named.map((k, v) => MapEntry(Symbol(k), v)));
+          },
+        },
+      ),
     ];
   }
 
   /// Returns a map of extension identifiers to their canonical source URIs.
   static Map<String, String> extensionSourceUris() {
     return {
+      'TomTodoRepeatSchedule@TomTodoRepeat': 'package:tom_todo_model/src/todo_reminders.dart',
     };
   }
 
@@ -1069,6 +1083,7 @@ class AllBridge {
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/item_issue.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/item_index.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/item_store.dart', show: null, hide: null),
+      (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/journal.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/mail_store.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/memory_store.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/todo.dart', show: null, hide: null),
@@ -1078,6 +1093,7 @@ class AllBridge {
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/todo_ids.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/todo_release.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/todo_relocation.dart', show: null, hide: null),
+      (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/todo_reminders.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/todo_repeat.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/todo_resolver.dart', show: null, hide: null),
       (source: 'package:tom_todo_model/tom_todo_model.dart', target: 'package:tom_todo_model/src/todo_resource.dart', show: null, hide: null),
@@ -1169,6 +1185,15 @@ class AllBridge {
     for (final entry in funcs.entries) {
       if (!include(funcSources[entry.key])) continue;
       interpreter.registertopLevelFunction(entry.key, entry.value, importPath, sourceUri: funcSources[entry.key], signature: funcSigs[entry.key]);
+    }
+
+    // Register bridged extensions with source URIs for deduplication
+    final extensions = bridgedExtensions();
+    final extSources = extensionSourceUris();
+    for (final extDef in extensions) {
+      final extKey = '${extDef.name ?? '<unnamed>'}@${extDef.onTypeName}';
+      if (!include(extSources[extKey])) continue;
+      interpreter.registerBridgedExtension(extDef, importPath, sourceUri: extSources[extKey]);
     }
 
     // Register class aliases (typedef type aliases)
@@ -2324,34 +2349,22 @@ BridgedClass _createVSCodeBridgeResultBridge() {
     constructors: {
       '': (visitor, positional, named) {
         final success = D4.getRequiredNamedArg<bool>(named, 'success', 'VSCodeBridgeResult');
+        final value = D4.getOptionalNamedArg<dynamic>(named, 'value');
         final output = D4.getNamedArgWithDefault<String>(named, 'output', '');
         final error = D4.getOptionalNamedArg<String?>(named, 'error');
         final stackTrace = D4.getOptionalNamedArg<String?>(named, 'stackTrace');
         final exception = D4.getOptionalNamedArg<String?>(named, 'exception');
         final exceptionStackTrace = D4.getOptionalNamedArg<String?>(named, 'exceptionStackTrace');
         final duration = D4.getRequiredNamedArg<Duration>(named, 'duration', 'VSCodeBridgeResult');
-        if (!named.containsKey('value')) {
-          return $tom_vscode_scripting_api_21.VSCodeBridgeResult(success: success, output: output, error: error, stackTrace: stackTrace, exception: exception, exceptionStackTrace: exceptionStackTrace, duration: duration);
-        }
-        if (named.containsKey('value')) {
-          final value = D4.getRequiredNamedArg<dynamic>(named, 'value', 'VSCodeBridgeResult');
-          return $tom_vscode_scripting_api_21.VSCodeBridgeResult(success: success, output: output, error: error, stackTrace: stackTrace, exception: exception, exceptionStackTrace: exceptionStackTrace, duration: duration, value: value);
-        }
-        throw StateError('Unreachable: all named parameter combinations should be covered');
+        return $tom_vscode_scripting_api_21.VSCodeBridgeResult(success: success, value: value, output: output, error: error, stackTrace: stackTrace, exception: exception, exceptionStackTrace: exceptionStackTrace, duration: duration);
       },
       'success': (visitor, positional, named) {
+        final value = D4.getOptionalNamedArg<dynamic>(named, 'value');
         final output = D4.getNamedArgWithDefault<String>(named, 'output', '');
         final exception = D4.getOptionalNamedArg<String?>(named, 'exception');
         final exceptionStackTrace = D4.getOptionalNamedArg<String?>(named, 'exceptionStackTrace');
         final duration = D4.getRequiredNamedArg<Duration>(named, 'duration', 'VSCodeBridgeResult');
-        if (!named.containsKey('value')) {
-          return $tom_vscode_scripting_api_21.VSCodeBridgeResult.success(output: output, exception: exception, exceptionStackTrace: exceptionStackTrace, duration: duration);
-        }
-        if (named.containsKey('value')) {
-          final value = D4.getRequiredNamedArg<dynamic>(named, 'value', 'VSCodeBridgeResult');
-          return $tom_vscode_scripting_api_21.VSCodeBridgeResult.success(output: output, exception: exception, exceptionStackTrace: exceptionStackTrace, duration: duration, value: value);
-        }
-        throw StateError('Unreachable: all named parameter combinations should be covered');
+        return $tom_vscode_scripting_api_21.VSCodeBridgeResult.success(value: value, output: output, exception: exception, exceptionStackTrace: exceptionStackTrace, duration: duration);
       },
       'failure': (visitor, positional, named) {
         final error = D4.getRequiredNamedArg<String>(named, 'error', 'VSCodeBridgeResult');
@@ -8834,10 +8847,10 @@ BridgedClass _createTomItemBridge() {
         final reminders = named.containsKey('reminders') && named['reminders'] != null
             ? D4.coerceList<$tom_todo_model_1.TomItemReminder>(named['reminders'], 'reminders')
             : const <$tom_todo_model_1.TomItemReminder>[];
-        final repeat = D4.getOptionalNamedArg<$tom_todo_model_4.TomTodoRepeat?>(named, 'repeat');
+        final repeat = D4.getOptionalNamedArg<$tom_todo_model_5.TomTodoRepeat?>(named, 'repeat');
         final nextRepeat = D4.getOptionalNamedArg<String?>(named, 'nextRepeat');
         final repeatCount = D4.getOptionalNamedArg<int?>(named, 'repeatCount');
-        final remind = D4.getOptionalNamedArg<$tom_todo_model_4.TomTodoRepeat?>(named, 'remind');
+        final remind = D4.getOptionalNamedArg<$tom_todo_model_5.TomTodoRepeat?>(named, 'remind');
         final nextRemind = D4.getOptionalNamedArg<String?>(named, 'nextRemind');
         final remindCount = D4.getOptionalNamedArg<int?>(named, 'remindCount');
         final completedDate = D4.getOptionalNamedArg<DateTime?>(named, 'completedDate');
@@ -9010,13 +9023,13 @@ BridgedClass _createTomItemBridge() {
       'reminders': (visitor, target, value) => 
         D4.validateTarget<$tom_todo_model_1.TomItem>(target, 'TomItem').reminders = D4.coerceList<$tom_todo_model_1.TomItemReminder>(value, 'reminders'),
       'repeat': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_1.TomItem>(target, 'TomItem').repeat = D4.extractBridgedArgOrNull<$tom_todo_model_4.TomTodoRepeat>(value, 'repeat'),
+        D4.validateTarget<$tom_todo_model_1.TomItem>(target, 'TomItem').repeat = D4.extractBridgedArgOrNull<$tom_todo_model_5.TomTodoRepeat>(value, 'repeat'),
       'nextRepeat': (visitor, target, value) => 
         D4.validateTarget<$tom_todo_model_1.TomItem>(target, 'TomItem').nextRepeat = D4.extractBridgedArgOrNull<String>(value, 'nextRepeat'),
       'repeatCount': (visitor, target, value) => 
         D4.validateTarget<$tom_todo_model_1.TomItem>(target, 'TomItem').repeatCount = D4.extractBridgedArgOrNull<int>(value, 'repeatCount'),
       'remind': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_1.TomItem>(target, 'TomItem').remind = D4.extractBridgedArgOrNull<$tom_todo_model_4.TomTodoRepeat>(value, 'remind'),
+        D4.validateTarget<$tom_todo_model_1.TomItem>(target, 'TomItem').remind = D4.extractBridgedArgOrNull<$tom_todo_model_5.TomTodoRepeat>(value, 'remind'),
       'nextRemind': (visitor, target, value) => 
         D4.validateTarget<$tom_todo_model_1.TomItem>(target, 'TomItem').nextRemind = D4.extractBridgedArgOrNull<String>(value, 'nextRemind'),
       'remindCount': (visitor, target, value) => 
@@ -9180,10 +9193,10 @@ BridgedClass _createTomItemBridge() {
         final due = D4.getOptionalNamedArg<DateTime?>(named, 'due');
         final estimate = D4.getOptionalNamedArg<String?>(named, 'estimate');
         final reminders = D4.coerceListOrNull<$tom_todo_model_1.TomItemReminder>(named['reminders'], 'reminders');
-        final repeat = D4.getOptionalNamedArg<$tom_todo_model_4.TomTodoRepeat?>(named, 'repeat');
+        final repeat = D4.getOptionalNamedArg<$tom_todo_model_5.TomTodoRepeat?>(named, 'repeat');
         final nextRepeat = D4.getOptionalNamedArg<String?>(named, 'nextRepeat');
         final repeatCount = D4.getOptionalNamedArg<int?>(named, 'repeatCount');
-        final remind = D4.getOptionalNamedArg<$tom_todo_model_4.TomTodoRepeat?>(named, 'remind');
+        final remind = D4.getOptionalNamedArg<$tom_todo_model_5.TomTodoRepeat?>(named, 'remind');
         final nextRemind = D4.getOptionalNamedArg<String?>(named, 'nextRemind');
         final remindCount = D4.getOptionalNamedArg<int?>(named, 'remindCount');
         final completedDate = D4.getOptionalNamedArg<DateTime?>(named, 'completedDate');
@@ -9680,12 +9693,12 @@ BridgedClass _createTomTodoReferenceBridge() {
 
 BridgedClass _createTomTodoRepeatBridge() {
   return BridgedClass(
-    nativeType: $tom_todo_model_4.TomTodoRepeat,
+    nativeType: $tom_todo_model_5.TomTodoRepeat,
     name: 'TomTodoRepeat',
-    isAssignable: (v) => v is $tom_todo_model_4.TomTodoRepeat,
+    isAssignable: (v) => v is $tom_todo_model_5.TomTodoRepeat,
     constructors: {
       '': (visitor, positional, named) {
-        final rule = D4.getRequiredNamedArg<$tom_todo_model_4.TomTodoRepeatRule>(named, 'rule', 'TomTodoRepeat');
+        final rule = D4.getRequiredNamedArg<$tom_todo_model_5.TomTodoRepeatRule>(named, 'rule', 'TomTodoRepeat');
         final every = D4.getNamedArgWithDefault<int>(named, 'every', 1);
         final unit = D4.getOptionalNamedArg<String?>(named, 'unit');
         final weekdays = named.containsKey('weekdays') && named['weekdays'] != null
@@ -9700,98 +9713,98 @@ BridgedClass _createTomTodoRepeatBridge() {
         final time = D4.getOptionalNamedArg<String?>(named, 'time');
         final until = D4.getOptionalNamedArg<String?>(named, 'until');
         final count = D4.getOptionalNamedArg<int?>(named, 'count');
-        return $tom_todo_model_4.TomTodoRepeat(rule: rule, every: every, unit: unit, weekdays: weekdays, day: day, lastDay: lastDay, nth: nth, weekday: weekday, workingDay: workingDay, month: month, time: time, until: until, count: count);
+        return $tom_todo_model_5.TomTodoRepeat(rule: rule, every: every, unit: unit, weekdays: weekdays, day: day, lastDay: lastDay, nth: nth, weekday: weekday, workingDay: workingDay, month: month, time: time, until: until, count: count);
       },
     },
     getters: {
-      'rule': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').rule,
-      'every': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').every,
-      'unit': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').unit,
-      'weekdays': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').weekdays,
-      'day': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').day,
-      'lastDay': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').lastDay,
-      'nth': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').nth,
-      'weekday': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').weekday,
-      'workingDay': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').workingDay,
-      'month': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').month,
-      'time': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').time,
-      'until': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').until,
-      'count': (visitor, target) => D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').count,
+      'rule': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').rule,
+      'every': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').every,
+      'unit': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').unit,
+      'weekdays': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').weekdays,
+      'day': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').day,
+      'lastDay': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').lastDay,
+      'nth': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').nth,
+      'weekday': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').weekday,
+      'workingDay': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').workingDay,
+      'month': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').month,
+      'time': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').time,
+      'until': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').until,
+      'count': (visitor, target) => D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').count,
     },
     setters: {
       'rule': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').rule = D4.extractBridgedArg<$tom_todo_model_4.TomTodoRepeatRule>(value, 'rule'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').rule = D4.extractBridgedArg<$tom_todo_model_5.TomTodoRepeatRule>(value, 'rule'),
       'every': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').every = D4.extractBridgedArg<int>(value, 'every'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').every = D4.extractBridgedArg<int>(value, 'every'),
       'unit': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').unit = D4.extractBridgedArgOrNull<String>(value, 'unit'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').unit = D4.extractBridgedArgOrNull<String>(value, 'unit'),
       'weekdays': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').weekdays = D4.coerceList<String>(value, 'weekdays'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').weekdays = D4.coerceList<String>(value, 'weekdays'),
       'day': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').day = D4.extractBridgedArgOrNull<int>(value, 'day'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').day = D4.extractBridgedArgOrNull<int>(value, 'day'),
       'lastDay': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').lastDay = D4.extractBridgedArg<bool>(value, 'lastDay'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').lastDay = D4.extractBridgedArg<bool>(value, 'lastDay'),
       'nth': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').nth = D4.extractBridgedArgOrNull<int>(value, 'nth'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').nth = D4.extractBridgedArgOrNull<int>(value, 'nth'),
       'weekday': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').weekday = D4.extractBridgedArgOrNull<String>(value, 'weekday'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').weekday = D4.extractBridgedArgOrNull<String>(value, 'weekday'),
       'workingDay': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').workingDay = D4.extractBridgedArgOrNull<String>(value, 'workingDay'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').workingDay = D4.extractBridgedArgOrNull<String>(value, 'workingDay'),
       'month': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').month = D4.extractBridgedArgOrNull<int>(value, 'month'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').month = D4.extractBridgedArgOrNull<int>(value, 'month'),
       'time': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').time = D4.extractBridgedArgOrNull<String>(value, 'time'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').time = D4.extractBridgedArgOrNull<String>(value, 'time'),
       'until': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').until = D4.extractBridgedArgOrNull<String>(value, 'until'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').until = D4.extractBridgedArgOrNull<String>(value, 'until'),
       'count': (visitor, target, value) => 
-        D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat').count = D4.extractBridgedArgOrNull<int>(value, 'count'),
+        D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat').count = D4.extractBridgedArgOrNull<int>(value, 'count'),
     },
     methods: {
       'check': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat');
+        final t = D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat');
         t.check();
         return null;
       },
       'toMap': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat');
+        final t = D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat');
         return t.toMap();
       },
       'copy': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat');
+        final t = D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat');
         return t.copy();
       },
       'toRRule': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat');
+        final t = D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat');
         return t.toRRule();
       },
       'toPairs': (visitor, target, positional, named, typeArgs) {
-        final t = D4.validateTarget<$tom_todo_model_4.TomTodoRepeat>(target, 'TomTodoRepeat');
+        final t = D4.validateTarget<$tom_todo_model_5.TomTodoRepeat>(target, 'TomTodoRepeat');
         return t.toPairs();
       },
     },
     staticGetters: {
-      'weekdayNames': (visitor) => $tom_todo_model_4.TomTodoRepeat.weekdayNames,
-      'units': (visitor) => $tom_todo_model_4.TomTodoRepeat.units,
-      'fields': (visitor) => $tom_todo_model_4.TomTodoRepeat.fields,
-      'rrulePartOrder': (visitor) => $tom_todo_model_4.TomTodoRepeat.rrulePartOrder,
-      'nextRepeatRe': (visitor) => $tom_todo_model_4.TomTodoRepeat.nextRepeatRe,
+      'weekdayNames': (visitor) => $tom_todo_model_5.TomTodoRepeat.weekdayNames,
+      'units': (visitor) => $tom_todo_model_5.TomTodoRepeat.units,
+      'fields': (visitor) => $tom_todo_model_5.TomTodoRepeat.fields,
+      'rrulePartOrder': (visitor) => $tom_todo_model_5.TomTodoRepeat.rrulePartOrder,
+      'nextRepeatRe': (visitor) => $tom_todo_model_5.TomTodoRepeat.nextRepeatRe,
     },
     staticMethods: {
       'fromMap': (visitor, positional, named, typeArgs) {
         D4.requireMinArgs(positional, 1, 'fromMap');
         final map = D4.getRequiredArg<Map>(positional, 0, 'map', 'fromMap');
-        return $tom_todo_model_4.TomTodoRepeat.fromMap(map);
+        return $tom_todo_model_5.TomTodoRepeat.fromMap(map);
       },
       'fromRRule': (visitor, positional, named, typeArgs) {
         D4.requireMinArgs(positional, 1, 'fromRRule');
         final rrule = D4.getRequiredArg<String>(positional, 0, 'rrule', 'fromRRule');
         final time = D4.getOptionalNamedArg<String?>(named, 'time');
-        return $tom_todo_model_4.TomTodoRepeat.fromRRule(rrule, time: time);
+        return $tom_todo_model_5.TomTodoRepeat.fromRRule(rrule, time: time);
       },
       'fromPairs': (visitor, positional, named, typeArgs) {
         D4.requireMinArgs(positional, 1, 'fromPairs');
         final pairs = D4.getRequiredArg<String>(positional, 0, 'pairs', 'fromPairs');
-        return $tom_todo_model_4.TomTodoRepeat.fromPairs(pairs);
+        return $tom_todo_model_5.TomTodoRepeat.fromPairs(pairs);
       },
     },
     constructorSignatures: {
