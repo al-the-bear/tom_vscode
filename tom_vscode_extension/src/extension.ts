@@ -7,6 +7,7 @@
  */
 
 import { manualQueueConfirmerOf, setManualQueueConfirmer } from './services/manualQueueGuard';
+import { API_MIGRATION_BLOCKED_MESSAGE, REAL_EXTENSION_ID, apiMigrationGuard } from './utils/apiMigrationGuard';
 import { vscodeConfirm } from './handlers/webviewPageHost';
 import { ensureStandardRunLanes } from './services/standardRunLanes';
 import { registerWindowSelection } from './handlers/windowSelection-handler';
@@ -394,9 +395,24 @@ function hasTomWorkspaceConfig(wsRoot: string): boolean {
 }
 
 /**
+ * The API-migration copy's activation guard (utils/apiMigrationGuard.ts): true when this copy may activate; otherwise
+ * it shows the refusal and the caller activates nothing.
+ */
+function activateApiMigrationCopy(context: vscode.ExtensionContext): boolean {
+    const verdict = apiMigrationGuard({
+        inDevelopmentHost: context.extensionMode === vscode.ExtensionMode.Development,
+        realExtensionLoaded: vscode.extensions.getExtension(REAL_EXTENSION_ID) !== undefined,
+    });
+    if (verdict.activate) { return true; }
+    void vscode.window.showWarningMessage(API_MIGRATION_BLOCKED_MESSAGE);
+    return false;
+}
+
+/**
  * Main extension activation function
  */
 export async function activate(context: vscode.ExtensionContext) {
+    if (!activateApiMigrationCopy(context)) { return; }
     const activateStart = performance.now();
     activationStartedAt = activateStart;
     const timings: { step: string; ms: number }[] = [];

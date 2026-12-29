@@ -1,6 +1,6 @@
 {
-  "name": "tom-ai-extension",
-  "displayName": "@Tom",
+  "name": "tom-ai-extension-api-migration",
+  "displayName": "@Tom (API migration — do not install)",
   "description": "AI-powered workspace automation with Anthropic, Local LLM, and AI Chat integration",
   "version": "0.2.1",
   "publisher": "peter-nicolai-alexis-kyaw",
