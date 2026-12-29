@@ -5,6 +5,8 @@
  *         a busy run's Pause says the sending item finishes first
  *   QRA-2 Proceed only for a run that follows a process: not without one, not the default run, not a release lane
  *   QRA-3 Resend for a run with a failed item, naming it and carrying its id
+ *   QRA-4 (rmcfollow2) a run whose sending is switched off (`paused`) offers Resume whatever its state: one that waits
+ *         for the user or still finishes its item is paused all the same (the phone's run bar kept showing Pause)
  */
 
 import test, { describe } from 'node:test';
@@ -39,5 +41,14 @@ describe('the run controls a run offers', () => {
         assert.deepEqual(a.map((x) => x.action), ['resume', 'proceed', 'resend']);
         assert.equal(a[2].itemId, 'q7');
         assert.equal(a[2].title, 'Resend the failed item: Do the draft (rate limit)');
+    });
+
+    test('QRA-4: a paused run offers Resume in any state', () => {
+        for (const state of ['running', 'waiting for user', 'waiting for event', 'waiting on task', 'idle'] as const) {
+            const a = queueRunActions({ run: 'default', state, paused: true });
+            assert.deepEqual(a.map((x) => x.action), ['resume'], state);
+            assert.match(a[0].title, /its sending on again/);
+        }
+        assert.match(queueRunActions({ run: 'r1', state: 'interrupted', paused: true })[0].title, /the held turn goes on/);
     });
 });

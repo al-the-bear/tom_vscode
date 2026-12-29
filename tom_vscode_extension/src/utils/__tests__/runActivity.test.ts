@@ -8,7 +8,8 @@
  *        a walk paused between iterations (sending, no answer in flight, its run paused) is paused, one with its
  *        answer in flight still running
  *   RA-3 only the run's own items and interactions count; process-move markers are no pending work
- *   RA-4 the heartbeat entry: run, process, position (only with a process), subject, current; every run of the quest
+ *   RA-4 the heartbeat entry: run, process, position (only with a process), subject, current, paused (its sending
+ *        switched off, whatever state it shows); every run of the quest
  *   RA-5 tomAi_getQuestWindowStatus answers the window's `runs` as written
  *   RA-9 (heldlease1) a lane waiting for a lease waits for an event (not for the user), names the resource and its holder
  *        and carries the holder for RUNS' button; a held item that gave back its leases says so in its detail
@@ -71,7 +72,7 @@ describe('the run state', () => {
             { run: 'r1', process: 'tom_specs', position: 'phase2 › step3', subject: 'the SBP', current: true },
         ], [item('a', 'sending')], [], ['default']);
         assert.deepEqual(entries, [
-            { run: 'default', state: 'paused', detail: '0 pending', pending: 0 },
+            { run: 'default', state: 'paused', detail: '0 pending', pending: 0, paused: true },
             { run: 'r1', process: 'tom_specs', position: 'phase2 › step3', subject: 'the SBP', current: true, state: 'running', detail: 'prompt a', pending: 0, activity: { item: 'a', title: 'prompt a' } },
         ]);
     });

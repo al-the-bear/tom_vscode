@@ -173,6 +173,11 @@ export interface RunActivityEntry extends RunActivity {
     current?: true;
     /** A turn of the run is out and not at a hold point (what an interrupt waits for). */
     busy?: true;
+    /**
+     * Its sending is switched off, whatever its state shows: a run waiting for the user or finishing its item is
+     * paused all the same, and offers Resume (utils/queueRunActions.ts).
+     */
+    paused?: true;
     /** Hidden in the Runs list unless shown (02_cex1); a release lane never is. */
     hidden?: true;
     /** The lane's open process item (04_cex5): the item, its process and todo, where it stands, its hold. */
@@ -403,6 +408,7 @@ export function runActivityEntries(
             ...activity,
             ...(addition ? { detail: activity.detail ? `${activity.detail} — ${addition}` : addition } : {}),
             ...(runBusy(name, items) ? { busy: true as const } : {}),
+            ...(paused.has(name) ? { paused: true as const } : {}),
             ...(pi?.process ? { processItem: { item: pi.id, process: pi.process.id, todo: pi.process.todo, ...(position ? { position } : {}), ...(pi.processHold ? { hold: `${pi.processHold.kind}: ${pi.processHold.text}` } : {}) } } : {}),
             ...(extras.agentCard?.(name) ? { agent: extras.agentCard(name) } : {}),
             ...(turn ? { activity: turn } : {}),
