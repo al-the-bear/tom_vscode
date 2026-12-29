@@ -64,10 +64,18 @@
         connected: '',
     };
 
+    // The state shown: the latest. The work runs when there is a body, and may run late (a state set in <head> waits
+    // for DOMContentLoaded): it always draws the state of now, never the one it was queued with — else a "connecting"
+    // from <head> undoes a "connected" that came while the body was parsed (the page stayed greyed, rmcfollow2).
+    var shownState = { state: 'connecting', text: undefined };
+
     function setState(state, text) {
         // The header bar (nav.js) runs after this script: it starts from the state it finds here.
         window.__tomRemoteConnectionState = state;
+        shownState = { state: state, text: text };
         onBody(function () {
+            var state = shownState.state;
+            var text = shownState.text;
             document.body.classList.toggle('tom-remote-offline', state !== 'connected');
             var bar = document.getElementById('tomRemoteBar');
             if (!bar) {

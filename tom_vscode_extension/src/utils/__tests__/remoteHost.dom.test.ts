@@ -14,6 +14,10 @@
  *         4001 "stopped"
  *   RHO-7 (rmcfollow2) the page's reports as `log` frames: a script error and a rejected promise (kept until the socket is
  *         open, then sent), a tap swallowed while disconnected naming the button and the state; at most 30 a page load
+ *   RHO-8 (rmcfollow2) the connection state shown is the latest: "connecting" set in <head> before the body exists, then
+ *         "connected" while the body is parsed (it exists, DOMContentLoaded has not fired) — the deferred "connecting"
+ *         must not win when DOMContentLoaded fires (the iPhone's Queue tab stayed "Connecting…" with every button greyed
+ *         over a connected page)
  *   RHO-6 the header bar: drawn before the page's content, Home, the title and workspace, the tabs (active, badge),
  *         "N waiting in other windows", the note, the connection slot
  */
@@ -263,5 +267,30 @@ describe('the remote host script', () => {
         for (let i = 0; i < 40; i++) { p.w.dispatchEvent(new p.w.ErrorEvent('error', { message: `loop ${i}` })); }
         const all = [...s.sent, ...replacement.sent].filter((f: any) => f.t === 'log');
         assert.equal(all.length, 30);
+    });
+
+    test('RHO-8: the state shown is the latest, whatever order the body and the connection come in', () => {
+        FakeSocket.all = [];
+        // The page as Safari parses it: host.js runs in <head>, before there is a body.
+        const dom = new JSDOM('<!DOCTYPE html><html><head></head></html>', { runScripts: 'outside-only', url: 'https://10.8.0.7:19400/w/w1/queueEditor' });
+        const w = dom.window as any;
+        w.document.documentElement.removeChild(w.document.body);
+        assert.equal(w.document.body, null, 'no body yet');
+        w.WebSocket = FakeSocket;
+        w.__TOM_REMOTE__ = { page: { windowId: 'w1', panelId: 'queueEditor', params: {} }, nav: { home: '/', title: 'q1', tabs: [] }, readyTypes: ['getState'] };
+        w.eval(fs.readFileSync(path.join(MEDIA, 'remote', 'host.js'), 'utf8'));
+        // The body is being parsed: it exists, DOMContentLoaded has not fired; the connection opens meanwhile.
+        w.document.documentElement.appendChild(w.document.createElement('body'));
+        const s = FakeSocket.all[FakeSocket.all.length - 1];
+        s.open();
+        s.frame({ v: 1, t: 'opened', sessionId: 's1', init: {}, fresh: true, lastSeq: 0 });
+        assert.equal(w.document.body.classList.contains('tom-remote-offline'), false, 'connected at once');
+        // Parsing ends: the deferred work runs now.
+        w.document.dispatchEvent(new w.Event('DOMContentLoaded'));
+        assert.equal(w.document.body.classList.contains('tom-remote-offline'), false, 'still connected after DOMContentLoaded');
+        const bar = w.document.getElementById('tomRemoteBar');
+        assert.ok(!bar || bar.hidden, 'no "Connecting…" bar');
+        assert.equal(w.__tomRemoteConnectionState, 'connected');
+        w.close();
     });
 });
