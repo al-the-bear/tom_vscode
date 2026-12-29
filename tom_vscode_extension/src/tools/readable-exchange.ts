@@ -225,8 +225,16 @@ export async function applyReadableImport(deps: ReadableExchangeDeps, file: stri
             const md = yaml.replace(/\.yaml$/, '.md');
             const editedFile = path.join(dir, 'edited.readable.md');
             fs.writeFileSync(yaml, loaded.text);
+            // The rendition of record beside the copy: tomspecs refuses to write over it while it holds review annotations
+            // the YAML lacks (`renditionHoldsReview`).
+            const recordMd = loaded.filePath.replace(/\.yaml$/, '.md');
+            if (fs.existsSync(recordMd)) { fs.copyFileSync(recordMd, md); }
             fs.writeFileSync(editedFile, edited);
             const run = await runReadable(['--merge-onto', yaml, editedFile, '--write'], dir);
+            if (run.exitCode !== 0 && /renditionHoldsReview/.test(`${run.stdout}\n${run.stderr}`)) {
+                const lost = `${run.stdout}\n${run.stderr}`.split('\n').filter((l) => /^LOST\s/.test(l)).map((l) => l.replace(/^LOST\s+/, '')).slice(0, 4);
+                return { ok: false, error: `${path.basename(loaded.filePath).replace(/\.yaml$/, '.md')} holds review annotations its YAML lacks (${lost.join('; ')}): import its answers first. Nothing was written.`, files: [] };
+            }
             if (run.exitCode !== 0) {
                 const lines = `${run.stdout}\n${run.stderr}`.split('\n').filter((l) => /^(CONFLICT|REFUSED|REJECTED|STALE|ERROR)/.test(l) || /error|refus/i.test(l)).slice(0, 4);
                 return { ok: false, error: `tomspecs did not merge the copy (exit ${run.exitCode})${lines.length ? `: ${lines.join(' ')}` : ''}. Nothing was written.`, files: [] };

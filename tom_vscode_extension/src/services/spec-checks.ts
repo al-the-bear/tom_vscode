@@ -391,6 +391,12 @@ export function readSpecJsonRun(command: SpecSyncCommand | SpecReleaseCommand, r
         if (stderr.some((l) => /^Unknown command: /.test(l))) { return { ...base, outcome: 'binaryOutdated' }; }
         const refused = json?.refused;
         if (refused && typeof refused === 'object') { return { ...base, outcome: 'refused', refused: refused as Record<string, unknown> }; }
+        // A batch pass (`:spec-normalize`) refused some documents and wrote the others: each refused entry names its
+        // refusal (`renditionHoldsReview`); the run is answered with its report.
+        const documents = json?.documents;
+        if (Array.isArray(documents) && documents.some((d) => d && typeof d === 'object' && (d as Record<string, unknown>).refused)) {
+            return { ...base, outcome: 'findings', json };
+        }
         return { ...base, outcome: 'usageError' };
     }
     if ((run.exitCode === 0 || run.exitCode === 1) && json) {

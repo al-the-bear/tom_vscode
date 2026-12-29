@@ -753,7 +753,7 @@ the 16 MB Tom UAM Blueprint a write tool takes a few seconds.
 | `tomAi_specMoveListItem` | Reorder within a list or move to a list of the same element class; returns the `renamed` map, and YAML review entries follow their items. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specRemoveListItem` | Remove a list item and everything under it. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specClearSection` | Remove every value under a path. | ✅ | ✅ | ⚪ | ✅ |
-| `tomAi_specConvert` | Write the other format (`*.tomspecs.yaml` ↔ `*.tomspecs.md`) beside or over the source. Refuses unfaithful Markdown unless `import: true` (Markdown → YAML: a rendition whose only problem is that rendering it again gives other text becomes the document of record; answers `imported`, `renditionDiffers`); a YAML source's review entries need `dropReview`, since Markdown has none. | ✅ | ✅ | ⚪ | ✅ |
+| `tomAi_specConvert` | Write the other format (`*.tomspecs.yaml` ↔ `*.tomspecs.md`) beside or over the source. Refuses unfaithful Markdown unless `import: true` (Markdown → YAML: a rendition whose only problem is that rendering it again gives other text becomes the document of record; answers `imported`, `renditionDiffers`); a YAML source's review entries need `dropReview`, since Markdown has none. YAML → Markdown over a rendition holding review annotations the YAML lacks is refused (`renditionHoldsReview`, with the `losses`) unless `force: true`. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_specApplyEdits` | **The preferred way to make more than one change:** up to 200 of the edits above (`{op, …}`), in order, on one document. One approval, one write, one undo step, all or nothing. `addNode` can bind `as: "req"` for later `$req/…` paths; a move re-points bound names and refuses a stale literal path. The approval prompt shows the op counts and paths. | ✅ | ✅ | ⚪ | ✅ |
 
 **Review annotations.** Questions, reviewer comments and inline marks live in
@@ -1003,6 +1003,22 @@ a Markdown document or one assembled from fragments is read, never written
 `left`, `findings`, `unresolved`) hold at most `limit` (200) entries, with their
 counts (`changesCount`, …) always complete. Every operation is idempotent: a
 second run writes nothing (`written: false`, `changeCount: 0`).
+
+**A rendition holding review annotations is kept.** A reviewer answers questions
+and writes comments in a document's rendition; they reach the YAML only through
+`tomAi_specImportAnswers`. So the rendition of record lies beside each copy, and
+tomspecs refuses to write over one that holds review annotations the YAML lacks
+— an answer to a question (the team's or a member's), a comment block, an inline
+comment (a reply in a thread): `renditionHoldsReview`, with `file` (the
+rendition), `record` (the YAML), `losses` (`[{kind, id, section, text}]`, `kind`
+one of `answer`, `individualAnswer`, `comment`, `reply`) and the `remedy`.
+Nothing is written. Import them first, or pass `force: true` (tomspecs'
+`--force`) to discard them on purpose. `tomAi_specNormalize`, a batch pass,
+leaves such a document as it is, names it in `refusedDocuments` (its entry
+`refused: {code, file, losses, remedy}`) and writes the others. The same holds
+for `tomAi_specConvert` (YAML → Markdown with `overwrite`) and the MD Browser's
+readable import (`tom_specs_clitool/doc/process_checks.md`, *A rendition holding
+review annotations*).
 
 **Refusals** `{ok: false, code, error}`: `binaryMissing` (no `tomspecs` for this
 platform, with `expected`, `help` and `page`), `binaryOutdated` (the bundled
@@ -2410,7 +2426,7 @@ Accept or reject inline marks (SOM §11.9.3): accepting takes the change (an ins
 
 ### `tomAi_specDeriveFields`
 
-The derived places of one document: `tomspecs :spec-derive-fields <the copy> [--unmarked] [--author] [--at] --stage-folder <scratch> --json`, then the staged write of § 4.23b. The derived places are the inverses of links, the links extracted from text, derived values, summaries and counts, filled in three steps. With `marked` (the default) they are written as review marks, signed `author` (default `agent_<role>`, the role you work in: an operation's marks are the agent's work) at `at` (default now); `marked: false` writes plain values, for a document that is new.
+The derived places of one document: `tomspecs :spec-derive-fields <the copy> [--unmarked] [--author] [--at] --stage-folder <scratch> --json`, then the staged write of § 4.23b. The derived places are the inverses of links, the links extracted from text, derived values, summaries and counts, filled in three steps. With `marked` (the default) they are written as review marks, signed `author` (default `agent_<role>`, the role you work in: an operation's marks are the agent's work) at `at` (default now); `marked: false` writes plain values, for a document that is new. A rendition holding review annotations the YAML lacks refuses the write (`renditionHoldsReview`, § 4.23b) unless `force: true`.
 
 **Answer:** `{ok, written, dryRun, file, marked, author, revision, rendition, changeCount, changes: [{step, kind, path, field, old, new}], changesCount, unresolved: [{path, code}], unresolvedCount, validation, stageFolders, diff?}`. `dryRun: true` with `changeCount: 0` is the closing-item check of the tom_specs process: nothing left to derive.
 
@@ -2502,7 +2518,7 @@ Move a list item to `toIndex` (0-based) within its list, or into `toList` (a lis
 
 ### `tomAi_specNormalize`
 
-The one-time pass to canonical value Markdown (SOM §11.3, *Markdown inside a value*): `tomspecs :spec-normalize <the copies> --worklist <scratch>/worklist.md --stage-folder <scratch> --json`, then the staged write of § 4.23b. Each value is written in its canonical form: the review flag `___check here___ <why>` as the comment mark `{>> check here: <why> <<}`, then tables, emphasis, references, lead-ins (a bold line heading a paragraph), placeholders, URLs and spacing; the provenance notes in the reading notation. The write carries **no change marks**, also in a release in work: a normalization changes the Markdown form of a value, not what it says. A document dirty in an editor refuses the write (`dirtyInEditor`), so does a dirty `worklist` file.
+The one-time pass to canonical value Markdown (SOM §11.3, *Markdown inside a value*): `tomspecs :spec-normalize <the copies> --worklist <scratch>/worklist.md --stage-folder <scratch> --json`, then the staged write of § 4.23b. Each value is written in its canonical form: the review flag `___check here___ <why>` as the comment mark `{>> check here: <why> <<}`, then tables, emphasis, references, lead-ins (a bold line heading a paragraph), placeholders, URLs and spacing; the provenance notes in the reading notation. The write carries **no change marks**, also in a release in work: a normalization changes the Markdown form of a value, not what it says. A document dirty in an editor refuses the write (`dirtyInEditor`), so does a dirty `worklist` file. A document whose rendition holds review annotations the YAML lacks is left as it is and named in `refusedDocuments`; the others are written (`force: true` overwrites it; § 4.23b).
 
 **Answer:** `{ok, written, dryRun, documents: [{file, revision, rendition, counts: {provenance, checkHere, table, emphasis, reference, leadIn, placeholder, url, spacing}, changes: [{path, field, cases, before, after}], provenance, worklist: [{kind, path, field, line, text}]}], changeCount, counts, worklistCount, worklistMarkdown, worklistFile?, diff?}`. The worklist is what the normalizer leaves for an agent to rewrite: `boldLine` (a bold line heading no paragraph), `codeSpanSpaces` (a code span with spaces inside), `html` (an HTML-shaped tag it kept), `underscoreRun`. `worklistMarkdown` is its Markdown form, the documents named by their workspace paths; `worklistFile` the file it was written to.
 

@@ -113,8 +113,19 @@ function stageSet(deps: SpecToolDeps, dir: string, files: string[]): Array<Stage
         names.add(name);
         const staged = { ...stage(deps, dir, abs, path.join(String(i), name)), name };
         copyRecordSiblings(abs, path.dirname(staged.copy));
+        copyRecordRendition(abs, staged.copy);
         return staged;
     });
+}
+
+/**
+ * The rendition of record ([abs]'s `*.tomspecs.md`) copied beside its copy: tomspecs compares the rendition it is about
+ * to overwrite with the YAML, and refuses (`renditionHoldsReview`) while it holds review annotations the YAML lacks — an
+ * answer, a comment or a reply typed into it and not imported yet (tom_specs_clitool `rendition_guard.dart`).
+ */
+function copyRecordRendition(abs: string, copy: string): void {
+    const md = renditionOf(abs);
+    if (abs.endsWith('.yaml') && fs.existsSync(md) && fs.statSync(md).isFile()) { fs.copyFileSync(md, renditionOf(copy)); }
 }
 
 /**
@@ -422,12 +433,22 @@ function writeRefusal(deps: SpecToolDeps, run: SpecJsonRun, staged: Array<Staged
             return json({ ...base, code: 'modelTooNew', file: fileOf(r.file), stamp: r.stamp ?? null });
         case 'unknownRoot':
             return json({ ...base, code: 'usageError' });
+        case 'renditionHoldsReview': {
+            // The rendition of record holds review annotations its YAML lacks: answered with the record's rendition and the losses.
+            const record = fileOf(r.record);
+            return json({ ...base, code, file: record.replace(/\.yaml$/, '.md'), record, losses: asList(r.losses), remedy: RENDITION_REMEDY });
+        }
         default:
             return json({ ...base, code });
     }
 }
 
+/** What a caller does about `renditionHoldsReview`. */
+const RENDITION_REMEDY = 'Import the rendition\'s answers and comments first (tomAi_specImportAnswers), or pass `force: true` to discard them.';
+
 interface SyncWriteInput {
+    /** Overwrite a rendition holding review annotations its YAML lacks (`--force`). */
+    force?: boolean;
     files?: string[];
     specRoot?: string;
     expectedRevision?: string;
@@ -526,7 +547,7 @@ async function runSyncWrite(deps: SpecSyncDeps, input: SyncWriteInput, plan: Syn
         // 5. Run on the copies (a document prefill creates is written into the scratch folder's `new/`).
         if (plan.prepare) { await plan.prepare(staged, dir, marking); }
         if (plan.create) { fs.mkdirSync(path.join(dir, 'new'), { recursive: true }); }
-        const args = [...plan.args(staged, dir, marking), ...releaseCommandArgs(marking), ...(plan.stages ? ['--stage-folder', path.join(dir, 'stage')] : []), '--json'];
+        const args = [...plan.args(staged, dir, marking), ...releaseCommandArgs(marking), ...(plan.stages ? ['--stage-folder', path.join(dir, 'stage')] : []), ...(input.force === true ? ['--force'] : []), '--json'];
         const run = readSpecJsonRun(plan.command, await runnerOf(deps)(plan.command, args));
         if (run.outcome === 'refused') { return writeRefusal(deps, run, staged, limit); }
         if (run.outcome !== 'clean' && run.outcome !== 'findings') { return runFailure(deps, run, staged); }
@@ -748,7 +769,7 @@ export function specPrefillImpl(deps: SpecSyncDeps, input: SpecPrefillInput): Pr
 
 // ----- tomAi_specDeriveFields -------------------------------------------------
 
-export interface SpecDeriveFieldsInput { file: string; marked?: boolean; author?: string; at?: string; expectedRevision?: string; stageFolder?: string; dryRun?: boolean; limit?: number; changeItems?: string[] | string }
+export interface SpecDeriveFieldsInput { file: string; marked?: boolean; author?: string; at?: string; expectedRevision?: string; stageFolder?: string; dryRun?: boolean; limit?: number; changeItems?: string[] | string; force?: boolean }
 
 export function specDeriveFieldsImpl(deps: SpecSyncDeps, input: SpecDeriveFieldsInput): Promise<string> {
     return (async () => {
@@ -757,7 +778,7 @@ export function specDeriveFieldsImpl(deps: SpecSyncDeps, input: SpecDeriveFields
             const marked = input.marked !== false;
             // An operation's marks are the agent's work: signed agent_<role> unless the call names an author.
             const author = typeof input.author === 'string' ? input.author.trim() : (deps.agentAuthor?.() ?? '');
-            return await runSyncWrite(deps, { files: [file], expectedRevision: input.expectedRevision, stageFolder: input.stageFolder, dryRun: input.dryRun, limit: input.limit, changeItems: input.changeItems, marked: input.marked }, {
+            return await runSyncWrite(deps, { files: [file], expectedRevision: input.expectedRevision, stageFolder: input.stageFolder, dryRun: input.dryRun, limit: input.limit, changeItems: input.changeItems, marked: input.marked, force: input.force }, {
                 command: 'derive-fields',
                 files: [file],
                 stages: true,
@@ -784,7 +805,7 @@ export function specDeriveFieldsImpl(deps: SpecSyncDeps, input: SpecDeriveFields
 
 // ----- tomAi_specNormalize ----------------------------------------------------
 
-export interface SpecNormalizeInput { files: string[]; dryRun?: boolean; worklist?: string; expectedRevisions?: Record<string, string>; limit?: number }
+export interface SpecNormalizeInput { files: string[]; dryRun?: boolean; worklist?: string; expectedRevisions?: Record<string, string>; limit?: number; force?: boolean }
 
 /** The worklist file the command writes into the scratch folder. */
 const NORMALIZE_WORKLIST = 'worklist.md';
@@ -807,7 +828,7 @@ export function specNormalizeImpl(deps: SpecSyncDeps, input: SpecNormalizeInput)
             }
             let scratch = '';
             let copies: Array<Staged & { name: string }> = [];
-            return await runSyncWrite(deps, { files, expectedRevisions: input.expectedRevisions, dryRun: input.dryRun, limit: input.limit }, {
+            return await runSyncWrite(deps, { files, expectedRevisions: input.expectedRevisions, dryRun: input.dryRun, limit: input.limit, force: input.force }, {
                 command: 'normalize',
                 files,
                 stages: true,
@@ -830,8 +851,10 @@ export function specNormalizeImpl(deps: SpecSyncDeps, input: SpecNormalizeInput)
                         const own = pairsToObjectOrSelf(d.counts);
                         for (const [k, n] of Object.entries(own)) { counts[k] = (counts[k] ?? 0) + Number(n ?? 0); }
                         const w = revisionOf.get(file);
+                        const refused = d.refused && typeof d.refused === 'object' ? d.refused as Record<string, unknown> : undefined;
                         return {
                             file,
+                            ...(refused ? { written: false, refused: { code: String(refused.code ?? 'refused'), file: file.replace(/\.yaml$/, '.md'), losses: asList(refused.losses), remedy: RENDITION_REMEDY } } : {}),
                             ...(w?.revision ? { revision: w.revision } : {}),
                             ...(w?.rendition ? { rendition: w.rendition } : {}),
                             counts: own,
@@ -848,8 +871,10 @@ export function specNormalizeImpl(deps: SpecSyncDeps, input: SpecNormalizeInput)
                         writeAtomic(worklistAbs, markdown);
                         worklistFile = toWorkspacePath(deps, worklistAbs);
                     }
+                    const refusedDocuments = documents.filter((d) => 'refused' in d).map((d) => d.file);
                     return {
                         documents,
+                        ...(refusedDocuments.length ? { refusedDocuments } : {}),
                         changeCount: asList(r.documents).reduce((n, d) => n + asList(d.changes).length, 0),
                         counts,
                         worklistCount: asList(r.documents).reduce((n, d) => n + asList(d.worklist).length, 0),
@@ -882,6 +907,8 @@ export interface SpecEditWithHolderInput {
     expectedRevision?: string;
     stageFolder?: string;
     dryRun?: boolean;
+    /** Overwrite a rendition of record holding review annotations its YAML lacks. */
+    force?: boolean;
 }
 
 /**
@@ -900,7 +927,7 @@ export function specEditWithHolderImpl(deps: SpecSyncDeps, input: SpecEditWithHo
             if (!/\.tomspecs\.yaml$/.test(file)) {
                 throw new SyncWriteRefusal('readOnly', `${toWorkspacePath(deps, file)} is not a *.tomspecs.yaml document: a holder is edited in the YAML document of record beside its rendition.`, { file: toWorkspacePath(deps, file) });
             }
-            return await runSyncWrite(deps, { files: [file], expectedRevision: input.expectedRevision, stageFolder: input.stageFolder, dryRun: input.dryRun }, {
+            return await runSyncWrite(deps, { files: [file], expectedRevision: input.expectedRevision, stageFolder: input.stageFolder, dryRun: input.dryRun, force: input.force }, {
                 command: 'derive-fields',
                 files: [file],
                 stages: true,
@@ -1017,12 +1044,17 @@ const WRITE_PARAMS = {
     stageFolder: { type: 'string', description: 'A folder to keep a copy of the new stage in (YAML and its rendition, relinked to the documents of record), written before the document of record. Default: none — the stage is made in a scratch folder and removed; a step folder holds no copy of the documents.' },
     dryRun: { type: 'boolean', description: 'Answer the changes and the diff (cut at 2,000 lines), write nothing. Default false.' },
     limit: { type: 'number', description: `Most entries per list (changes, left, findings, unresolved); their counts are always complete. Default ${SYNC_WRITE_DEFAULT_LIMIT}.` },
+    force: { type: 'boolean', description: 'Overwrite a rendition that holds answers, comments or replies its YAML lacks (they are lost). Default false: such a write is refused (`renditionHoldsReview`).' },
 };
+/** The rendition guard, in every writing tool's description. */
+const RENDITION_GUARD =
+    ' A document whose rendition holds review annotations its YAML lacks (an answer, a comment, a reply not imported yet) is not written:'
+    + ' `renditionHoldsReview` with the `losses` (kind, id, section); import them first (tomAi_specImportAnswers) or pass `force: true`.';
 const EXPECTED_REVISIONS = { type: 'object', additionalProperties: { type: 'string' }, description: '`{file: revision}` of the documents it reads; one that moved since is refused (`revisionConflict`).' };
 const STAGED =
     ' Staged in `ztmp/` (a copy kept only in `stageFolder`), written through the store; `dryRun` answers the diff.'
     + ' Refused: `dirtyInEditor`, `revisionConflict`, `readOnly`, `modelTooNew`, `verification`.'
-    + ' In a release in work: change marks naming `changeItems` (llm_tools.md § 4.23d).';
+    + ' In a release in work: change marks naming `changeItems` (llm_tools.md § 4.23d).' + RENDITION_GUARD;
 
 export const SPEC_BACKFILL_TOOL: SharedToolDefinition<SpecBackfillInput> = {
     name: 'tomAi_specBackfill',
@@ -1097,6 +1129,7 @@ export const SPEC_NORMALIZE_TOOL: SharedToolDefinition<SpecNormalizeInput> = {
     description:
         'Write every value of the documents in its canonical Markdown form (tomspecs :spec-normalize, SOM §11.3; the one-time pass): the review flag `___check here___` as its comment mark, tables, emphasis, references, lead-ins, placeholders, URLs, spacing. No change marks: a normalization is no edit, also in a release in work. Answers `{ok, written, documents: [{file, revision, counts, changes: [{path, field, cases, before, after}], provenance, worklist: [{kind, path, field, line, text}]}], changeCount, counts, worklistCount, worklistMarkdown, worklistFile, diff}`: the worklist is what the normalizer leaves for you (boldLine, codeSpanSpaces, html, underscoreRun), written to `worklist` unless `dryRun`.'
         + ' Staged in `ztmp/`, written through the store; `dryRun` answers the diff and writes nothing. Refused: `dirtyInEditor` (a document or the worklist), `revisionConflict`, `readOnly`, `modelTooNew`.'
+        + ' A document whose rendition holds review annotations its YAML lacks is left as it is and named in `refusedDocuments` (its entry `refused: {code: renditionHoldsReview, losses}`); the others are written. `force: true` overwrites it.'
         + SET_REFUSALS + FIRST_LOOK,
     tags: TAGS,
     readOnly: false,
@@ -1109,6 +1142,7 @@ export const SPEC_NORMALIZE_TOOL: SharedToolDefinition<SpecNormalizeInput> = {
             worklist: { type: 'string', description: 'A Markdown file to write the worklist to (what the normalizer leaves).' },
             expectedRevisions: EXPECTED_REVISIONS,
             limit: WRITE_PARAMS.limit,
+            force: WRITE_PARAMS.force,
         },
         required: ['files'],
     },
