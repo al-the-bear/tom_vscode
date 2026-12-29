@@ -362,7 +362,7 @@ such a todo instead of sending it to an agent, and the todo panel marks it 👤.
 **Publish conditions.** Both write tools take `blocked_until` (a list of
 `<package> >= <x.y.z>` or `<package> > <x.y.z>`, the todo schema's pattern):
 the releases a blocked todo waits for, met when pub.dev's latest satisfies them
-(`_bin/check_todo_blocks.py`). It is written, read back and verified, kept by an
+(the `buildkit :check` rule `todos.blocks`). It is written, read back and verified, kept by an
 update that does not name it, replaced by one that does, and removed by `[]`. An
 entry in another form is refused (`ok: false`) with nothing written, since no
 reader could ever find it met. The queue's unblock reads it too: a todo with a
@@ -1142,8 +1142,8 @@ in that form. A document still in the legacy form — `# [id] Title` headings, a
 declaration written below the title is not read at all (`headerNotFirst`); both
 answers carry a `migrationHint` naming the conversion,
 `_bin/migrate_docspecs.py doc <file> --assign-ids --write`.
-`_bin/check_docspecs_documents.py` validates every declaring document of the
-workspace with the same rules.
+The `buildkit :check` rule `docs.docspecs` validates every declaring document
+of the workspace with the same rules.
 
 ### 4.24a Questions in plain Markdown
 

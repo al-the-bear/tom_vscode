@@ -291,7 +291,8 @@ Stage 0 of agent collaboration, inside one window:
   - every write keeps the `blocked_by` entries of the `unblock` targets in
     step: written, moved when `on_done` is replaced, removed on cancel;
   - the rename tools rewrite the ids `on_done` and `filed_by` name;
-  - `_bin/check_todo_blocks.py` reports what is left out of step (ON_DONE).
+  - the `buildkit :check` rule `todos.blocks` reports what is left out of
+    step (`.on-done`).
 - **Carrying them out** (`utils/todoOnDoneRun`, `services/todoOnDoneRunner`,
   `handlers/todoOnDoneLive`):
   - the todo writer's completion hook runs the actions when a todo is

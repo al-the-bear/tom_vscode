@@ -406,8 +406,8 @@ no further round. For each crossing it reads every quest's todos (live and
 archived, `questStatusIndex`) and decides with the pure `cascadeDecisions`:
 done → a `blocked` dependent whose conditions are all met becomes
 `not-started` / `decision-needed`; reopened → `not-started` /
-`decision-needed` dependents become `blocked`. "Met" agrees with
-`_bin/check_todo_blocks.py` (unknown id and bare quest name not met; archived
+`decision-needed` dependents become `blocked`. "Met" agrees with the
+`buildkit :check` rule `todos.blocks` (unknown id and bare quest name not met; archived
 statuses count; `blocked_until` against pub.dev, cached 10 minutes — an
 uncached version is fetched and the decision rerun, `blockingCascadeSettled()`
 for tests). The changes go through `writeTodoFileText` with a notes line each.

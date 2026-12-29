@@ -1202,7 +1202,7 @@ A change is saved when you leave the field. With **unblock**, every target must 
 - the todo whose queue walk filed it;
 - the time.
 
-The todo panel and the todo tools write it when a todo is filed. `_bin/check_todo_blocks.py` reports an **ON_DONE** finding when a target no longer exists, and when a todo still carries an action that no longer exists (`queue`, `none`; a todo file that has them reads them as nothing).
+The todo panel and the todo tools write it when a todo is filed. The `buildkit :check` rule `todos.blocks` reports an `.on-done` finding when a target no longer exists, and when a todo still carries an action that no longer exists (`queue`, `none`; a todo file that has them reads them as nothing).
 
 #### Filtering by date
 
