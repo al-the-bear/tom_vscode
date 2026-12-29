@@ -325,6 +325,13 @@ is enough: `scripts/run-test-stages.cjs` runs every `test:*` script of
 `package.json` in the order it lists them, between `lint:media` and
 `audit:tools`. The build steps `compile` and `typecheck:media` are its first
 stages (there is no `pretest`); a failed `compile` skips the stages after it.
+Each script runs its files with `--test-force-exit`: a file's process ends once
+its tests and hooks are done, even when a timer is still pending (a page
+script's timer in a jsdom window the test left open, a module's delayed check).
+Without it such a timer held every process to its end, up to 20 s past its last
+test. A module that starts a timer still clears it in its `dispose` and unrefs
+timers that serve nothing after start: the flag shortens test runs, it does not
+excuse a leak in the extension.
 
 **Every stage runs.** The runner does not stop at a failing stage: the output
 of each streams as it runs, and a summary at the end lists every stage with

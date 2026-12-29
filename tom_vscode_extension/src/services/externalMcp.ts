@@ -30,10 +30,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 
 import type { SharedToolDefinition } from '../types/sharedTool';
 
@@ -174,6 +171,23 @@ interface Connection {
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const CALL_TIMEOUT_MS = 10 * 60_000;
 
+
+/**
+ * The MCP client SDK, loaded on the first connection to an external server, not when this module loads: most
+ * windows configure no external server, and the SDK with its schema library (zod) costs a noticeable share of
+ * every start-up and of every test process that reaches this module through the tool registry.
+ */
+function mcpClientSdk(): typeof import('@modelcontextprotocol/sdk/client/index.js') & typeof import('@modelcontextprotocol/sdk/client/stdio.js')
+    & typeof import('@modelcontextprotocol/sdk/client/streamableHttp.js') & typeof import('@modelcontextprotocol/sdk/client/sse.js') {
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    return {
+        ...require('@modelcontextprotocol/sdk/client/index.js'),
+        ...require('@modelcontextprotocol/sdk/client/stdio.js'),
+        ...require('@modelcontextprotocol/sdk/client/streamableHttp.js'),
+        ...require('@modelcontextprotocol/sdk/client/sse.js'),
+    };
+    /* eslint-enable @typescript-eslint/no-require-imports */
+}
 export class ExternalMcpManager {
     private readonly connections = new Map<string, Connection>();
     private readonly failedUntil = new Map<string, number>();
@@ -223,18 +237,19 @@ export class ExternalMcpManager {
 
     private async connect(config: McpServerConfig): Promise<void> {
         const key = JSON.stringify(config);
-        const client = new Client({ name: 'tom-ai-extension', version: '1.0.0' });
+        const sdk = mcpClientSdk();
+        const client = new sdk.Client({ name: 'tom-ai-extension', version: '1.0.0' });
         try {
             const transport = config.type === 'stdio'
-                ? new StdioClientTransport({
+                ? new sdk.StdioClientTransport({
                     command: config.command!,
                     args: config.args ?? [],
-                    env: { ...getDefaultEnvironment(), ...(config.env ?? {}) },
+                    env: { ...sdk.getDefaultEnvironment(), ...(config.env ?? {}) },
                     stderr: 'ignore',
                 })
                 : config.type === 'sse'
-                    ? new SSEClientTransport(new URL(config.url!), { requestInit: { headers: config.headers ?? {} } })
-                    : new StreamableHTTPClientTransport(new URL(config.url!), { requestInit: { headers: config.headers ?? {} } });
+                    ? new sdk.SSEClientTransport(new URL(config.url!), { requestInit: { headers: config.headers ?? {} } })
+                    : new sdk.StreamableHTTPClientTransport(new URL(config.url!), { requestInit: { headers: config.headers ?? {} } });
             const timeoutMs = this.opts.connectTimeoutMs ?? 30_000;
             let timer: NodeJS.Timeout | undefined;
             await Promise.race([
