@@ -46,6 +46,7 @@ tool registry is **gated server-side by the active Anthropic profile**.
 12. [Troubleshooting](#12-troubleshooting)
 13. [The other samples](#13-the-other-samples)
 14. [Where to go next](#14-where-to-go-next)
+15. [License](#license)
 
 ---
 

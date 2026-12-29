@@ -12,6 +12,7 @@ The tom_vscode_bridge provides Dart wrappers for the VS Code Extension API, enab
 - [Communication Protocol](#communication-protocol)
 - [Error Handling](#error-handling)
 - [Best Practices](#best-practices)
+- [See Also](#see-also)
 
 ---
 

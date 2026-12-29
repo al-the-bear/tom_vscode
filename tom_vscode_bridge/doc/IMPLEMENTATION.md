@@ -21,6 +21,8 @@ Detailed implementation guide for the tom_vscode_bridge Dart project - the serve
 - [Performance Optimization](#performance-optimization)
 - [Debugging](#debugging)
 - [Extension Points](#extension-points)
+- [Best Practices](#best-practices)
+- [See Also](#see-also)
 
 ---
 

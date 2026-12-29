@@ -40,6 +40,7 @@ builds on.
 10. [Troubleshooting](#10-troubleshooting)
 11. [The other samples](#11-the-other-samples)
 12. [Where to go next](#12-where-to-go-next)
+13. [License](#license)
 
 ---
 

@@ -27,6 +27,8 @@
 5. [Workspace Notes Rework](#5-workspace-notes-rework)
 6. [Attachment Upload for Issues/Tests](#6-attachment-upload-for-issuestests)
 7. [Chat Variables Editor](#7-chat-variables-editor)
+8. [Implementation Priority & Dependencies](#implementation-priority--dependencies)
+9. [Technical Notes](#technical-notes)
 
 ---
 

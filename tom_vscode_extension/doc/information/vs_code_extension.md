@@ -11,6 +11,8 @@ This document provides a comprehensive overview of VS Code extension mechanisms,
 5. [Advanced Integrations](#5-advanced-integrations)
 6. [AI Extension Mechanisms](#6-ai-extension-mechanisms)
 7. [Limitations and Alternatives](#7-limitations-and-alternatives)
+8. [Summary: Choosing the Right Mechanism](#summary-choosing-the-right-mechanism)
+9. [References](#references)
 
 ---
 
