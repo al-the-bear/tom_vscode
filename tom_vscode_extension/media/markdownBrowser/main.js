@@ -1496,6 +1496,11 @@
             return { pieces: pieces, links: own };
         }
 
+        /** The size from which a document is rendered in short tasks: LARGE_DOC_CHARS, or a test's own (`window.__mdbLargeDocChars`). */
+        function largeDocChars() {
+            return typeof window.__mdbLargeDocChars === 'number' ? window.__mdbLargeDocChars : LARGE_DOC_CHARS;
+        }
+
         /** The part size: LEX_PART_CHARS, or a test's own (`window.__mdbLexPartChars`). */
         function lexPartChars() {
             return typeof window.__mdbLexPartChars === 'number' ? window.__mdbLexPartChars : LEX_PART_CHARS;
@@ -1641,7 +1646,7 @@
                 done();
                 return;
             }
-            var big = (text || '').length > LARGE_DOC_CHARS;
+            var big = (text || '').length > largeDocChars();
             var parts = lexParts(text || '');
             var lexed = [];
             var links = {};

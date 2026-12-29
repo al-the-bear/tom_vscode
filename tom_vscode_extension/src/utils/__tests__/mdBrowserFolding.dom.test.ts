@@ -31,7 +31,16 @@
  *         other sections and levels keep their flags, a collapsed section opens with its siblings, the buttons
  *         are hidden where the level has one section in its parent, and they say what they act on
  *
- * Memory (vscimpb190): the timing tests render documents of 2,000–4,000 sections (about 800 MB of heap per
+ * Sizes (testtiming3): the timing tests set the large-document size to LARGE_AT (20,000 characters, in place of the
+ * page's 200,000), so a document of a few hundred sections takes the large path (batches, lexed in parts, laid out
+ * lazily). MF-9 renders 400 and 800 sections, MF-12 150 and 300, MF-9-C 400 and 800. The negative cases of MF-9-B
+ * were sized by running MF-9-B ten times on mbp (2026-12-29, other sessions' load at 45–120 on 10 cores; bomber
+ * was not reachable): the quadratic renderer at 80 / 160 sections (3,000 units of work per earlier parser call)
+ * measured 3.34x–3.55x, the unbounded block start at 250 / 500 paragraphs (1,750 units per character scanned)
+ * 3.46x–3.74x, against the bound of 3; MF-9 measured 1.50x–1.57x, MF-12 1.62x–1.68x, MF-9-C 2.07x–2.35x. At 500 /
+ * 1,000 paragraphs with a sixth of the work per character the unbounded start measured 2.83x–3.19x: too close.
+ *
+ * Memory (vscimpb190): the timing tests used to render documents of 2,000–4,000 sections (about 800 MB of heap per
  * window). Every window is closed and collected as soon as its timing is taken (in a `finally`; closeWindow), at
  * most one measurement window is open at a time, and V8 is told not to keep the maps of a closed window for some
  * more collections (`--retain-maps-for-n-gc=0`): those maps hold the window's whole context, so closed windows
@@ -108,6 +117,13 @@ const toggle = (window: Win, text: string): void => heading(window, text).queryS
 
 /** Twice the work in at most this many times the time: linear is about 2, quadratic about 4. */
 const LINEAR_RATIO = 3;
+/**
+ * The size from which the timing tests' documents count as large (`window.__mdbLargeDocChars`, in place of the
+ * page's LARGE_DOC_CHARS of 200,000): rendered in batches that yield and laid out lazily at a tenth of the size,
+ * so the linear-time checks measure that path at 500 sections instead of 2,000 (see the header).
+ */
+const LARGE_AT = 20_000;
+const largeAt = (w: Win): void => { w.__mdbLargeDocChars = LARGE_AT; };
 
 /** A large document: `sections` level-2 sections of one paragraph each. */
 const largeDoc = (sections: number): string => {
@@ -319,9 +335,9 @@ describe('Markdown Browser folding', () => {
     });
 
     test('MF-9: a large document renders in linear time, in batches', TIMING_TEST_LIMIT, async (t) => {
-        const N = 2000;
-        assert.ok(largeDoc(N).length > 200000, 'both sizes are large documents: lexed in parts, laid out lazily');
-        const m = await linearCheck(N, { expectBatches: true });
+        const N = 400;
+        assert.ok(largeDoc(N).length > LARGE_AT, 'both sizes are large documents: lexed in parts, laid out lazily');
+        const m = await linearCheck(N, { expectBatches: true, patch: largeAt });
         const w = m.window;
         try {
             assert.equal(w.document.querySelectorAll('.mdb-fold-btn').length, 2 * N);
@@ -351,19 +367,21 @@ describe('Markdown Browser folding', () => {
             w.marked.parser = function (this: unknown, ...args: unknown[]): unknown {
                 calls++;
                 let x = 0;
-                for (let i = 0, n = calls * 3750; i < n; i++) { x = (x * 31 + i) | 0; }
+                for (let i = 0, n = calls * 3000; i < n; i++) { x = (x * 31 + i) | 0; }
                 burnSink ^= x;
                 return parser.apply(this, args);
             };
         };
-        // Small documents, much work per call: the quadratic part clearly outweighs jsdom's own linear cost.
-        const m = await linearCheck(80, { patch: quadratic });
+        // Small documents, much work per call: the quadratic part clearly outweighs jsdom's own linear cost. One
+        // measurement of two rounds, as for the unbounded start below: linearCheck's second measurement guards a
+        // passing render against a burst of load, and only the lower of the two would count.
+        const m = await measureRatio(80, { patch: quadratic, rounds: 2 });
         closeWindow(m.window);
         t.diagnostic(`quadratic: ${m.message}`);
         assert.ok(m.ratio >= LINEAR_RATIO, `a quadratic render must fail the check: ${m.message}`);
         // The reading div's `start` searching the whole remaining source, as an unbounded one would: marked asks it
-        // before every top-level paragraph with everything after it (1,500 paragraphs: 17.5 million characters), so the
-        // render is quadratic. A real search of the rest plus work in proportion to the characters it scans (a scan in
+        // before every top-level paragraph with everything after it (the larger size's 500 paragraphs: some 2 million
+        // characters), so the render is quadratic. A real search of the rest plus work in proportion to the characters it scans (a scan in
         // script, as the bounded one never does on the rest) makes that show above jsdom's own cost per paragraph.
         const unbounded = (w: Win): void => {
             // Lexed whole: in the page's small parts (LEX_PART_CHARS) the search would be bounded by the part.
@@ -371,7 +389,7 @@ describe('Markdown Browser folding', () => {
             w.mdbReadingBlockStart = (src: string): number | undefined => {
                 const m = /\n {0,3}:{3}/.exec(src);
                 let x = 0;
-                for (let i = 0, n = src.length * 300; i < n; i++) { x = (x * 31 + i) | 0; }
+                for (let i = 0, n = src.length * 1750; i < n; i++) { x = (x * 31 + i) | 0; }
                 burnSink ^= x;
                 return m ? m.index : undefined;
             };
@@ -379,15 +397,16 @@ describe('Markdown Browser folding', () => {
         // Many short paragraphs and no heading, lexed as one part (above).
         const shortParagraphs = (n: number): string => Array.from({ length: n }, (_, i) => `paragraph ${i}`).join('\n\n');
         // Measured as MF-9 measures (the least CPU time of each size over two rounds); the lower ratio would only help it pass.
-        const u = await measureRatio(750, { patch: unbounded, make: shortParagraphs, rounds: 2 });
+        const u = await measureRatio(250, { patch: unbounded, make: shortParagraphs, rounds: 2 });
         closeWindow(u.window);
         t.diagnostic(`unbounded start: ${u.message}`);
         assert.ok(u.ratio >= LINEAR_RATIO, `an unbounded block start must fail the check: ${u.message}`);
     });
 
     test('MF-12: a large document with the reading notation renders in linear time', TIMING_TEST_LIMIT, async (t) => {
-        const N = 1000;
-        const m = await linearCheck(N, { make: notationDoc, expectBatches: true });
+        const N = 150;
+        assert.ok(notationDoc(N).length > LARGE_AT, 'both sizes are large documents');
+        const m = await linearCheck(N, { make: notationDoc, expectBatches: true, patch: largeAt });
         const w = m.window;
         try {
             assert.equal(w.document.querySelectorAll('.mdb-rd[data-kind="provenance"]').length, 2 * N);
@@ -432,7 +451,7 @@ describe('Markdown Browser folding', () => {
         let m: { ratio: number; message: string; window: Win };
         try {
             await new Promise((res) => setTimeout(res, 200));
-            m = await linearCheck(1000);
+            m = await linearCheck(400);
         } finally {
             stop();
         }

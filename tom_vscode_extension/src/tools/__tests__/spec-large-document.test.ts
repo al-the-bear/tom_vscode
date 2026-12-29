@@ -1,16 +1,22 @@
 /**
  * The spec write tools on a large document in another writer's layout (LD-*):
- * a Blueprint of some 13 MB / 230 000 lines (the Meridian sample with its first
- * user category repeated 12 000 times), written with the key order and scalar
+ * Blueprints of some 0.55 MB and 1.8 MB (the Meridian sample with its first
+ * user category repeated 400 and 1 600 times), written with the key order and scalar
  * styles of a different encoder (every plain scalar as a `|2-` block, `userType`
  * and `description` in the order the SOM encoder does not write them). The SOM document store keeps the file's own text
  * wherever an edit did not change a value (mergeYamlLayout), and the dry-run
  * diff stays bounded (unifiedDiff).
  *
- *   (Within seconds: of this process's CPU time, which other processes' load does not stretch.)
- *   LD-1  tomAi_specSetContent with `marked: true` succeeds within seconds; the only lines that change are
+ *   (In linear time: each call is made on both documents, and four times the document may take at most
+ *   SCALING_RATIO (6) times this process's CPU time, which other processes' load does not stretch. Linear work
+ *   takes at most 4x — less, with the fixed part of each call — quadratic work 16x. The layout-keeping write this
+ *   guards took minutes on the 16 MB Tom UAM Blueprint when it was quadratic; at 1.8 MB such a quadratic part would
+ *   be about as large as the linear one, which puts four times the document at about 6x. A smaller quadratic part
+ *   passes: the check keeps the write from going quadratic in a way that matters at these sizes, not every way.
+ *   Every call also stays within SECONDS.)
+ *   LD-1  tomAi_specSetContent with `marked: true` succeeds in linear time; the only lines that change are
  *         the edited value's and the model-version stamp's
- *   LD-2  tomAi_specDecideMarks with `all: accept` succeeds within seconds and leaves the file as a plain
+ *   LD-2  tomAi_specDecideMarks with `all: accept` succeeds in linear time and leaves the file as a plain
  *         write of the new text would; its dry run answers a small diff and writes nothing
  *   LD-3  the encoder's own output is not what the file holds — the test document really is in a
  *         foreign layout
@@ -34,7 +40,11 @@ import { specDecideMarksImpl } from '../spec-annotation-tools.js';
 const SAMPLES = path.resolve(__dirname, '..', '..', '..', '..', '..', 'ai_build', 'tom_som_dart_v0', 'documents');
 const MERIDIAN_YAML = fs.readFileSync(path.join(SAMPLES, 'meridian_order_management.tomspecs.yaml'), 'utf8');
 
-const COPIES = 12_000;
+/** The two documents: the user category repeated this often, the larger four times as often. */
+const SMALL_COPIES = 400;
+const COPIES = 4 * SMALL_COPIES;
+/** Four times the document in at most this many times the CPU time: linear is at most 4, quadratic 16 (header). */
+const SCALING_RATIO = 6;
 /**
  * The limit on this process's CPU time (user + system) for one call: the tools take a few seconds on the 16 MB Tom
  * UAM Blueprint, and the layout-keeping write they guard took minutes before. CPU time, not wall-clock time: other
@@ -64,8 +74,8 @@ function asBlocks(text: string): string {
     return out.join('\n');
 }
 
-/** Meridian with its first user category repeated, in another encoder's layout. */
-function largeForeignBlueprint(): string {
+/** Meridian with its first user category repeated `count` times, in another encoder's layout. */
+function largeForeignBlueprint(count: number): string {
     const lines = MERIDIAN_YAML.split('\n');
     const start = lines.indexOf('          UCE-USER-1:');
     assert.ok(start > 0, 'the sample has its first user category where the test expects it');
@@ -79,7 +89,7 @@ function largeForeignBlueprint(): string {
     const second = Math.max(description, userType);
     assert.ok(first >= 0 && second === first + 2, 'userType and description, one line each, side by side');
     const copies: string[] = [];
-    for (let k = 1; k <= COPIES; k++) {
+    for (let k = 1; k <= count; k++) {
         const copy = item.map((l) => l.replace('UCE-USER-1:', `UCE-USER-${k}:`).replace('Order Operations Clerk', `Order Operations Clerk ${k}`));
         // The other encoder's field order: the two fields swapped.
         copies.push(...copy.slice(0, first), ...copy.slice(second, second + 2), ...copy.slice(first, first + 2), ...copy.slice(second + 2));
@@ -91,16 +101,17 @@ const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-large-'));
 const service = SomModelService.instance;
 const store = new SomDocumentStore(service);
 const deps: SpecToolDeps = { wsRoot: ws, store, service };
-const LARGE = largeForeignBlueprint();
+const LARGE = largeForeignBlueprint(COPIES);
+const SMALL = largeForeignBlueprint(SMALL_COPIES);
 const read = (name: string): string => fs.readFileSync(path.join(ws, name), 'utf8');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const run = async (impl: (d: SpecToolDeps, i: any) => Promise<string>, input: object): Promise<Json> => JSON.parse(await impl(deps, input));
 let counter = 0;
-function fresh(): string {
+function fresh(text = LARGE): string {
     const file = `large${++counter}.tomspecs.yaml`;
-    fs.writeFileSync(path.join(ws, file), LARGE);
+    fs.writeFileSync(path.join(ws, file), text);
     return file;
 }
 
@@ -128,21 +139,49 @@ function rootContentLines(text: string): Set<number> {
     return new Set(Array.from({ length: end - start }, (_, k) => start + k));
 }
 
-async function timed<T>(what: string, f: () => Promise<T>): Promise<T> {
+async function timed<T>(what: string, f: () => Promise<T>): Promise<{ result: T; seconds: number }> {
     const started = Date.now();
     const cpu = process.cpuUsage();
-    const r = await f();
+    const result = await f();
     const used = process.cpuUsage(cpu);
     const seconds = (used.user + used.system) / 1e6;
     assert.ok(seconds < SECONDS, `${what} took ${seconds.toFixed(1)} s of CPU (${((Date.now() - started) / 1000).toFixed(1)} s on the clock)`);
-    return r;
+    return { result, seconds };
+}
+
+/** A call on the small document, then on the large one: each within SECONDS, together in linear time. */
+async function scaling<T>(what: string, onSmall: () => Promise<T>, onLarge: () => Promise<T>): Promise<{ small: T; large: T; message: string }> {
+    const s = await timed(`${what} (${SMALL_COPIES} copies)`, onSmall);
+    const l = await timed(`${what} (${COPIES} copies)`, onLarge);
+    const ratio = l.seconds / Math.max(s.seconds, 0.001);
+    const message = `${what}: ${s.seconds.toFixed(2)} s of CPU for ${SMALL_COPIES} copies, ${l.seconds.toFixed(2)} s for ${COPIES} (${ratio.toFixed(2)}x)`;
+    assert.ok(ratio < SCALING_RATIO, `four times the document took ${ratio.toFixed(2)}x the CPU time; linear is at most 4, quadratic 16 — ${message}`);
+    return { small: s.result, large: l.result, message };
+}
+
+const MARKED_TEXT = 'Solution Blueprint for the MOM programme, rewritten.';
+/** The root's content written with `marked: true` into a fresh copy of each document, once (LD-1, LD-2). */
+let markedWrites: Promise<{ small: string; large: string; message: string }> | undefined;
+function markedFiles(): Promise<{ small: string; large: string; message: string }> {
+    markedWrites ??= (async () => {
+        const input = (file: string) => ({ file, path: VALUE, text: MARKED_TEXT, marked: true });
+        // Not timed: the first marked write pays for what the write path sets up once, which would hide the ratio.
+        assert.equal((await run(specSetContentImpl, input(fresh(SMALL)))).ok, true);
+        const small = fresh(SMALL);
+        const large = fresh();
+        const r = await scaling('tomAi_specSetContent marked', () => run(specSetContentImpl, input(small)), () => run(specSetContentImpl, input(large)));
+        assert.equal(r.small.ok, true, JSON.stringify(r.small).slice(0, 500));
+        assert.equal(r.large.ok, true, JSON.stringify(r.large).slice(0, 500));
+        return { small, large, message: r.message };
+    })();
+    return markedWrites;
 }
 
 describe('Spec write tools on a large document', () => {
     after(() => fs.rmSync(ws, { recursive: true, force: true }));
 
     test('LD-3: the test document is in a foreign layout', () => {
-        assert.ok(LARGE.length > 12_000_000, `${(LARGE.length / 1e6).toFixed(1)} MB`);
+        assert.ok(LARGE.length > 1_500_000, `${(SMALL.length / 1e6).toFixed(2)} MB and ${(LARGE.length / 1e6).toFixed(2)} MB`);
         const loaded = store.load(path.join(ws, fresh()));
         assert.equal(loaded.readOnlyReason, null);
         const encoded = store.render(loaded, { stamp: loaded.stamp });
@@ -150,11 +189,9 @@ describe('Spec write tools on a large document', () => {
         assert.ok(removedLines(LARGE, encoded).length > COPIES, 'the encoder would rewrite most of the file');
     });
 
-    test('LD-1: a marked write changes only the value and the stamp', async () => {
-        const file = fresh();
-        const r = await timed('tomAi_specSetContent marked', () =>
-            run(specSetContentImpl, { file, path: VALUE, text: 'Solution Blueprint for the MOM programme, rewritten.', marked: true }));
-        assert.equal(r.ok, true, JSON.stringify(r).slice(0, 500));
+    test('LD-1: a marked write changes only the value and the stamp', async (t) => {
+        const { large: file, message } = await markedFiles();
+        t.diagnostic(message);
         const after = read(file);
         assert.match(after, /\{(?:~~|--|\+\+) /, 'the change is written as marks');
         const allowed = rootContentLines(LARGE);
@@ -163,19 +200,25 @@ describe('Spec write tools on a large document', () => {
         assert.deepEqual(outside.slice(0, 5), [], 'no line outside the edited value and the stamp changed');
     });
 
-    test('LD-2: accepting every mark', async () => {
-        const file = fresh();
-        const text = 'Solution Blueprint for the MOM programme, rewritten.';
-        assert.equal((await run(specSetContentImpl, { file, path: VALUE, text, marked: true })).ok, true);
-        const marked = read(file);
-        const dry = await timed('tomAi_specDecideMarks dry run', () => run(specDecideMarksImpl, { file, all: 'accept', dryRun: true }));
-        assert.equal(dry.ok, true, JSON.stringify(dry).slice(0, 500));
-        assert.equal(read(file), marked, 'a dry run writes nothing');
-        assert.ok(dry.diff.split('\n').length < 40, `a small diff (${dry.diff.split('\n').length} lines)`);
-        const r = await timed('tomAi_specDecideMarks all accept', () => run(specDecideMarksImpl, { file, all: 'accept' }));
-        assert.equal(r.ok, true, JSON.stringify(r).slice(0, 500));
-        const plain = fresh();
-        assert.equal((await run(specSetContentImpl, { file: plain, path: VALUE, text })).ok, true);
-        assert.equal(read(file), read(plain), 'accepted marks leave the file a plain write leaves');
+    test('LD-2: accepting every mark', async (t) => {
+        const { small, large } = await markedFiles();
+        const marked = read(large);
+        const dry = await scaling('tomAi_specDecideMarks dry run',
+            () => run(specDecideMarksImpl, { file: small, all: 'accept', dryRun: true }),
+            () => run(specDecideMarksImpl, { file: large, all: 'accept', dryRun: true }));
+        t.diagnostic(dry.message);
+        assert.equal(dry.large.ok, true, JSON.stringify(dry.large).slice(0, 500));
+        assert.equal(read(large), marked, 'a dry run writes nothing');
+        assert.ok(dry.large.diff.split('\n').length < 40, `a small diff (${dry.large.diff.split('\n').length} lines)`);
+        const r = await scaling('tomAi_specDecideMarks all accept',
+            () => run(specDecideMarksImpl, { file: small, all: 'accept' }),
+            () => run(specDecideMarksImpl, { file: large, all: 'accept' }));
+        t.diagnostic(r.message);
+        assert.equal(r.small.ok, true, JSON.stringify(r.small).slice(0, 500));
+        assert.equal(r.large.ok, true, JSON.stringify(r.large).slice(0, 500));
+        // The plain write to compare with, on the small document: the layout is kept the same way at any size.
+        const plain = fresh(SMALL);
+        assert.equal((await run(specSetContentImpl, { file: plain, path: VALUE, text: MARKED_TEXT })).ok, true);
+        assert.equal(read(small), read(plain), 'accepted marks leave the file a plain write leaves');
     });
 });

@@ -56,6 +56,9 @@ interface StubWebview { __posted: ProtocolMessage[]; __receive(m: unknown): unkn
 interface StubPanel { webview: StubWebview; visible: boolean; dispose(): void }
 const panels = (): StubPanel[] => win.__webviewPanels as StubPanel[];
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** How long the host must post nothing before its answers are taken, and how often that is looked at. */
+const QUIET_MS = 120;
+const QUIET_POLL_MS = 20;
 
 const SUITE = loadConformanceSuite(path.join(EXT, 'conformance', 'md_browser'));
 
@@ -69,13 +72,17 @@ function vscodeHost(): ConformanceHost {
     let seen = 0;
     let ask: Promise<string> | undefined;
     let assistRun: string | undefined;
+    // Quiet: nothing posted for QUIET_MS. An expected answer that comes later (the SOM comments of a large document,
+    // from a worker thread) is waited for by the runner itself, until the case's waitMs; this window only has to
+    // outlast the host's own immediate answers, so it is short (a long one cost 45 cases × 2 × 600 ms).
     const quiet = async (): Promise<void> => {
-        let last = -1;
-        for (let waited = 0; waited < 20_000; waited += 150) {
-            await pause(150);
-            const n = panel ? panel.webview.__posted.length : 0;
-            if (n === last && waited >= 450) { return; }
-            last = n;
+        const posted = (): number => (panel ? panel.webview.__posted.length : 0);
+        let last = posted();
+        let since = Date.now();
+        for (const started = Date.now(); Date.now() - started < 20_000;) {
+            await pause(QUIET_POLL_MS);
+            const n = posted();
+            if (n !== last) { last = n; since = Date.now(); } else if (Date.now() - since >= QUIET_MS) { return; }
         }
     };
     return {
@@ -134,13 +141,18 @@ describe('the MD Browser page: host conformance', () => {
         assert.equal(new Set(SUITE.cases.map((c) => c.id)).size, SUITE.cases.length, 'the case ids are unique');
     });
 
-    test('MC-2: every case passes against the VS Code host', async () => {
+    test('MC-2: every case passes against the VS Code host', async (t) => {
         const host = vscodeHost();
         const failures: string[] = [];
+        const times: Array<[string, number]> = [];
         for (const c of SUITE.cases) {
+            const started = Date.now();
             const r = await runConformanceCase(host, SUITE, c, ws);
+            times.push([c.id, Date.now() - started]);
             if (!r.ok) { failures.push(`${r.id}:\n  ${r.problems.join('\n  ')}`); }
         }
+        // Where the time goes, for the next one to make the suite faster: the slowest cases.
+        t.diagnostic(`slowest cases: ${times.sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, ms]) => `${id} ${ms} ms`).join(', ')}`);
         assert.deepEqual(failures, [], failures.join('\n\n'));
     });
 });

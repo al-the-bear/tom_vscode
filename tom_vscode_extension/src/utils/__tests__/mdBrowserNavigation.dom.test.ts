@@ -268,11 +268,13 @@ describe('Markdown Browser links, navigation and search', () => {
 
     test('MN-10: search from the reading position', async () => {
         const { w } = setup();
+        // 1,100 paragraphs of ten matches each: 11,000 matches, more than 10,000 of them before the reading position
+        // (the cap the search no longer has), with a tenth of the blocks one match per paragraph would need.
         const parts: string[] = [];
-        for (let i = 0; i < 11000; i++) { parts.push(`x${i} needle`, ''); }
+        for (let i = 0; i < 1100; i++) { parts.push(`x${i}${' needle'.repeat(10)}`, ''); }
         show(w, parts.join('\n'));
         const block = (i: number): Win => w.document.querySelectorAll('.mdb-block')[i];
-        w.document.elementFromPoint = () => block(10500).querySelector('p');
+        w.document.elementFromPoint = () => block(1095).querySelector('p');
         const input = w.document.getElementById('searchInput');
         const count = w.document.getElementById('searchCount');
         const type = async (text: string): Promise<void> => {
@@ -281,12 +283,12 @@ describe('Markdown Browser links, navigation and search', () => {
             await sleep(5);
         };
         await type('ne');
-        assert.equal(count.textContent, '10501/11000', 'from the block at the top of the view, past 10 000 earlier matches');
-        w.document.elementFromPoint = () => block(10400).querySelector('p');
+        assert.equal(count.textContent, '10951/11000', 'from the block at the top of the view, past 10 950 earlier matches');
+        w.document.elementFromPoint = () => block(1090).querySelector('p');
         await type('needle');
-        assert.equal(count.textContent, '10501/11000', 'typing on stays on the current match while it is in view');
+        assert.equal(count.textContent, '10951/11000', 'typing on stays on the current match while it is in view');
         const next = w.document.getElementById('searchNextBtn');
-        for (let i = 0; i < 499; i++) { next.click(); }
+        for (let i = 0; i < 49; i++) { next.click(); }
         assert.equal(count.textContent, '11000/11000');
         next.click();
         assert.equal(count.textContent, '1/11000', 'after the last, the first from the top');

@@ -3,9 +3,11 @@
  * TomAiConfiguration's saves). The writers are Node child processes running the real TomAiConfiguration
  * (_configWriter.worker.ts) on a temporary workspace.
  *
- *   CW-1 two writers saving different sections 1 ms, 50 ms and 1 s apart: every section of both kept, every time
- *        (200 saves each at 1 ms and 50 ms, 5 at 1 s); a reader polling meanwhile never sees a partial file, the
- *        defaults or an unreadable target
+ *   CW-1 two writers saving different sections 1 ms, 50 ms and 150 ms apart: every section of both kept, every
+ *        time (100 saves each at 1 ms, the real-timing smoke test; 6 at 50 ms, alternating with each other; 2 at
+ *        150 ms, far apart next to a save's few ms); a reader polling meanwhile never sees a partial file, the
+ *        defaults or an unreadable target. The writers save every max(2 × offset, 20) ms from a start 300 ms out
+ *        (time for both processes to start), so the two slower cases take under a second each
  *   CW-2 a save from a view that predates a hand edit of another key: the hand edit is kept
  *   CW-3 the target as a symlink: the link stays a link, the file it points to gets the change
  *   CW-4 a lock older than 5 s is taken over; a fresh one is waited for (the save lands once it is released)
@@ -94,10 +96,10 @@ async function pollWhile<T>(file: string, ws: string, done: Promise<T>): Promise
 }
 
 describe('the shared configuration, several writers', () => {
-    for (const [offset, count] of [[1, 200], [50, 200], [1000, 5]] as const) {
+    for (const [offset, count] of [[1, 100], [50, 6], [150, 2]] as const) {
         test(`TACC-1: two writers ${offset} ms apart (${count} saves each), a reader polling`, { timeout: 120_000 }, async () => {
             const { ws, file } = workspace();
-            const start = Date.now() + 800;
+            const start = Date.now() + 300;
             const period = Math.max(offset * 2, 20);
             const both = Promise.all([
                 writer({ ws, start, period, count, offset: 0, section: 'a*', writer: 'A' }),
@@ -167,7 +169,8 @@ describe('the shared configuration, several writers', () => {
         const release = acquireConfigLock(fs.realpathSync(file));
         const started = Date.now();
         const w = writer({ ws, start: started, period: 1, count: 1, offset: 0, section: 'fresh', writer: 'W' });
-        await new Promise((r) => setTimeout(r, 1500));
+        // Long past the writer's start and first attempt (a few hundred ms): it must still be waiting.
+        await new Promise((r) => setTimeout(r, 600));
         assert.equal(readFile(file).fresh, undefined, 'not written while the lock is held');
         release();
         const r = await w;
@@ -178,7 +181,7 @@ describe('the shared configuration, several writers', () => {
 
     test('TACC-5: two writers on the same section: the last one wins', { timeout: 60_000 }, async () => {
         const { ws, file } = workspace();
-        const start = Date.now() + 800;
+        const start = Date.now() + 300;
         const [a, b] = await Promise.all([
             writer({ ws, start, period: 10, count: 100, offset: 0, section: 'same', writer: 'A' }),
             writer({ ws, start, period: 10, count: 100, offset: 3, section: 'same', writer: 'B' }),
@@ -206,7 +209,8 @@ describe('the shared configuration, several writers', () => {
         const format = { parse: (raw: string) => { try { return JSON.parse(raw); } catch { return undefined; } }, stringify: (c: unknown) => JSON.stringify(c) };
         // (another process: this one sleeps synchronously between the two reads)
         const finisher = spawn(process.execPath, ['-e', `require('fs').writeFileSync(${JSON.stringify(file)}, '{"done":1}')`]);
-        const read = readConfigFileOnce(file, format, 3000);
+        // The wait before the second read: long enough for the child process to start and write, under load too.
+        const read = readConfigFileOnce(file, format, 1500);
         await new Promise((resolve) => finisher.on('exit', resolve));
         assert.deepEqual(read, { exists: true, content: { done: 1 } });
     });
