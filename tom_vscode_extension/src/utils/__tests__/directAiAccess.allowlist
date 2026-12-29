@@ -1,0 +1,207 @@
+# Direct access to _ai files the object model covers, outside the TypeScript API (DP-part-extension-migration-1).
+#
+# Checked by src/utils/__tests__/directAiAccess.test.ts against the scan in _directAiAccess.ts.
+# Format: <file> | <concept> | <note>
+#   - "→ <API module>": a direct access the migration replaces. Each concept's todo rewires the file and deletes its line.
+#   - "permanent: <reason>": an exception that stays (the format migrations, the extension's local state).
+#     A permanent line with concept "*" covers every concept of that file.
+#
+# The list only shrinks: a line the scan no longer finds fails the test until it is deleted, and a new access the
+# list does not hold fails it too. Do not add a "→" line: route the access through the API instead.
+
+# --- to be replaced, by concept, in the API's concept order ---
+
+# todos
+src/handlers/qaPanel-handler.ts | todos | → tom_aiom_ts_api todos
+src/handlers/questTodoPanel-handler.ts | todos | → tom_aiom_ts_api todos
+src/managers/questTodoManager.ts | todos | → tom_aiom_ts_api todos
+src/managers/sessionTodoStore.ts | todos | → tom_aiom_ts_api todos
+src/managers/suggestedTodoStore.ts | todos | → tom_aiom_ts_api todos
+src/services/aspectChoiceRename.ts | todos | → tom_aiom_ts_api todos
+src/services/processStateFillIn.ts | todos | → tom_aiom_ts_api todos
+src/services/questHistory.ts | todos | → tom_aiom_ts_api todos
+src/services/questKeeperHeartbeatLive.ts | todos | → tom_aiom_ts_api todos
+src/services/questKeeperLive.ts | todos | → tom_aiom_ts_api todos
+src/services/queuedProcessLive.ts | todos | → tom_aiom_ts_api todos
+src/services/releaseCandidates.ts | todos | → tom_aiom_ts_api todos
+src/services/todoResolverLive.ts | todos | → tom_aiom_ts_api todos
+src/tools/chat-enhancement-tools.ts | todos | → tom_aiom_ts_api todos
+src/utils/issueItems.ts | todos | → tom_aiom_ts_api todos
+src/utils/questScaffold.ts | todos | → tom_aiom_ts_api todos
+src/utils/releaseView.ts | todos | → tom_aiom_ts_api todos
+src/utils/todoArchive.ts | todos | → tom_aiom_ts_api todos
+src/utils/todoBlocking.ts | todos | → tom_aiom_ts_api todos
+src/utils/todoBlockingCascade.ts | todos | → tom_aiom_ts_api todos
+src/utils/todoBlockingSync.ts | todos | → tom_aiom_ts_api todos
+src/utils/todoDecisions.ts | todos | → tom_aiom_ts_api todos
+src/utils/todoIdIndex.ts | todos | → tom_aiom_ts_api todos
+
+# questRecords
+src/handlers/processStatus-handler.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/handlers/tomScriptingBridge-handler.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/services/issueViews.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/services/questKeeperLive.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/tools/chat-enhancement-tools.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/tools/product-tools.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/utils/aiWorkspace.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/utils/linkResolver.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/utils/questCheckout.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/utils/questProducts.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/utils/questRegistry.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/utils/questScaffold.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/utils/releaseView.ts | questRecords | → tom_aiom_ts_api quest records and products
+src/utils/variableResolver.ts | questRecords | → tom_aiom_ts_api quest records and products
+
+# questConfig
+src/extension.ts | questConfig | → tom_aiom_ts_api quest configuration
+src/handlers/telegram-config.ts | questConfig | → tom_aiom_ts_api quest configuration
+src/services/aspectChoiceRename.ts | questConfig | → tom_aiom_ts_api quest configuration
+src/tools/releaseWideLive.ts | questConfig | → tom_aiom_ts_api quest configuration
+src/utils/lockedConfigWrite.ts | questConfig | → tom_aiom_ts_api quest configuration
+src/utils/questConfigLayer.ts | questConfig | → tom_aiom_ts_api quest configuration
+src/utils/questScaffold.ts | questConfig | → tom_aiom_ts_api quest configuration
+src/utils/tomAiConfiguration.ts | questConfig | → tom_aiom_ts_api quest configuration
+src/utils/workspaceRegistry.ts | questConfig | → tom_aiom_ts_api quest configuration
+
+# processes
+src/extension.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/handlers/questTodoPanel-handler.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/managers/processStateStore.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/managers/todoProcessPositions.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/services/processStateFillIn.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/services/queuedProcessLive.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/tools/process-write-tools.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/tools/quest-process-tools.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/tools/releaseCandidatesLive.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/tools/releaseWideLive.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/utils/processRepository.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/utils/questScaffold.ts | processes | → tom_aiom_ts_api process definitions and positions
+src/utils/variableResolver.ts | processes | → tom_aiom_ts_api process definitions and positions
+
+# journals
+src/handlers/tomScriptingBridge-handler.ts | journals | → tom_aiom_ts_api Q&A journal and trails
+src/handlers/trailViewer-handler.ts | journals | → tom_aiom_ts_api Q&A journal and trails
+src/services/hostTrail.ts | journals | → tom_aiom_ts_api Q&A journal and trails
+src/services/live-trail.ts | journals | → tom_aiom_ts_api Q&A journal and trails
+src/services/qaJournal.ts | journals | → tom_aiom_ts_api Q&A journal and trails
+src/services/sessionStorage.ts | journals | → tom_aiom_ts_api Q&A journal and trails
+src/utils/qaJournal.ts | journals | → tom_aiom_ts_api Q&A journal and trails
+src/utils/qaTrail.ts | journals | → tom_aiom_ts_api Q&A journal and trails
+
+# attention
+src/handlers/qaPanel-handler.ts | attention | → tom_aiom_ts_api Needs attention
+src/services/attentionStore.ts | attention | → tom_aiom_ts_api Needs attention
+src/utils/sendToChatConfig.ts | attention | → tom_aiom_ts_api Needs attention
+src/utils/userNotifications.ts | attention | → tom_aiom_ts_api Needs attention
+
+# queue
+src/handlers/queueEditor-handler.ts | queue | → tom_aiom_ts_api queue entries, settings and the inbox
+src/managers/promptQueueManager.ts | queue | → tom_aiom_ts_api queue entries, settings and the inbox
+src/services/agentExchanges.ts | queue | → tom_aiom_ts_api queue entries, settings and the inbox
+src/services/aspectChoiceRename.ts | queue | → tom_aiom_ts_api queue entries, settings and the inbox
+src/storage/queueFileStorage.ts | queue | → tom_aiom_ts_api queue entries, settings and the inbox
+src/utils/questInbox.ts | queue | → tom_aiom_ts_api queue entries, settings and the inbox
+src/utils/runQueueSettings.ts | queue | → tom_aiom_ts_api queue entries, settings and the inbox
+
+# sessions
+src/handlers/chatPanel-handler.ts | sessions | → tom_aiom_ts_api sessions
+src/handlers/questLogs-handler.ts | sessions | → tom_aiom_ts_api sessions
+src/handlers/questTodoPanel-handler.ts | sessions | → tom_aiom_ts_api sessions
+src/handlers/queueEditor-handler.ts | sessions | → tom_aiom_ts_api sessions
+src/handlers/statusPage-handler.ts | sessions | → tom_aiom_ts_api sessions
+src/handlers/trailEditor-handler.ts | sessions | → tom_aiom_ts_api sessions
+src/services/agentSdkSessionStore.ts | sessions | → tom_aiom_ts_api sessions
+src/services/directSessionHistory.ts | sessions | → tom_aiom_ts_api sessions
+src/services/live-trail.ts | sessions | → tom_aiom_ts_api sessions
+src/services/questHistory.ts | sessions | → tom_aiom_ts_api sessions
+src/services/raw-turns-store.ts | sessions | → tom_aiom_ts_api sessions
+src/services/sessionStorage.ts | sessions | → tom_aiom_ts_api sessions
+src/tools/prompt-history-utils.ts | sessions | → tom_aiom_ts_api sessions
+
+# memory
+src/handlers/chatPanel-handler.ts | memory | → tom_aiom_ts_api memory
+src/handlers/queueEditor-handler.ts | memory | → tom_aiom_ts_api memory
+src/handlers/statusPage-handler.ts | memory | → tom_aiom_ts_api memory
+src/services/memory-service.ts | memory | → tom_aiom_ts_api memory
+src/services/questMemoryFiles.ts | memory | → tom_aiom_ts_api memory
+src/services/trailService.ts | memory | → tom_aiom_ts_api memory
+src/utils/variableResolver.ts | memory | → tom_aiom_ts_api memory
+
+# chatVariables
+src/managers/chatVariablesStore.ts | chatVariables | → tom_aiom_ts_api chat variables
+src/managers/promptQueueManager.ts | chatVariables | → tom_aiom_ts_api chat variables
+src/managers/questTodoManager.ts | chatVariables | → tom_aiom_ts_api chat variables
+src/tools/chat-enhancement-tools.ts | chatVariables | → tom_aiom_ts_api chat variables
+
+# roles
+src/extension.ts | roles | → tom_aiom_ts_api roles
+src/handlers/chatPanel-handler.ts | roles | → tom_aiom_ts_api roles
+src/handlers/laneDialog.ts | roles | → tom_aiom_ts_api roles
+src/handlers/markdownBrowser-handler.ts | roles | → tom_aiom_ts_api roles
+src/handlers/questTodoPanel-handler.ts | roles | → tom_aiom_ts_api roles
+src/handlers/queueEditor-handler.ts | roles | → tom_aiom_ts_api roles
+src/handlers/wsPanel-handler.ts | roles | → tom_aiom_ts_api roles
+src/services/aspectChoiceRename.ts | roles | → tom_aiom_ts_api roles
+src/services/roleStore.ts | roles | → tom_aiom_ts_api roles
+src/tools/chat-enhancement-tools.ts | roles | → tom_aiom_ts_api roles
+src/tools/process-write-tools.ts | roles | → tom_aiom_ts_api roles
+src/utils/roleTypes.ts | roles | → tom_aiom_ts_api roles
+src/utils/variableResolver.ts | roles | → tom_aiom_ts_api roles
+
+# aspects
+src/handlers/aspectSectionEditor-handler.ts | aspects | → tom_aiom_ts_api aspect guidelines
+src/services/aspectGuidelinesStore.ts | aspects | → tom_aiom_ts_api aspect guidelines
+src/services/aspectSectionsEdit.ts | aspects | → tom_aiom_ts_api aspect guidelines
+src/services/workspaceAspects.ts | aspects | → tom_aiom_ts_api aspect guidelines
+
+# reviews
+src/services/queuedProcessLive.ts | reviews | → tom_aiom_ts_api reviews
+src/services/reviewFolder.ts | reviews | → tom_aiom_ts_api reviews
+src/tools/review-tools.ts | reviews | → tom_aiom_ts_api reviews
+src/tools/spec-review-round-tools.ts | reviews | → tom_aiom_ts_api reviews
+
+# --- permanent: format migrations and git configuration ---
+
+src/utils/aiFormatMigration.ts | aspects | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/aiFormatMigration.ts | memory | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/aiFormatMigration.ts | processes | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/aiFormatMigration.ts | questConfig | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/aiFormatMigration.ts | roles | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/aiFormatMigration.ts | sessions | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/aiMergeDriverSetup.ts | journals | permanent: git configuration — binds the trail files to the merge drivers in .gitattributes, reads no trail
+src/utils/defaultRunMigration.ts | chatVariables | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/defaultRunMigration.ts | memory | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/defaultRunMigration.ts | processes | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/defaultRunMigration.ts | queue | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/defaultRunMigration.ts | sessions | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/formatV11/configFiles.ts | processes | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/formatV11/configFiles.ts | questConfig | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/formatV11/copilotLeftovers.ts | chatVariables | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/formatV11/copilotLeftovers.ts | queue | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/formatV11/hostSessions.ts | journals | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/formatV11/hostSessions.ts | sessions | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/formatV11/notesMemoryQa.ts | journals | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/formatV11/notesMemoryQa.ts | memory | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/processStateMigration.ts | chatVariables | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/processStateMigration.ts | processes | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/processStateMigration.ts | questConfig | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/processStateMigration.ts | queue | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/processStateMigration.ts | todos | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/questFormat.ts | memory | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/questFormat.ts | processes | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/questFormat.ts | sessions | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/queueRunsMigration.ts | queue | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/queueRunsMigration.ts | sessions | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/queueRunsMigration.ts | todos | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/scopeProjectMigration.ts | todos | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+
+# --- permanent: the extension's local state (machine-local files, VS Code storage; MIGRATION_LOCAL_STATE.md) ---
+
+src/services/windowState.ts | * | permanent: local state — the window-state files _ai/local/<window>.window-state.json, machine-local, not modelled
+src/utils/panelYamlStore.ts | * | permanent: local state — panel files in _ai/local/ (timed requests, panel drafts), machine-local, not modelled
+src/utils/timedStore.ts | * | permanent: local state — timed requests _ai/local/<host>_<quest>.timed.yaml, machine-local, not modelled
+src/utils/aiFormatMigrationRun.ts | * | permanent: local state — the format-version stamp and migration lock in _ai/local/
+src/services/leaseStore.ts | * | permanent: local state — leases live in git refs (refs/tom-leases/table), not in _ai
+src/services/notificationLog.ts | * | permanent: local state — the notification log in the extension global storage
+src/services/notificationStore.ts | * | permanent: local state — the notification store in the extension global storage
+src/services/toolUseStore.ts | * | permanent: local state — the tool-use store in the extension global storage
