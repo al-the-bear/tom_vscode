@@ -95,7 +95,8 @@ describe('the MD Browser page on the remote', () => {
         assert.match(narrow, /\.ask-bar \{ gap: 4px 8px; padding: 4px 8px; \}/);
         assert.match(narrow, /\.ask-bar-title \{ flex-basis: 100%;/);
         assert.match(narrow, /\.ask-bar-buttons \{ display: inline-flex; flex-wrap: wrap; gap: 4px; \}/);
-        assert.match(narrow, /\.ask-bar-btn \{ padding: 2px 8px; min-height: 28px; font-size: 0\.9em; \}/);
+        // About 40 % smaller than the first compact bar (round 9 of the iPhone check): 17 px high, the labels at 0.75 em.
+        assert.match(narrow, /\.ask-bar-btn \{ padding: 1px 5px; min-height: 17px; font-size: 0\.75em; line-height: 1\.2; \}/);
         assert.doesNotMatch(narrow, /mdb-has-ask-bar \.content-area \{ padding-bottom/, 'no room kept for a bottom bar');
         assert.doesNotMatch(css.slice(css.indexOf('.ask-bar {'), css.indexOf('.ask-bar[hidden]')), /position:/, 'at the desk in the flow too');
         assert.match(fs.readFileSync(path.join(EXT, 'media', 'markdownBrowser', 'index.html'), 'utf8'), /<body>\s*<!--[^>]*-->\s*<div class="ask-bar" id="askBar" hidden><\/div>/, 'the first element of the page');

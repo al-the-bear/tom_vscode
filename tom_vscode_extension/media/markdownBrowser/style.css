@@ -1009,8 +1009,8 @@ body.mdb-no-desk .mdb-md-btn[data-md-mode="editor"] { display: none !important; 
     .ask-bar { gap: 4px 8px; padding: 4px 8px; }
     .ask-bar-title { flex-basis: 100%; font-size: 0.95em; }
     .ask-bar-buttons { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-    .ask-bar-btn { padding: 2px 8px; min-height: 28px; font-size: 0.9em; }
-    .ask-bar-keep, .ask-bar-deadline, .ask-bar-note { font-size: 0.9em; }
+    .ask-bar-btn { padding: 1px 5px; min-height: 17px; font-size: 0.75em; line-height: 1.2; }
+    .ask-bar-keep, .ask-bar-deadline, .ask-bar-note { font-size: 0.75em; }
 
     /* A question's options and its Answer: large buttons, a full-width field of at least four lines. */
     .mdb-options-pop { left: 0 !important; right: 0; max-width: none; }
