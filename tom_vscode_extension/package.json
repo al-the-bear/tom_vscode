@@ -1565,6 +1565,8 @@
     "mermaid": "^11.14.0",
     "qrcode-generator": "^2.0.4",
     "telegramify-markdown": "^1.3.3",
+    "tom_aiom_ts": "file:../../ai_build@api_migration/tom_ai_om/tom_aiom_ts",
+    "tom_aiom_ts_api": "file:../../ai_build@api_migration/tom_ai_om/tom_aiom_ts_api",
     "tom_som_typescript_runtime": "file:vendor/tom_som/tom_som_typescript_runtime.tgz",
     "tom_som_typescript_v0": "file:vendor/tom_som/tom_som_typescript_v0.tgz",
     "ws": "^8.23.4",

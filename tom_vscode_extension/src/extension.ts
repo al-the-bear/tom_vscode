@@ -78,6 +78,7 @@ import { getWorkspaceName } from './utils/panelYamlStore';
 import { getChatResponseValues, clearChatResponseValues } from './handlers/handler_shared';
 import { registerMinimalModePanels } from './handlers/minimalMode-handler';
 import { getLayout, registerLayoutTracking, layoutWorkspaceFolder, onDidChangeLayout } from './utils/workspaceLayout';
+import { initPomContext } from './utils/pomContext';
 import { recordWindowQuestWorkspaceFolder } from './services/aiWorkspaceLive';
 import { initGeneratedSchemas } from './services/generatedSchemasService';
 import { registerSetupWorkspaceFolderCommand } from './handlers/setupWorkspaceFolder-handler';
@@ -464,6 +465,8 @@ export async function activate(context: vscode.ExtensionContext) {
     // root or in the workspace folder), skip full initialization and show an
     // informational message instead.
     registerLayoutTracking(context);
+    // The paths tom_aiom_ts_api needs (Tom root, _ai, host, attention folder): built once, kept with the layout.
+    context.subscriptions.push(initPomContext());
     const wsRoot = getLayout()?.workspaceFolder;
     const hasTomConfig = wsRoot ? hasTomWorkspaceConfig(wsRoot) : false;
     if (!hasTomConfig) {
