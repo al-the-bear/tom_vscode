@@ -281,7 +281,6 @@ import {
     isUnknownSessionError,
     planAgentSdkRetry,
     computeBackoffMs,
-    computeRateLimitWaitMs,
     describeRateLimit,
     formatRetryDuration,
     AUTH_RETRY_DELAY_MS,
@@ -289,6 +288,8 @@ import {
     selectTransportRetryTemplateBody,
 } from '../services/agent-sdk-retry';
 import type { AgentSdkRetryPlan, SdkRateLimitInfoLike } from '../services/agent-sdk-retry';
+import { limitTypeLabel, SubscriptionLimitError, subscriptionLimitOfEvent, subscriptionLimitOfText } from '../utils/outOfBudget';
+import { parseResetClause } from '../utils/queueResetClause';
 import type { LiveTrailUsage, LiveTrailModelUsage, LiveTrailTokenCounts } from '../services/live-trail';
 import { isRetryableBusyError } from '../utils/retryableError';
 import { SubagentProgress } from '../utils/subagentProgress';
@@ -975,16 +976,27 @@ export async function runAgentSdkQuery(params: AgentSdkSendParams): Promise<Agen
             // What the stream said before the child exited (see
             // agent-sdk-failure.ts); `err` already leads with it.
             const failure = failureOf(err);
+            // A rejected subscription limit (rmcfollow9): the plan's weekly or 5-hour window is used up, so no
+            // retry in this turn can succeed before it resets. The turn ends with a SubscriptionLimitError; the
+            // queue stops the item (fallback profile, Continue on profile, or a resume at the reset) instead of
+            // a turn sleeping for hours. Read from the SDK's rate_limit_event, else from the CLI's failure text.
+            const limit = params.cancellationToken?.isCancellationRequested === true
+                ? undefined
+                : subscriptionLimitOfEvent(rateLimitOut.info, failure?.detail ?? errorMessage)
+                    ?? subscriptionLimitOfText(`${failure?.detail ?? ''}\n${errorMessage}`, (t) => parseResetClause(t, now));
+            if (limit) {
+                const resets = limit.resetAtMs !== undefined ? `resets ${new Date(limit.resetAtMs).toISOString()}` : 'reset not stated';
+                const status = `Anthropic subscription ${limitTypeLabel(limit.limitType)} rejected (${resets}) — the turn ends; the queue stops the item (no retry in the turn)`;
+                params.retry?.onRetryStatus?.(status);
+                params.liveTrail?.appendRetry(status, errorMessage);
+                toolLog(`[retry] ${status} — cause: ${errorMessage}`);
+                throw new SubscriptionLimitError(limit, err);
+            }
             const failureNonRetryable = isNonRetryableFailure(failure);
-            // When the SDK told us the subscription window is exhausted we know
-            // *exactly* when a retry can be accepted, so schedule against that
-            // instead of guessing with exponential backoff.
-            const rateLimitWaitMs = computeRateLimitWaitMs(rateLimitOut.info, now);
-            // A rejected window is a "busy" condition even when the resulting
-            // error text does not look like one — otherwise the reset-aware
-            // path below would never engage for it.
+            // A rejected subscription window ended the turn above: what is retried here is busy (overloaded, 5xx)
+            // or an interrupted turn.
             const errorIsBusy = !failureNonRetryable
-                && (isRetryableBusyError(err) || rateLimitWaitMs !== undefined || isBusyFailure(failure));
+                && (isRetryableBusyError(err) || isBusyFailure(failure));
             if (errorIsBusy && firstBusyFailureAt === undefined) {
                 firstBusyFailureAt = now;
             }
@@ -1001,7 +1013,6 @@ export async function runAgentSdkQuery(params: AgentSdkSendParams): Promise<Agen
                 errorIsBusy,
                 elapsedMs,
                 maxTotalWaitMs,
-                rateLimitWaitMs,
                 failureNonRetryable,
                 failureKind: failure?.kind,
                 authRetriesMade,
@@ -1013,12 +1024,7 @@ export async function runAgentSdkQuery(params: AgentSdkSendParams): Promise<Agen
                     toolLog(`[retry] giving up without retrying (cause cannot succeed until the user acts): ${errorMessage}`);
                     try { params.onFailureNotice?.(notice); } catch { /* notification is best-effort */ }
                 }
-                if (rateLimitWaitMs !== undefined) {
-                    const status = `Anthropic ${describeRateLimit(rateLimitOut.info, now)} — the window does not reset within the ${formatRetryDuration(maxTotalWaitMs ?? 0)} retry budget; giving up`;
-                    params.retry?.onRetryStatus?.(status);
-                    params.liveTrail?.appendRetry(status, errorMessage);
-                    toolLog(`[retry] ${status} — cause: ${errorMessage}`);
-                } else if (errorIsBusy && typeof maxTotalWaitMs === 'number' && maxTotalWaitMs > 0) {
+                if (errorIsBusy && typeof maxTotalWaitMs === 'number' && maxTotalWaitMs > 0) {
                     toolLog(`[retry] Anthropic API busy (Agent SDK) — budget exhausted after ${formatRetryDuration(elapsedMs)} over ${attemptsMade} attempt(s); giving up: ${errorMessage}`);
                 }
                 throw err;
@@ -1037,12 +1043,10 @@ export async function runAgentSdkQuery(params: AgentSdkSendParams): Promise<Agen
                     ? params.retry.buildContinuationPrompt(errorMessage)
                     : params.userText;
             }
-            // Space out busy retries. A known subscription-window reset gives an
-            // exact instant to retry at and always wins — even with no time
-            // budget configured, because hammering before the reset can only
-            // produce more rejections. Otherwise fall back to exponential
-            // backoff bounded by the remaining budget; non-busy "resume
-            // interrupted work" retries keep the legacy immediate behavior.
+            // Space out busy retries: exponential backoff bounded by the remaining
+            // budget (a rejected subscription window never gets here: it ended the
+            // turn above); non-busy "resume interrupted work" retries keep the
+            // legacy immediate behavior.
             // Either way, mirror the retry into the live-trail so the user sees
             // the error + retry without opening the Tom Tool Log.
             if (failureNonRetryable) {
@@ -1056,12 +1060,6 @@ export async function runAgentSdkQuery(params: AgentSdkSendParams): Promise<Agen
                 params.liveTrail?.appendRetry(status, errorMessage);
                 toolLog(`[retry] ${status} — cause: ${errorMessage}`);
                 await sleepCancellable(delayMs, params.cancellationToken);
-            } else if (rateLimitWaitMs !== undefined) {
-                const status = `Anthropic ${describeRateLimit(rateLimitOut.info, now)} — retrying in ${formatRetryDuration(rateLimitWaitMs)} (attempt ${attemptsMade + 1}, ${resumeNote})`;
-                params.retry?.onRetryStatus?.(status);
-                params.liveTrail?.appendRetry(status, errorMessage);
-                toolLog(`[retry] ${status} — cause: ${errorMessage}`);
-                await sleepCancellable(rateLimitWaitMs, params.cancellationToken);
             } else if (errorIsBusy && typeof maxTotalWaitMs === 'number' && maxTotalWaitMs > 0) {
                 const remainingBudgetMs = maxTotalWaitMs - elapsedMs;
                 const waitMs = Math.min(
@@ -1537,9 +1535,9 @@ async function runAgentSdkAttempt(
                 }
                 case 'rate_limit_event': {
                     // Subscription-window state (five-hour / weekly). Pushed
-                    // whenever it changes, so keep the latest: the retry loop
-                    // reads it to schedule against `resetsAt` instead of
-                    // guessing with exponential backoff.
+                    // whenever it changes, so keep the latest: a `rejected`
+                    // window ends the turn with a SubscriptionLimitError
+                    // (runAgentSdkQuery), the queue stops the item.
                     const info = (msg as SDKRateLimitEvent).rate_limit_info;
                     if (info && typeof info.status === 'string') {
                         if (attempt.rateLimitOut) { attempt.rateLimitOut.info = info; }

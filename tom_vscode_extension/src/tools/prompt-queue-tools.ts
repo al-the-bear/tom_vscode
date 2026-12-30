@@ -175,6 +175,10 @@ export interface QueueItemSnapshot {
     error?: string;
     /** The stage stopped for a too-low credit balance (src/utils/outOfBudget.ts): which profile, where, when. */
     outOfBudget?: { profileId: string; profileName?: string; session: string; message: string; at: string; suggestedProfileId?: string };
+    /** The stage stopped for a rejected subscription limit (rmcfollow9): which profile, which limit, when it resets. */
+    subscriptionLimit?: { profileId: string; profileName?: string; session: string; message: string; at: string; limitType: string; resetsAt?: string; resetLabel: string; suggestedProfileId?: string };
+    /** A parked (`waiting`) item: the profile whose limit parked it. */
+    waitingProfileId?: string;
     /** Its later stages run on another profile (set by Continue on profile). */
     budgetFallback?: { fromProfileId: string; toProfileId: string; session?: string };
     /** Queued right after the item when it is finished (src/utils/doneNotification.ts). */
@@ -208,7 +212,7 @@ export const QUEUE_ITEM_SNAPSHOT_FIELDS = [
     'createdAt', 'sentAt',
     'repeatCount', 'repeatPrefix', 'repeatSuffix', 'templateRepeatCount', 'followUpIndex',
     'followUps', 'prePrompts', 'transport', 'anthropicProfileId', 'anthropicConfigId', 'session', 'sessionCreate', 'role', 'guidelines', 'run',
-    'answerText', 'lastDispatched', 'warning', 'error', 'outOfBudget', 'budgetFallback', 'doneNotificationPrompt', 'doneNotificationDisabled', 'doneNotificationQuest', 'doneNotificationRun', 'doneNotificationPosted', 'notificationOf', 'from', 'todoIdPattern',
+    'answerText', 'lastDispatched', 'warning', 'error', 'outOfBudget', 'subscriptionLimit', 'waitingProfileId', 'budgetFallback', 'doneNotificationPrompt', 'doneNotificationDisabled', 'doneNotificationQuest', 'doneNotificationRun', 'doneNotificationPosted', 'notificationOf', 'from', 'todoIdPattern',
     'queuedBy', 'yieldAfterIteration', 'waitingFor', 'processItem', 'itemKind', 'groupSelection', 'iterationProfile', 'control', 'processMove',
     'keeperKind', 'sendGate', 'process', 'processProgress', 'processHold', 'processChild', 'processPosition',
     'workType', 'workTypeApplied', 'workTypeLine', 'processChoice', 'walkStageRuns', 'walkStageActive',
@@ -396,6 +400,8 @@ export interface PromptQueueAccess {
      * stages following).
      */
     continueOnProfile?(id: string, profileId: string): Promise<void>;
+    /** Retry all waiting (rmcfollow9): the items parked for a limit, of `run` / `profileId`, back to pending in order. */
+    retryAllWaiting?(opts: { run?: string; profileId?: string }): Promise<string[]>;
     /** Stages of the item that would fail for a missing API key, one line per cause (vscimpa21). */
     missingApiKeyWarnings?(id: string): string[];
 }
@@ -1087,16 +1093,29 @@ export const SEND_QUEUED_PROMPT_TOOL: SharedToolDefinition<SendQueuedPromptInput
 // ===========================================================================
 
 export interface ResendQueueItemInput {
-    queueItemId: string;
-    /** Continue on this Anthropic profile instead of replaying on the same one (an item stopped for lack of credit). */
+    /** The item; not with `allWaiting`. */
+    queueItemId?: string;
+    /** Continue on this Anthropic profile instead of replaying on the same one (an item stopped for lack of credit or a subscription limit). */
     profileId?: string;
+    /** Retry all waiting: every item parked for a limit (of `run`, of `profileId` when given) back to pending in its order. */
+    allWaiting?: boolean;
+    /** With `allWaiting`: only this run's parked items. */
+    run?: string;
 }
 
 export async function resendQueueItemImpl(access: PromptQueueAccess, input: ResendQueueItemInput): Promise<string> {
     try {
-        if (!input.queueItemId) { return err('`queueItemId` is required.'); }
+        if (input.allWaiting === true) {
+            if (!access.retryAllWaiting) { return err('Retry all waiting is not available here.'); }
+            const profile = typeof input.profileId === 'string' && input.profileId.trim() ? input.profileId.trim() : undefined;
+            const released = await access.retryAllWaiting({ ...(input.run ? { run: input.run } : {}), ...(profile ? { profileId: profile } : {}) });
+            return ok({ released, count: released.length, ...(input.run ? { run: input.run } : {}), ...(profile ? { profileId: profile } : {}) });
+        }
+        if (!input.queueItemId) { return err('`queueItemId` is required (or `allWaiting: true`).'); }
         // Read before the send: a send clears what the stop recorded.
-        const stopped = access.getById(input.queueItemId)?.outOfBudget;
+        const before = access.getById(input.queueItemId);
+        const limited = before?.subscriptionLimit;
+        const stopped = before?.outOfBudget;
         const profileId = typeof input.profileId === 'string' ? input.profileId.trim() : '';
         if (profileId) {
             if (!access.continueOnProfile) { return err('Continuing on another profile is not available here.'); }
@@ -1115,6 +1134,12 @@ export async function resendQueueItemImpl(access: PromptQueueAccess, input: Rese
             lastDispatched: item.lastDispatched || null,
             warning: item.warning || null,
             ...(profileId ? { continuedOn: profileId, budgetFallback: item.budgetFallback ?? null } : {}),
+            ...(limited ? {
+                subscriptionLimit: limited,
+                note: profileId
+                    ? `The item had stopped at the ${limited.limitType} subscription limit of ${limited.profileName ?? limited.profileId} (resets ${limited.resetLabel}); it continues on ${profileId} with the out-of-budget prompt, and its later stages run there too.`
+                    : `The item had stopped at the ${limited.limitType} subscription limit of ${limited.profileName ?? limited.profileId} (resets ${limited.resetLabel}): this resend tries the same profile, which is refused again before the reset. Pass \`profileId\` to continue on another profile${limited.suggestedProfileId ? ` (its fallback: ${limited.suggestedProfileId})` : ''}.`,
+            } : {}),
             ...(stopped ? {
                 outOfBudget: stopped,
                 note: profileId
@@ -1141,7 +1166,11 @@ export const RESEND_QUEUE_ITEM_DESCRIPTION =
     'the out-of-budget prompt (what stopped where, the session\'s live trail, ' +
     'the original prompt), in the item\'s session unless that profile cannot ' +
     'continue its conversation (then `default`), and its later stages run on ' +
-    'that profile too; without it the same profile is tried again.';
+    'that profile too; without it the same profile is tried again. The same for ' +
+    'an item stopped by a subscription limit (weekly / 5-hour; its answer carries ' +
+    '`subscriptionLimit`, it resumes by itself at the reset). `allWaiting: true` ' +
+    '(no `queueItemId`) is Retry all waiting: every item parked for a limit — of ' +
+    '`run`, of `profileId` when given — back to pending in its order (`released`).';
 
 export const RESEND_QUEUE_ITEM_TOOL: SharedToolDefinition<ResendQueueItemInput> = {
     name: 'tomAi_resendQueueItem',
@@ -1151,10 +1180,11 @@ export const RESEND_QUEUE_ITEM_TOOL: SharedToolDefinition<ResendQueueItemInput> 
     readOnly: false,
     inputSchema: {
         type: 'object',
-        required: ['queueItemId'],
         properties: {
-            queueItemId: { type: 'string' },
-            profileId: { type: 'string', description: 'Continue on this Anthropic profile (an item stopped for lack of credit), as the queue editor\'s Continue on profile does.' },
+            queueItemId: { type: 'string', description: 'The item; required unless `allWaiting`.' },
+            profileId: { type: 'string', description: 'Continue on this Anthropic profile (an item stopped for lack of credit or a subscription limit), as the queue editor\'s Continue on profile does. With `allWaiting`: only that profile\'s parked items.' },
+            allWaiting: { type: 'boolean', description: 'Retry all waiting: every item parked for a limit back to pending in its order (no `queueItemId`).' },
+            run: { type: 'string', description: 'With `allWaiting`: only this run\'s parked items.' },
         },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by tool-executors.ts"}',

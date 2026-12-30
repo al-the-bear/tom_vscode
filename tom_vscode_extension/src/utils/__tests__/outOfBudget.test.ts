@@ -20,6 +20,9 @@
  *        and later stages of the item run on the profile it switched to (applyBudgetFallback: a
  *        stage on the profile that ran out moves, with the fallback session if named; others stay)
  *   OB-5 the profile editor stores the policy; the schema and the config type know it
+ *   OB-8 (rmcfollow9) a subscription limit: the event (only `rejected`; `resetsAt` in seconds or milliseconds), the
+ *        CLI's text per window (weekly, Opus / Sonnet weekly, 5-hour, the bare "your limit"), the marker a wrapped
+ *        SubscriptionLimitError carries, the labels, and the mark's entry-file round trip
  */
 
 import test, { describe } from 'node:test';
@@ -27,7 +30,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { applyBudgetFallback, decideOutOfBudget, isOutOfBudgetFailure, outOfBudgetPrompt, type OutOfBudgetMark } from '../outOfBudget';
+import {
+    applyBudgetFallback, decideOutOfBudget, isOutOfBudgetFailure, limitTypeLabel, outOfBudgetPrompt, SubscriptionLimitError, subscriptionLimitFromYaml,
+    subscriptionLimitOfEvent, subscriptionLimitOfText, subscriptionLimitToYaml, type OutOfBudgetMark, type SubscriptionLimitMark,
+} from '../outOfBudget';
+import { parseResetClause } from '../queueResetClause';
 import { hostSlugOf } from '../hostSlug.js';
 
 const root = join(__dirname, '..', '..', '..');
@@ -108,5 +115,26 @@ describe('out of budget', () => {
         const schema = JSON.parse(src('src', 'config', 'tom_vscode_extension.schema.json'));
         assert.equal(schema.definitions.anthropicProfile.properties.outOfBudget.type, 'object');
         assert.match(src('src', 'utils', 'sendToChatConfig.ts'), /outOfBudget\?: \{ fallbackProfileId\?: string; autoSwitch\?: boolean \}/);
+    });
+
+    test('OB-8: a subscription limit', () => {
+        assert.equal(subscriptionLimitOfEvent({ status: 'allowed_warning', rateLimitType: 'seven_day', resetsAt: 1 }, 'm'), undefined, 'only rejected');
+        assert.deepEqual(subscriptionLimitOfEvent({ status: 'rejected', rateLimitType: 'seven_day', resetsAt: 1_800_000_000 }, 'x'), { limitType: 'seven_day', resetAtMs: 1_800_000_000_000, message: 'x' });
+        assert.equal(subscriptionLimitOfEvent({ status: 'rejected', resetsAt: 1_800_000_000_000 }, 'x')?.resetAtMs, 1_800_000_000_000, 'milliseconds kept');
+        const parse = (t: string): ReturnType<typeof parseResetClause> => parseResetClause(t, Date.parse('2026-12-28T10:00:00Z'));
+        const types = ["You've hit your weekly limit", "You've hit your Opus weekly limit", "You've hit your Sonnet weekly limit", "You've hit your 5-hour limit", "You've hit your limit"]
+            .map((t) => subscriptionLimitOfText(`rate_limit — ${t} · resets 12pm (Europe/Madrid)`, parse)?.limitType);
+        assert.deepEqual(types, ['seven_day', 'seven_day_opus', 'seven_day_sonnet', 'five_hour', 'five_hour']);
+        const weekly = subscriptionLimitOfText("Agent SDK failed: rate_limit — You've hit your weekly limit · resets 12pm (Europe/Madrid) (Claude Code process exited with code 1)", parse)!;
+        assert.equal(weekly.resetAtMs, Date.parse('2026-12-28T11:00:00Z'), '12pm in Madrid');
+        assert.equal(weekly.message, "You've hit your weekly limit · resets 12pm (Europe/Madrid)");
+        assert.equal(subscriptionLimitOfText('529 Overloaded', parse), undefined);
+        const wrapped = `Agent SDK failed: ${new SubscriptionLimitError({ limitType: 'seven_day_opus', resetAtMs: Date.parse('2026-12-29T00:00:00Z'), message: 'm' }).message}`;
+        assert.deepEqual(subscriptionLimitOfText(wrapped, () => null), { limitType: 'seven_day_opus', resetAtMs: Date.parse('2026-12-29T00:00:00Z'), message: 'Agent SDK failed: m' });
+        assert.deepEqual(['seven_day', 'seven_day_opus', 'five_hour', 'other_window'].map(limitTypeLabel), ['weekly limit', 'weekly Opus limit', '5-hour limit', 'other window limit']);
+        const mark: SubscriptionLimitMark = { profileId: 'p', profileName: 'P', session: 's', message: 'm', at: 'now', limitType: 'five_hour', resetsAt: 'r', resetLabel: '12:00', suggestedProfileId: 'q', atReset: true };
+        assert.deepEqual(subscriptionLimitFromYaml(subscriptionLimitToYaml(mark)), mark);
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
+        assert.equal(subscriptionLimitFromYaml({ 'profile-id': 'p' }), undefined, 'no limit type: no mark');
     });
 });

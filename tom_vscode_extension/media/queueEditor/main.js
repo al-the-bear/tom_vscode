@@ -866,6 +866,8 @@ function runTabState(run) {
   if (sendingItems.some(function(i) { return Array.isArray(i.waitingForUser) && i.waitingForUser.indexOf('question') >= 0; })) { return 'question'; }
   if (sendingItems.some(function(i) { return i.waitForView; })) { return 'wait'; }
   if (sendingItems.length > 0) { return 'sending'; }
+  // An item stopped at its profile's subscription limit (rmcfollow9): the run shows the stop.
+  if (items.some(function(i) { return i.status === 'waiting' && i.subscriptionLimit; })) { return 'limit'; }
   const settings = runQueueSettings[run];
   if ((settings && settings.autoSend === false) || items.some(function(i) { return i.status === 'interrupted'; })) { return 'paused'; }
   if (items.some(function(i) { return i.status === 'pending'; })) { return 'waiting'; }
@@ -874,6 +876,11 @@ function runTabState(run) {
 
 /** The tab's tooltip text beyond its state word: what holds or waits (vscimpb112; tomAi_waitFor, vscimpb82). */
 function runTabNote(run, state) {
+  if (state === 'limit') {
+    const stopped = currentItems.find(function(i) { return tabRunOf(i) === run && i.status === 'waiting' && i.subscriptionLimit; });
+    const m = stopped && stopped.subscriptionLimit;
+    return m ? '; profile ' + escapeHtml(m.profileName || m.profileId) + ' hit its ' + escapeHtml(String(m.limitType).replace(/_/g, ' ')) + ' limit, resets ' + escapeHtml(m.resetLabel || 'unknown') : '';
+  }
   const sendingItem = currentItems.find(function(i) {
     if (tabRunOf(i) !== run || i.status !== 'sending') { return false; }
     if (state === 'held') { return i.softInterruptView && i.softInterruptView.phase === 'held'; }
@@ -895,6 +902,7 @@ function runTabStateView(state) {
     question: { emoji: '\u2753', label: 'answer needed' },
     wait: { emoji: '\u23f3', label: 'waiting (tomAi_waitFor)' },
     sending: { icon: 'codicon-sync', label: 'sending' },
+    limit: { icon: 'codicon-watch', label: 'stopped at a subscription limit' },
     waiting: { icon: 'codicon-clock', label: 'waiting' },
     paused: { icon: 'codicon-debug-pause', label: 'paused' },
     idle: { icon: 'codicon-circle-outline', label: 'idle' },
@@ -1179,6 +1187,8 @@ document.addEventListener('click', function(ev) {
   if (!btn || btn.disabled) return;
   var id = btn.getAttribute('data-oob-id');
   if (btn.getAttribute('data-oob-action') === 'resend') { resendLastPrompt(id); return; }
+  // A subscription limit (rmcfollow9): keep it parked, it resumes by itself at the reset.
+  if (btn.getAttribute('data-oob-action') === 'atReset') { vscode.postMessage({ type: 'resumeAtReset', id: id }); return; }
   var panel = btn.closest('.out-of-budget');
   var select = panel ? panel.querySelector('select[data-oob-profile]') : null;
   if (select && select.value) { continueOnProfile(id, select.value); }
@@ -1209,6 +1219,14 @@ function hardInterruptNow(id) { vscode.postMessage({ type: 'hardInterruptNow', i
 function cancelSoftInterrupt(id) { vscode.postMessage({ type: 'cancelSoftInterrupt', id }); }
 function resetToPending(id) { vscode.postMessage({ type: 'resetToPending', id }); }
 function retryWaitingNow(id) { vscode.postMessage({ type: 'retryWaitingNow', id }); }
+/** Retry all waiting (rmcfollow9): of run `run` ('' every run), of profile `profileId` ('' every profile). */
+// eslint-disable-next-line no-unused-vars -- called by a waiting item's Retry all waiting buttons (queueEntryRenderFunctions.js)
+function retryAllWaiting(run, profileId) {
+  var msg = { type: 'retryAllWaiting' };
+  if (run) { msg.run = run; }
+  if (profileId) { msg.profileId = profileId; }
+  vscode.postMessage(msg);
+}
 function retryRetryingNow(id) { vscode.postMessage({ type: 'retryRetryingNow', id }); }
 function stopRetrying(id) { vscode.postMessage({ type: 'stopRetrying', id }); }
 /** The item headline's icon: open the live trail of the session the item runs in. */

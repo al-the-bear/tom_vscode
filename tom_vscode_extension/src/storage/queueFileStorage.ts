@@ -109,6 +109,14 @@ export interface QueueExecutionState {
     'waiting-until'?: string | null;
     'waiting-reset-label'?: string | null;
     /**
+     * The profile a parked item waits for (its limit is that profile's, rmcfollow9) and the limit: only items that
+     * would run on that profile are held, and a turn that succeeds on it releases the item.
+     */
+    'waiting-profile'?: string | null;
+    'waiting-limit-type'?: string | null;
+    /** A stage stopped by a subscription limit: profile, limit, reset, message (src/utils/outOfBudget.ts). */
+    'subscription-limit'?: Record<string, unknown> | null;
+    /**
      * Backoff-retry state (status === 'retry'). `retry-attempt` is the number
      * of retries already consumed (1-based after the first failure);
      * `retry-until` is the ISO instant the queue auto-fires the next attempt.
@@ -313,6 +321,8 @@ export interface QueueMetaYaml {
     'yield-after-iteration'?: boolean;
     /** The user interrupted the item's wait (tomAi_waitFor): when it runs again, its last stage is sent again with a note. */
     'resume-after-wait'?: boolean;
+    /** Sent again after a subscription limit: its next send resends its stopped stage with a note (rmcfollow9). */
+    'resume-after-limit'?: boolean;
     /** The item's kind when not a plain prompt: `timed` (queued by a timed request). */
     type?: 'timed';
     /** On an item a timed request queued: the id of that timed request (TimerEngine). */

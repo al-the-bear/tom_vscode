@@ -85,6 +85,8 @@ const ITEM: Required<QueuedPrompt> = {
     outOfBudget: { profileId: 'p', session: 's', message: 'no credit', at: AT } as never,
     budgetFallback: { fromProfileId: 'p', toProfileId: 'q' } as never,
     waitingUntil: AT, waitingResetLabel: '3pm (UTC)',
+    subscriptionLimit: { profileId: 'p', profileName: 'P', model: 'm', session: 's', message: "You've hit your weekly limit", at: AT, limitType: 'seven_day', resetsAt: AT, resetLabel: '12:00', suggestedProfileId: 'q', atReset: true },
+    waitingProfileId: 'p', waitingLimitType: 'seven_day', resumeAfterLimit: true,
     sendWait: { kind: 'rate_limit', until: AT, attempt: 2 },
     sendUsage: { totals: { input: 1, output: 2 }, stages: 1 } as never,
     retryAttempt: 2, retryUntil: AT, awaitingAnswer: true,

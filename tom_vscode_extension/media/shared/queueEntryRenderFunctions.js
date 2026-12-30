@@ -501,6 +501,11 @@ function renderEntry(item, idx) {
           // codicon-debug-restart icon reads as 'try again now'.
           (isWaiting
             ? '<span class="codicon codicon-debug-restart" style="cursor:pointer;color:#000;" onclick="retryWaitingNow(\'' + safeId + '\')" title="Retry now (skip the rate-limit reset wait and send immediately)"></span>'
+              // Retry all waiting (rmcfollow9): every item parked in this run — and of this item's profile, when it names one.
+              + '<span class="codicon codicon-run-all" data-retry-all-waiting="run" style="cursor:pointer;color:#000;" onclick="retryAllWaiting(\'' + escapeJsSingleQuoted(item.run || 'default') + '\', \'\')" title="Retry all waiting of run ' + escapeHtml(item.run || 'default') + ' (every item parked for a limit there, sent again in its order)"></span>'
+              + (item.waitingProfileId
+                ? '<span class="codicon codicon-account" data-retry-all-waiting="profile" style="cursor:pointer;color:#000;" onclick="retryAllWaiting(\'\', \'' + escapeJsSingleQuoted(item.waitingProfileId) + '\')" title="Retry all waiting of profile ' + escapeHtml(item.waitingProfileId) + ' (every item parked for its limit, in every run, sent again in its order)"></span>'
+                : '')
             : '') +
           // Retry (backoff-parked) items get a "retry now" control that cuts
           // the backoff countdown short and sends immediately, plus a "stop
@@ -669,6 +674,7 @@ function renderEntry(item, idx) {
     // the prompt, its stages and its answer.
     // A stage stopped for a too-low credit balance: continue on a profile, or resend.
     renderOutOfBudget(item, safeId) +
+    renderSubscriptionLimit(item, safeId) +
     // A stage on a direct-API profile whose key is not in this VS Code's environment: every send would fail.
     (Array.isArray(item.apiKeyWarnings) && item.apiKeyWarnings.length > 0
       ? item.apiKeyWarnings.map(function(line) {
@@ -1670,6 +1676,38 @@ function renderOutOfBudget(item, safeId) {
     + '<select data-oob-profile="' + safeId + '"' + (others.length === 0 ? ' disabled' : '') + '>' + options + '</select>'
     + '<button class="btn-secondary" data-oob-action="continue" data-oob-id="' + safeId + '"' + (others.length === 0 ? ' disabled' : '') + ' title="Send the stopped stage on the picked profile, with a note naming the stopped profile, its session and its live trail">Continue on profile</button>'
     + '<button class="btn-secondary" data-oob-action="resend" data-oob-id="' + safeId + '" title="Send the very last request again as it was (once there is credit again)">Resend</button>'
+    + '</div>';
+}
+
+/**
+ * The subscription-limit panel (rmcfollow9, src/utils/outOfBudget.ts): which profile hit which limit and when it
+ * resets; a picker of the other profiles (preset to the profile's fallback) with Continue on profile, and Resume
+ * at reset — the item resumes by itself at the reset plus the skew. Once Resume at reset was chosen, one line.
+ * The buttons carry data-oob-action (the editor's one delegated listener).
+ */
+function renderSubscriptionLimit(item, safeId) {
+  var mark = item.subscriptionLimit;
+  if (!mark || !mark.profileId || item.status !== 'waiting') { return ''; }
+  var what = mark.limitType === 'seven_day' ? 'weekly limit' : mark.limitType === 'seven_day_opus' ? 'weekly Opus limit'
+    : mark.limitType === 'seven_day_sonnet' ? 'weekly Sonnet limit' : mark.limitType === 'five_hour' ? '5-hour limit' : String(mark.limitType).replace(/_/g, ' ') + ' limit';
+  var head = '<span class="codicon codicon-watch"></span>'
+    + '<span><strong>Subscription limit:</strong> profile "' + escapeHtml(mark.profileName || mark.profileId) + '" hit its ' + escapeHtml(what)
+    + ' — resets ' + escapeHtml(mark.resetLabel || 'unknown') + '; resumes by itself after the reset</span>';
+  if (mark.atReset) {
+    return '<div class="warning-chip out-of-budget subscription-limit" title="' + escapeHtml(mark.message || '') + '">' + head + '</div>';
+  }
+  var profiles = (typeof anthropicProfiles !== 'undefined' && Array.isArray(anthropicProfiles)) ? anthropicProfiles : [];
+  var others = profiles.filter(function(p) { return p && p.id !== mark.profileId; });
+  var preset = others.some(function(p) { return p.id === mark.suggestedProfileId; }) ? mark.suggestedProfileId : (others[0] ? others[0].id : '');
+  var options = others.map(function(p) {
+    var label = (p.name ? (p.name + ' (' + p.id + ')') : p.id) + (p.noApiKey ? ' (no API key)' : '');
+    return '<option value="' + escapeHtml(p.id) + '"' + (p.id === preset ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
+  }).join('');
+  return '<div class="warning-chip out-of-budget subscription-limit" title="' + escapeHtml(mark.message || '') + '">'
+    + head
+    + '<select data-oob-profile="' + safeId + '"' + (others.length === 0 ? ' disabled' : '') + '>' + options + '</select>'
+    + '<button class="btn-secondary" data-oob-action="continue" data-oob-id="' + safeId + '"' + (others.length === 0 ? ' disabled' : '') + ' title="Send the stopped stage on the picked profile now, with a note naming the stopped profile, its session and its live trail; its later stages run there too">Continue on profile</button>'
+    + '<button class="btn-secondary" data-oob-action="atReset" data-oob-id="' + safeId + '" title="Keep it parked: it resumes by itself after the reset, its stopped stage sent again in its session">Resume at reset</button>'
     + '</div>';
 }
 

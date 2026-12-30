@@ -557,7 +557,7 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
             try { await qm.resendLastPrompt(msg.id); } catch (err) { failed('Resend', err); }
             return true;
         case 'continueOnProfile':
-            // Out of credit: send the stopped stage on another profile (src/utils/outOfBudget.ts).
+            // Out of credit or a subscription limit: send the stopped stage on another profile (src/utils/outOfBudget.ts).
             try { await qm.continueOnProfile(msg.id, msg.profileId); } catch (err) { failed('Continue on profile', err); }
             return true;
         case 'resetToPending':
@@ -567,6 +567,18 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
         case 'retryWaitingNow':
             // A rate-limit-parked item: the countdown cut short, sent now.
             try { await qm.retryWaitingNow(msg.id); } catch (err) { failed('Retry now', err); }
+            return true;
+        case 'retryAllWaiting': {
+            // Retry all waiting (rmcfollow9): every item parked for a limit, of the run and / or the profile, sent again in its order.
+            try {
+                const released = await qm.retryAllWaiting({ ...(typeof msg.run === 'string' ? { run: msg.run } : {}), ...(typeof msg.profileId === 'string' && msg.profileId ? { profileId: msg.profileId } : {}) });
+                say('info', released.length ? `Released ${released.length} waiting item${released.length === 1 ? '' : 's'}: ${released.join(', ')}.` : 'No item is waiting there.');
+            } catch (err) { failed('Retry all waiting', err); }
+            return true;
+        }
+        case 'resumeAtReset':
+            // A subscription limit: the user keeps the item parked; it resumes by itself at the reset.
+            if (!qm.resumeAtReset(String(msg.id ?? ''))) { say('info', 'The item no longer waits for a subscription limit.'); }
             return true;
         case 'retryRetryingNow':
             // A retry-parked item: the back-off cut short, sent now.
@@ -623,7 +635,7 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
 export const QUEUE_REMOTE_MESSAGES: readonly string[] = [
     'getState', 'renderMarkdown', 'setSettingsRun', 'setDetailsExpanded', 'setAllDetailsExpanded',
     'runControl', 'toggleAutoSend', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
-    'continueOnProfile', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
+    'continueOnProfile', 'retryAllWaiting', 'resumeAtReset', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
     'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
     'messageRunningItem', 'messageWaitingItem', 'answerItemAsk',
 ];

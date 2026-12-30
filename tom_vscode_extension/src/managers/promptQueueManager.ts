@@ -177,7 +177,11 @@ import { applyErrorTransition, applyInterruptForContinuation, applyResetToPendin
 import { canSendNow, pausesBeforeNextDispatch, resetItemRunState } from '../utils/queueSendNow';
 import { addStageUsage, type ItemSendUsage } from '../utils/usageCost';
 import type { LiveTrailTokenCounts } from '../services/live-trail';
-import { applyBudgetFallback, decideOutOfBudget, isOutOfBudgetFailure, outOfBudgetPrompt, type BudgetFallback, type OutOfBudgetMark } from '../utils/outOfBudget';
+import {
+    applyBudgetFallback, decideOutOfBudget, isOutOfBudgetFailure, LIMIT_RESUME_NOTE, limitTypeLabel, localResetLabel, outOfBudgetPrompt, subscriptionLimitFromYaml, subscriptionLimitOfText, subscriptionLimitToYaml, UNKNOWN_RESET_WAIT_MS,
+    type BudgetFallback, type OutOfBudgetMark, type SubscriptionLimitInfo, type SubscriptionLimitMark,
+} from '../utils/outOfBudget';
+import { RATE_LIMIT_RESET_SKEW_MS } from '../services/agent-sdk-retry';
 import { applyRetryScheduling, applyStopRetrying, clearRetryBookkeeping, computeRetryDecision, fireRetry, isPreviousMessageIdError, isRetryDue, isUnretryableRequestError, rollbackInFlightRepetition, type InFlightRepetition } from '../utils/queueRetryTransitions';
 import { parseResetClause } from '../utils/queueResetClause';
 import { apiRateLimitClause, readRetryNotBefore } from '../utils/rateLimitHeaders';
@@ -733,6 +737,21 @@ export interface QueuedPrompt {
      */
     outOfBudget?: OutOfBudgetMark;
     /**
+     * A stage stopped because the profile's subscription limit (weekly / 5-hour) was rejected (rmcfollow9): which
+     * profile, which limit, when it resets. The queue editor offers "Continue on profile" and "Resume at reset";
+     * cleared when the stage is sent again.
+     */
+    subscriptionLimit?: SubscriptionLimitMark;
+    /**
+     * When `status === 'waiting'`: the profile whose limit parked it (and the limit), so only items that would run
+     * on that profile are held, and a turn that succeeds on it releases the item. Unset on items parked before it
+     * was recorded: they hold every send, and Retry all waiting releases them.
+     */
+    waitingProfileId?: string;
+    waitingLimitType?: string;
+    /** Sent again after a subscription limit: its next send resends its stopped stage with LIMIT_RESUME_NOTE. */
+    resumeAfterLimit?: boolean;
+    /**
      * The item continues on another profile after running out of credit:
      * every later stage that would run on `fromProfileId` runs on
      * `toProfileId` instead (and in `session` when the original one cannot
@@ -1187,6 +1206,12 @@ export class PromptQueueManager {
     private readonly _backgroundControls = new Map<string, BackgroundWaitControl>();
     /** The sending items whose wait (tomAi_waitFor) the user interrupted: they step back when their turn ends. */
     private readonly _waitInterrupted = new Set<string>();
+    /**
+     * The subscription limits in force, by profile (rmcfollow9): until when (the reset plus the skew), which limit,
+     * and the fallback the profile switches to by itself. An item that would run on such a profile is not started
+     * before the reset — or runs on the fallback when the profile switches. A turn that succeeds on it clears it.
+     */
+    private readonly _profileLimits = new Map<string, { untilMs: number; limitType: string; switchTo?: string }>();
 
 
     /** Maps QueuedPrompt.id → entry filename on disk. */
@@ -2140,7 +2165,9 @@ export class PromptQueueManager {
         // parked item keeps its queue position at the top and the queue stays
         // visibly stopped rather than draining past the stuck prompt. The
         // health-check above resumes the parked item when its instant arrives.
-        const hasBlockingWaiting = this._items.some(i => i.status === 'waiting' || i.status === 'retry');
+        // An item parked for its profile's limit (`waitingProfileId`, rmcfollow9) holds only the items that would
+        // run on that profile (`_limitHoldOf`); one parked before the profile was recorded holds every send.
+        const hasBlockingWaiting = this._items.some(i => (i.status === 'waiting' && !i.waitingProfileId) || i.status === 'retry');
 
         const pendingCount = this._items.filter(i => i.status === 'pending').length;
         const interruptedCount = this._items.filter(i => i.status === 'interrupted').length;
@@ -4125,6 +4152,10 @@ export class PromptQueueManager {
             item.waitingResetLabel = undefined;
             clearRetryBookkeeping(item);
             item.outOfBudget = undefined;
+            item.subscriptionLimit = undefined;
+            delete item.waitingProfileId;
+            delete item.waitingLimitType;
+            delete item.resumeAfterLimit;
             item.warning = undefined;
             item.error = undefined;
             item.status = 'staged';
@@ -5116,7 +5147,7 @@ export class PromptQueueManager {
     /** The items that may start now, one per free lane. */
     private _laneStarts(force?: ReadonlySet<string>): QueuedPrompt[] {
         return pickLaneStarts(this._items, this._laneOptions(force), (i) => this._laneTarget(i))
-            .filter((i) => !this._textEdits.has(i.id) && !this.chatHoldingSessionOf(i) && !this.sendGateOf(i));
+            .filter((i) => !this._textEdits.has(i.id) && !this.chatHoldingSessionOf(i) && !this.sendGateOf(i) && !this._limitHoldOf(i));
     }
 
     /** `sendNext`: every free lane of a run that sends takes its next item; they send in parallel. */
@@ -6298,6 +6329,19 @@ export class PromptQueueManager {
             await this._runControlItem(item);
             return;
         }
+        // A subscription limit stopped it (rmcfollow9): its stopped stage is sent again on its profile, with a note.
+        if (item.resumeAfterLimit) {
+            item.resumeAfterLimit = undefined;
+            if (item.lastDispatched) {
+                logQueue(`sendItem: item ${item.id} resumes after its subscription limit — its stopped stage is sent again`);
+                try {
+                    await this.resendLastPrompt(item.id, undefined, { note: LIMIT_RESUME_NOTE });
+                } catch (err) {
+                    this._markItemError(item, err, `sendItem(${item.id}) after a subscription limit`, readInterruptionFromError(err));
+                }
+                return;
+            }
+        }
         // Its wait was interrupted (vscimpb82): the stage it waited in is sent again, with a note.
         if (item.resumeAfterWait) {
             item.resumeAfterWait = undefined;
@@ -6459,6 +6503,7 @@ export class PromptQueueManager {
         item.error = undefined;
         item.warning = undefined;
         item.outOfBudget = undefined;
+        item.subscriptionLimit = undefined;
         // A resend is a fresh dispatch attempt that advances no counter, so any
         // snapshot still hanging off the item belongs to an earlier dispatch and
         // is moot — same rule as the top of `dispatchNextStageForSendingItem`.
@@ -6665,9 +6710,24 @@ export class PromptQueueManager {
         // status the claim overwrote, and only while the todo still holds the
         // runner's `in-progress` (see utils/queueTodoClaim.ts). Rolling the
         // counter back without releasing the todo would lose it silently.
-        rollbackInFlightRepetition(item);
-        this.releaseQuestTodoClaim(item, `error in ${scope}`);
         const searchText = this._errorSearchText(err, interruption);
+        // A rejected subscription limit (rmcfollow9): stopped as running out of credit is — the fallback profile,
+        // Continue on profile, or a resume at the reset — not a busy retry.
+        const subscriptionLimit = (err as { subscriptionLimit?: SubscriptionLimitInfo } | undefined)?.subscriptionLimit
+            ?? subscriptionLimitOfText(searchText, (t) => parseResetClause(t));
+        // A stop that goes on through a resend of the stopped stage (a subscription limit, running out of credit:
+        // Continue on profile, the resume at the reset, Resend) keeps its counters advanced, as a hard interrupt
+        // does: the resend replays the stage, and a rolled-back counter would send it a second time after it.
+        if ((subscriptionLimit || isOutOfBudgetFailure(searchText)) && item.lastDispatched) {
+            item.inFlightRepetition = undefined;
+        } else {
+            rollbackInFlightRepetition(item);
+        }
+        this.releaseQuestTodoClaim(item, `error in ${scope}`);
+        if (subscriptionLimit) {
+            this._handleSubscriptionLimit(item, err, scope, subscriptionLimit);
+            return;
+        }
         // A direct send rate limited past its retry budget stamps the reset
         // instant the API stated (rateLimitHeaders); that is exact, so the
         // item resumes right after it rather than five minutes later.
@@ -6678,6 +6738,10 @@ export class PromptQueueManager {
                 retryBufferMs: notBefore !== undefined ? 0 : RESET_RETRY_BUFFER_MS,
                 kind: interruption?.kind ?? 'rate_limit',
             });
+            // The limit is the profile's: only its items are held, and a turn that succeeds on it releases the item.
+            const parkedOn = this._stoppedProfileOf(item);
+            if (parkedOn) { item.waitingProfileId = parkedOn; } else { delete item.waitingProfileId; }
+            delete item.waitingLimitType;
             logQueue(`Item ${item.id} hit a usage limit (${scope}); waiting for ${item.waitingResetLabel}, auto-retry at ${item.waitingUntil}`);
             this.persist();
             this._onDidChange.fire();
@@ -6843,6 +6907,187 @@ export class PromptQueueManager {
         } catch { /* the notice is best-effort; the item carries the reason */ }
     }
 
+    /** The profile the item's last stage ran on (its stop is that profile's). */
+    private _stoppedProfileOf(item: QueuedPrompt): string | undefined {
+        return item.lastDispatched?.anthropicProfileId ?? this.resolveStageTransport(item).anthropicProfileId ?? undefined;
+    }
+
+    /**
+     * A stage stopped by a rejected subscription limit (rmcfollow9), as one out of credit stops: the mark (profile,
+     * limit, reset, message), a notice (USER NOTIFICATIONS, Telegram per the quest's settings), the profile held
+     * until the reset; then the profile's policy — its fallback by itself (`outOfBudget.autoSwitch`) — else the item
+     * parks in `waiting` for its profile: the editor offers Continue on profile and Resume at reset, and without an
+     * answer it resumes by itself at the reset plus the skew, its stopped stage sent again in its session with
+     * LIMIT_RESUME_NOTE. No turn sleeps meanwhile, and the run is not paused: items on other profiles go on.
+     */
+    private _handleSubscriptionLimit(item: QueuedPrompt, err: unknown, scope: string, limit: SubscriptionLimitInfo): void {
+        clearRetryBookkeeping(item);
+        const section = loadSendToChatConfig()?.anthropic;
+        const profiles = (section?.profiles ?? []) as Array<{ id: string; name?: string; configurationId?: string; outOfBudget?: { fallbackProfileId?: string; autoSwitch?: boolean } }>;
+        const resolved = this.resolveStageTransport(item);
+        const profileId = this._stoppedProfileOf(item) ?? '';
+        const profile = profiles.find((p) => p?.id === profileId);
+        const model = (section?.configurations ?? []).find((c) => c?.id === profile?.configurationId)?.model;
+        let decision = decideOutOfBudget(profileId, profiles);
+        // Switch by itself once per item, as for credit: two profiles naming each other cannot pass it back and forth.
+        if (decision.kind === 'switch' && item.budgetFallback) { decision = { kind: 'ask', suggestedProfileId: decision.profileId }; }
+        const nowMs = Date.now();
+        const resetLabel = limit.resetLabel ?? (limit.resetAtMs !== undefined ? localResetLabel(limit.resetAtMs, nowMs) : 'unknown');
+        const what = limitTypeLabel(limit.limitType);
+        const profileName = profile?.name ?? profileId;
+        item.subscriptionLimit = {
+            profileId,
+            ...(profile?.name ? { profileName: profile.name } : {}),
+            ...(model ? { model } : {}),
+            session: canonicalSessionName(resolved.session ?? DEFAULT_RUN_SESSION),
+            message: limit.message,
+            at: new Date(nowMs).toISOString(),
+            limitType: limit.limitType,
+            ...(limit.resetAtMs !== undefined ? { resetsAt: new Date(limit.resetAtMs).toISOString() } : {}),
+            resetLabel,
+            ...(decision.kind === 'ask' && decision.suggestedProfileId ? { suggestedProfileId: decision.suggestedProfileId } : {}),
+        };
+        delete item.outOfBudget;
+        const resumeAtMs = limit.resetAtMs !== undefined ? limit.resetAtMs + RATE_LIMIT_RESET_SKEW_MS : nowMs + UNKNOWN_RESET_WAIT_MS;
+        if (profileId) {
+            this._profileLimits.set(profileId, { untilMs: resumeAtMs, limitType: limit.limitType, ...(decision.kind === 'switch' ? { switchTo: decision.profileId } : {}) });
+        }
+        logQueueError(scope, err);
+        const notice = (tail: string, urgency: 'warning' | 'info'): void => {
+            try {
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                const { notifyUserLive } = require('../tools/chat-enhancement-tools') as typeof import('../tools/chat-enhancement-tools');
+                void notifyUserLive({ title: `Subscription limit: profile "${profileName}"`, message: `Profile "${profileName}" hit its ${what} (resets ${resetLabel}). ${tail}`, urgency }).catch(() => undefined);
+            } catch { /* the notice is best-effort; the item carries the reason */ }
+        };
+        if (decision.kind === 'switch') {
+            applyErrorTransition(item, err, { interruption: { kind: 'rate_limit', message: limit.message } });
+            logQueue(`Item ${item.id} hit the ${what} of profile ${profileId} (${scope}; resets ${resetLabel}); continuing on ${decision.profileId}`);
+            this.persist();
+            this._onDidChange.fire();
+            notice(`Item ${item.id} continues on profile "${decision.profileId}"; the other items of "${profileName}" run there until the reset.`, 'info');
+            void this.continueOnProfile(item.id, decision.profileId, { automatic: true })
+                .catch((e) => logQueueError(`continueOnProfile(${item.id})`, e));
+            return;
+        }
+        applyWaitingTransition(item, { resetAtMs: resumeAtMs - RATE_LIMIT_RESET_SKEW_MS, displayLabel: resetLabel }, { retryBufferMs: RATE_LIMIT_RESET_SKEW_MS, kind: 'rate_limit' });
+        item.warning = {
+            kind: 'rate_limit',
+            message: `Subscription ${what} of profile "${profileName}" reached — resumes at ${localResetLabel(resumeAtMs, nowMs)} (the reset ${resetLabel} plus ${Math.round(RATE_LIMIT_RESET_SKEW_MS / 60_000)} min), or Continue on profile`,
+            at: new Date(nowMs).toISOString(),
+        };
+        if (profileId) { item.waitingProfileId = profileId; } else { delete item.waitingProfileId; }
+        item.waitingLimitType = limit.limitType;
+        item.resumeAfterLimit = true;
+        logQueue(`Item ${item.id} hit the ${what} of profile ${profileId} (${scope}); parked until ${item.waitingUntil} (resets ${resetLabel}) — continue on a profile, or it resumes at the reset`);
+        this.persist();
+        this._onDidChange.fire();
+        notice(`Item ${item.id} stopped: it resumes by itself at the reset, or continue it on another profile in the queue editor${decision.kind === 'ask' && decision.suggestedProfileId ? ` (its fallback: ${decision.suggestedProfileId})` : ''}.`, 'warning');
+    }
+
+    /** The subscription limit in force on `profileId`, if its reset has not come yet. */
+    private _activeProfileLimit(profileId: string, nowMs = Date.now()): { untilMs: number; limitType: string; switchTo?: string } | undefined {
+        const limit = this._profileLimits.get(profileId);
+        if (limit && limit.untilMs > nowMs) { return limit; }
+        if (limit) { this._profileLimits.delete(profileId); }
+        // After a reload: an item still parked for the profile's limit holds it.
+        const parked = this._items.find((i) => i.status === 'waiting' && i.waitingProfileId === profileId && !isWaitingDue(i.waitingUntil, nowMs));
+        return parked ? { untilMs: Date.parse(parked.waitingUntil ?? '') || nowMs, limitType: parked.waitingLimitType ?? 'rate_limit' } : undefined;
+    }
+
+    /**
+     * Why `item` may not start now: it would run on a profile whose limit holds (rmcfollow9). A profile that
+     * switches to its fallback by itself sends the item there instead (its `budgetFallback`), so it starts.
+     */
+    private _limitHoldOf(item: QueuedPrompt): string | undefined {
+        if (item.status !== 'pending') { return undefined; }
+        const profileId = this.resolveStageTransport(item).anthropicProfileId;
+        if (!profileId) { return undefined; }
+        const limit = this._activeProfileLimit(profileId);
+        if (!limit) { return undefined; }
+        if (limit.switchTo && !item.budgetFallback) {
+            item.budgetFallback = { fromProfileId: profileId, toProfileId: limit.switchTo };
+            logQueue(`Item ${item.id}: profile ${profileId} is at its ${limitTypeLabel(limit.limitType)} — it runs on ${limit.switchTo} until the reset`);
+            this.persist();
+            return undefined;
+        }
+        return `profile ${profileId} is at its ${limitTypeLabel(limit.limitType)} until ${new Date(limit.untilMs).toISOString()}`;
+    }
+
+    /**
+     * A turn succeeded on `profileId` (rmcfollow9): its limit no longer holds — it was lifted early, or another
+     * account signed in behind the profile. Every item parked for it goes back to `pending` in its place, and the
+     * user gets a USER NOTIFICATIONS line. Answers the items released.
+     */
+    private _releaseLimitParkedFor(profileId: string | undefined): string[] {
+        if (!profileId) { return []; }
+        this._profileLimits.delete(profileId);
+        const parked = this._items.filter((i) => i.status === 'waiting' && i.waitingProfileId === profileId);
+        if (!parked.length) { return []; }
+        for (const item of parked) { this._releaseWaiting(item); }
+        logQueue(`A turn succeeded on profile ${profileId}: its limit no longer holds — released ${parked.map((i) => i.id).join(', ')}`);
+        this.persist();
+        this._onDidChange.fire();
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { notifyUserLive } = require('../tools/chat-enhancement-tools') as typeof import('../tools/chat-enhancement-tools');
+            void notifyUserLive({
+                title: `Limit lifted: profile "${profileId}"`,
+                message: `A turn succeeded on profile "${profileId}": ${parked.length} item${parked.length === 1 ? '' : 's'} parked for its limit ${parked.length === 1 ? 'goes' : 'go'} on (${parked.map((i) => i.id).join(', ')}).`,
+                urgency: 'info',
+                channel: 'vscode',
+            }).catch(() => undefined);
+        } catch { /* the notice is best-effort */ }
+        setTimeout(() => { void this.sendNext(new Set(parked.map((i) => itemRun(i)))); }, 0);
+        return parked.map((i) => i.id);
+    }
+
+    /** A parked (`waiting`) item back to `pending` in its place; its profile record goes with the wait. */
+    private _releaseWaiting(item: QueuedPrompt): void {
+        clearWaitingState(item);
+        delete item.waitingProfileId;
+        delete item.waitingLimitType;
+    }
+
+    /**
+     * Retry all waiting (rmcfollow9): every item parked in `waiting` — of `run` and of `profileId` when given (an
+     * item parked before its profile was recorded counts for every profile) — back to `pending` in its order, then
+     * sent as the queue sends. The queue editor's button (per run, per profile), tomAi_resendQueueItem `allWaiting`
+     * and the remote page call it. Answers the ids released, in queue order.
+     */
+    // eslint-disable-next-line @typescript-eslint/require-await -- async for the callers' one shape (the tool, the editor)
+    async retryAllWaiting(opts: { run?: string; profileId?: string } = {}): Promise<string[]> {
+        const run = opts.run !== undefined ? normalizeRun(opts.run) : undefined;
+        const released = this._items.filter((i) => i.status === 'waiting'
+            && (run === undefined || itemRun(i) === run)
+            && (!opts.profileId || !i.waitingProfileId || i.waitingProfileId === opts.profileId));
+        if (!released.length) { return []; }
+        for (const item of released) { this._releaseWaiting(item); }
+        if (opts.profileId) { this._profileLimits.delete(opts.profileId); } else {
+            for (const p of new Set(released.map((i) => i.subscriptionLimit?.profileId).filter((x): x is string => !!x))) { this._profileLimits.delete(p); }
+        }
+        logQueue(`retryAllWaiting(${run ?? 'every run'}${opts.profileId ? `, profile ${opts.profileId}` : ''}): released ${released.map((i) => i.id).join(', ')}`);
+        this.persist();
+        this._onDidChange.fire();
+        // Started, not waited for: the caller (a button, a tool call) answers at once while the items run.
+        if (this._mayDrain()) { void this.sendNext(new Set(released.map((i) => itemRun(i)))); }
+        return released.map((i) => i.id);
+    }
+
+    /**
+     * Resume at reset (rmcfollow9): the user keeps the item parked for its subscription limit; it resumes by itself
+     * at the reset plus the skew, and its panel no longer asks. Answers whether it was such an item.
+     */
+    resumeAtReset(id: string): boolean {
+        const item = this._items.find((i) => i.id === id);
+        if (!item?.subscriptionLimit || item.status !== 'waiting') { return false; }
+        item.subscriptionLimit = { ...item.subscriptionLimit, atReset: true };
+        logQueue(`Item ${id}: resumes at the reset of its ${limitTypeLabel(item.subscriptionLimit.limitType)} (${item.waitingUntil})`);
+        this.persist();
+        this._onDidChange.fire();
+        return true;
+    }
+
     /**
      * Send the stage an item stopped at (out of credit) again on another
      * profile, as the out-of-budget prompt: what stopped where, the session's
@@ -6860,7 +7105,8 @@ export class PromptQueueManager {
         const target = (section?.profiles ?? []).find((p) => p?.id === profileId) as { id?: string; name?: string } | undefined;
         if (!target) { throw new Error(`There is no Anthropic profile "${profileId}"`); }
         const resolved = this.resolveStageTransport(item);
-        const mark: OutOfBudgetMark = item.outOfBudget ?? {
+        // Out of credit, or a subscription limit (rmcfollow9): the same prompt, naming what stopped where.
+        const mark: OutOfBudgetMark = item.outOfBudget ?? item.subscriptionLimit ?? {
             profileId: last.anthropicProfileId ?? resolved.anthropicProfileId ?? '',
             session: canonicalSessionName(resolved.session ?? DEFAULT_RUN_SESSION),
             message: item.error ?? 'The API credit balance is too low.',
@@ -6880,7 +7126,10 @@ export class PromptQueueManager {
             toProfileId: profileId,
             ...(runsInSession !== session ? { session: runsInSession } : {}),
         };
-        logQueue(`${opts.automatic ? 'Automatically continuing' : 'Continuing'} item ${id} on profile ${profileId} (out of credit on ${mark.profileId}, session ${session}${runsInSession !== session ? ` → ${runsInSession}` : ''})`);
+        logQueue(`${opts.automatic ? 'Automatically continuing' : 'Continuing'} item ${id} on profile ${profileId} (${item.subscriptionLimit ? `${limitTypeLabel(item.subscriptionLimit.limitType)}` : 'out of credit'} on ${mark.profileId}, session ${session}${runsInSession !== session ? ` → ${runsInSession}` : ''})`);
+        // A parked item leaves its wait: it is sent now, on the other profile.
+        if (item.status === 'waiting') { this._releaseWaiting(item); }
+        delete item.resumeAfterLimit;
         await this.resendLastPrompt(id, { text, anthropicProfileId: profileId, session: runsInSession });
     }
 
@@ -6966,7 +7215,7 @@ export class PromptQueueManager {
             logQueue(`retryWaitingNow(${id}): no-op (status was ${item.status})`);
             return false;
         }
-        clearWaitingState(item);
+        this._releaseWaiting(item);
         logQueue(`retryWaitingNow(${id}): waiting → pending (manual retry)`);
         this.persist();
         this._onDidChange.fire();
@@ -7393,6 +7642,8 @@ export class PromptQueueManager {
             // TODO analysis run on all final answers, not only the last stage.
             this._propagateDirectAnswer(result.text, waitItem);
             this._clearRetryOnDispatchSuccess(waitItem);
+            // A turn that succeeds on the profile: a limit parked for it no longer holds (rmcfollow9).
+            this._releaseLimitParkedFor(profile.id);
             return { answerText: result.text };
         } finally {
             this._showSendWait(waitItem, null);
@@ -11026,6 +11277,7 @@ export class PromptQueueManager {
                 sendBetween: meta['send-between'] === true ? true : undefined,
                 yieldAfterIteration: meta['yield-after-iteration'] === true ? true : undefined,
                 resumeAfterWait: meta['resume-after-wait'] === true ? true : undefined,
+                resumeAfterLimit: meta['resume-after-limit'] === true ? true : undefined,
                 type: kind.type,
                 ...(kind.timedEntryId ? { timedEntryId: kind.timedEntryId } : {}),
                 createdAt: (meta.created as string) || new Date().toISOString(),
@@ -11155,6 +11407,11 @@ export class PromptQueueManager {
             if (typeof main.execution?.['waiting-reset-label'] === 'string') {
                 prompt.waitingResetLabel = main.execution['waiting-reset-label'];
             }
+            // The profile (and limit) a parked item waits for (rmcfollow9).
+            if (typeof main.execution?.['waiting-profile'] === 'string') { prompt.waitingProfileId = main.execution['waiting-profile']; }
+            if (typeof main.execution?.['waiting-limit-type'] === 'string') { prompt.waitingLimitType = main.execution['waiting-limit-type']; }
+            const limitMark = subscriptionLimitFromYaml(main.execution?.['subscription-limit']);
+            if (limitMark) { prompt.subscriptionLimit = limitMark; }
 
             // Retry "backoff" state — restored so the health-check auto-fire
             // resumes at the right instant and continues the backoff cascade
@@ -11328,6 +11585,7 @@ export class PromptQueueManager {
             || item.lastDispatched || item.warning
             || item.waitingUntil
             || item.retryUntil || item.retryAttempt
+            || item.subscriptionLimit
         ) {
             mainPrompt.execution = {
                 'sent-at': item.sentAt || null,
@@ -11337,6 +11595,9 @@ export class PromptQueueManager {
                 ...(item.iterationSeq ? { 'iteration-seq': item.iterationSeq } : {}),
                 ...(item.waitingUntil ? { 'waiting-until': item.waitingUntil } : {}),
                 ...(item.waitingResetLabel ? { 'waiting-reset-label': item.waitingResetLabel } : {}),
+                ...(item.waitingProfileId ? { 'waiting-profile': item.waitingProfileId } : {}),
+                ...(item.waitingLimitType ? { 'waiting-limit-type': item.waitingLimitType } : {}),
+                ...(item.subscriptionLimit ? { 'subscription-limit': subscriptionLimitToYaml(item.subscriptionLimit) } : {}),
                 ...(item.retryAttempt ? { 'retry-attempt': item.retryAttempt } : {}),
                 ...(item.retryUntil ? { 'retry-until': item.retryUntil } : {}),
                 ...(item.sentPrompts?.length ? { 'sent-prompts': sentRecordsToYaml(item.sentPrompts) } : {}),
@@ -11431,6 +11692,7 @@ export class PromptQueueManager {
                 ...(item.sendBetween ? { 'send-between': true } : {}),
                 ...(item.yieldAfterIteration ? { 'yield-after-iteration': true } : {}),
                 ...(item.resumeAfterWait ? { 'resume-after-wait': true } : {}),
+                ...(item.resumeAfterLimit ? { 'resume-after-limit': true } : {}),
                 ...(item.type === 'timed' ? { type: item.type } : {}),
                 // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
                 ...(item.timedEntryId ? { 'timed-entry-id': item.timedEntryId } : {}),
