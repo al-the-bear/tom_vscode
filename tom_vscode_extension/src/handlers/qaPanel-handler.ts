@@ -107,7 +107,7 @@ import {
 import { WsPaths } from '../utils/workspacePaths';
 import { deleteTodos, findTodoById, listQuestIds } from '../managers/questTodoManager';
 import {
-    DEFAULT_QA_FILTER, entriesToDelete, isNewEntry, isOpenEntry, matchesDecisionSearch, newCount, normaliseQaFilter, normaliseQaTab, qaFilterLabel, tabEntries,
+    DEFAULT_QA_FILTER, restoredQaView, type QaStoredView, entriesToDelete, isNewEntry, isOpenEntry, matchesDecisionSearch, newCount, normaliseQaFilter, normaliseQaTab, qaFilterLabel, tabEntries,
     type QaDecisionTodo, type QaFilter, type QaQuestionEntry, type QaTab,
 } from '../utils/qaView';
 import {
@@ -397,12 +397,20 @@ export class QaPageSession {
      * `host` the page's host (the desk's is set while its panel is open); `opts.active` whether the page has the focus
      * (its shown tab is read then; a remote page always), `opts.onState` what follows a post (the panel's title).
      */
-    constructor(public host: PageHost | undefined, private readonly opts: { active?: () => boolean; onState?: (state: Record<string, unknown>) => void } = {}) {}
+    constructor(public host: PageHost | undefined, private readonly opts: {
+        active?: () => boolean;
+        onState?: (state: Record<string, unknown>) => void;
+        /**
+         * The desk's stored view (rmcfollow12): `load` what it kept, `save` the tab and filter when they change. A remote
+         * page has none: it starts from its URL and never writes the desk's view.
+         */
+        view?: { load(): QaStoredView | undefined; save(view: QaStoredView): void };
+    } = {}) {}
 
     /** Whether the page is shown on a remote device. */
     get remote(): boolean { return remoteOf(this.host) !== undefined; }
 
-    /** Back to the defaults (a new window starts there). */
+    /** Back to the defaults, or to the tab and filter the desk stored (a new window starts there). */
     reset(): void {
         this.tab = 'questions';
         this.filter = { ...DEFAULT_QA_FILTER };
@@ -410,6 +418,20 @@ export class QaPageSession {
         this.selectedAskId = undefined;
         this.pinnedAskId = undefined;
         this.heldUnread = undefined;
+        this.restoreView();
+    }
+
+    /** The tab and filter the desk stored, when it stored them (a new panel, a panel restored after a reload). */
+    restoreView(): void {
+        const stored = this.opts.view?.load();
+        if (!stored) { return; }
+        this.tab = stored.tab;
+        this.filter = stored.filter;
+    }
+
+    /** The tab and filter kept for the next panel of this window and quest (the desk only). */
+    private saveView(): void {
+        this.opts.view?.save({ tab: this.tab, filter: { ...this.filter, selected: [...this.filter.selected] } });
     }
 
     /** Start where a remote page's URL says (utils/qaRemoteView.ts `qaPageStart`). */
@@ -574,7 +596,7 @@ export class QaPageSession {
             const index = typeof msg.index === 'number' ? msg.index : -1;
             switch (msg.type) {
                 case 'ready': this.post(); return;
-                case 'tab': this.tab = normaliseQaTab(msg.tab); this.post(); return;
+                case 'tab': this.tab = normaliseQaTab(msg.tab); this.saveView(); this.post(); return;
                 case 'search': this.search = typeof msg.query === 'string' ? msg.query.slice(0, 200) : ''; this.post(); return;
                 case 'answerAsk': {
                     // An open ask of any window answered here (the queue editor's ask panel's message).
@@ -591,7 +613,7 @@ export class QaPageSession {
                     if (!result.ok || result.message) { say(host, result.ok ? 'info' : 'warning', result.message!); }
                     return;
                 }
-                case 'filter': this.filter = normaliseQaFilter(msg.filter); this.post(); return;
+                case 'filter': this.filter = normaliseQaFilter(msg.filter); this.saveView(); this.post(); return;
                 case 'select': this.selectedKey = typeof msg.key === 'string' ? msg.key : id; this.heldUnread = undefined; this.post(); return;
                 case 'writeDecision': {
                     // As the user types (debounced in the page): the answer only, never the status.
@@ -762,8 +784,22 @@ function updateTitle(state: Record<string, unknown>): void {
     panel.title = qaPanelTitle(state.counts as QaCounts, desk.tab);
 }
 
+/** The workspace state the desk's view is kept in (set at activation). */
+let viewState: vscode.Memento | undefined;
+
+/** The key of the desk's stored view: per window (workspace state) and quest. */
+function viewKey(): string {
+    return `tomAi.qaPage.view.${WsPaths.getWorkspaceQuestId() || 'default'}`;
+}
+
+/** The desk's stored view: its tab and filter (rmcfollow12), a filter of a quest that is gone back to the default. */
+const DESK_VIEW = {
+    load: (): QaStoredView | undefined => restoredQaView(viewState?.get(viewKey()), listQuestIds()),
+    save: (view: QaStoredView): void => { void viewState?.update(viewKey(), view); },
+};
+
 /** The editor's page at the desk: its host is the panel's webview page host while the panel is open. */
-const desk = new QaPageSession(undefined, { active: () => panel?.active === true, onState: updateTitle });
+const desk = new QaPageSession(undefined, { active: () => panel?.active === true, onState: updateTitle, view: DESK_VIEW });
 /** Every page: the desk's and the remote pages open now. */
 const sessions = new Set<QaPageSession>([desk]);
 
@@ -921,6 +957,8 @@ export function failQaWatchersForTests(): void {
  * on the Questions tab at the open ask `askId` (its interaction id) when given.
  */
 export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?: boolean; tab?: QaTab } = {}): void {
+    // A new panel starts on the tab and filter the desk kept (rmcfollow12); what the call names wins.
+    if (!panel) { desk.restoreView(); }
     if (opts.id) { desk.selectedKey = opts.id; desk.heldUnread = undefined; desk.tab = 'answers'; }
     if (opts.askId) { desk.selectedAskId = opts.askId; desk.tab = 'questions'; }
     if (opts.tab) { desk.tab = opts.tab; }
@@ -936,13 +974,30 @@ export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?:
             panel = undefined;
         }
     }
-    const extPath = getExtensionPath();
     const created = vscode.window.createWebviewPanel(
-        'tomAiAnswers',
+        QA_VIEW_TYPE,
         PAGE_TITLE,
         { viewColumn: vscode.ViewColumn.Active, preserveFocus: opts.preserveFocus ?? false },
-        { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: extPath ? [vscode.Uri.file(path.join(extPath, 'media')), vscode.Uri.file(path.join(extPath, 'node_modules', '@vscode', 'codicons', 'dist'))] : undefined },
+        { ...panelOptions(), retainContextWhenHidden: true },
     );
+    bindPanel(created);
+}
+
+/** The editor's view type (its panel serializer restores it after a window reload). */
+export const QA_VIEW_TYPE = 'tomAiAnswers';
+
+/** The page's webview options: its scripts, the media folder and the codicons. */
+function panelOptions(): vscode.WebviewOptions {
+    const extPath = getExtensionPath();
+    return { enableScripts: true, localResourceRoots: extPath ? [vscode.Uri.file(path.join(extPath, 'media')), vscode.Uri.file(path.join(extPath, 'node_modules', '@vscode', 'codicons', 'dist'))] : undefined };
+}
+
+/**
+ * Make `created` the desk's panel: its messages, its page host, its page and the watchers — a new panel and one
+ * VS Code restored after a window reload alike.
+ */
+function bindPanel(created: vscode.WebviewPanel): void {
+    const extPath = getExtensionPath();
     panel = created;
     // Its messages go to the debug log, as the retired user-input panel's did (the asks are answered here now).
     instrumentWebviewMessages(created.webview, {
@@ -1546,8 +1601,9 @@ export async function warnWhenOverLimit(now: number = Date.now()): Promise<void>
     post();
 }
 
-/** The page's tab and filter back to their defaults (tests; a new window starts there). */
+/** The page's tab and filter back to their defaults, the stored view forgotten (tests). */
 export function resetQaPage(): void {
+    void viewState?.update(viewKey(), undefined);
     desk.reset();
 }
 
@@ -1596,6 +1652,7 @@ export function registerQaPanelRemote(context: { subscriptions: Array<{ dispose(
 
 /** At activation: the command, and what follows an answer this window stored. */
 export function initQaPanel(context: vscode.ExtensionContext): void {
+    viewState = context.workspaceState;
     const show = (arg?: { id?: string; askId?: string; tab?: QaTab }): boolean => {
         showAnswers({ ...(arg?.id ? { id: arg.id } : {}), ...(arg?.askId ? { askId: arg.askId } : {}), ...(arg?.tab ? { tab: normaliseQaTab(arg.tab) } : {}) });
         return true;
@@ -1627,6 +1684,16 @@ export function initQaPanel(context: vscode.ExtensionContext): void {
         // machine) and refreshes the page.
         watchAttentionStore((drafts) => emitNotifications(drafts), () => refreshQaPage()),
         { dispose: () => { panel?.dispose(); } },
+        // After a window reload VS Code hands the editor's tab back (rmcfollow12): it becomes the desk's panel again,
+        // on the tab and filter the desk kept; a second one (the page was opened meanwhile) is closed.
+        vscode.window.registerWebviewPanelSerializer(QA_VIEW_TYPE, {
+            async deserializeWebviewPanel(restored: vscode.WebviewPanel): Promise<void> {
+                if (panel) { restored.dispose(); return; }
+                restored.webview.options = panelOptions();
+                desk.restoreView();
+                bindPanel(restored);
+            },
+        }),
     );
     registerQaPanelRemote(context);
 }

@@ -883,6 +883,14 @@ function buildDefaultStub(record: (method: string, args: unknown[]) => void, opt
                 ((stub.window as Record<string, unknown>).__webviewPanels as unknown[]).push(panel);
                 return panel;
             },
+            // The panel serializers registered, by view type, as VS Code keeps them: a test restores a panel after
+            // a "reload" with `window.__serializers.get(viewType).deserializeWebviewPanel(createWebviewPanel(...))`.
+            __serializers: new Map<string, unknown>(),
+            registerWebviewPanelSerializer: (viewType: string, serializer: unknown): { dispose(): void } => {
+                const map = (stub.window as Record<string, unknown>).__serializers as Map<string, unknown>;
+                map.set(viewType, serializer);
+                return { dispose: (): void => { if (map.get(viewType) === serializer) { map.delete(viewType); } } };
+            },
             // A QuickPick nobody sees. The ones shown are listed in `window.__quickPicks`, so a
             // test answers one as a person would: pick an item and accept, or hide it.
             __quickPicks: [] as unknown[],
