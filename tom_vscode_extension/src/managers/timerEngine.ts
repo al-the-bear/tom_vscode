@@ -81,9 +81,14 @@ export class TimerEngine {
         TimerEngine._inst = e;
         TimerEngine._readyResolve?.(e);
         logTimed(`Timer engine started — ${e._entries.length} entries, activated=${e._timerActivated}`);
-        // The repeated-todo controller checks once at window start while it is on.
-        setTimeout(() => { e.runRepeatedTodoControllers(new Date(), true); }, 5_000);
+        // The repeated-todo controller checks once at window start while it is on. Cleared by dispose, and unref'd:
+        // a check after start keeps no process alive (a test process otherwise lived 5 s past its last test).
+        e._startupCheck = setTimeout(() => { e._startupCheck = undefined; e.runRepeatedTodoControllers(new Date(), true); }, 5_000);
+        e._startupCheck.unref?.();
     }
+
+    /** The repeated-todo check once after start, until it runs or the engine is disposed. */
+    private _startupCheck: ReturnType<typeof setTimeout> | undefined;
 
     /** The repeated-todo controller entry, or undefined when there is none. */
     get repeatedTodoController(): TimedRequest | undefined {
@@ -173,6 +178,7 @@ export class TimerEngine {
 
     dispose(): void {
         logTimed('Timer engine stopped');
+        if (this._startupCheck) { clearTimeout(this._startupCheck); this._startupCheck = undefined; }
         this.stop();
         this._onDidChange.dispose();
     }

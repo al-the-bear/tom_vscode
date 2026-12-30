@@ -8,6 +8,7 @@ import { AgentSdkBridge } from './services/agent-sdk-bridge';
 import { ServerToClientRpc } from './services/server-to-client-rpc';
 import { loadSdk, requireAgentSdkCli } from './handlers/agent-sdk-transport';
 import { toolLog } from './utils/toolLog';
+import { bridgeOutputChannel, setBridgeOutputChannel } from './utils/bridgeOutputChannel';
 import { bridgeSettings, nextBridgeRestart, type BridgeSettings } from './utils/vscodeSettings';
 
 const DART_COMMAND = 'dart';
@@ -93,7 +94,13 @@ export class DartBridgeClient {
         startedAt: number;
     }>();
     private context: vscode.ExtensionContext;
-    static outputChannel: vscode.OutputChannel;
+    /** The bridge's output channel; held in utils/bridgeOutputChannel.ts, so what logs to it need not load this module. */
+    static get outputChannel(): vscode.OutputChannel {
+        return bridgeOutputChannel() as vscode.OutputChannel;
+    }
+    static set outputChannel(c: vscode.OutputChannel) {
+        setBridgeOutputChannel(c);
+    }
     private bridgePath: string = '';
     private bridgeCommand: string = DART_COMMAND;
     private bridgeArgs: string[] = [];

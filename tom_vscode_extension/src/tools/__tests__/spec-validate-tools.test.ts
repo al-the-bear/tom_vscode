@@ -233,6 +233,23 @@ describe('TomSpecs validate, render and convert', () => {
         assert.equal(read('rt/back.tomspecs.yaml'), original, 'byte-identical after the round trip');
     });
 
+    test('SV-8b: convert keeps a rendition holding review annotations its YAML lacks unless force', async () => {
+        put('guard/doc.tomspecs.yaml', read('rt/clean.tomspecs.yaml'));
+        assert.equal((await run(specConvertImpl, { file: 'guard/doc.tomspecs.yaml' })).ok, true);
+        const answered = read('guard/doc.tomspecs.md').replace(/\n## /, '\n\n> **❓ BQ-900 — Scope:** one?\n>\n> **Answer:** (a) yes\n\n> ⬆️ **C-900** (alice): Check it.\n\n## ');
+        put('guard/doc.tomspecs.md', answered);
+        const refused = await run(specConvertImpl, { file: 'guard/doc.tomspecs.yaml', overwrite: true });
+        assert.equal(refused.code, 'renditionHoldsReview', JSON.stringify(refused));
+        assert.deepEqual(refused.losses.map((l: { kind: string; id: string }) => `${l.kind} ${l.id}`), ['answer BQ-900', 'comment C-900']);
+        assert.equal(refused.file, 'guard/doc.tomspecs.md');
+        assert.equal(read('guard/doc.tomspecs.md'), answered, 'nothing written');
+        const forced = await run(specConvertImpl, { file: 'guard/doc.tomspecs.yaml', overwrite: true, force: true });
+        assert.equal(forced.written, true, JSON.stringify(forced));
+        assert.ok(!read('guard/doc.tomspecs.md').includes('BQ-900'));
+        // A fresh rendition holds nothing the YAML lacks: rendering over it again needs no force.
+        assert.equal((await run(specConvertImpl, { file: 'guard/doc.tomspecs.yaml', overwrite: true })).written, true);
+    });
+
     test('SV-8: convert refusals and the review pass', async () => {
         put('odd.md', MERIDIAN_MD.replace('\n\n## ', '\n\n\n## '));
         const unfaithful = await run(specConvertImpl, { file: 'odd.md' });

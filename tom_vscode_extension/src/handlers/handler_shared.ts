@@ -10,7 +10,8 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 
-import { DartBridgeClient } from '../vscode-bridge';
+import type { DartBridgeClient } from '../vscode-bridge';
+import { bridgeOutputChannel } from '../utils/bridgeOutputChannel';
 import {
     resolveVariables,
 } from '../utils/variableResolver.js';
@@ -92,11 +93,12 @@ export function getExtensionPath(): string | undefined {
  */
 export function bridgeLog(message: string, level: 'INFO' | 'ERROR' = 'INFO'): void {
     debugLog(message, level === 'ERROR' ? 'ERROR' : 'INFO', 'bridgeLog');
-    if (!DartBridgeClient.outputChannel) {
+    const channel = bridgeOutputChannel();
+    if (!channel) {
         console.log(`[VS Code Extension] ${level} ${message}`);
         return;
     }
-    DartBridgeClient.outputChannel.appendLine(`[VS Code Extension] ${level} ${message}`);
+    channel.appendLine(`[VS Code Extension] ${level} ${message}`);
 }
 
 // ============================================================================

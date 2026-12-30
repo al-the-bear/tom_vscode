@@ -167,6 +167,29 @@ describe('readable rendition: export and import', () => {
         assert.equal(fs.readFileSync(DOC, 'utf8'), before);
     });
 
+    test('RX-7: a rendition of record holding an answer its YAML lacks is not overwritten', async () => {
+        reset();
+        await exportReadable(deps(), RENDITION, readableOnly);
+        const edited = fs.readFileSync(READABLE, 'utf8').replace('TAH manages tenants (clients)', 'TAH manages tenants (the clients)');
+        const answered = fs.readFileSync(RENDITION, 'utf8').replace(/\n## /, '\n\n> **❓ BQ-1 — Scope:** one?\n>\n> **Answer:** (a) yes, one each\n\n## ');
+        assert.notEqual(answered, fs.readFileSync(RENDITION, 'utf8'));
+        fs.writeFileSync(RENDITION, answered);
+        const preview = await previewReadableImport(deps(), RENDITION, edited);
+        const before = fs.readFileSync(DOC, 'utf8');
+        let beside: string | null = null;
+        const refusing: NonNullable<ReadableExchangeDeps['runReadable']> = async (args) => {
+            const md = args[args.indexOf('--merge-onto') + 1].replace(/\.yaml$/, '.md');
+            beside = fs.existsSync(md) ? fs.readFileSync(md, 'utf8') : null;
+            return { exitCode: 2, stdout: '', stderr: 'LOST      answer BQ-1 in INSC: (a) yes, one each\nREFUSED   renditionHoldsReview: hub.tomspecs.md holds 1 review annotation(s)\n' };
+        };
+        const refused = await applyReadableImport(deps(undefined, refusing), RENDITION, edited, preview.revision!);
+        assert.equal(beside, answered, 'tomspecs gets the rendition of record beside the copy');
+        assert.equal(refused.ok, false);
+        assert.match(refused.error ?? '', /holds review annotations its YAML lacks \(answer BQ-1 in INSC: \(a\) yes, one each\): import its answers first/);
+        assert.equal(fs.readFileSync(DOC, 'utf8'), before);
+        assert.equal(fs.readFileSync(RENDITION, 'utf8'), answered);
+    });
+
     test('RX-6: the real tomspecs writes only the merged value', { skip: fs.existsSync(TOMSPECS) ? false : `no tomspecs at ${TOMSPECS}` }, async () => {
         reset();
         // The document as the Dart runtime writes it (the sample is), and its rendition as tomspecs renders it.

@@ -26,6 +26,11 @@
  * with spaces; the dry run answers the report and the worklist and writes nothing (the worklist file neither); the
  * write normalizes the document, keeps its own rendition, writes the worklist; a dirty document refuses it.
  *
+ * The rendition guard (SPSYTO-13 … SPSYTO-15): the rendition of record lies beside its copy, `force: true` is passed as
+ * `--force`, tomspecs' `renditionHoldsReview` is answered with the record's rendition and the losses; the real binary
+ * refuses deriveFields over a rendition holding an answer the YAML lacks and writes it with `force: true`; normalize
+ * names the refused document and writes the others.
+ *
  * The MD Browser's paragraph edits compared in canonical form (SPSYTO-12, the real `:spec-import-answers` and
  * `:spec-derive-fields` behind *Edit with the holder*): a paragraph whose Markdown form only changed (`_x_`, a bare
  * URL, a loose table, `[ID](#…)`) is no edit and writes nothing; a typed `[ID]` is kept as written.
@@ -34,7 +39,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { execFileSync } from 'child_process';
+import { spawnSync } from 'child_process';
 import test, { after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -88,6 +93,13 @@ function specRoot(): string {
     put('uam/tom_specs/phase3_detailed_specifications/tom_uam.rsp.tomspecs.yaml', RSP);
     put('uam/tom_specs/phase3_detailed_specifications/W2_05_Result/tom_uam.rsp.tomspecs.yaml', RSP);
     return 'uam/tom_specs';
+}
+
+/** The rendition of `file` written by the bundled tomspecs (`:spec-render`); exit 1 (the document's own findings) still writes it. */
+function renderRendition(file: string, md: string): void {
+    const r = spawnSync(BINARY, [':spec-render', file, md], { stdio: 'ignore' });
+    assert.ok(r.status === 0 || r.status === 1, `:spec-render exited ${r.status}`);
+    assert.ok(fs.existsSync(md), 'the rendition written');
 }
 
 const finding = (code: string, resolution: string, info = false, message?: string): Json => ({
@@ -660,7 +672,7 @@ describe('TomSpecs document-set writes', () => {
             + '      | a | b |\n      | --- | --- |\n      | 1 | 2 |\n';
         const file = put('canonical/app.sbp.tomspecs.yaml', text);
         const md = path.join(ws, 'canonical', 'app.sbp.tomspecs.md');
-        execFileSync(BINARY, [':spec-render', file, md], { stdio: 'ignore' });
+        renderRendition(file, md);
         const rendition = fs.readFileSync(md, 'utf8');
         assert.match(rendition, /The Blueprint has \*two\* parts/);
         const real: SpecSyncRunner = (command, args) => runDartBinary('tomspecs', [SPEC_COMMANDS[command], ...args], { timeoutMs: SPEC_CHECKS_TIMEOUT_MS });
@@ -682,6 +694,91 @@ describe('TomSpecs document-set writes', () => {
         assert.equal(edited.ok, true, JSON.stringify(edited).slice(0, 400));
         assert.equal(edited.written, true);
         assert.match(fs.readFileSync(file, 'utf8'), /see \[FRE-REQU-LST-1\] and \[TERQ-TECH-LST-2\] and <https:\/\/example\.com>\./);
+    });
+
+    test('SPSYTO-13: the rendition of record beside the copy, --force passed, renditionHoldsReview answered', async () => {
+        const root = writeRoot('sw13');
+        const sbp = `${root}/phase2_solution_blueprint/tom_uam.sbp.tomspecs.yaml`;
+        const md = path.join(ws, sbp.replace(/\.yaml$/, '.md'));
+        fs.writeFileSync(md, '# SBP\n\n> **❓ BQ-1 — Scope:** one?\n>\n> **Answer:** (a) yes\n');
+        const seen: Array<{ args: string[]; rendition: string | null }> = [];
+        const refusing: SpecSyncRunner = async (_command, args) => {
+            const copy = args.find((a) => a.endsWith('tom_uam.sbp.tomspecs.yaml'))!;
+            const beside = copy.replace(/\.yaml$/, '.md');
+            seen.push({ args, rendition: fs.existsSync(beside) ? fs.readFileSync(beside, 'utf8') : null });
+            if (args.includes('--force')) { rewrite(copy, NEW_SBP); return ok({ changes: [{ step: 1, kind: 'count', path: 'SBP/x', old: '1', new: '2' }], unresolved: [] }, 0); }
+            const refused = { code: 'renditionHoldsReview', file: beside, record: copy, losses: [{ kind: 'answer', id: 'BQ-1', section: 'SBP', text: '(a) yes' }] };
+            return { exitCode: 2, stdout: `${JSON.stringify({ refused })}\n`, stderr: 'refused: holds 1 review annotation(s)' };
+        };
+        const before = fs.readFileSync(path.join(ws, sbp), 'utf8');
+        const answer = await parse(specDeriveFieldsImpl(recordingDeps(refusing).deps, { file: sbp }));
+        assert.equal(seen[0].rendition, fs.readFileSync(md, 'utf8'), 'the rendition of record lies beside the copy');
+        assert.ok(!seen[0].args.includes('--force'));
+        assert.deepEqual([answer.ok, answer.code, answer.file, answer.record], [false, 'renditionHoldsReview', sbp.replace(/\.yaml$/, '.md'), sbp]);
+        assert.deepEqual(answer.losses, [{ kind: 'answer', id: 'BQ-1', section: 'SBP', text: '(a) yes' }]);
+        assert.match(answer.remedy, /force: true/);
+        assert.equal(fs.readFileSync(path.join(ws, sbp), 'utf8'), before, 'nothing written');
+        const forced = await parse(specDeriveFieldsImpl(recordingDeps(refusing).deps, { file: sbp, force: true }));
+        assert.ok(seen[1].args.includes('--force'), '`force: true` is passed as --force');
+        assert.deepEqual([forced.ok, forced.written], [true, true], JSON.stringify(forced).slice(0, 300));
+        assert.equal(fs.readFileSync(path.join(ws, sbp), 'utf8'), NEW_SBP);
+        // The other writers pass it too.
+        const backfill = writer(() => undefined, { changes: [], left: [] });
+        await parse(specBackfillImpl(recordingDeps(backfill.runner).deps, { specRoot: root, force: true }));
+        assert.ok(backfill.calls[0].includes('--force'));
+        const normalize = writer(() => undefined, { documents: [] });
+        await parse(specNormalizeImpl(recordingDeps(normalize.runner).deps, { files: [sbp], force: true }));
+        assert.ok(normalize.calls[0].includes('--force'));
+    });
+
+    const EXERCISE = path.join(AI_BUILD, 'tom_som_conformance', 'samples', 'exercise_full_model.tomspecs.yaml');
+    const ANSWERED = '\n\n> **❓ BQ-900 — Scope:** one installation per customer?\n>\n> **Answer:** (a) yes, one each\n\n';
+    /** `rendition` with an answered question the YAML does not hold, before its first second-level heading. */
+    const withAnswer = (rendition: string): string => rendition.replace(/\n## /, `${ANSWERED}## `);
+
+    test('SPSYTO-14: deriveFields — the real binary refuses a rendition holding an answer, force: true writes it', { skip: !fs.existsSync(BINARY) ? `no tomspecs at ${BINARY}` : !fs.existsSync(EXERCISE) ? `no ${EXERCISE}` : false }, async () => {
+        const rel = 'guard-derive/exercise.tomspecs.yaml';
+        const file = put(rel, fs.readFileSync(EXERCISE, 'utf8'));
+        const md = file.replace(/\.yaml$/, '.md');
+        renderRendition(file, md);
+        const answered = withAnswer(fs.readFileSync(md, 'utf8'));
+        fs.writeFileSync(md, answered);
+        const before = fs.readFileSync(file, 'utf8');
+        const real: SpecSyncRunner = (command, args) => runDartBinary('tomspecs', [SPEC_COMMANDS[command], ...args], { timeoutMs: SPEC_CHECKS_TIMEOUT_MS });
+        const { deps: d } = recordingDeps(real);
+        const refused = await parse(specDeriveFieldsImpl(d, { file: rel, marked: false }));
+        assert.equal(refused.code, 'renditionHoldsReview', JSON.stringify(refused).slice(0, 400));
+        assert.equal(refused.file, rel.replace(/\.yaml$/, '.md'));
+        assert.deepEqual([refused.losses[0].kind, refused.losses[0].id], ['answer', 'BQ-900']);
+        assert.equal(fs.readFileSync(file, 'utf8'), before, 'the YAML unchanged');
+        assert.equal(fs.readFileSync(md, 'utf8'), answered, 'the rendition keeps the answer');
+        const forced = await parse(specDeriveFieldsImpl(d, { file: rel, marked: false, force: true }));
+        assert.deepEqual([forced.ok, forced.written], [true, true], JSON.stringify(forced).slice(0, 400));
+        assert.notEqual(fs.readFileSync(file, 'utf8'), before);
+        assert.ok(!fs.readFileSync(md, 'utf8').includes('BQ-900'), 'the rendition rendered from the YAML again');
+    });
+
+    test('SPSYTO-15: normalize — a refused document is named, the others are written', { skip: !fs.existsSync(BINARY) ? `no tomspecs at ${BINARY}` : false }, async () => {
+        const text = 'version: 2\ndocument:\n  SBP D00SolutionBlueprint:\n    content: "The Blueprint.\\n\\n**Lonely bold**\\n\\nText.\\n"\n';
+        const a = put('guard-normalize/a/app.sbp.tomspecs.yaml', text);
+        const b = put('guard-normalize/b/other.sbp.tomspecs.yaml', text);
+        const mdA = a.replace(/\.yaml$/, '.md');
+        renderRendition(a, mdA);
+        const answered = `${fs.readFileSync(mdA, 'utf8').trimEnd()}${ANSWERED}`;
+        fs.writeFileSync(mdA, answered);
+        const real: SpecSyncRunner = (command, args) => runDartBinary('tomspecs', [SPEC_COMMANDS[command], ...args], { timeoutMs: SPEC_CHECKS_TIMEOUT_MS });
+        const { deps: d } = recordingDeps(real);
+        const done = await parse(specNormalizeImpl(d, { files: [a, b] }));
+        assert.equal(done.ok, true, JSON.stringify(done).slice(0, 600));
+        assert.deepEqual(done.refusedDocuments, ['guard-normalize/a/app.sbp.tomspecs.yaml']);
+        const refused = done.documents.find((x: Json) => x.file === 'guard-normalize/a/app.sbp.tomspecs.yaml');
+        assert.deepEqual([refused.refused.code, refused.refused.losses[0].id], ['renditionHoldsReview', 'BQ-900']);
+        assert.equal(fs.readFileSync(a, 'utf8'), text, 'the refused document unchanged');
+        assert.equal(fs.readFileSync(mdA, 'utf8'), answered, 'its rendition keeps the answer');
+        assert.match(fs.readFileSync(b, 'utf8'), /\*\*Lonely bold\.\*\* Text\./, 'the other written');
+        const forced = await parse(specNormalizeImpl(d, { files: [a], force: true }));
+        assert.equal(forced.written, true, JSON.stringify(forced).slice(0, 400));
+        assert.match(fs.readFileSync(a, 'utf8'), /\*\*Lonely bold\.\*\* Text\./);
     });
 
     test('SPSYTO-9: edit with the holder — imported, derived, written once', async () => {

@@ -37,6 +37,7 @@ import {
     toWorkspacePath,
     FIRST_LOOK,
 } from './spec-tool-common';
+import { renditionLossLabel, renditionWriteLosses } from '../services/rendition-guard';
 import { SomSpecInspector } from '../services/som-spec-inspector';
 import { SomSpecValidation, subtreeOf } from '../services/som-spec-validation';
 
@@ -75,6 +76,8 @@ export interface SpecConvertInput {
     dryRun?: boolean;
     upgradeModelVersion?: boolean;
     import?: boolean;
+    /** YAML → Markdown over an existing rendition: overwrite it although it holds review annotations the YAML lacks. */
+    force?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,6 +242,17 @@ export async function specConvertImpl(deps: SpecToolDeps, input: SpecConvertInpu
     try {
         const loaded = loadDocument(deps, input.file);
         const target = resolveInput(deps, input.target ?? defaultConvertTarget(input.file));
+        // A rendition the YAML would overwrite keeps what a reviewer typed into it and did not import yet.
+        if (loaded.format === 'yaml' && target.endsWith('.md') && input.overwrite === true && input.dryRun !== true && input.force !== true) {
+            const losses = renditionWriteLosses(target, loaded.document);
+            if (losses.length) {
+                return json({
+                    ok: false, code: 'renditionHoldsReview', file: toWorkspacePath(deps, target), record: toWorkspacePath(deps, loaded.filePath), losses,
+                    error: `${toWorkspacePath(deps, target)} holds ${losses.length} review annotation(s) its YAML lacks (${losses.map(renditionLossLabel).join(', ')}); nothing was written.`,
+                    remedy: 'Import them first (tomAi_specImportAnswers), or pass `force: true` to discard them.',
+                });
+            }
+        }
         const result = await deps.store.convert(loaded, target, {
             overwrite: input.overwrite, dropReview: input.dropReview, dryRun: input.dryRun, upgradeModelVersion: input.upgradeModelVersion === true,
             importRendition: input.import === true,
@@ -326,7 +340,9 @@ export const SPEC_CONVERT_TOOL: SharedToolDefinition<SpecConvertInput> = {
         + '`import: true` takes a rendition that is not in the canonical form (its only problem: rendering it again gives other '
         + 'text) as its document and writes its YAML of record (answers `imported`, `renditionDiffers`); render the rendition '
         + 'again from the new YAML. A rendition with rejected blocks or a lossy section is still refused. '
-        + '`dryRun` returns the diff against the target and writes nothing.' + FIRST_LOOK,
+        + '`dryRun` returns the diff against the target and writes nothing. YAML → Markdown over a rendition that holds review '
+        + 'annotations the YAML lacks (an answer, a comment, a reply not imported yet) is refused (`renditionHoldsReview`, with the '
+        + '`losses`: kind, id, section) unless `force: true`.' + FIRST_LOOK,
     tags: ['tomspecs', 'som', 'docspecs', 'edit', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: true,
@@ -340,6 +356,7 @@ export const SPEC_CONVERT_TOOL: SharedToolDefinition<SpecConvertInput> = {
             dryRun: { type: 'boolean', description: 'Return the diff, write nothing. Default false.' },
             upgradeModelVersion: { type: 'boolean', description: 'Stamp the target with the model\'s version. Default false: it keeps the source\'s stamp (SOM §4.2).' },
             import: { type: 'boolean', description: 'Markdown → YAML only: import a rendition that is not in the canonical form (rendering it again gives other text) as the document of record. Default false.' },
+            force: { type: 'boolean', description: 'YAML → Markdown only: overwrite a rendition that holds answers, comments or replies the YAML lacks (they are lost). Default false.' },
         },
         required: ['file'],
     },
