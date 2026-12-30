@@ -62,7 +62,7 @@ import { listRoleNames } from '../utils/roleNames';
 import { applyAspectChoice, aspectPickerState, liveAspectChoiceWriters } from '../services/aspectPickerState';
 import { handleAspectPickerMessage } from './aspectPickerMessages';
 import { storedQueueTarget, storedSendTarget, TODO_PANEL_FRESH_KEY, TODO_PANEL_QUEUE_NEXT_KEY, todoPanelDoneNotificationKey, todoPanelDoneNotificationOn, todoPanelLastQueueTargetKey, todoPanelLastSendTargetKey, todoPanelQueuePosition, storedQueuePlace } from '../utils/todoPanelRunSession';
-import { defaultTargetQuest, questPickItems, queueTargetSentence, runSessionCandidates, sendSessionPickItems, type TodoQueuePosition, type TodoQueueTarget, type TodoSendTarget } from '../utils/todoQueueTarget';
+import { defaultTargetQuest, positionPickItems, questPickItems, queueTargetSentence, runSessionCandidates, sendSessionPickItems, type TodoQueuePosition, type TodoQueueTarget, type TodoSendTarget } from '../utils/todoQueueTarget';
 import {
     busySessionTest as _busyTest, openWindowQuests as _openWindowQuests, pickQueueTargetItem as _pickTargetItem, pickRunAndSession, sessionNamesOf as _sessionNamesOf, setQueueTargetPickForTests,
     windowRuns as _windowRuns, type QueueTargetPick,
@@ -484,8 +484,9 @@ function _openQuestsNow(): string[] {
 /**
  * The flow every queue button of the panel calls (vscimpb139): quest (one with an open window; default the
  * todo's own when it has one, else the window's) → run (with its state) → a free session of the run, the queue
- * default or a new one. End, top or next is the panel's queue-place switch, never asked. "Last: …" first queues where the last
- * item went. Escape at any step: none.
+ * default or a new one. End, top or next is the panel's queue-place switch, never asked at the desk; on the remote
+ * (`askPlace`, rmcfollow3) a last step asks it (End / Top / Next, the phone's last choice preselected and kept in its
+ * session), since the phone's switch is hidden. "Last: …" first queues where the last item went. Escape at any step: none.
  */
 /**
  * Set while a message of the panel's default queue buttons is handled (`defaultTarget: true`, vscimpb151): the
@@ -558,6 +559,11 @@ interface TodoQueuePickOptions {
     defaultRun?: string;
     /** The queue place, instead of the queue-place switch (an entry action's `position`, qaactions1). */
     position?: TodoQueuePosition;
+    /**
+     * Ask the queue place as the last step (End / Top / Next), the switch's value preselected and the choice written
+     * back to it — the remote's queue buttons (rmcfollow3): the phone does not show the switch. Not with `position`.
+     */
+    askPlace?: boolean;
     /** Ask every pick and confirmation through these pickers (a page host's); default VS Code's. */
     port?: PickerPort;
 }
@@ -574,7 +580,9 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
     const state = _viewState();
     const last = opts.preselectDefault ? undefined : storedQueueTarget(state?.get(todoPanelLastQueueTargetKey(instance)));
     const title = `Queue ${what}`;
-    const q = await _pickTargetItem(questPickItems(open, defaultTargetQuest(todoQuest, windowQuest, open), windowQuest, last), `${title} — 1/3 quest`, 'The quest whose queue gets it (a quest with an open window)', opts.port);
+    const askPlace = opts.askPlace === true && opts.position === undefined;
+    const n = askPlace ? 4 : 3;
+    const q = await _pickTargetItem(questPickItems(open, defaultTargetQuest(todoQuest, windowQuest, open), windowQuest, last), `${title} — 1/${n} quest`, 'The quest whose queue gets it (a quest with an open window)', opts.port);
     if (!q) { return undefined; }
     let target: TodoQueueTarget;
     if ('last' in q) {
@@ -585,13 +593,21 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
         const lastHere = last && last.quest === quest ? last : undefined;
         const lastSession = lastHere ? { run: lastHere.run, ...(lastHere.session ? { session: lastHere.session } : {}), ...(lastHere.newSession ? { newSession: true } : {}) }
             : opts.defaultRun && quest === defaultTargetQuest(todoQuest, windowQuest, open) ? { run: opts.defaultRun } : undefined;
-        const picked = await pickRunAndSession(quest, { title, steps: ['2/3', '3/3'], preselect: lastSession, ...(opts.port ? { port: opts.port } : {}) });
+        const picked = await pickRunAndSession(quest, { title, steps: [`2/${n}`, `3/${n}`], preselect: lastSession, ...(opts.port ? { port: opts.port } : {}) });
         if (!picked) { return undefined; }
         const { run } = picked;
         const session = picked.session;
         const newSession = picked.newSession === true;
         const position = place;
         target = { quest, run, ...(session ? { session } : {}), ...(newSession ? { newSession: true } : {}), position };
+    }
+    if (askPlace) {
+        // The last step on the remote: where in the run's queue, the last choice preselected (rmcfollow3).
+        const step = 'last' in q ? '2/2' : `${n}/${n}`;
+        const chosen = await _pickTargetItem(positionPickItems(place), `${title} — ${step} place in run ${target.run}`, 'Where in the run\'s queue it goes', opts.port);
+        if (!chosen) { return undefined; }
+        await state?.update(TODO_PANEL_QUEUE_NEXT_KEY, storedQueuePlace(chosen));
+        target = { ...target, position: chosen };
     }
     // Kept for the next queue add of this panel: the new session exists by then.
     const keep: TodoQueueTarget = { quest: target.quest, run: target.run, ...(target.session ? { session: target.session } : {}), position: target.position };
@@ -2690,7 +2706,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
         }
         case 'qtQueueTodoGroup': {
             // A todo group's queue button (its header and its detail view, vscimpb126): a GROUP item.
-            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, 'group', msg.sourceFile, webview.remote ? { port: webview.host } : {});
+            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, 'group', msg.sourceFile, webview.remote ? { port: webview.host, askPlace: true } : {});
             return true;
         }
         case 'qtDependencyCleanup': {
@@ -2706,7 +2722,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             // "Queue as todo item" (a tile, the detail view; vscimpb127): a TODO item, a GROUP item for a group todo —
             // except from a group todo's Run row (`asTodo`), whose own group buttons queue the GROUP item: there the
             // group todo itself is queued as a TODO item.
-            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, msg.asTodo === true ? 'todo' : undefined, msg.sourceFile, webview.remote ? { port: webview.host } : {});
+            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, msg.asTodo === true ? 'todo' : undefined, msg.sourceFile, webview.remote ? { port: webview.host, askPlace: true } : {});
             return true;
         }
         case 'qtQueueGroupTodoPrompt': {

@@ -6000,7 +6000,7 @@ function qtRenderPointerDetail(todo) {
 }
 
 // ── The remote (the idea remote_control, part-todos) ──
-// On a paired device the detail is read only: the three status buttons, the decision answer fields with Answer done
+// On a paired device the detail is read only: the three status buttons (the todo's own status greyed out), the decision answer fields with Answer done
 // and Skip, the Queue button (a quest without an open window gets a note instead), the agent answer.
 
 /** The quest a todo of the list belongs to. */
@@ -6009,13 +6009,16 @@ function qtTodoQuestOf(todo) {
     return qtCurrentQuestId && qtCurrentQuestId.indexOf('__') !== 0 ? qtCurrentQuestId : qtWindowQuestId;
 }
 
-/** The status buttons a todo of `status` offers: Complete, Cancel, Not started — each but the one it is. */
+/**
+ * The status buttons of a todo of `status`: always Complete, Cancel and Not started, the one it is already `current`
+ * (shown greyed out, not clickable), so the row keeps the same three buttons (rmcfollow3).
+ */
 function qtRemoteStatusActions(status) {
-    var out = [];
-    if (status !== 'completed') { out.push({ type: 'qtCompleteTodo', label: 'Complete', icon: 'check' }); }
-    if (status !== 'cancelled') { out.push({ type: 'qtCancelTodo', label: 'Cancel', icon: 'circle-slash' }); }
-    if (status !== 'not-started') { out.push({ type: 'qtReopenSelectedTodo', label: 'Not started', icon: 'issue-reopened' }); }
-    return out;
+    return [
+        { type: 'qtCompleteTodo', label: 'Complete', icon: 'check', current: status === 'completed' },
+        { type: 'qtCancelTodo', label: 'Cancel', icon: 'circle-slash', current: status === 'cancelled' },
+        { type: 'qtReopenSelectedTodo', label: 'Not started', icon: 'issue-reopened', current: status === 'not-started' },
+    ];
 }
 
 /** The Queue button of a todo, or the note for a quest without an open window. */
@@ -6079,7 +6082,8 @@ function qtRenderRemoteDetail(todo) {
     var quest = qtTodoQuestOf(todo);
     var status = todo.status || 'not-started';
     var statusButtons = qtRemoteStatusActions(status).map(function(a) {
-        return '<button type="button" class="qt-remote-btn qt-remote-status-btn" data-qt-status-type="' + a.type + '"><span class="codicon codicon-' + a.icon + '"></span> ' + a.label + '</button>';
+        var current = a.current ? ' disabled title="' + qtEsc('It is ' + status + ' already') + '"' : '';
+        return '<button type="button" class="qt-remote-btn qt-remote-status-btn' + (a.current ? ' qt-remote-status-current' : '') + '" data-qt-status-type="' + a.type + '"' + current + '><span class="codicon codicon-' + a.icon + '"></span> ' + a.label + '</button>';
     }).join('');
     pane.innerHTML = '<div class="qt-remote-detail">' +
         '<button type="button" class="qt-remote-btn qt-remote-back" id="qt-remote-back"><span class="codicon codicon-arrow-left"></span> Back</button>' +
@@ -6126,6 +6130,7 @@ function qtBindRemoteDetail(todo, quest) {
     if (back) { back.addEventListener('click', function() { document.body.classList.remove('qt-remote-detail-open'); }); }
     pane.querySelectorAll('.qt-remote-status-btn').forEach(function(b) {
         b.addEventListener('click', function() {
+            if (b.disabled) { return; }
             vscode.postMessage({
                 type: b.getAttribute('data-qt-status-type'), questId: qtCurrentQuestId, file: qtCurrentFile,
                 todoId: todo.id, sourceFile: sourceFile, expectStatus: todo.status || 'not-started', completedBy: qtUserName || undefined,

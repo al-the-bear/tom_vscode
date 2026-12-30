@@ -3,8 +3,9 @@
  *
  *   QTRD-1 `qtViewConfig.remote` from `__INIT__`: the page listens itself, the body is marked, it asks nothing of the
  *          edit form (templates, roles, profiles, aspects) nor the Done notification; `?todo=` asks the pending select
- *   QTRD-2 the read-only detail: no edit form, the three status buttons per status, each posting its message with the
- *          shown status as `expectStatus`; a stale refusal reloads the list
+ *   QTRD-2 the read-only detail: no edit form, always the three status buttons (the todo's own status greyed out and
+ *          sending nothing), each posting its message with the shown status as `expectStatus`; a stale refusal reloads
+ *          the list
  *   QTRD-3 the decision answer fields: typing posts `qtWriteDecision` after a pause, Answer done and Skip post theirs,
  *          read only for a todo in progress; `qtDecisionBack` asks the stored text again
  *   QTRD-4 the Queue button follows `qtQueueOpen`: a quest without an open window gets the note instead; a group todo
@@ -79,10 +80,20 @@ describe('the todos page on the remote', () => {
         assert.deepEqual(labels(), ['Complete', 'Cancel', 'Not started']);
         pane.querySelector('.qt-remote-status-btn').click();
         assert.deepEqual(posted.filter((m) => m.type === 'qtCompleteTodo').map((m) => [m.todoId, m.expectStatus, m.questId]), [['d1', 'decision-needed', 'q1']]);
+        // Always the same three buttons; the todo's own status greyed out and not clickable (rmcfollow3).
+        const disabled = (): string[] => [...pane.querySelectorAll('.qt-remote-status-btn')].filter((b: Win) => b.disabled).map((b: Win) => b.textContent.trim());
+        assert.deepEqual(disabled(), [], 'a decision-needed todo: none is its status');
         w.qtRenderDetail({ id: 'c1', title: 'Done', status: 'completed' });
-        assert.deepEqual(labels(), ['Cancel', 'Not started']);
+        assert.deepEqual(labels(), ['Complete', 'Cancel', 'Not started']);
+        assert.deepEqual(disabled(), ['Complete']);
         w.qtRenderDetail({ id: 'n1', title: 'New', status: 'not-started' });
-        assert.deepEqual(labels(), ['Complete', 'Cancel']);
+        assert.deepEqual(labels(), ['Complete', 'Cancel', 'Not started']);
+        assert.deepEqual(disabled(), ['Not started']);
+        const current = pane.querySelector('.qt-remote-status-current');
+        assert.equal(current.getAttribute('title'), 'It is not-started already');
+        posted.length = 0;
+        current.click();
+        assert.deepEqual(types(posted), [], 'the greyed-out button sends nothing');
         posted.length = 0;
         w.postMessage({ type: 'qtStatusResult', success: false, stale: true, wasStack: false }, '*');
         await tick();

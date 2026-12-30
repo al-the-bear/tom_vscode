@@ -453,6 +453,7 @@ body.qt-remote .qt-start-process-btn { display: none !important; }
 .qt-remote-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 12px; border-radius: 4px; cursor: pointer;
     border: 1px solid var(--vscode-button-border, transparent); background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
 .qt-remote-status-btn { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.qt-remote-status-btn.qt-remote-status-current { opacity: 0.45; cursor: default; }
 .qt-remote-back { display: none; align-self: flex-start; }
 .qt-remote-queue-note { font-style: italic; opacity: 0.85; }
 .qt-remote-section > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
