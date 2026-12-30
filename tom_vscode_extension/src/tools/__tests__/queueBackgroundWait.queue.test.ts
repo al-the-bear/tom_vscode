@@ -59,7 +59,7 @@ import { applyBackgroundWaitAction, continueWithChoice } from '../../handlers/qu
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
-import { wait } from './_queueWait.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -148,16 +148,16 @@ describe('a queue item and its background wait', () => {
         assert.equal(queue().getById(limited.id)?.backgroundWaitLimitMinutes, 45);
         assert.match(queueFileText(limited.id), /background-wait-limit-minutes: 45/);
         void queue().sendNow(limited.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(sends[0]?.backgroundWaitLimitMinutes, 45);
         assert.equal(typeof sends[0]?.onBackgroundWait, 'function');
         finishTurn?.();
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         void queue().sendNow(plain.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal('backgroundWaitLimitMinutes' in sends[1], false, 'unset: the handler applies the profile\'s or 6 h');
         finishTurn?.();
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(queue().updateItemRepetition(plain.id, { backgroundWaitLimitMinutes: -1 }), false, 'a sent item is not editable');
     });
 
@@ -165,7 +165,7 @@ describe('a queue item and its background wait', () => {
         sends.length = 0;
         const item: QueuedPrompt = await queue().enqueue({ originalText: 'waits', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'staged' } as never);
         void queue().sendNow(item.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         sends[0].onBackgroundWait(STATE);
         assert.deepEqual(queue().backgroundWaitOf(item.id), STATE);
         const file = queueFileText(item.id);
@@ -177,7 +177,7 @@ describe('a queue item and its background wait', () => {
         assert.doesNotMatch(queueFileText(item.id), /background-wait:/);
         sends[0].onBackgroundWait(STATE);
         finishTurn?.();
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(queue().backgroundWaitOf(item.id), undefined, 'cleared when the stage ended');
     });
 
@@ -185,7 +185,7 @@ describe('a queue item and its background wait', () => {
         sends.length = 0;
         const item: QueuedPrompt = await queue().enqueue({ originalText: 'buttons', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'staged' } as never);
         void queue().sendNow(item.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         const calls: string[] = [];
         // The turn runs but does not wait yet: no button acts.
         sends[0].onBackgroundWaitControl({ waitWithoutLimit: () => calls.push('early'), keepWaiting: () => calls.push('early'), stop: () => calls.push('early') });
@@ -198,7 +198,7 @@ describe('a queue item and its background wait', () => {
         assert.equal(applyBackgroundWaitAction(queue(), item.id, 'keepWaiting'), true, 'the editor\'s and @CHAT\'s route');
         assert.equal(queue().stopBackgroundWait(item.id), true);
         assert.deepEqual(calls, ['waitWithoutLimit', 'keepWaiting', 'keepWaiting', 'stop']);
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.equal(queue().getById(item.id)?.status, 'sent', 'the turn ended; the queue went on');
         assert.equal(queue().stopBackgroundWait(item.id), false, 'after the stage: nothing to stop');
     });
@@ -209,10 +209,10 @@ describe('a queue item and its background wait', () => {
         // Auto-send on: the second repetition goes out after the first (off, it would hold at the pause gate).
         queue().autoSendEnabled = true;
         void queue().sendNow(item.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         startWaiting(sends[0], []);
         assert.equal(queue().stopBackgroundWait(item.id), true);
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         const live = queue().getById(item.id) as QueuedPrompt;
         assert.deepEqual(live.repetitionAnswers?.map((a) => [a.key, a.backgroundLeft === true]), [['1', true]]);
         assert.equal(live.answerBackgroundLeft, true);
@@ -220,7 +220,7 @@ describe('a queue item and its background wait', () => {
         assert.match(file, /background-left: true/);
         assert.match(file, /answer-background-left: true/);
         finishTurn?.(); // the second repetition answers normally
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         const done = queue().getById(item.id) as QueuedPrompt;
         assert.deepEqual(done.repetitionAnswers?.map((a) => [a.key, a.backgroundLeft === true]), [['1', true], ['2', false]]);
         assert.equal(done.answerBackgroundLeft, undefined, 'the latest answer is not');
@@ -237,7 +237,7 @@ describe('a queue item and its background wait', () => {
         try {
             const item: QueuedPrompt = await queue().enqueue({ originalText: 'continue me', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'staged' } as never);
             void queue().sendNow(item.id);
-            await wait(150);
+            await settleQueue({ quietMs: 100 });
             const calls: string[] = [];
             startWaiting(sends[0], calls);
             pick = 'Wait without limit';
@@ -247,7 +247,7 @@ describe('a queue item and its background wait', () => {
             pick = 'Stop waiting';
             await continueWithChoice(queue(), item.id);
             assert.deepEqual(calls, ['waitWithoutLimit', 'stop']);
-            await wait(200);
+            await settleQueue({ quietMs: 100 });
             assert.equal(queue().getById(item.id)?.status, 'sent');
         } finally {
             win.showWarningMessage = original;
@@ -258,7 +258,7 @@ describe('a queue item and its background wait', () => {
         sends.length = 0;
         const item: QueuedPrompt = await queue().enqueue({ originalText: 'write to me', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'staged' } as never);
         void queue().sendNow(item.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(queue().canMessageWaitingItem(item.id), false, 'the turn runs but does not wait');
         assert.deepEqual(queue().messageWaitingItem(item.id, 'too early'), { ok: false, reason: 'The item no longer waits.' });
         const calls: string[] = [];
@@ -279,7 +279,7 @@ describe('a queue item and its background wait', () => {
         assert.deepEqual(got, ['How far is the corpus run?'], 'the item\'s own turn got it');
         assert.deepEqual(queue().waitMessagesOf(item.id).map((m) => [m.into, m.text, m.answer, m.resumed]), [['background', 'How far is the corpus run?', undefined, undefined]]);
         answer('About two thirds; still waiting.');
-        await wait(20);
+        await settleQueue({ quietMs: 100 });
         const kept = queue().waitMessagesOf(item.id)[0];
         assert.deepEqual([kept.answer, kept.resumed], ['About two thirds; still waiting.', true], 'the answer is kept; the wait goes on');
         assert.ok(queue().backgroundWaitOf(item.id), 'still waiting');
@@ -298,7 +298,7 @@ describe('a queue item and its background wait', () => {
         sends[0].onBackgroundWait(undefined);
         sends[0].onBackgroundWaitControl(undefined);
         finishTurn?.();
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.equal(queue().getById(item.id)?.status, 'sent');
     });
 });

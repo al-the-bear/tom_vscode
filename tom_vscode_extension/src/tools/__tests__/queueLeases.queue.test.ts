@@ -376,7 +376,7 @@ describe('leases in the queue', () => {
         assert.ok(['retry', 'error'].includes(String(live(failing).status)), String(live(failing).status));
         assert.deepEqual(held(), [`e1: ${R}#e1/`], 'kept while it is in error');
         queue().remove(failing.id);
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual(held(), [], 'released when removed');
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
@@ -527,6 +527,7 @@ describe('leases in the queue: a waiting walk', () => {
         // A todo-file change does not send it again: only the timer retries.
         const claims = calls.filter((c) => c.startsWith('claim wa1')).length;
         for (let i = 0; i < 5; i++) { queue().recheckHeldItems(); }
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(20);
         assert.equal(calls.filter((c) => c.startsWith('claim wa1')).length, claims, 'a recheck sends nothing');
         assert.equal(live(item).status, 'todo-blocked', 'still waiting');

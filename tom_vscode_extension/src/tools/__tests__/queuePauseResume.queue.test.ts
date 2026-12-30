@@ -53,6 +53,7 @@ import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueu
 import { updateTodo } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { settleQueue, wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -92,7 +93,6 @@ function completeTodoIn(text: string): void {
     if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
 }
 
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** The stages sent (their text), how many are in flight now and the most at once; `finish()` ends the oldest. */
 const sent: string[] = [];
@@ -116,7 +116,7 @@ async function finish(): Promise<void> {
     const next = open.shift();
     assert.ok(next, 'a stage is in flight');
     next();
-    await wait(80);
+    await settleQueue({ quietMs: 100 });
 }
 function reset(): void {
     queue().autoSendEnabled = false;
@@ -143,11 +143,12 @@ describe('pause and resume during a running stage', () => {
         writeTodos('wa', 3);
         const item = await walk('wa');
         queue().autoSendEnabled = true;
-        await wait(80);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual(todoIds(), ['wa1_x'], 'the first todo in flight');
         // The d4rt sequence: off, on — while wa1's turn still runs.
         queue().autoSendEnabled = false;
         queue().autoSendEnabled = true;
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(80);
         assert.equal(statusOf(item), 'sending', 'still sending, not marked sent');
         assert.deepEqual([sent.length, inFlight], [1, 1], 'nothing resumed beside the running stage');
@@ -166,12 +167,12 @@ describe('pause and resume during a running stage', () => {
         writeTodos('wb', 3);
         const item = await walk('wb');
         queue().autoSendEnabled = true;
-        await wait(80);
+        await settleQueue({ quietMs: 100 });
         queue().autoSendEnabled = false;
         await finish();
         assert.deepEqual([todoIds(), statusOf(item), inFlight], [['wb1_x'], 'sending', 0], 'held at the gate: nothing in flight');
         queue().autoSendEnabled = true;
-        await wait(80);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual(todoIds(), ['wb1_x', 'wb2_x'], 'resumed with the next todo');
         await finish();
         await finish();
@@ -185,7 +186,7 @@ describe('pause and resume during a running stage', () => {
         writeTodos('wc', 3);
         const item = await walk('wc');
         queue().autoSendEnabled = true;
-        await wait(80);
+        await settleQueue({ quietMs: 100 });
         assert.equal(sent.length, 1);
         queue().remove(item.id);
         await finish();
@@ -195,7 +196,7 @@ describe('pause and resume during a running stage', () => {
         writeTodos('wd', 3);
         const other = await walk('wd');
         queue().autoSendEnabled = true;
-        await wait(80);
+        await settleQueue({ quietMs: 100 });
         (queue().getById(other.id) as QueuedPrompt).status = 'sent';
         await finish();
         assert.equal(sent.length, 1, 'no iteration dispatched on a sent item (the ghost iteration 28)');
@@ -206,7 +207,7 @@ describe('pause and resume during a running stage', () => {
         writeTodos('we', 3);
         const item = await walk('we');
         queue().autoSendEnabled = true;
-        await wait(80);
+        await settleQueue({ quietMs: 100 });
         const live = queue().getById(item.id) as QueuedPrompt;
         // A newer frame takes the item over (as a resend does) while the first frame's stage is in flight.
         const newer = (queue() as Json)._claimFrame(live);

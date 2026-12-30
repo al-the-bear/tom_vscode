@@ -64,6 +64,7 @@ import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { installProcessMoveMarkers } from '../../services/processActionService.js';
 import { parse as parseYaml } from 'yaml';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -99,7 +100,6 @@ after(() => {
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const EXT = (...p: string[]): string => fs.readFileSync(path.join(EXT_ROOT, ...p), 'utf8');
-const tick = async (ms = 20): Promise<void> => { await new Promise((r) => setTimeout(r, ms)); };
 /** The stages dispatched (stubbed): the item ids. */
 const dispatched: string[] = [];
 
@@ -122,7 +122,7 @@ describe('the reload prompt', () => {
         assert.equal(queue().items[0].id, item.id, 'position 0');
         assert.deepEqual([item.run, item.reloadPrompt, item.originalText], ['r2', { windowId: 'win-a' }, 'After the reload: go on.']);
         assert.equal(item.transport, undefined, 'the run\'s defaults, not a pinned transport');
-        await tick();
+        await settleQueue({ quietMs: 100 });
         const now = queue().items.find((i) => i.id === item.id);
         assert.ok(dispatched.includes(item.id), `sent as Continue sends it (status ${now?.status}, error ${now?.error})`);
         assert.notEqual(queue().items.find((i) => i.id === item.id)?.status, 'pending');
@@ -140,7 +140,7 @@ describe('the reload prompt', () => {
         const before = dispatched.length;
         const first = (await queue().queueReloadPrompt('reload one', { windowId: 'win-a' }))!;
         const other = (await queue().queueReloadPrompt('reload of another window', { windowId: 'win-b' }))!;
-        await tick();
+        await settleQueue({ quietMs: 100 });
         assert.equal(dispatched.length, before, 'held while the run is busy');
         assert.equal(first.status, 'pending');
         const second = (await queue().queueReloadPrompt('reload two', { windowId: 'win-a' }))!;
@@ -151,7 +151,7 @@ describe('the reload prompt', () => {
         // The running stage ends.
         busy.status = 'sent';
         (queue() as unknown as { _onDidChange: { fire(): void } })._onDidChange.fire();
-        await tick();
+        await settleQueue({ quietMs: 100 });
         assert.ok(dispatched.includes(second.id), 'sent once the stage has ended');
         assert.equal(commandsRun.includes('workbench.action.chat.open'), false);
     });

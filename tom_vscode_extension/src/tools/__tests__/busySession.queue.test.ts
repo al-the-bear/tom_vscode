@@ -59,6 +59,7 @@ import { beginUserWait } from '../../services/userWaits.js';
 import { resolveBusySession, __setBusySessionPickForTests } from '../../handlers/busySessionChoice.js';
 import { registerLiveQuery } from '../../services/agentSdkLiveInputs.js';
 import { tryBeginAnthropicSend, endAnthropicSend } from '../../handlers/sendToChatState.js';
+import { settleQueue, wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -90,7 +91,6 @@ after(() => {
 });
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 function clear(): void { for (const i of [...queue().items]) { queue().remove(i.id); } }
 
 /** A chat send running in `session` until `finish` is called. */
@@ -107,7 +107,7 @@ describe('busy sessions', () => {
         clear();
         queue().autoSendEnabled = false;
         const chat = runningChat('walk');
-        await wait(20);
+        await settleQueue({ quietMs: 100 });
         const held = await queue().enqueue({ originalText: 'queued in walk', transport: 'anthropic', session: 'walk', deferSend: true });
         const other = await queue().enqueue({ originalText: 'queued in other', transport: 'anthropic', session: 'other', deferSend: true });
         assert.equal(queue().chatHoldingSessionOf(held)?.session, 'walk', 'flagged: waiting for session walk');
@@ -121,7 +121,7 @@ describe('busy sessions', () => {
             assert.equal(queue().getById(held.id)?.status, 'pending', 'the queue does not start it');
             chat.finish();
             await chat.done;
-            await wait(100);
+            await settleQueue({ quietMs: 100 });
             assert.notEqual(queue().getById(held.id)?.status, 'pending', 'started once the chat send ended');
             assert.equal(queue().sessionHolder('walk')?.kind === 'chat', false);
         } finally {
@@ -140,7 +140,7 @@ describe('busy sessions', () => {
         loop.status = 'sending';
         loop.repeatIndex = 1;
         const otherChat = runningChat('other');
-        await wait(20);
+        await settleQueue({ quietMs: 100 });
         let offered: string[] = [];
         let title = '';
         const choose = (kind: string, session?: string) => async (choices: Array<{ kind: string; session?: string; label: string }>, t: string) => {
@@ -193,7 +193,7 @@ describe('busy sessions', () => {
         // A running one: removing it stops the send.
         let cancelled = 0;
         const chat = runningChat('default', { cancel: () => { cancelled++; } });
-        await wait(20);
+        await settleQueue({ quietMs: 100 });
         const id = chat.id()!;
         assert.equal(isChatSendActive(id), true);
         queue().remove(id);
@@ -207,6 +207,7 @@ describe('busy sessions', () => {
         clear();
         let cancelled = 0;
         const chat = runningChat('default', { cancel: () => { cancelled++; }, timeoutMs: 60 });
+        // Real time on purpose: the send's 60 ms limit is what this checks, so the wait stays well inside it.
         await wait(20);
         const id = chat.id()!;
         await assert.rejects(chat.done, /no result within 1 minute \(a chat send's time limit\): the send was stopped/);
@@ -219,6 +220,8 @@ describe('busy sessions', () => {
         // A send that waits for the user longer than its limit: only its working time counts.
         let asked = 0;
         const answer = await trackChatSend({ text: 'asks the user', session: 'default', source: 'panel' }, async () => {
+            // Real time on purpose: 20 ms of work, 200 ms waiting for the user, 20 ms of work, against a 100 ms limit
+            // on the working time only.
             await wait(20);
             const answered = beginUserWait('question');
             asked++;
@@ -235,6 +238,7 @@ describe('busy sessions', () => {
         clear();
         queue().autoSendEnabled = false;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        // Not the queue: _reloadFromDisk debounces for 300 ms (PromptQueueManager), so this wait outlasts it.
         const reload = async (): Promise<void> => { (queue() as any)._reloadFromDisk(); await wait(400); };
         const ids: string[] = [];
         for (const n of [1, 2, 3]) {
@@ -263,7 +267,7 @@ describe('busy sessions', () => {
         clear();
         queue().autoSendEnabled = false;
         const chat = runningChat('walk');
-        await wait(20);
+        await settleQueue({ quietMs: 100 });
         const runningId = chat.id();
         // The prompt running in walk takes updates.
         const pushedTexts: string[] = [];
@@ -291,14 +295,14 @@ describe('busy sessions', () => {
             assert.deepEqual(r, { kind: 'update', session: 'walk' });
             assert.deepEqual(offered, ['Send now as an update to the running prompt in session walk', 'Run next in session walk', 'Run after the current item in session walk'], 'first, and no session a chat send runs in');
             assert.deepEqual(pushedTexts, ['also check X']);
-            await wait(20);
+            await settleQueue({ quietMs: 100 });
             const update = queue().items.find((i) => i.originalText === 'also check X')!;
             assert.ok(update, 'listed in the queue');
             assert.equal(update.status, 'chat');
             assert.equal((update as { chatSource?: string }).chatSource, 'update');
             assert.equal(queue().getById(runningId!)?.status, 'chat', 'the running send is not settled by it');
             answerUpdate('X is fine');
-            await wait(20);
+            await settleQueue({ quietMs: 100 });
             assert.equal(queue().getById(update.id)?.status, 'chat-sent');
             assert.equal(queue().getById(update.id)?.answerText, 'X is fine');
             closed = true;

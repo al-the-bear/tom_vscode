@@ -66,6 +66,7 @@ import { updateTodo } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -104,7 +105,6 @@ after(() => {
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** The turns sent (their text) and the ones running; a turn ends when the test answers it, completing its todo. */
 const sent: string[] = [];
 const running: Array<() => void> = [];
@@ -121,7 +121,7 @@ async function answer(): Promise<void> {
     const next = running.shift();
     assert.ok(next, 'a turn is running');
     next();
-    await wait(250);
+    await settleQueue();
 }
 function reset(): void {
     queue().autoSendEnabled = false;
@@ -151,7 +151,7 @@ describe('Let the next item go first', () => {
         const other = await plainItem('otherrun', { run: 'r2' });
         queue().setRunAutoSend('r2', false, 'test');
         queue().autoSendEnabled = true;
-        await wait(250);
+        await settleQueue();
         assert.deepEqual(labels(), ['ya1_x'], 'the walk\'s first iteration runs; the next item waits in its lane');
         const r = queue().letNextGoFirst(w.id);
         assert.deepEqual(r, { ok: true, mode: 'armed', behind: n.id }, 'the next item of its own lane, not the other run\'s');
@@ -179,13 +179,13 @@ describe('Let the next item go first', () => {
         const w = await walkItem('yb');
         const n = await plainItem('after');
         queue().autoSendEnabled = true;
-        await wait(250);
+        await settleQueue();
         assert.equal(queue().letNextGoFirst(w.id).ok, true);
         assert.deepEqual(queue().letNextGoFirst(w.id), { ok: true, mode: 'cancelled' }, 'pressed again: cancelled');
         await answer();
         assert.deepEqual(labels(), ['yb1_x', 'yb2_x'], 'the walk goes on');
         await answer();
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual(labels(), ['yb1_x', 'yb2_x', 'plain-after']);
         await answer();
         assert.equal(statusOf(n), 'sent');
@@ -200,7 +200,7 @@ describe('Let the next item go first', () => {
         assert.deepEqual(order(), [w.id, p.id]);
         assert.deepEqual(queue().letNextGoFirst(w.id), { ok: true, mode: 'moved', behind: p.id });
         assert.deepEqual(order(), [p.id, w.id], 'moved at once behind the next item');
-        await wait(100);
+        await settleQueue({ quietMs: 100 });
         // A reload reads the queue files: the order is theirs.
         (queue() as Json)._loadFromEntryFiles(readAllEntries());
         assert.deepEqual(order(), [p.id, w.id], 'the order survives a reload');
@@ -229,7 +229,7 @@ describe('Let the next item go first', () => {
         const w = await walkItem('ye');
         await plainItem('t');
         queue().autoSendEnabled = true;
-        await wait(250);
+        await settleQueue();
         const access = {
             getById: (id: string) => queue().getById(id) as never,
             letNextGoFirst: (id: string) => queue().letNextGoFirst(id),

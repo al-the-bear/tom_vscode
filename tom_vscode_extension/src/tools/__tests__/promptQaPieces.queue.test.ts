@@ -74,6 +74,7 @@ import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { liveTodoFiledByContext } from '../../handlers/todoFiledByLive.js';
+import { runLane } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -107,7 +108,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -126,10 +126,6 @@ function reset(): void {
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
     script = () => 'done';
-}
-async function runLane(ms = 600, run = 'r1'): Promise<void> {
-    queue().setRunAutoSend(run, true, 'test');
-    await wait(ms);
 }
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
     queue().enqueue({ run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);

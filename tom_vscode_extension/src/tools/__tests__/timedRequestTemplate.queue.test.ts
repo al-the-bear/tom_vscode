@@ -48,6 +48,7 @@ import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { isTimedItemOf, queueItemKindFromYaml } from '../../utils/timedQueueItems.js';
+import { wait, waitForQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -80,7 +81,6 @@ after(() => {
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const engine = (): TimerEngine => TimerEngine.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 function clear(): void {
     for (const i of [...queue().items]) { queue().remove(i.id); }
     for (const e of [...engine().entries]) { engine().removeEntry(e.id); }
@@ -146,6 +146,7 @@ describe('a timed request\'s template', () => {
         assert.match(file, /template: wrapT/);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (queue() as any)._reloadFromDisk();
+        // Not the queue: _reloadFromDisk debounces for 300 ms (PromptQueueManager), so this wait outlasts it.
         await wait(400);
         const back = queue().getById(item.id);
         assert.deepEqual([back?.type, back?.timedEntryId, back?.template], ['timed', e.id, 'wrapT'], 'read back');
@@ -163,7 +164,7 @@ describe('a timed request\'s template', () => {
         assert.match(entryFile(old.id), new RegExp(`template: timed:${e.id}`));
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (queue() as any)._reloadFromDisk();
-        await wait(400);
+        await waitForQueue(() => queue().getById(old.id)?.type === 'timed', { what: 'the old item read back from its entry file' });
         const back = queue().getById(old.id);
         assert.deepEqual([back?.type, back?.timedEntryId, back?.template], ['timed', e.id, '(None)']);
         await fire(e);

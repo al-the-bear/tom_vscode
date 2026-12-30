@@ -65,6 +65,7 @@ import {
 import { laneState } from './_processTestRun.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
 import { MdBrowserAskSlot, askInMdBrowserImpl, type AskInMdBrowserDeps, type AskMdBar } from '../ask-in-md-browser-tool.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -100,7 +101,6 @@ after(() => {
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const stateOf = (run: string) => laneState(QUEST, run);
-const tick = () => new Promise((r) => setTimeout(r, 30));
 
 /** The MD Browser side of the ask, with the live Finish review round of processActionService. */
 function askDeps(): { deps: AskInMdBrowserDeps; bars: AskMdBar[] } {
@@ -126,7 +126,7 @@ async function askAndFinish(run: string): Promise<Record<string, unknown>> {
     const { deps, bars } = askDeps();
     const slot = new MdBrowserAskSlot();
     const call = runAsQueueItem(`closing-${run}`, () => askInMdBrowserImpl(deps, { filePath: 'review.md', finishReviewRound: true }, slot), run);
-    await tick();
+    await settleQueue({ quietMs: 100 });
     const opened = bars.at(-1);
     if (!opened) { return JSON.parse(await call) as Record<string, unknown>; }
     assert.deepEqual(opened.buttons.map((b) => b.id), ['finish'], `${run}: the Finish review round button`);

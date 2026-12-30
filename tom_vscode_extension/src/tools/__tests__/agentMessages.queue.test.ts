@@ -55,6 +55,7 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { parseInboxItem, planInboxConversion, serializeInboxItem } from '../../utils/questInbox.js';
 import type { AgentMessageMeta } from '../../utils/agentMessages.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -100,13 +101,12 @@ after(() => {
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const ids = (): string[] => queue().items.map((i) => i.id);
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** The oldest running turn answers. */
 async function answer(): Promise<void> {
     const next = running.shift();
     assert.ok(next, 'a turn is running');
     next();
-    await wait(250);
+    await settleQueue();
 }
 // The dispatcher is private: the test drives one iteration boundary itself.
 const boundary = (item: QueuedPrompt): Promise<string> =>
@@ -167,7 +167,7 @@ describe('messages as queue items', () => {
         try {
             assert.equal(await boundary(loop), 'paused', 'the long item steps aside after its prompt');
             assert.deepEqual(ids(), [m1.id, m2.id, loop.id, a.id], 'both messages in front of it, oldest first');
-            await wait(250);
+            await settleQueue();
             assert.equal(queue().getById(m1.id)?.status, 'sending', 'the first message goes');
             assert.equal(variable('message-exchange-id'), 'x-3', 'with its chat variables');
             assert.equal(variable('message-kind'), 'ask');
@@ -212,7 +212,7 @@ describe('messages as queue items', () => {
         queue().autoSendEnabled = true;
         try {
             await queue().sendNext();
-            await wait(100);
+            await settleQueue({ quietMs: 100 });
             assert.equal(queue().getById(m.id)?.status, 'sending', 'resumed: the message goes first');
             assert.equal(queue().getById(a.id)?.status, 'pending');
         } finally {

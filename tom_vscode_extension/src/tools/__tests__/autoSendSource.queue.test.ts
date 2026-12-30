@@ -93,6 +93,7 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { configureNotificationLog, readNotificationEvents } from '../../services/notificationLog.js';
 import { pauseReleaseTodo, type ReleaseControlPorts } from '../../services/releaseTodoControl.js';
 import * as YAML2 from 'yaml';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -126,7 +127,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -154,12 +154,12 @@ const paused = (): Array<{ title: string; details: string[]; item?: string }> =>
 /** An item of r1 sending (its turn held), the log and notifications cleared. */
 async function sendingInR1(): Promise<QueuedPrompt> {
     for (const r of running.splice(0)) { r(); }
-    await wait(150);
+    await settleQueue({ quietMs: 100 });
     for (const i of [...queue().items]) { queue().remove(i.id); }
     fs.rmSync(NOTES, { force: true });
     const item = await enqueue({ originalText: 'Long work' });
     queue().setRunAutoSend('r1', true, 'test');
-    await wait(400);
+    await settleQueue();
     assert.equal(live(item).status, 'sending', 'an item of r1 is sending');
     logLines.length = 0;
     return item;
@@ -169,7 +169,7 @@ async function sendingInR1(): Promise<QueuedPrompt> {
 async function expectNamed(expected: string, pause: () => void | string | Promise<void | string>): Promise<void> {
     const item = await sendingInR1();
     const source = (await pause()) || expected;
-    await wait(100);
+    await settleQueue({ quietMs: 100 });
     assert.ok(logLines.some((l) => l.endsWith(`Run r1: autoSend=false (${source})`)), `${source}: ${JSON.stringify(logLines)}`);
     // The run's own entry (another lane may pause too: a control item's lane is then empty, Auto-Pause).
     const note = paused().filter((n) => n.title.startsWith('Run r1 paused')).at(-1);
@@ -198,7 +198,7 @@ describe('every auto-send switch names its source', () => {
         await expectNamed('run control pause by a control item', async () => {
             const control = await queue().enqueue({ originalText: '', control: { kind: 'run-pause', run: 'r1' }, run: 'r2', runIsExplicit: true, deferSend: true, initialStatus: 'pending' } as never);
             queue().setRunAutoSend('r2', true, 'test');
-            await wait(400);
+            await settleQueue();
             return `run control pause by control item ${control.id} in q1/r2`;
         });
         // The release controls, for real: pauseReleaseTodo on a release todo whose lane is r1.
@@ -227,7 +227,7 @@ describe('every auto-send switch names its source', () => {
         assert.ok(logLines.some((l) => l.endsWith('Run r1: autoSend=true (release manual lane: queuing the lane of ph1)')), 'switching on names its source too');
         assert.match(SRC('services', 'releaseManualLane.ts'), /setRunAutoSend\(run, false, source, \{ transient: true \}\)/);
         for (const r of running.splice(0)) { r(); }
-        await wait(300);
+        await settleQueue();
         for (const i of [...queue().items]) { queue().remove(i.id); }
         fs.rmSync(NOTES, { force: true });
         queue().setRunAutoSend('r1', false, 'telegram: pause');

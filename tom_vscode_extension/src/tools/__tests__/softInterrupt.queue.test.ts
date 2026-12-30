@@ -180,6 +180,7 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(queue().softInterruptOf(item.id)?.heldAt, undefined, 'requested, not held yet');
         let released: HoldRelease | undefined;
         void turns[0].tool('Bash', 'built').then((r) => { released = r; });
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(50);
         assert.equal(released, undefined, 'the tool result is not returned');
         assert.equal(live(item).status, 'sending');
@@ -188,10 +189,11 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(typeof live(item).softInterrupt?.heldAt, 'number');
         // What Telegram's `continue` calls (telegram-commands.ts setRunning): the run's auto-send back on.
         queue().setRunAutoSend(undefined, true, 'test');
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual(released, {}, 'released (held under a minute)');
         assert.equal(live(item).softInterrupt, undefined);
         turns[0].end('done');
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(150);
         assert.equal(turns.length, 1, 'nothing resent');
         assert.equal(live(item).status, 'sent');
@@ -207,14 +209,14 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(live(item).interruptNote, true);
         assert.equal(queue().autoSendEnabled, false);
         queue().autoSendEnabled = true;
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(turns.length, 2, 'resent');
         assert.ok(turns[1].text.startsWith(RESEND_INTERRUPTED_NOTE), turns[1].text);
         assert.match(turns[1].text, /task two$/);
         assert.equal(turns[1].opts.continueSessionId, 'sid-1', 'the conversation the turn ran in');
         assert.equal(live(item).interruptNote, undefined);
         turns[1].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'sent');
     });
 
@@ -222,22 +224,22 @@ describe('interrupt for continuation — soft first', () => {
         const item = await startItem('task three');
         queue().interruptActiveItemForContinuation(item.id);
         void turns[0].tool('Read', 'line 1');
-        await wait(30);
+        await settleQueue({ quietMs: 100 });
         assert.equal(queue().interruptActiveItemForContinuation(), true, 'the toolbar\'s second click');
         assert.equal(live(item).status, 'interrupted');
         assert.equal(turns[0].cancelled, true);
         queue().autoSendEnabled = true;
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.match(turns[1].text, new RegExp(`^${RESEND_INTERRUPTED_NOTE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n\\nThe result of your last tool call Read was: line 1\\n\\ntask three$`));
         turns[1].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
     });
 
     test('SIQ-4: the turn ends within the wait — the stage is done, the run stays paused', async () => {
         const item = await startItem('task four');
         queue().interruptActiveItemForContinuation(item.id);
         turns[0].end('finished by itself');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'sent', 'the stage is done');
         assert.equal(live(item).softInterrupt, undefined);
         assert.equal(soft.stateOf(item.id), undefined, 'nothing held');
@@ -249,20 +251,20 @@ describe('interrupt for continuation — soft first', () => {
         const item = await startItem('task five');
         queue().interruptActiveItemForContinuation(item.id);
         void turns[0].tool('Bash', 'compiled');
-        await wait(30);
+        await settleQueue({ quietMs: 100 });
         turns[0].fail(new Error('Claude Code process exited with code 1'));
-        await wait(100);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'interrupted');
         assert.equal(live(item).interruptNote, true);
         assert.equal(live(item).softInterrupt?.heldResult, 'compiled');
         assert.equal(queue().autoSendEnabled, false);
         queue().autoSendEnabled = true;
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.ok(turns[1].text.startsWith(RESEND_INTERRUPTED_NOTE));
         assert.match(turns[1].text, /The result of your last tool call Bash was: compiled/);
         assert.equal(turns[1].opts.continueSessionId, 'sid-1');
         turns[1].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
     });
 
     test('SIQ-6: a held direct-API turn lost — its saved conversation continues, no resend', async () => {
@@ -270,38 +272,38 @@ describe('interrupt for continuation — soft first', () => {
         queue().interruptActiveItemForContinuation(item.id);
         const messages = [{ role: 'user', content: 'task six' }, { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'tomAi_echo', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'echo' }] }];
         void turns[0].tool('tomAi_echo', 'echo', { conversation: { transport: 'direct', messages } });
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         const file = live(item).heldConversationFile;
         assert.ok(file && fs.existsSync(file), 'the conversation is saved');
         turns[0].fail(new Error('extension host restarted'));
-        await wait(100);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'interrupted');
         assert.ok(fs.existsSync(file!), 'kept for the resume');
         queue().autoSendEnabled = true;
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual(turns[1].opts.resumeConversation, { transport: 'direct', messages }, 'held under a minute: as saved');
         assert.equal(turns[1].text, 'task six', 'no note: the turn goes on, nothing is resent to it');
         assert.equal(turns[1].opts.continueSessionId, undefined);
         turns[1].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(fs.existsSync(file!), false, 'used up once the continued turn ended');
         assert.equal(live(item).heldConversationFile, undefined);
     });
 
     test('SIQ-8: a question counts as held; its answer is kept until Resume', async () => {
         const item = await startItem('task ASK');
-        await wait(30);
+        await settleQueue({ quietMs: 100 });
         assert.ok(AskUserRegistry.instance.pendingForQueueItem(item.id), 'the turn waits in a question');
         queue().interruptActiveItemForContinuation(item.id);
         assert.equal(live(item).softInterrupt?.kind, 'question', 'held at once');
         assert.equal(queue().autoSendEnabled, false);
         const pending = AskUserRegistry.instance.pendingForQueueItem(item.id)!;
         assert.equal(AskUserRegistry.instance.submit(pending.requestId, 'alphabetical', 'vscode'), true, 'the answer is accepted');
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         assert.equal(turns[0].answer, undefined, 'and kept');
         assert.equal(live(item).softInterrupt?.tool, 'tomAi_askUser');
         queue().autoSendEnabled = true;
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(turns[0].answer, 'alphabetical', 'Resume hands it to the turn');
         assert.equal(live(item).status, 'sent');
     });
@@ -314,9 +316,9 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(soft.stateOf(item.id)?.tool, 'tomAi_waitFor');
         delete live(item).waitingFor;
         queue().autoSendEnabled = true;
-        await wait(30);
+        await settleQueue({ quietMs: 100 });
         turns[0].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
     });
 
     test('SQ-9-B: a turn waiting for its background work counts as held', async () => {
@@ -330,16 +332,16 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(live(item).status, 'sending', 'no hard interrupt after the wait');
         delete live(item).backgroundWait;
         queue().autoSendEnabled = true;
-        await wait(30);
+        await settleQueue({ quietMs: 100 });
         turns[0].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
     });
 
     test('SIQ-10: between two stages the button only pauses the run', async () => {
         const item = await startItem('first stage', { followUps: [{ originalText: 'second stage' }] });
         queue().autoSendEnabled = false;
         turns[0].end('stage one done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'sending', 'between two stages, its run paused');
         assert.equal(queue().interruptActiveItemForContinuation(item.id), true);
         assert.equal(live(item).status, 'sending', 'not interrupted');
@@ -347,18 +349,18 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(live(item).interruptNote, undefined);
         assert.equal(queue().autoSendEnabled, false, 'the run paused');
         queue().autoSendEnabled = true;
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(turns.length, 2, 'the next stage goes out on resume');
         assert.match(turns[1].text, /second stage/);
         turns[1].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
     });
 
     test('SIQ-11: Continue on a held item — Resume and Hard interrupt', async () => {
         const item = await startItem('task eleven');
         queue().interruptActiveItemForContinuation(item.id);
         void turns[0].tool('Bash', 'x');
-        await wait(30);
+        await settleQueue({ quietMs: 100 });
         const shown: Json[] = [];
         const original = win.showWarningMessage;
         win.showWarningMessage = async (...args: Json[]) => { shown.push(args); return 'Resume'; };
@@ -367,14 +369,14 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(queue().autoSendEnabled, true, 'Resume: auto-send back on');
         assert.equal(soft.stateOf(item.id), undefined, 'released');
         turns[0].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
 
         const second = await startItem('task eleven b');
         queue().interruptActiveItemForContinuation(second.id);
         win.showWarningMessage = async () => 'Hard interrupt';
         try { await continueWithChoice(queue(), second.id); } finally { win.showWarningMessage = original; }
         assert.equal(live(second).status, 'interrupted');
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
     });
 
     test('SIQ-13: Move back to Staged drops what the interrupt recorded', async () => {
@@ -384,7 +386,7 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(queue().setStatus(item.id, 'staged'), true);
         assert.equal(live(item).interruptNote, undefined, 'a fresh restart carries no note');
         assert.equal(live(item).softInterrupt, undefined);
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
     });
 
     test('SIQ-14: the second press waits without a limit, the third is the hard interrupt', async () => {
@@ -398,6 +400,7 @@ describe('interrupt for continuation — soft first', () => {
         assert.ok(!turns[0].cancelled, 'not cancelled');
         let released: HoldRelease | undefined;
         void turns[0].tool('Bash', 'the long build').then((r) => { released = r; });
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(50);
         assert.equal(released, undefined, 'held whenever its result comes');
         assert.equal(soft.stateOf(item.id)?.tool, 'Bash');
@@ -408,9 +411,9 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(live(item).status, 'interrupted');
         assert.equal(turns[0].cancelled, true);
         queue().autoSendEnabled = true;
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         turns[1].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         // Three presses before any hold point: unlimited, then hard.
         const again = await startItem('another long task');
         queue().interruptActiveItemForContinuation(again.id);
@@ -418,9 +421,9 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(queue().interruptActiveItemForContinuation(again.id), true);
         assert.equal(live(again).status, 'interrupted', 'the third press while waiting without a limit');
         queue().autoSendEnabled = true;
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         turns[1].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
     });
 
     test('SIQ-15: cancel the interruption', async () => {
@@ -433,24 +436,24 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(queue().autoSendEnabled, true, 'the run sends again');
         let released: HoldRelease | undefined;
         void turns[0].tool('Bash', 'r').then((r) => { released = r; });
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual(released, {}, 'nothing is held any more');
         turns[0].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'sent');
         // Held, then cancelled: the turn goes on.
         const held = await startItem('held then cancelled');
         queue().interruptActiveItemForContinuation(held.id);
         let r2: HoldRelease | undefined;
         void turns[0].tool('Read', 'x').then((r) => { r2 = r; });
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         assert.equal(r2, undefined);
         assert.equal(queue().cancelSoftInterrupt(held.id), true);
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual(r2, {}, 'released');
         assert.equal(queue().autoSendEnabled, true);
         turns[0].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         // The run was already off before the press: it stays off.
         const off = await startItem('run already off');
         queue().autoSendEnabled = false;
@@ -460,7 +463,7 @@ describe('interrupt for continuation — soft first', () => {
         assert.equal(queue().autoSendEnabled, false, 'stays off');
         assert.equal(queue().cancelSoftInterrupt(off.id), false, 'nothing to cancel');
         turns[0].end('done');
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
     });
 
     test('SIQ-12: a reload while soft-interrupted', () => {

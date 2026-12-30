@@ -63,6 +63,7 @@ import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
 import { continuationPrompt } from '../../utils/walkCompletionCheck.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -96,7 +97,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -121,7 +121,7 @@ function reset(): void {
 async function runWalk(prefix: string, opts: Record<string, unknown> = {}): Promise<QueuedPrompt> {
     const item = await queue().enqueue({ originalText: 'work on ${repeatTodoId}', repeatCount: `${prefix}*`, transport: 'anthropic', anthropicProfileId: 'sdk', session: `s-${prefix}`, deferSend: true, initialStatus: 'pending', ...opts } as never);
     queue().autoSendEnabled = true;
-    await wait(400);
+    await settleQueue();
     return item;
 }
 const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
@@ -188,7 +188,7 @@ describe('a walk iteration whose todo is not completed', () => {
         assert.equal(held.repetitionAnswers?.find((a) => a.key === 'wb1_x')?.continuations, 2);
         assert.equal(turns.length, 3, 'wb2_x not sent');
         queue().autoSendEnabled = true;
-        await wait(400);
+        await settleQueue();
         assert.equal(todoIdIn(String(turns[3]?.userText)), 'wb2_x', 'auto-send on: the next todo');
         assert.equal(live(item).needsAttention, undefined, 'cleared when it went on');
         assert.equal(live(item).status, 'sent');

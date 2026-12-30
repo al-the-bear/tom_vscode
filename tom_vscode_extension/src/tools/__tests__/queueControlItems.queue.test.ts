@@ -109,6 +109,7 @@ import { controlTargetPicks, liveQueueControlHost, pickAndQueueControlItem, requ
 import { registerToolPorts } from '../toolPorts.js';
 import { NotificationStore, setNotificationStore } from '../../services/notificationStore.js';
 import { markerVerdict } from '../../utils/processMoveMarker.js';
+import { settleQueue, wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -203,11 +204,11 @@ after(() => {
     fs.rmSync(SANDBOX, { recursive: true, force: true });
 });
 
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 async function until(what: string, cond: () => boolean, ms = 4000): Promise<void> {
     const end = Date.now() + ms;
     while (!cond()) {
         if (Date.now() > end) { throw new Error(`timed out waiting for ${what}`); }
+        // The poll interval of this file's wait-until loop (the condition is checked above).
         await wait(10);
     }
 }
@@ -578,7 +579,7 @@ describe('the further control kinds (vscimpb188)', () => {
         const long = await control('r1', { kind: 'wait-time', at: '2099-01-01T00:00' });
         await waitText(long.id, /^WAITING UNTIL 2099-01-01 00:00/);
         assert.deepEqual(queue().changeItemStatus(long.id, 'staged'), { ok: true });
-        await wait(80);
+        await settleQueue({ quietMs: 100 });
         assert.equal(byId(long.id).status, 'staged');
         assert.equal(byId(long.id).controlUntil, undefined);
         assert.equal(byId(long.id).controlWait, undefined);

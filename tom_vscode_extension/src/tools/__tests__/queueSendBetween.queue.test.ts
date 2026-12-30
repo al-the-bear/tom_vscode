@@ -71,6 +71,7 @@ import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { itemToSendBetween, runningLoopAbove } from '../../utils/queueSendBetween.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -116,13 +117,12 @@ after(() => {
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const ids = (): string[] => queue().items.map((i) => i.id);
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** The oldest running turn answers. */
 async function answer(): Promise<void> {
     const next = running.shift();
     assert.ok(next, 'a turn is running');
     next();
-    await wait(250);
+    await settleQueue();
 }
 // The dispatcher is private: the test drives one iteration boundary itself.
 const boundary = (item: QueuedPrompt): Promise<string> =>
@@ -172,7 +172,7 @@ describe('send between iterations', () => {
             assert.deepEqual(ids(), [a.id, loop.id, b.id], 'the marked item moved in front of the loop');
             assert.equal(loop.status, 'pending');
             assert.equal(loop.repeatIndex, 1, 'counters kept');
-            await wait(250);
+            await settleQueue();
             const sentA = queue().getById(a.id)!;
             assert.equal(sentA.status, 'sending', 'the marked item is sent');
             assert.ok(sent.some((t) => t.includes('between')), 'its prompt went out');
@@ -338,12 +338,12 @@ describe('send between iterations', () => {
         queue().autoSendEnabled = true;
         try {
             assert.equal(await boundary(loop), 'paused', 'the loop steps aside for the marked item');
-            await wait(250);
+            await settleQueue();
             assert.equal(queue().getById(a.id)?.status, 'pending', 'held: it is being edited');
             assert.equal(queue().getById(loop.id)?.status, 'pending', 'the loop waits behind it');
             assert.equal(ids().indexOf(a.id), 0, 'it keeps its place');
             await queue().endTextEdit(a.id, 'between, edited');
-            await wait(250);
+            await settleQueue();
             const sent = queue().getById(a.id)!;
             assert.equal(sent.originalText, 'between, edited', 'saved');
             assert.equal(sent.status, 'sending', 'and sent once saved');

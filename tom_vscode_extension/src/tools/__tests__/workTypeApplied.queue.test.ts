@@ -59,6 +59,7 @@ import { findTodoById } from '../../managers/questTodoManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { runLane } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -92,7 +93,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -115,10 +115,6 @@ function reset(): void {
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
     script = () => 'done';
-}
-async function runLane(ms = 600, run = 'r1'): Promise<void> {
-    queue().setRunAutoSend(run, true, 'test');
-    await wait(ms);
 }
 /** Every todo id in the quest's session todo lists on this machine. */
 function sessionTodoIds(): string[] {
@@ -201,7 +197,7 @@ describe('the work type at an item\'s start', () => {
         reset();
         queue().setRunQueueSettings('default', { workType: { queuedPrompt: 'prompt_qa' } });
         const item = await enqueue({ originalText: 'Plain prompt', run: 'default' });
-        await runLane(600, 'default');
+        await runLane('default');
         queue().setRunQueueSettings('default', { workType: undefined });
         assert.equal(turns.length, 1);
         assert.match(turns[0], /Plain prompt/);

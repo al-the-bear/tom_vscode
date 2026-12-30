@@ -49,6 +49,7 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { getQueueFolder, readAllEntries } from '../../storage/queueFileStorage.js';
 import { readSentText, SENT_PROMPTS_FOLDER } from '../../utils/sentPrompts.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -92,7 +93,6 @@ handler.sendMessage = async (opts: Json) => {
 };
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 describe('the prompts as sent', () => {
     test('SPQ-1: every stage of an item is recorded with its texts as sent', async () => {
@@ -102,7 +102,7 @@ describe('the prompts as sent', () => {
             prePrompts: [{ text: 'first look around' }], followUps: [{ originalText: 'then summarise' }],
         } as never);
         queue().autoSendEnabled = true;
-        for (let i = 0; i < 60 && queue().items.find((x) => x.id === id)?.status !== 'sent'; i++) { await wait(100); }
+        for (let i = 0; i < 60 && queue().items.find((x) => x.id === id)?.status !== 'sent'; i++) { await settleQueue({ quietMs: 100 }); }
         queue().autoSendEnabled = false;
         const item = queue().items.find((x) => x.id === id)!;
         assert.equal(item.status, 'sent');

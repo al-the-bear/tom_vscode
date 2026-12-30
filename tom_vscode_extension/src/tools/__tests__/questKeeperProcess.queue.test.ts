@@ -51,6 +51,7 @@ import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { ensureStandardRunLanes } from '../../services/standardRunLanes.js';
 import { validateProcessImpl } from '../process-write-tools.js';
+import { runLane } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -85,7 +86,6 @@ after(() => {
 type Json = any;
 const RUN = 'quest-keeper';
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -101,11 +101,6 @@ function reset(): void {
     queue().setRunAutoSend(RUN, false, 'test');
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
-}
-async function runLane(ms = 800): Promise<void> {
-    queue().setRunAutoSend(RUN, true, 'test');
-    await wait(ms);
-    queue().setRunAutoSend(RUN, false, 'test');
 }
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
     queue().enqueue({ run: RUN, runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
@@ -138,7 +133,7 @@ describe('the process quest-keeper', () => {
     test('QKP-2: a heartbeat', async () => {
         reset();
         const item = await enqueue({ originalText: 'This is the quest keeper\'s **heartbeat** for the quest `q1`.\n\nStatus check: 2 open decisions.', keeperKind: 'heartbeat' });
-        await runLane();
+        await runLane(RUN, { pauseAfter: true });
         assert.equal(turns.length, 1, JSON.stringify({ turns: turns.map((t) => t.text.slice(0, 80)), status: live(item).status, error: live(item).error, applied: live(item).workTypeApplied, progress: live(item).processProgress }));
         const text = turns[0].text;
         assert.match(text, /You are the \*\*quest keeper\*\* of the quest `q1`/, 'the process\'s step');
@@ -156,7 +151,7 @@ describe('the process quest-keeper', () => {
             originalText: 'The gate G2 of todo q1/t1 waits for a decision: pass or fail. Decide with tomAi_decideGate, with your reason.',
             agentMessage: { kind: 'deputy-question', from: 'extension', data: { todo: 'q1/t1', gate: 'G2' } },
         });
-        await runLane();
+        await runLane(RUN, { pauseAfter: true });
         assert.equal(turns.length, 1);
         assert.match(turns[0].text, /\*\*Deputy question\*\* — `message-kind` is `deputy-question`/, 'the process\'s step');
         assert.match(turns[0].text, /The gate G2 of todo q1\/t1 waits for a decision/, 'the question is its input');
@@ -168,7 +163,7 @@ describe('the process quest-keeper', () => {
     test('QKP-4: the read-in goes as it is', async () => {
         reset();
         const item = await enqueue({ originalText: 'Read the quest in.', keeperKind: 'read-in' });
-        await runLane();
+        await runLane(RUN, { pauseAfter: true });
         assert.equal(turns.length, 1);
         assert.doesNotMatch(turns[0].text, /You are the \*\*quest keeper\*\*/);
         assert.equal(live(item).process, undefined);

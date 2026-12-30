@@ -59,6 +59,7 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { RESEND_AFTER_RESTART_NOTE } from '../../utils/pendingQuestion.js';
 import { readAllEntries } from '../../storage/queueFileStorage.js';
+import { wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -106,11 +107,11 @@ after(() => {
     fs.rmSync(SANDBOX, { recursive: true, force: true });
 });
 
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 async function until(what: string, cond: () => boolean, ms = 5000): Promise<void> {
     const end = Date.now() + ms;
     while (!cond()) {
         if (Date.now() > end) { throw new Error(`timed out waiting for ${what}`); }
+        // The poll interval of this file's wait-until loop (the condition is checked above).
         await wait(10);
     }
 }

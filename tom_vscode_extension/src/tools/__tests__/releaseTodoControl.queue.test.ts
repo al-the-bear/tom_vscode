@@ -159,6 +159,7 @@ async function until(what: string, cond: () => boolean, ms = 8000): Promise<void
         if (Date.now() > end) {
             throw new Error(`timed out waiting for ${what}: ${queue().items.filter((i) => i.run === RUN || i.run === 'r2').map((i) => `${i.id.slice(0, 6)} ${i.status}${i.error ? ` (${i.error.slice(0, 80)})` : ''}`).join('; ')} — walked ${JSON.stringify(walked())}`);
         }
+        // The poll interval of this file's wait-until loop (the condition is checked above).
         await wait(20);
     }
 }
@@ -218,6 +219,7 @@ describe('failures, stops and changes of a release todo', () => {
         const g1 = slotItem('group:q1/g1');
         await until('the walk failed', () => live(g1)?.status === 'error');
         assert.deepEqual(live(g1)!.releaseFailure, { phaseTodo: 'ph4', releaseTodo: 'rel1', way: 'manual', release: REL, member: 'q1/g1' });
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(150);
         assert.deepEqual(walked(), ['a1'], 'nothing behind it is sent');
         assert.equal(live(slotItem('notify:g1-ph4'))!.status, 'pending');

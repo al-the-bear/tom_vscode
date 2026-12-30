@@ -269,6 +269,7 @@ describe('the process item', () => {
         assert.equal(live(item).processHold?.kind, 'ask-user');
         assert.match(live(item).processHold!.text, /the gate to decide — .*Gate passed/);
         await queue().sendNext();
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(200);
         assert.equal(live(item).status, 'todo-blocked', 'an open ask is not released by a drain');
         assert.deepEqual(queue().decideProcessItem(item.id, 'nonsense').ok, false);

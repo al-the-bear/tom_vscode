@@ -357,7 +357,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.match(queueFileText(item.id), /hold-paused-run: true/);
         // Nothing changed yet: the recheck keeps it held.
         queue().recheckHeldItems();
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'todo-blocked');
         assert.equal(queue().autoSendEnabled, false);
         // The blocker is completed (another run, window or quest): the watcher's recheck releases and resumes.
@@ -382,7 +382,7 @@ describe('a queue item whose todo is blocked', () => {
         // One blocker is completed: the item stays held, and its text names only the other.
         setStatus('gate15a', 'completed');
         queue().recheckHeldItems();
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'todo-blocked');
         assert.doesNotMatch(String(live(item).blockedOn), /gate15a/, 'the completed blocker is gone from the text');
         assert.match(String(live(item).blockedOn), /gate15b/);
@@ -392,6 +392,7 @@ describe('a queue item whose todo is blocked', () => {
         let changes = 0;
         const sub = queue().onDidChange(() => { changes++; });
         queue().recheckHeldItems();
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(100);
         sub.dispose();
         assert.equal(changes, 0, 'nothing changed: no change fired');
@@ -451,7 +452,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.equal(live(item).holdPausedRun, true);
         // One decision still open: held.
         queue().recheckHeldItems();
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'decision-needed');
         assert.equal(todoOf('tp1_x').status, 'decision-needed');
         // The user answers the last decision in the todo panel: the status and the hold stay as they are.
@@ -488,7 +489,7 @@ describe('a queue item whose todo is blocked', () => {
             const held = queue().holdingItems().find((i) => i.id === walk.id)!;
             emitNotifications([queueHoldingDraft(held, holdingState(held)!), { type: 'userTodo', user: { kind: 'decision-needed', title: 'Decision needed in todo tq2_x' }, todo: { quest: QUEST, id: 'tq2_x' } as never }]);
             const behind = await queue().enqueue({ originalText: 'plain after', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-after', deferSend: true, initialStatus: 'pending' } as never);
-            await wait(200);
+            await settleQueue({ quietMs: 100 });
             assert.equal(live(behind).status, 'pending', 'waits behind the held walk');
 
             // Stop: back to staged.

@@ -57,6 +57,7 @@ import { waitMessagesFromYaml, waitMessagesToYaml } from '../../utils/itemWaitMe
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { qaJournalText } from './_qaJournal.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -91,7 +92,6 @@ after(() => {
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const live = (id: string): Json => queue().getById(id);
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -124,7 +124,7 @@ describe('queue item: a message into its running prompt', () => {
         assert.equal(queue().canMessageRunningItem(item.id), false);
         assert.deepEqual(queue().messageRunningItem(item.id, 'hi'), { ok: false, reason: 'The item is not running.' });
         void queue().sendNow(item.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item.id).status, 'sending');
         assert.ok(queue().runningSessionOf(item.id));
         assert.equal(queue().canMessageRunningItem(item.id), false, 'no live Agent SDK query in its session');
@@ -133,7 +133,7 @@ describe('queue item: a message into its running prompt', () => {
         assert.match(refused.reason, /only an Agent SDK prompt takes a message while it runs/);
         assert.deepEqual(queue().messageRunningItem(item.id, '  '), { ok: false, reason: 'The message is empty.' });
         endTurn();
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         queue().remove(item.id);
     });
 
@@ -142,7 +142,7 @@ describe('queue item: a message into its running prompt', () => {
         pushed = [];
         const item = await queue().enqueue({ originalText: 'work', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true } as never);
         void queue().sendNow(item.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(queue().canMessageRunningItem(item.id), true);
         const r = queue().messageRunningItem(item.id, '  Also update the changelog.  ') as Json;
         assert.equal(r.ok, true);
@@ -151,13 +151,13 @@ describe('queue item: a message into its running prompt', () => {
         assert.deepEqual(live(item.id).waitMessages.map((m: Json) => [m.into, m.text, m.answer]), [['running', 'Also update the changelog.', undefined]]);
         answerPush('  Changelog updated.  ');
         assert.equal(await r.answer, '  Changelog updated.  ');
-        await wait(20);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item.id).waitMessages[0].answer, 'Changelog updated.');
         const journal = qaJournalText(QDIR, QUEST);
         assert.match(journal, /message to a running prompt/);
         assert.match(journal, /Also update the changelog\./);
         endTurn();
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item.id).status, 'sent');
         assert.equal(live(item.id).waitMessages.length, 1, 'kept after the item ended');
     });

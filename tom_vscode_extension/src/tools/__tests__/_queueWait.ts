@@ -8,7 +8,7 @@
  * - `settleQueue()` waits until the queue is quiet: nothing in its items changed for `quietMs` (300), or for
  *   `idleQuietMs` (50) once no item is sending and no run that sends has a pending item. A lane that keeps changing
  *   past the timeout (a lease retried forever) fails naming its items.
- * - `runLane(run)` switches the run's auto-send on and settles.
+ * - `runLane(run)` switches the run's auto-send on and settles (`pauseAfter`: and switches it off again).
  * - `wait(ms)` is for the waits that check that something does NOT happen; keep them short (at most 200 ms).
  *
  * The queue manager is loaded when first needed, never at import: a test file installs its vscode stub first.
@@ -100,8 +100,9 @@ export async function settleQueue(options: SettleOptions = {}): Promise<void> {
     }
 }
 
-/** Switch the run's auto-send on and wait until the queue settles. */
-export async function runLane(run = 'r1', options: SettleOptions = {}): Promise<void> {
+/** Switch the run's auto-send on and wait until the queue settles; with `pauseAfter`, switch it off again then. */
+export async function runLane(run = 'r1', options: SettleOptions & { pauseAfter?: boolean } = {}): Promise<void> {
     liveQueue().setRunAutoSend(run, true, 'test');
     await settleQueue(options);
+    if (options.pauseAfter) { liveQueue().setRunAutoSend(run, false, 'test'); }
 }

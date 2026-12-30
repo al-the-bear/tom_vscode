@@ -59,6 +59,7 @@ import { __setTodoTargetPickForTests, handleQuestTodoMessage } from '../../handl
 // The queue-target flow (vscimpb139): every pick takes its preselected item (the window's quest, its run, the first free session, the end).
 __setTodoTargetPickForTests(async (items) => (items.find((i) => i.active) ?? items[0])?.value);
 import { ADD_TO_PROMPT_QUEUE_TOOL, QUEUE_LIST_TOOL } from '../chat-enhancement-tools.js';
+import { settleQueue, wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -90,7 +91,6 @@ after(() => {
 });
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 function clear(): void { for (const i of [...queue().items]) { queue().remove(i.id); } }
 
 /** A webview stand-in that records what is posted to it. */
@@ -124,6 +124,7 @@ describe('the todo id pattern of queue items', () => {
         assert.match(file ?? '', /todo-id-pattern: solo1_akiw-alone,walk\*/);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (queue() as any)._reloadFromDisk();
+        // Not the queue: _reloadFromDisk debounces for 300 ms (PromptQueueManager), so this wait outlasts it.
         await wait(400);
         assert.equal(queue().getById(item.id)?.todoIdPattern, 'solo1_akiw-alone,walk*', 'read back');
         clear();
@@ -147,7 +148,7 @@ describe('the todo id pattern of queue items', () => {
         // The queue changes: the webview is told, and the list it loads again has no marks.
         posted.length = 0;
         clear();
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         assert.ok(posted.some((m) => m.type === 'qtQueueChanged'), 'told about the change');
         await handleQuestTodoMessage({ type: 'qtGetTodos', questId: QUEST, file: 'all' }, webview);
         assert.ok(todosOf(posted).every((t) => t.queued === undefined), 'nothing queued any more');
@@ -164,21 +165,21 @@ describe('the todo id pattern of queue items', () => {
         // Hidden: the change is not taken.
         visible = false;
         await queue().enqueue({ originalText: 'one todo', todoIdPattern: 'solo1_akiw-alone', deferSend: true });
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         assert.equal(posted.filter((m) => m.type === 'qtQueueChanged').length, 0);
         // Visible again: the next queue change, even one that changes no mark, tells it.
         visible = true;
         await queue().enqueue({ originalText: 'nothing to mark', deferSend: true });
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         assert.equal(posted.filter((m) => m.type === 'qtQueueChanged').length, 1, 'told after all');
         // Missed again, then it talks: told at once.
         visible = false;
         clear();
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         visible = true;
         posted.length = 0;
         await handleQuestTodoMessage({ type: 'qtGetQuests' }, webview);
-        await wait(20);
+        await settleQueue({ quietMs: 100 });
         assert.equal(posted.filter((m) => m.type === 'qtQueueChanged').length, 1, 'its next message brings the change');
         clear();
     });
@@ -205,6 +206,7 @@ describe('the todo id pattern of queue items', () => {
         assert.match(file ?? '', /repetition-answers:/);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (queue() as any)._reloadFromDisk();
+        // Not the queue: _reloadFromDisk debounces for 300 ms (PromptQueueManager), so this wait outlasts it.
         await wait(400);
         assert.deepEqual(queue().getById(item.id)?.repetitionAnswers, item.repetitionAnswers, 'read back');
         clear();

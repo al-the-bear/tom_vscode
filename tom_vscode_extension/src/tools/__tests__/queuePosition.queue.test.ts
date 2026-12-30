@@ -48,6 +48,7 @@ import { getQueueFolder } from '../../storage/queueFileStorage.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
 import { addQueueItemImpl, type PromptQueueAccess } from '../prompt-queue-tools.js';
 import { sendItemToQuestImpl, type QuestSendAccess } from '../send-to-quest-tools.js';
+import { waitForQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -97,9 +98,10 @@ describe('the queue-position rule in the manager and confirmNeeded in the tools'
         await runAsQueueItem(a.id, () => queue().enqueue({ originalText: 'a2', run: 'default', deferSend: true }));
         assert.deepEqual(order(), ['a', 'a1', 'a2', 'x'], 'in the order queued, ahead of x');
         assert.equal(queue().getById(a1.id)?.queuedByItem, a.id);
-        await new Promise((r) => setTimeout(r, 300));
         const folder = getQueueFolder()!;
-        const texts = fs.readdirSync(folder).filter((f) => f.endsWith('.entry.queue.yaml')).map((f) => fs.readFileSync(path.join(folder, f), 'utf8'));
+        const entryTexts = (): string[] => fs.readdirSync(folder).filter((f) => f.endsWith('.entry.queue.yaml')).map((f) => fs.readFileSync(path.join(folder, f), 'utf8'));
+        await waitForQueue(() => entryTexts().filter((t) => t.includes(`queued-by-item: ${a.id}`)).length >= 2, { what: 'a1 and a2 written to their entry files' });
+        const texts = entryTexts();
         assert.equal(texts.filter((t) => t.includes(`queued-by-item: ${a.id}`)).length, 2, 'kept in the files of a1 and a2');
         await queue().enqueue({ originalText: 'z', run: 'default', deferSend: true });
         assert.equal(order().at(-1), 'z', 'outside a turn: the end');
