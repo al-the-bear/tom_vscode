@@ -226,7 +226,7 @@ import { queueItemKindFromYaml } from '../utils/timedQueueItems';
 import { queueMoveTarget } from '../utils/queueMove';
 import { CHAT_SENT_STATUS, CHAT_STATUS, appendChatItemNote, finishChatItem, isChatStatus, newChatItem, settleRunningChatItems, type ChatQueueItem } from '../utils/chatQueueItems';
 import { sessionHolderOf, type SessionBusyItem, type SessionHolder } from '../utils/sessionBusy';
-import { abandonChatSend, isChatSendActive } from '../handlers/chatQueueTracking';
+import { abandonChatSend, interruptChatSend, isChatSendActive } from '../handlers/chatQueueTracking';
 import { WsPaths } from '../utils/workspacePaths';
 import { normalizeResponseValues, splitResponseValues } from '../utils/answerResponseValues';
 import { extractResponseValuesFromText } from '../utils/responseValues';
@@ -4374,6 +4374,9 @@ export class PromptQueueManager {
                 logQueue(`interruptActiveItemForContinuation: ${held.id} was held at a blocked todo — back to staged`);
                 return this.setStatus(held.id, 'staged');
             }
+            // A chat send running in this window: its turn is interrupted the same way, without a run to pause.
+            const chat = id ? this._runningChatItem(id) : this._items.find(i => i.status === CHAT_STATUS && this._inRun(i, run) && isChatSendActive(i.id));
+            if (chat) { return this._interruptChatSend(chat, opts); }
             logQueue(`interruptActiveItemForContinuation: no sending item${id ? ` with id ${id}` : ''}`);
             return false;
         }
@@ -4409,6 +4412,60 @@ export class PromptQueueManager {
         return true;
     }
 
+    /**
+     * Interrupt the running chat send `chat` (rmcfollow7), as a sending item's turn is interrupted: the first press
+     * asks its turn to hold at its next tool result (a turn waiting for the user, in tomAi_waitFor or for its
+     * background work counts as held), a second press while it waits for its hold point waits without a limit, a
+     * third press — or a press once held, or `hard` — stops the send (it ends with CHAT_INTERRUPTED_ERROR). A chat
+     * send has no run to pause and is never resent: Cancel interruption lets a held turn go on.
+     */
+    private _interruptChatSend(chat: QueuedPrompt, opts?: { hard?: boolean }): boolean {
+        const soft = SoftInterruptRegistry.instance.stateOf(chat.id);
+        if (!opts?.hard && soft && soft.heldAt === undefined && !soft.unlimited && SoftInterruptRegistry.instance.waitWithoutLimit(chat.id)) {
+            this._onDidChange.fire();
+            logQueue(`interruptActiveItemForContinuation: chat send ${chat.id} waits for its hold point without a limit (second click)`);
+            return true;
+        }
+        if (opts?.hard || soft) {
+            this._hardInterruptChat(chat, opts?.hard ? 'hard interrupt' : soft?.unlimited ? 'third click' : 'click while held');
+            return true;
+        }
+        SoftInterruptRegistry.instance.request(chat.id, () => this._softInterruptTimedOut(chat.id));
+        this._markHeldIfWaiting(chat);
+        this._onDidChange.fire();
+        logQueue(`interruptActiveItemForContinuation: chat send ${chat.id} soft interrupt requested — its next tool result is held; hard interrupt in 15 s unless held`);
+        return true;
+    }
+
+    /** The hard interrupt of a running chat send: its hold released and the send stopped (it ends `chat-sent` with the error). */
+    private _hardInterruptChat(chat: QueuedPrompt, why: string): void {
+        SoftInterruptRegistry.instance.clear(chat.id);
+        const stopped = interruptChatSend(chat.id);
+        this._onDidChange.fire();
+        logQueue(`interruptActiveItemForContinuation: chat send ${chat.id} hard-interrupted (${why})${stopped ? '' : ' — it had already ended'}`);
+    }
+
+    /** The chat item `id` whose send runs in this window; undefined otherwise. */
+    private _runningChatItem(id: string): QueuedPrompt | undefined {
+        const item = this._items.find(i => i.id === id);
+        return item?.status === CHAT_STATUS && isChatSendActive(id) ? item : undefined;
+    }
+
+    /** The item `id` with a running turn: a sending item, or a chat send running in this window (rmcfollow7). */
+    private _runningTurnItem(id: string): QueuedPrompt | undefined {
+        const item = this._items.find(i => i.id === id);
+        if (item?.status === 'sending') { return item; }
+        return this._runningChatItem(id);
+    }
+
+    /**
+     * Whether item `id` has a running turn: a sending item, or a chat send running in this window. Its turn's
+     * controls — interrupt, the waits, the messages — work on both (rmcfollow7).
+     */
+    hasRunningTurn(id: string): boolean {
+        return this._runningTurnItem(id) !== undefined;
+    }
+
     /** The item held at a blocked todo: `id`'s, else the first of `run`. */
     private _heldTodoBlockedItem(id: string | undefined, run: string | undefined): QueuedPrompt | undefined {
         return id
@@ -4439,9 +4496,10 @@ export class PromptQueueManager {
 
     /** No hold point within the wait: a turn waiting for the user, in tomAi_waitFor or for its background work counts as held, any other is hard-interrupted. */
     private _softInterruptTimedOut(id: string): void {
-        const item = this._items.find(i => i.id === id && i.status === 'sending');
+        const item = this._runningTurnItem(id);
         if (!item) { SoftInterruptRegistry.instance.clear(id); return; }
         if (this._markHeldIfWaiting(item)) { return; }
+        if (item.status === CHAT_STATUS) { this._hardInterruptChat(item, 'no tool result to hold within 15 s'); return; }
         this._hardInterrupt(item, 'no tool result to hold within 15 s');
     }
 
@@ -4564,7 +4622,7 @@ export class PromptQueueManager {
      * Resume does), else it stays off. Answers whether there was one.
      */
     cancelSoftInterrupt(id: string): boolean {
-        const item = this._items.find(i => i.id === id && i.status === 'sending');
+        const item = this._runningTurnItem(id);
         const state = SoftInterruptRegistry.instance.stateOf(id);
         if (!item || !state) { return false; }
         if (state.pausedAutoSend) { return this.resumeHeldItem(id); }
@@ -4573,7 +4631,9 @@ export class PromptQueueManager {
         this._dropHeldConversation(item);
         this.persist();
         this._onDidChange.fire();
-        logQueue(`Item ${id}: interruption cancelled — its turn goes on; the run's auto-send stays off`);
+        logQueue(item.status === CHAT_STATUS
+            ? `Chat send ${id}: interruption cancelled — its turn goes on`
+            : `Item ${id}: interruption cancelled — its turn goes on; the run's auto-send stays off`);
         return true;
     }
 
@@ -4711,6 +4771,23 @@ export class PromptQueueManager {
         return item.id;
     }
 
+    /**
+     * The hooks a chat send's turn reports its background wait through (rmcfollow7): shown on its chat entry, its
+     * choices (Wait without limit, Keep waiting, Stop waiting, Message) working on the send's turn as on a sending
+     * item's. Undefined unless `id` is a running chat entry. AnthropicHandler.sendMessage takes them for a send that
+     * runs as its chat entry and brings none of its own.
+     */
+    chatTurnHooks(id: string): { onBackgroundWait: (state: BackgroundWaitState | undefined) => void; onBackgroundWaitControl: (control: BackgroundWaitControl | undefined) => void } | undefined {
+        const item = this._items.find(i => i.id === id);
+        if (item?.status !== CHAT_STATUS) { return undefined; }
+        return {
+            onBackgroundWait: (state) => this._showBackgroundWait(item, state),
+            onBackgroundWaitControl: (control) => {
+                if (control) { this._backgroundControls.set(id, control); } else { this._backgroundControls.delete(id); }
+            },
+        };
+    }
+
     /** A chat send's prompt as sent (the Recent Prompts panel's As sent view, utils/sentPrompts.ts). */
     recordChatPrompt(id: string, sent: { systemPrompt: string; userMessage: string }): void {
         const item = this._items.find(i => i.id === id);
@@ -4733,7 +4810,13 @@ export class PromptQueueManager {
 
     completeChatItem(id: string, result: { answerText?: string; error?: string; usage?: LiveTrailTokenCounts }): void {
         const item = this._items.find(i => i.id === id);
+        // Its turn is over: an interruption, a wait and the controls of a background wait go with it.
+        SoftInterruptRegistry.instance.clear(id);
+        this._backgroundControls.delete(id);
         if (item) {
+            delete item.softInterrupt;
+            delete item.waitingFor;
+            delete item.backgroundWait;
             finishChatItem(item as unknown as ChatQueueItem, result);
             if (result.usage) { this._addItemSendUsage(item, result.usage); }
             this.persist();
@@ -7387,8 +7470,8 @@ export class PromptQueueManager {
 
     /** The controls of the background wait of the sending item `id`, while it waits. */
     private _backgroundControlOf(id: string): BackgroundWaitControl | undefined {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending' || !item.backgroundWait) { return undefined; }
+        const item = this._runningTurnItem(id);
+        if (!item || !item.backgroundWait) { return undefined; }
         return this._backgroundControls.get(id);
     }
 
@@ -7429,12 +7512,16 @@ export class PromptQueueManager {
         return this._items.find(i => i.id === id)?.waitMessages ?? [];
     }
 
-    /** Whether a message can be written to item `id` now: its turn waits in tomAi_waitFor or for its background work. */
-    /** The session the sending item `id` runs its prompt in; undefined when it does not run. */
+    /** The session item `id`'s running turn runs in (a sending item, a running chat send); undefined when none runs. */
     runningSessionOf(id: string): string | undefined {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending') { return undefined; }
-        return this.anthropicSessionOf(item);
+        const item = this._runningTurnItem(id);
+        if (!item) { return undefined; }
+        return this._turnSessionOf(item);
+    }
+
+    /** The session a running turn runs in: a chat send's own, a queue item's resolved one. */
+    private _turnSessionOf(item: QueuedPrompt): string {
+        return item.status === CHAT_STATUS ? canonicalSessionName(item.session ?? 'chat') : this.anthropicSessionOf(item);
     }
 
     /** Whether a message can go into the running prompt of item `id`: an Agent SDK query runs in its session. */
@@ -7533,11 +7620,11 @@ export class PromptQueueManager {
      * Answers the session and the answer to come (the caller shows it as a chat send of source `update`).
      */
     messageRunningItem(id: string, text: string): { ok: true; session: string; answer: Promise<string> } | { ok: false; reason: string } {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending') { return { ok: false, reason: 'The item is not running.' }; }
+        const item = this._runningTurnItem(id);
+        if (!item) { return { ok: false, reason: 'The item is not running.' }; }
         const problem = waitMessageProblem(text);
         if (problem) { return { ok: false, reason: problem }; }
-        const session = this.anthropicSessionOf(item);
+        const session = this._turnSessionOf(item);
         const pushed = sendUpdateToRunningPrompt(session, text.trim());
         if (!pushed) { return { ok: false, reason: `No Agent SDK prompt runs in session ${session} now: only an Agent SDK prompt takes a message while it runs.` }; }
         const message: ItemWaitMessage = { at: new Date().toISOString(), into: 'running', text: text.trim() };
@@ -7567,9 +7654,10 @@ export class PromptQueueManager {
         return { ok: true, session, answer: pushed.answer };
     }
 
+    /** Whether a message can be written to item `id` now: its turn waits in tomAi_waitFor or for its background work. */
     canMessageWaitingItem(id: string): boolean {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending') { return false; }
+        const item = this._runningTurnItem(id);
+        if (!item) { return false; }
         return item.waitingFor !== undefined || (item.backgroundWait !== undefined && this._backgroundControls.get(id)?.message !== undefined);
     }
 
@@ -7580,8 +7668,8 @@ export class PromptQueueManager {
      * after its answer. The message is kept on the item, logged to the Q&A journal and to NOTIFICATIONS.
      */
     messageWaitingItem(id: string, text: string): { ok: true; into: ItemWaitMessage['into'] } | { ok: false; reason: string } {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending') { return { ok: false, reason: 'The item is not running.' }; }
+        const item = this._runningTurnItem(id);
+        if (!item) { return { ok: false, reason: 'The item is not running.' }; }
         const problem = waitMessageProblem(text);
         if (problem) { return { ok: false, reason: problem }; }
         const message: ItemWaitMessage = { at: new Date().toISOString(), into: item.waitingFor ? 'waitFor' : 'background', text: text.trim() };
@@ -7666,8 +7754,7 @@ export class PromptQueueManager {
 
     /** What a turn of item `id` waits for in tomAi_waitFor, while it waits. */
     waitForOf(id: string): WaitForState | undefined {
-        const item = this._items.find(i => i.id === id);
-        return item?.status === 'sending' ? item.waitingFor : undefined;
+        return this._runningTurnItem(id)?.waitingFor;
     }
 
     /**
@@ -7677,8 +7764,14 @@ export class PromptQueueManager {
      * the next item of its lane. Answers whether it waited.
      */
     interruptWaitFor(id: string): boolean {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending') { return false; }
+        const item = this._runningTurnItem(id);
+        if (!item) { return false; }
+        // A chat send ends with its turn: there is no queue place to step back to.
+        if (item.status === CHAT_STATUS) {
+            if (!WaitForRegistry.instance.interrupt(id)) { return false; }
+            logQueue(`Chat send ${id}: the user interrupted its wait — the agent ends its turn with a note`);
+            return true;
+        }
         this._waitInterrupted.add(id);
         if (!WaitForRegistry.instance.interrupt(id)) {
             this._waitInterrupted.delete(id);

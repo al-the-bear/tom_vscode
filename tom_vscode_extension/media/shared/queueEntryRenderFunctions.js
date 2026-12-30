@@ -31,6 +31,15 @@ function formatRepeatLabel(repeatCountRaw, repeatIndex, resolvedRepeatCount) {
   return current + '/' + repeatCount + ' (' + repeatCount + ')';
 }
 
+/**
+ * Whether the item has a running turn (rmcfollow7): a sending item, or a chat send whose turn runs in this window
+ * (`runningTurn`, set by the host). Its turn's controls — interrupt, the waits and their choices, the messages, the
+ * asks, the interruption's label — are drawn for both; the controls of the queue's own sending stay on `sending`.
+ */
+function itemHasRunningTurn(item) {
+  return !!item && (item.status === 'sending' || (item.status === 'chat' && item.runningTurn === true));
+}
+
 function renderEntry(item, idx) {
   var safeId = escapeJsSingleQuoted(item.id);
   var safeStatus = normalizeQueueStatus(item.status);
@@ -65,6 +74,7 @@ function renderEntry(item, idx) {
   var chipSpecPending = !!(item.session && item.sessionCreate && !knownSessions[item.session]);
   var chipSession = describeQueueSession(chipSessionName, chipSpecPending ? item.sessionCreate : knownSessions[chipSessionName], chipSpecPending);
   var isSending = safeStatus === 'sending';
+  var hasRunningTurn = itemHasRunningTurn(item);
   var isSent = safeStatus === 'sent';
   var isError = safeStatus === 'error';
   var isWaiting = safeStatus === 'waiting';
@@ -132,8 +142,8 @@ function renderEntry(item, idx) {
   }
   // Interrupt for continuation, soft (vscimpb112), and what else holds a running turn: a state of its own each,
   // after the label ("SENDING TODO — ❓ ANSWER NEEDED").
-  var softLabel = isSending ? softInterruptRowLabel(item) : '';
-  if (softLabel) { stateWord = 'sending'; stateDetail = ''; stateDetailHtml = '\u2014 ' + softLabel; }
+  var softLabel = hasRunningTurn ? softInterruptRowLabel(item) : '';
+  if (softLabel) { if (!isChat) { stateWord = 'sending'; } stateDetail = ''; stateDetailHtml = '\u2014 ' + softLabel; }
   var statusKind = queueStatusKindLabel(stateWord, queueItemKindOf(item));
   // The status set by hand (the queue editor): error, waiting and retry back to pending or staged, or sent when the
   // work was done; a running or held item stopped first (src/utils/queueStatusChange.ts, the host's pickItemStatus).
@@ -457,7 +467,7 @@ function renderEntry(item, idx) {
           (isSending ? '<span class="codicon codicon-arrow-left" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Interrupt and move to Staged"></span>' : '') +
           // Interrupt for continuation — the disconnect icon: stop now, but hold
           // this exact rep and resend it when auto-send is re-enabled.
-          (isSending ? '<span class="codicon ' + interruptButtonIcon(item) + '" style="cursor:pointer;color:#000;" onclick="interruptForContinuation(\'' + safeId + '\')" title="' + escapeHtml(interruptButtonTitle(item)) + '"></span>' : '') +
+          (hasRunningTurn ? '<span class="codicon ' + interruptButtonIcon(item) + '" style="cursor:pointer;color:#000;" onclick="interruptForContinuation(\'' + safeId + '\')" title="' + escapeHtml(interruptButtonTitle(item)) + '"></span>' : '') +
           (isInterrupted ? '<span class="codicon codicon-arrow-left" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Abandon the continuation and move back to Staged"></span>' : '') +
           // Held at a blocked todo: Stop (back to staged, e.g. to renumber the todos and restart it), Continue past
           // the todo (a walk or GROUP item) and Run anyway (the blocking information may be out of date).
@@ -611,7 +621,7 @@ function renderEntry(item, idx) {
           '#' + queuePos + '  ' + time + (sentTime ? ' \u2192 ' + sentTime : '') +
           // The speech bubble: on a running prompt that takes a message it opens the message box (with Open live
           // trail in it); otherwise it opens the live trail of the item's session.
-          (item.canMessageRunning
+          (hasRunningTurn && item.canMessageRunning
             ? ' <button class="icon-btn queue-live-trail-btn queue-message-btn" type="button" onclick="event.stopPropagation(); toggleRunningMessage(\'' + safeId + '\')"'
               + ' title="' + escapeHtml('Write to the running prompt (session ' + chipSessionName + '): your message goes into the running conversation and the agent answers it in the same turn') + '">'
             : ' <button class="icon-btn queue-live-trail-btn" type="button" onclick="event.stopPropagation(); openItemLiveTrail(\'' + safeId + '\')"'
@@ -971,7 +981,7 @@ document.addEventListener('click', function(e) {
  */
 function renderWaitFor(item, safeId) {
   var view = item.waitForView;
-  if (!view || item.status !== 'sending') { return ''; }
+  if (!view || !itemHasRunningTurn(item)) { return ''; }
   var tip = 'The turn waits on something outside it (tomAi_waitFor) since ' + String(view.since) + (view.details ? ': ' + String(view.details) : '');
   return '<div class="wait-for" data-qid="' + escapeHtml(String(item.id)) + '">'
     + '<span class="wait-for-badge" title="' + escapeHtml(tip) + '">\u23f3 Waiting: ' + escapeHtml(String(view.reason)) + ' \u2014 '
@@ -1015,7 +1025,7 @@ function tickWaitForLines(root, now) {
  */
 function renderBackgroundWait(item, safeId) {
   var view = item.backgroundWaitView;
-  if (!view || item.status !== 'sending') { return ''; }
+  if (!view || !itemHasRunningTurn(item)) { return ''; }
   window.__bgWaitOpen = window.__bgWaitOpen || {};
   var open = window.__bgWaitOpen[item.id] === true;
   var list = !open ? '' : '<div class="bg-wait-list">' + (view.items || []).map(function(t) {
@@ -1052,7 +1062,7 @@ function waitUiState(name) {
  * while a message can reach the turn). The draft is kept over redraws.
  */
 function renderWaitMessageBox(item, safeId) {
-  if (!item.canMessageWait) { return ''; }
+  if (!item.canMessageWait || !itemHasRunningTurn(item)) { return ''; }
   var open = waitUiState('__waitMsgOpen')[item.id] === true;
   var btn = ' <button type="button" class="wait-msg-btn" data-wait-msg="open" onclick="event.stopPropagation();toggleWaitMessage(\'' + safeId + '\')"'
     + ' title="Write to the waiting turn: the agent gets your message at once, answers, and goes on waiting">Message</button>';
@@ -1095,7 +1105,7 @@ function renderWaitMessagesAlone(item) {
  * trail, right under the header. The draft is kept over redraws.
  */
 function renderRunningMessageBox(item, safeId) {
-  if (!item.canMessageRunning || waitUiState('__runMsgOpen')[item.id] !== true) { return ''; }
+  if (!item.canMessageRunning || !itemHasRunningTurn(item) || waitUiState('__runMsgOpen')[item.id] !== true) { return ''; }
   var draft = waitUiState('__runMsgDraft')[item.id] || '';
   return '<div class="wait-msg-box run-msg-box" data-qid="' + escapeHtml(String(item.id)) + '" onclick="event.stopPropagation()">'
     + '<textarea id="runMsg-' + escapeHtml(String(item.id)) + '" class="wait-msg-text keep-focus" rows="3" placeholder="Your message to the running prompt (Ctrl/Cmd+Enter sends)"'
@@ -1290,7 +1300,7 @@ function renderAskMdBrowser(ask, itemSafe, askSafe) {
  */
 function renderItemAsks(item, safeId) {
   var asks = Array.isArray(item.askViews) ? item.askViews : [];
-  if (!asks.length || item.status !== 'sending') { return ''; }
+  if (!asks.length || !itemHasRunningTurn(item)) { return ''; }
   var known = waitUiState('__askViews');
   return asks.map(function(ask) {
     ask.data = ask.data || {};
@@ -1855,7 +1865,7 @@ function softInterruptRowLabel(item) {
     return '<span class="soft-interrupt-label" title="' + escapeHtml(softInterruptText(view)) + '"><span class="codicon codicon-loading codicon-modifier-spin"></span> INTERRUPTING' + (view.unlimited ? ' (NO LIMIT)' : '') + '</span>';
   }
   if (view && view.phase === 'held') {
-    return '<span class="soft-interrupt-label held" title="' + escapeHtml(softInterruptText(view) + ' — resume (auto-send on, or Continue → Resume) to go on') + '"><span class="codicon codicon-debug-disconnect"></span> HELD</span>';
+    return '<span class="soft-interrupt-label held" title="' + escapeHtml(softInterruptText(view) + (item.status === 'chat' ? ' — Cancel interruption lets it go on' : ' — resume (auto-send on, or Continue → Resume) to go on')) + '"><span class="codicon codicon-debug-disconnect"></span> HELD</span>';
   }
   if (Array.isArray(item.waitingForUser) && item.waitingForUser.indexOf('question') >= 0) {
     return '<span class="answer-needed-label" title="' + escapeHtml(questionText(item)) + '"><span class="answer-needed-icon" style="color:#e51400;">\u2753</span> ANSWER NEEDED</span>';
@@ -1879,8 +1889,10 @@ function interruptButtonIcon(item) {
  */
 function renderSoftInterruptPanel(item, safeId) {
   var view = item.softInterruptView;
-  if (!view || item.status !== 'sending') { return ''; }
+  if (!view || !itemHasRunningTurn(item)) { return ''; }
   var waiting = view.phase === 'requested';
+  // A chat send has no run to pause and is never resent: the hard interrupt stops it.
+  var chat = item.status === 'chat';
   var line = waiting
     ? (view.unlimited ? 'Waiting for a moment to interrupt softly — no limit: the turn is held at its next tool result, however long its running tool call takes.'
       : 'Waiting for a moment to interrupt softly — up to 15 s, then the hard interrupt (click the interrupt button again to wait without a limit).')
@@ -1889,8 +1901,8 @@ function renderSoftInterruptPanel(item, safeId) {
     + '<span class="codicon ' + (waiting ? 'codicon-loading codicon-modifier-spin' : 'codicon-debug-disconnect') + '"></span> '
     + '<span class="soft-interrupt-line">' + escapeHtml(line) + '</span>'
     + '<span class="soft-interrupt-actions">'
-    + '<button type="button" class="wait-msg-btn" data-soft="hard" onclick="event.stopPropagation();hardInterruptNow(\'' + safeId + '\')" title="End the turn now: the item is interrupted and resent with a note when its run is resumed">Hard interrupt now</button>'
-    + ' <button type="button" class="wait-msg-btn" data-soft="cancel" onclick="event.stopPropagation();cancelSoftInterrupt(\'' + safeId + '\')" title="' + escapeHtml(waiting ? 'Withdraw the interruption: the turn goes on, and the run sends again if the press had paused it' : 'Let the held turn go on (as Resume), and the run sends again if the press had paused it') + '">Cancel interruption</button>'
+    + '<button type="button" class="wait-msg-btn" data-soft="hard" onclick="event.stopPropagation();hardInterruptNow(\'' + safeId + '\')" title="' + (chat ? 'End the turn now: the chat send is stopped' : 'End the turn now: the item is interrupted and resent with a note when its run is resumed') + '">Hard interrupt now</button>'
+    + ' <button type="button" class="wait-msg-btn" data-soft="cancel" onclick="event.stopPropagation();cancelSoftInterrupt(\'' + safeId + '\')" title="' + escapeHtml(chat ? (waiting ? 'Withdraw the interruption: the turn goes on' : 'Let the held turn go on') : waiting ? 'Withdraw the interruption: the turn goes on, and the run sends again if the press had paused it' : 'Let the held turn go on (as Resume), and the run sends again if the press had paused it') + '">Cancel interruption</button>'
     + '</span></div>';
 }
 
@@ -1899,6 +1911,7 @@ function interruptButtonTitle(item) {
   var view = item && item.softInterruptView;
   if (view && view.phase === 'requested' && !view.unlimited) { return 'Soft interrupt requested (waits up to 15 s) — click again to wait for the hold point without a limit; a third click is the hard interrupt'; }
   if (view) { return (view.unlimited && view.phase === 'requested' ? 'Waiting without a limit for the hold point' : 'Held for continuation') + ' — click again for a hard interrupt now'; }
+  if (item && item.status === 'chat') { return 'Interrupt this chat send: soft first — the next tool result is held and the turn goes on when you cancel the interruption; the send is stopped after 15 s without a hold point. A second click waits for the hold point without a limit, a third stops it'; }
   return 'Interrupt for continuation: soft first — the next tool result is held and the turn goes on where it stopped when auto-send is re-enabled; a hard interrupt after 15 s without a hold point. A second click waits for the hold point without a limit, a third is the hard interrupt';
 }
 

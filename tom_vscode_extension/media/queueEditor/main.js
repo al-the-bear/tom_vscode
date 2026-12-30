@@ -700,9 +700,11 @@ function render() {
   }
   const interruptBtn = document.getElementById('interruptForContinuationBtn');
   if (interruptBtn) {
-    const canInterrupt = sending > 0 || todoBlocked > 0;
-    // The tab's sending item (vscimpb112): after the first click it shows the stop icon — a second click is the hard interrupt.
-    const sendingItem = runItems.find(i => i.status === 'sending');
+    // A running turn: a sending item, or a chat send whose turn runs in this window (rmcfollow7, itemHasRunningTurn).
+    const runningTurns = runItems.filter(itemHasRunningTurn).length;
+    const canInterrupt = runningTurns > 0 || todoBlocked > 0;
+    // The tab's running turn (vscimpb112): after the first click it shows the stop icon — a second click is the hard interrupt.
+    const sendingItem = runItems.find(i => i.status === 'sending') || runItems.find(itemHasRunningTurn);
     interruptBtn.disabled = !canInterrupt;
     interruptBtn.style.opacity = canInterrupt ? '1' : '0.4';
     interruptBtn.style.cursor = canInterrupt ? 'pointer' : 'not-allowed';
