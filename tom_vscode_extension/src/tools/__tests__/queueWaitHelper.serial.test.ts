@@ -7,6 +7,8 @@
  *   QWH-4 settleQueue returns once nothing changed for quietMs, sooner (idleQuietMs) when the queue is idle; a
  *         change starts the quiet time again; `extra` is watched too
  *   QWH-5 a queue that keeps changing fails at the timeout naming its state
+ *
+ * Runs in test:tools-serial, one file at a time (testtiming11): QWH-1, QWH-3 and QWH-4 bound real elapsed time (under 500 and 1000 ms), which files running beside it would stretch.
  */
 
 import test, { describe } from 'node:test';

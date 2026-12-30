@@ -23,6 +23,11 @@
  *   RS-10 (testtiming6) every test:* script loads scripts/test-preload.cjs and none uses --test-force-exit (it
  *         dropped results: the process ended before its last ones reached the runner); with the preload, a file
  *         whose jsdom window holds a 20 s timer ends at once and reports all its tests
+ *   RS-11 (testtiming11) test:tools and test:handlers run four files at a time and leave out the `*.serial.test.js`
+ *         files, which test:tools-serial and test:handlers-serial (right after them) run one at a time: every compiled
+ *         test file of the two folders is in exactly one of the two stages
+ *
+ * Runs in test:tools-serial, one file at a time (testtiming11): RS-10 bounds real time (a file must end long before its window's 20 s timer), which files running beside it would stretch.
  */
 
 import test, { describe } from 'node:test';
@@ -216,6 +221,27 @@ describe('run-test-stages', () => {
             assert.ok(Date.now() - started < 15_000, `ended without waiting for the window's 20 s timer (${Date.now() - started} ms)`);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('RS-11: tools and handlers run four files at a time, their *.serial files one at a time', () => {
+        // fs.globSync is Node 22's, as `node --test` reads the patterns; the @types/node this build has predates it.
+        const globSync = (fs as unknown as { globSync(pattern: string, options: { cwd: string }): string[] }).globSync;
+        const stages = runner.stagesOf(PKG.scripts);
+        for (const dir of ['tools', 'handlers']) {
+            const main = PKG.scripts[`test:${dir}`];
+            const serial = PKG.scripts[`test:${dir}-serial`];
+            assert.match(main, / --test-concurrency=4 /, `test:${dir}`);
+            assert.ok(main.endsWith(` "out/${dir}/__tests__/!(*.serial).test.js"`), main);
+            assert.match(serial, / --test-concurrency=1 /, `test:${dir}-serial`);
+            assert.ok(serial.endsWith(` "out/${dir}/__tests__/*.serial.test.js"`), serial);
+            assert.equal(stages.indexOf(`test:${dir}-serial`), stages.indexOf(`test:${dir}`) + 1, 'the serial stage right after its stage');
+            const inMain = new Set(globSync(`out/${dir}/__tests__/!(*.serial).test.js`, { cwd: EXT_ROOT }));
+            const inSerial = new Set(globSync(`out/${dir}/__tests__/*.serial.test.js`, { cwd: EXT_ROOT }));
+            assert.ok(inSerial.size > 0 && inMain.size > inSerial.size, `${dir}: ${inMain.size} files at four, ${inSerial.size} at one`);
+            for (const file of globSync(`out/${dir}/__tests__/*.test.js`, { cwd: EXT_ROOT })) {
+                assert.equal(Number(inMain.has(file)) + Number(inSerial.has(file)), 1, `${file} runs in exactly one stage`);
+            }
         }
     });
 });

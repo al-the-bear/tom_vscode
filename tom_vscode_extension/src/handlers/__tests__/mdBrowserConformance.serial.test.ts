@@ -9,6 +9,8 @@
  *        file exists
  *   MC-2 every case passes against the VS Code host: the answers it expects follow, those it forbids do not, and the
  *        document is left as the case says
+ *
+ * Runs in test:handlers-serial, one file at a time (testtiming11): MC-2 waits for the host to go quiet, 120 ms of real time without a message, which files running beside it would stretch.
  */
 
 import * as fs from 'fs';

@@ -181,11 +181,58 @@ export function flushReport(): void {
     const reportPath = resolveReportPath();
     if (!reportPath) { return; }  // Can't find quest folder — silently skip.
     if (accumulator.size === 0) { return; } // Nothing to write.
+    mergeIntoReport(reportPath, accumulator);
+}
+
+/**
+ * Merge `entries` into the report at `reportPath` (other test processes may have written their own entries since
+ * `node --test` started). Files run side by side (`--test-concurrency=4`) each flush at their exit: the read, merge
+ * and write is held under a lock file, so one process's rows are never written over by another's older read, and the
+ * new report replaces the old by a rename, so a reader never sees half of it.
+ */
+export function mergeIntoReport(reportPath: string, entries: Map<string, TimingEntry>): void {
     fs.mkdirSync(path.dirname(reportPath), { recursive: true });
-    // Merge with existing on-disk report (other test processes may
-    // have written their own entries since `node --test` started).
-    const merged = mergeWithExistingReport(reportPath, accumulator);
-    fs.writeFileSync(reportPath, renderReportFromMap(merged), 'utf-8');
+    withReportLock(reportPath, () => {
+        const merged = mergeWithExistingReport(reportPath, entries);
+        const tmp = `${reportPath}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, renderReportFromMap(merged), 'utf-8');
+        fs.renameSync(tmp, reportPath);
+    });
+}
+
+/** How long a flush waits for the lock, and the age past which a lock counts as left behind by a killed process. */
+const REPORT_LOCK_WAIT_MS = 10_000;
+const REPORT_LOCK_STALE_MS = 10_000;
+
+/**
+ * Run `fn` holding `<reportPath>.lock`, synchronously: the flush runs in an `exit` hook, where nothing asynchronous
+ * runs any more. A lock older than REPORT_LOCK_STALE_MS is taken over; past REPORT_LOCK_WAIT_MS the flush goes on
+ * without it rather than hold the process's exit.
+ */
+function withReportLock(reportPath: string, fn: () => void): void {
+    const lock = `${reportPath}.lock`;
+    const sleeper = new Int32Array(new SharedArrayBuffer(4));
+    const start = Date.now();
+    let fd: number | undefined;
+    while (fd === undefined && Date.now() - start < REPORT_LOCK_WAIT_MS) {
+        try {
+            fd = fs.openSync(lock, 'wx');
+        } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== 'EEXIST') { break; }
+            try {
+                if (Date.now() - fs.statSync(lock).mtimeMs > REPORT_LOCK_STALE_MS) { fs.rmSync(lock, { force: true }); continue; }
+            } catch { continue; /* released meanwhile */ }
+            Atomics.wait(sleeper, 0, 0, 10);
+        }
+    }
+    try {
+        fn();
+    } finally {
+        if (fd !== undefined) {
+            fs.closeSync(fd);
+            fs.rmSync(lock, { force: true });
+        }
+    }
 }
 
 function mergeWithExistingReport(reportPath: string, current: Map<string, TimingEntry>): Map<string, TimingEntry> {

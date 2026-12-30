@@ -154,6 +154,8 @@ const OTHER: LeaseHolder = { machine: 'bomber', window: 'w-2', quest: 'q2', run:
 let table: LeaseTable = emptyLeaseTable();
 /** The attempts the lease waits asked a retry delay for. */
 const retryAttempts: number[] = [];
+/** The retry delay for the n-th attempt asked for (1-based); 150 ms unless a test sets it. */
+let retryDelayFor: (n: number) => number = () => 150;
 let leaseN = 0;
 const calls: string[] = [];
 const needs: Record<string, LeaseNeeds> = {};
@@ -182,7 +184,7 @@ setQueueLeasePorts({
     mode: (quest, unit, run) => liveUnitMode(quest, unit, run).mode,
     holderBase: () => ({ machine: 'mbp', window: 'w-test' }),
     now: () => new Date(),
-    retryDelayMs: (attempt) => { retryAttempts.push(attempt); return 150; },
+    retryDelayMs: (attempt) => { retryAttempts.push(attempt); return retryDelayFor(retryAttempts.length); },
 });
 after(() => { setQueueLeasePorts(undefined); });
 setQueueBranchCreator(async (plan) => ({ worktrees: { app: `/w/app@${plan.kind}-${plan.id}` }, refused: [] }));
@@ -211,6 +213,7 @@ function fresh(): void {
     calls.length = 0;
     seen.length = 0;
     retryAttempts.length = 0;
+    retryDelayFor = () => 150;
     for (const k of Object.keys(needs)) { delete needs[k]; }
 }
 
@@ -524,6 +527,11 @@ describe('leases in the queue: a waiting walk', () => {
         assert.ok(live(item).leaseWork?.wait, 'it waits');
         assert.equal(statusOf('wa1'), 'not-started', 'its todo is not claimed while it waits');
         assert.equal(fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8'), fileBefore, 'the todo file is not written while it waits');
+        // The timer retries: its first retry fires after 150 ms, the next one is 2 s away, so no timer retry falls into
+        // the recheck below (a timer retry claims as a recheck would; under load the first one came inside the window).
+        retryDelayFor = (n) => (n <= 1 ? 150 : 2000);
+        await waitForQueue(() => retryAttempts.length >= 2, { what: 'two retries by the timer' });
+        assert.ok(retryAttempts.every((a, i) => i === 0 || a > retryAttempts[i - 1]), `the attempts grow: ${retryAttempts.join(',')}`);
         // A todo-file change does not send it again: only the timer retries.
         const claims = calls.filter((c) => c.startsWith('claim wa1')).length;
         for (let i = 0; i < 5; i++) { queue().recheckHeldItems(); }
@@ -531,8 +539,6 @@ describe('leases in the queue: a waiting walk', () => {
         await wait(20);
         assert.equal(calls.filter((c) => c.startsWith('claim wa1')).length, claims, 'a recheck sends nothing');
         assert.equal(live(item).status, 'todo-blocked', 'still waiting');
-        await waitForQueue(() => retryAttempts.length >= 2, { what: 'two retries by the timer' });
-        assert.ok(retryAttempts.length >= 2 && retryAttempts.every((a, i) => i === 0 || a > retryAttempts[i - 1]), `the attempts grow: ${retryAttempts.join(',')}`);
         assert.equal(statusOf('wa1'), 'not-started', 'still not claimed');
         assert.deepEqual(turns, [], 'nothing sent while it waits');
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });

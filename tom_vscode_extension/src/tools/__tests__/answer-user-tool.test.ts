@@ -1,6 +1,6 @@
 /**
  * `tomAi_answerUser` (vscimpb171): the tool (src/tools/answer-user-tool.ts), the machine's answer store
- * (src/utils/userAnswers.ts); the Q&A page's webview is tested in src/handlers/__tests__/qaPanel.dom.test.ts.
+ * (src/utils/userAnswers.ts); the Q&A page's webview is tested in src/handlers/__tests__/qaPanel.dom.serial.test.ts.
  *
  *   AU-1 the call stores the answer and returns at once: title, answer, the question, where it ran (window, quest,
  *        run, session, queue item) and the caller's filed_by; unread; the Q&A journal gets it; the listener is told; a failing listener does

@@ -15,6 +15,8 @@
  * `withTiming` for audit coverage. The timeout test takes ~300 ms by
  * construction (timeout + SIGTERM→SIGKILL window); the large-output
  * test reads 2 MB of stdout (~50 ms on SSD).
+ *
+ * Runs in test:tools-serial, one file at a time (testtiming11): a command's timeout must end it within 3 s of real time, which files running beside it would stretch.
  */
 
 import test, { after, before, describe } from 'node:test';

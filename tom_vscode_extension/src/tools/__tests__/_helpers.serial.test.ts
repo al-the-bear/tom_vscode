@@ -11,12 +11,16 @@
  * The Large workspace is exercised by the actual file-primitives test
  * (entry 1) — covering its build cost twice would just bloat the test
  * matrix.
+ *
+ * Runs in test:tools-serial, one file at a time (testtiming11): withTiming's own tests bound real elapsed time (a trivial call under 100 ms, a 50 ms sleep under its 200 ms ceiling), which files running beside it would stretch.
  */
 
 import test, { after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { execFile } from 'child_process';
 
 import { installVscodeStub } from './_vscode-stub.js';
 import { getTimings, resetTimings, withTiming } from './_timing.js';
@@ -180,6 +184,29 @@ describe('withTiming', () => {
         await withTiming('helper-test:dup', () => 2);
         const t = getTimings().filter((x) => x.name === 'helper-test:dup');
         assert.equal(t.length, 1);
+    });
+
+    test('processes merging into one report at once lose no row (the report lock)', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'timing-report-'));
+        try {
+            const report = path.join(dir, 'tool_timings.md');
+            const timing = path.join(__dirname, '_timing.js');
+            // Each process merges ten times, one new row each time; at any moment the others read and write too.
+            const child = (n: number): Promise<void> => new Promise((resolve, reject) => {
+                execFile(process.execPath, ['-e', `
+                    const t = require(${JSON.stringify(timing)});
+                    for (let k = 0; k < 10; k++) {
+                        t.mergeIntoReport(${JSON.stringify(report)}, new Map([[\`p${n}:\${k}\`, { name: \`p${n}:\${k}\`, ms: 1, ceilingMs: 5000 }]]));
+                    }`], (err) => (err ? reject(err) : resolve()));
+            });
+            await Promise.all([0, 1, 2, 3].map(child));
+            const text = fs.readFileSync(report, 'utf-8');
+            const missing = [0, 1, 2, 3].flatMap((n) => Array.from({ length: 10 }, (_, k) => `p${n}:${k}`)).filter((name) => !text.includes(`| ${name} |`));
+            assert.deepEqual(missing, [], 'every process\'s rows are in the report');
+            assert.deepEqual(fs.readdirSync(dir), ['tool_timings.md'], 'no lock or temporary file left');
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });
 

@@ -4,6 +4,8 @@
  *   CHSTL-1 the limit: `anthropic.chatSendTimeoutMinutes` when a whole number ≥ 0 (0: none), else 240
  *   CHSTL-2 the working-time timer: it fires after its time outside the pauses — a pause holds it, the time before
  *           the pause counts, one started paused waits; stopped, it never fires
+ *
+ * Runs in test:handlers-serial, one file at a time (testtiming11): CHSTL-2 measures real working time in steps of 20 to 120 ms, which files running beside it would stretch.
  */
 
 import test, { describe } from 'node:test';
