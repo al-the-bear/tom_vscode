@@ -1520,6 +1520,7 @@
     "test:utils": "node --test --test-concurrency=4 --require ./scripts/test-preload.cjs out/utils/__tests__/*.test.js",
     "test:managers": "node --test --test-concurrency=1 --require ./scripts/test-preload.cjs out/managers/__tests__/*.test.js",
     "test:handlers": "node --test --test-concurrency=1 --require ./scripts/test-preload.cjs out/handlers/__tests__/*.test.js",
+    "test:timing-method": "npm run compile && node --test --test-concurrency=1 --require ./scripts/test-preload.cjs out/utils/__tests__/*.perf.js",
     "test": "node scripts/run-test-stages.cjs",
     "audit:tools": "node scripts/audit-tool-coverage.cjs",
     "check:todo-yaml": "node scripts/check-todo-yaml.cjs",

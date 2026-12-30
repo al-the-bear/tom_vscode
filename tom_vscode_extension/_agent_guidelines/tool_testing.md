@@ -348,6 +348,16 @@ sandbox (`fs.mkdtempSync`) or open a fixed port, and must not depend on real
 elapsed time. A file that cannot keep to that belongs in a stage that runs one
 at a time.
 
+`test:timing-method` is no stage of `npm test`: the runner leaves it out
+(`ON_DEMAND` in `scripts/run-test-stages.cjs`), and its file,
+`utils/__tests__/mdBrowserTimingMethod.perf.ts`, is no `*.test.js` the stage
+globs take. It holds the self-tests of the Markdown Browser's linear-time check
+(`utils/__tests__/_mdBrowserTiming.ts`): MF-9-B (the ratio rule fails a render
+made quadratic on purpose) and MF-9-C (the rule holds with a CPU burner on every
+core), about 50 s with the compile. Run `npm run test:timing-method` after a
+change to `measureRatio`, `linearCheck`, `renderTimed` or `LINEAR_RATIO`; the
+renderer's own linear-time tests (MF-9, MF-12) stay in every `npm test`.
+
 **Every stage runs.** The runner does not stop at a failing stage: the output
 of each streams as it runs, and a summary at the end lists every stage with
 `ok` / `FAILED`, its time and node:test's counts, then names the failed stages;

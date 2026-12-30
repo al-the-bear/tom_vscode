@@ -6,7 +6,7 @@
  * ran — and the output gave no sign of it.
  *
  *   RS-1 the stages: compile and typecheck:media first, lint:media, every `test:*` script of package.json in its
- *        order, audit:tools last
+ *        order, audit:tools last; the on-demand `test:timing-method` is no stage
  *   RS-2 a failing stage does not stop the run: every stage runs, the exit code is 1; all passing → 0; a failed
  *        compile skips the stages after it (reported SKIPPED)
  *   RS-3 node:test's summary lines give each stage's counts (the spec reporter's `ℹ` and the TAP reporter's `#`); a
@@ -45,6 +45,7 @@ const runner = require(path.join(EXT_ROOT, 'scripts', 'run-test-stages.cjs')) as
     parseTimings(stage: string, text: string): TestTiming[];
     fileTimings(rows: TestTiming[]): FileTiming[];
     slowestFiles: number;
+    onDemand: string[];
 };
 interface StageResult { stage: string; code: number; ms: number; counts: { tests: number; pass: number; fail: number } | null; skipped?: string }
 interface TestTiming { stage: string; file: string; test: string; nesting: number; durationMs: number | null; status: string }
@@ -64,9 +65,12 @@ describe('run-test-stages', () => {
         const real = runner.stagesOf(PKG.scripts);
         assert.deepEqual(real.slice(0, 3), ['compile', 'typecheck:media', 'lint:media']);
         assert.equal(real[real.length - 1], 'audit:tools');
-        for (const name of Object.keys(PKG.scripts).filter((k) => k.startsWith('test:'))) {
+        for (const name of Object.keys(PKG.scripts).filter((k) => k.startsWith('test:') && k !== 'test:timing-method')) {
             assert.ok(real.includes(name), `${name} is a stage`);
         }
+        assert.ok(PKG.scripts['test:timing-method'], 'the timing method has its own script');
+        assert.equal(real.includes('test:timing-method'), false, 'run on demand, not in every npm test');
+        assert.deepEqual(runner.stagesOf(Object.fromEntries([['test:a', 'x'], ['test:timing-method', 'y']])), ['test:a']);
     });
 
     test('RS-2: a failure does not stop the run', async () => {
@@ -121,7 +125,7 @@ describe('run-test-stages', () => {
             + '--test-reporter-destination=out/test-timings/test_tools.jsonl --test-concurrency=1 out/tools/__tests__/*.test.js');
         assert.equal(runner.timedCommand('eslint media --ext js', file), null);
         assert.equal(runner.timedCommand('node scripts/audit-tool-coverage.cjs', file), null);
-        for (const [name, script] of Object.entries(PKG.scripts).filter(([k]) => k.startsWith('test:'))) {
+        for (const [name, script] of Object.entries(PKG.scripts).filter(([k]) => k.startsWith('test:') && !runner.onDemand.includes(k))) {
             assert.ok(runner.timedCommand(script, runner.timingFileOf(name)), `${name} is timed`);
         }
     });

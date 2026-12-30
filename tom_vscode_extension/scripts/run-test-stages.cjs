@@ -52,9 +52,15 @@ const TIMINGS_DIR = 'out/test-timings';
 const TIMINGS_FILE = 'out/test-timings.json';
 const TIMING_REPORTER = './scripts/test-timing-reporter.cjs';
 
-/** The stages, in order: compile, typecheck:media, lint:media, the `test:*` scripts, audit:tools. */
+/**
+ * `test:*` scripts that are not stages: run on demand only. `test:timing-method` checks the Markdown Browser
+ * timing method itself (mdBrowserTimingMethod.perf.ts) and starts a CPU burner on every core (testtiming9).
+ */
+const ON_DEMAND = ['test:timing-method'];
+
+/** The stages, in order: compile, typecheck:media, lint:media, the `test:*` scripts (not the on-demand ones), audit:tools. */
 function stagesOf(scripts) {
-    const tests = Object.keys(scripts).filter((name) => name.startsWith('test:'));
+    const tests = Object.keys(scripts).filter((name) => name.startsWith('test:') && !ON_DEMAND.includes(name));
     return [
         ...BUILD_STAGES.filter((name) => scripts[name]),
         ...(scripts['lint:media'] ? ['lint:media'] : []),
@@ -247,7 +253,7 @@ function spawnStreamed(command, args, options) {
     });
 }
 
-module.exports = { stagesOf, parseCounts, runStages, exitCode, summarize, timedCommand, timingFileOf, parseTimings, fileTimings, buildStages: BUILD_STAGES, slowestFiles: SLOWEST_FILES };
+module.exports = { onDemand: ON_DEMAND, stagesOf, parseCounts, runStages, exitCode, summarize, timedCommand, timingFileOf, parseTimings, fileTimings, buildStages: BUILD_STAGES, slowestFiles: SLOWEST_FILES };
 
 if (require.main === module) {
     const lock = require('./build-lock.cjs');
