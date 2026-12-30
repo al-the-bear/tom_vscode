@@ -98,7 +98,7 @@ import { attentionAnswersDir, attentionClosedDir, attentionItemsDir } from '../s
 import { watchAttentionStore } from '../services/attentionNotices';
 import { BUILT_IN_ACTION_PREFIX, entryActionView, type EntryActionSet } from '../utils/entryActions';
 import { answerSuggestionActionSet, decisionEntryActionSet, decisionItemActionSet, questionEntryActionSet, suggestionEntryActionSet } from '../utils/qaEntryActionSets';
-import { entryActionPorts, performEntryAction, type EntryActionOutcome } from './entryActionRunner';
+import { addedOutcome, entryActionPorts, performEntryAction, type EntryActionContext, type EntryActionOutcome } from './entryActionRunner';
 import { PromptQueueManager, resolveTemplateString } from '../managers/promptQueueManager';
 import {
     ANSWER_MORE_DETAILS_TEMPLATE_ID, ANSWER_TOOL_TEMPLATE_ID, answerPromptText, answerQuestionBlocks, normalisePicks,
@@ -630,22 +630,24 @@ export class QaPageSession {
                     this.refresh();
                     return;
                 }
-                case 'addTodo': await addTodoOfAnswer(id, index, host); return;
+                // Add todo, or Add and queue (`andQueue`, rmcfollow8).
+                case 'addTodo': await addTodoOfAnswer(id, index, host, msg.andQueue === true); return;
                 case 'addSuggested': {
                     // The Suggested todos tab: a suggestion (`s|<quest>|<id>`) or an answer's suggested todo (`a|<answer>|<index>`).
                     const [kind, a, b] = String(msg.key ?? '').split('|');
-                    if (kind === 's') { await addSuggestedTodoOfQuest(a, b, host); } else if (kind === 'a') { await addTodoOfAnswer(a, Number(b), host); }
+                    const andQueue = msg.andQueue === true;
+                    if (kind === 's') { await addSuggestedTodoOfQuest(a, b, host, andQueue); } else if (kind === 'a') { await addTodoOfAnswer(a, Number(b), host, andQueue); }
                     return;
                 }
                 case 'dismissSuggested': await dismissSuggestion(String(msg.key ?? ''), host); return;
                 case 'attentionAction': {
-                    const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId, remoteOf(host));
+                    const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId, remoteOf(host), { andQueue: msg.andQueue === true });
                     if (r.ok) { say(host, 'info', r.message); } else if (!r.cancelled) { say(host, 'warning', r.message); }
                     this.refresh();
                     return;
                 }
                 case 'entryAction': {
-                    const r = await runQaEntryAction(String(msg.tab ?? ''), String(msg.key ?? ''), String(msg.action ?? ''), host);
+                    const r = await runQaEntryAction(String(msg.tab ?? ''), String(msg.key ?? ''), String(msg.action ?? ''), host, msg.andQueue === true);
                     if (r.ok) { say(host, 'info', r.message); } else if (!r.cancelled) { say(host, 'warning', r.message); }
                     this.refresh();
                     return;
@@ -1005,20 +1007,18 @@ export function showStoredAnswer(answer: UserAnswer): StoredAnswerShown {
     return shown;
 }
 
-/** Tell the user what Add todo did. */
-function reportAdded(result: AddTodoResult, host?: PageHost): void {
-    if (result.ok) {
-        say(host, 'info', `Todo ${result.todoId} added to quest ${result.quest} (${result.where}).${result.warning ? ` ${result.warning}` : ''}`);
-    } else if (!result.cancelled) {
-        say(host, 'error', `The todo was not added: ${result.error}`);
-    }
+/** Tell the user what Add todo did; with `andQueue` (Add and queue, rmcfollow8) the todo filed is queued first. */
+async function reportAdded(result: AddTodoResult, host?: PageHost, andQueue = false, ctx: EntryActionContext = {}): Promise<void> {
+    if (!result.ok && result.cancelled) { return; }
+    const outcome = await addedOutcome(result, ctx, entryActionPorts(ownWindowId, remoteOf(host)), andQueue);
+    say(host, outcome.ok ? 'info' : 'error', outcome.message);
 }
 
 /**
  * Add suggested todo `index` of stored answer `id` (the Answers tab's and the Suggested todos tab's Add todo): the id
  * and placement pickers (handlers/todoAddFlow.ts), filed as the answering agent filed it, marked added in the answer.
  */
-export async function addTodoOfAnswer(id: string, index: number, host?: PageHost): Promise<AddTodoResult | undefined> {
+export async function addTodoOfAnswer(id: string, index: number, host?: PageHost, andQueue = false): Promise<AddTodoResult | undefined> {
     const dir = answersDir();
     if (!dir) { return undefined; }
     const answer = readAnswer(dir, id);
@@ -1029,13 +1029,13 @@ export async function addTodoOfAnswer(id: string, index: number, host?: PageHost
     if (problem) { await openSuggestionForEditing(answerFilePath(dir, id), String(suggestion.todo.id ?? ''), problem, host); return { ok: false, error: problem }; }
     const result = await addTodoWithPickers({ quest: suggestion.quest, todo: suggestion.todo, ...(suggestion.file ? { file: suggestion.file } : {}), ...(answer.filedBy ? { filedBy: answer.filedBy } : {}) }, undefined, remoteOf(host));
     if (result.ok) { markTodoAdded(dir, id, index, result.todoId); }
-    reportAdded(result, host);
+    await reportAdded(result, host, andQueue, { quest: answer.quest, run: answer.run });
     post();
     return result;
 }
 
 /** Add todo of open suggestion `id` of `quest`: the id and placement pickers, then the suggestion marked added. */
-export async function addSuggestedTodoOfQuest(quest: string, id: string, host?: PageHost): Promise<AddTodoResult | undefined> {
+export async function addSuggestedTodoOfQuest(quest: string, id: string, host?: PageHost, andQueue = false): Promise<AddTodoResult | undefined> {
     const entry: SuggestedTodoEntry | undefined = listSuggestedTodos([quest], 'open').find((e) => e.todo.id === id);
     if (!entry) { say(host, 'error', `Quest ${quest} has no open suggestion ${id} any more.`); post(); return undefined; }
     const problem = suggestionAddProblem(quest, entry);
@@ -1045,7 +1045,7 @@ export async function addSuggestedTodoOfQuest(quest: string, id: string, host?: 
         const marked = markSuggestionAdded(quest, id, result.todoId);
         if (!marked.ok) { say(host, 'warning', `Todo ${result.todoId} was added, but the suggestion was not marked: ${marked.error}`); }
     }
-    reportAdded(result, host);
+    await reportAdded(result, host, andQueue, { quest, ...(entry.filedBy?.run ? { run: entry.filedBy.run } : {}) });
     post();
     return result;
 }
@@ -1326,11 +1326,11 @@ function resolveEntry(entryTab: string, key: string): ResolvedEntry | undefined 
  * preselected. An `answer` answers the entry's open ask with its label; a todo filed by the editor's own File into
  * group marks the suggestion added.
  */
-export async function runQaEntryAction(entryTab: string, key: string, actionId: string, host?: PageHost): Promise<EntryActionOutcome> {
+export async function runQaEntryAction(entryTab: string, key: string, actionId: string, host?: PageHost, andQueue = false): Promise<EntryActionOutcome> {
     const resolved = resolveEntry(entryTab, key);
     const action = resolved?.set.actions.find((a) => a.id === actionId);
     if (!resolved || !action) { return { ok: false, message: 'This entry or its action is no longer listed.' }; }
-    const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId, remoteOf(host)));
+    const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId, remoteOf(host)), undefined, { andQueue });
     if (outcome.ok && outcome.answered && resolved.decision) {
         const d = resolved.decision;
         const r = writeTodoDecision(d.quest, d.todoId, d.index, action.label);

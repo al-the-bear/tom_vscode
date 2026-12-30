@@ -97,7 +97,8 @@ describe('the entry actions (qaactions1)', () => {
         assert.deepEqual(ids(builtInEntryActions({ entry: 'decision', quest: 'q1', todo: 't1', title: 'T' })),
             ['builtin-queueTodo:queueTodo', 'builtin-questMaster:sendToQuestMaster']);
         assert.deepEqual(ids(builtInEntryActions({ entry: 'answer', quest: 'q1', title: 'T' })), ['builtin-questMaster:sendToQuestMaster']);
-        assert.deepEqual(builtInEntryActions({ entry: 'attention', title: 'T' }), [], 'no quest: nothing to send to');
+        assert.deepEqual(ids(builtInEntryActions({ entry: 'attention', title: 'T' })), ['builtin-createTodo:suggestTodo'], 'no quest: Create todo (in the window\'s quest), nothing to send to');
+        assert.deepEqual(ids(builtInEntryActions({ entry: 'attention', quest: 'q1', title: 'T' })), ['builtin-createTodo:suggestTodo', 'builtin-questMaster:sendToQuestMaster']);
         assert.deepEqual(builtInEntryActions({ entry: 'question', quest: 'default', title: 'T' }), []);
         const decision = builtInEntryActions({ entry: 'decision', quest: 'q1', todo: 't1', title: 'T' });
         assert.equal(decision[0].todo, 'q1/t1');

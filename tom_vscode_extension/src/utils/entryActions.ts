@@ -10,10 +10,14 @@
  * | `fileIntoGroup` | files the todo record into a group todo (`group`, else the group picked) | `record`, `quest?`, `group?` |
  * | `queueTodo` | queues a todo (a group todo as a GROUP item): quest → run → session, at `position` | `todo` `<quest>/<id>`, `run?`, `position?` |
  * | `sendPrompt` | queues a prompt: quest → run → session → place, the entry's run preselected | `prompt`, `quest?`, `run?`, `position?` |
- * | `sendToQuestMaster` | queues a prompt into a quest's `quest-master` run (preselected; another target can be picked) | `prompt`, `quest?`, `position?` |
+ * | `sendToQuestMaster` | asks the user's instruction (optional), then queues the prompt into a quest's `quest-master` run (preselected; another target can be picked) | `prompt`, `quest?`, `position?` |
  * | `answer` | an answering choice: recorded (Needs attention), the ask answered with its label (a question) | — |
  * | `run` | runs a command in a terminal of the window | `command`, `cwd?`, `shell?` |
  * | `copy` | copies a command to the clipboard | `command` |
+ *
+ * Every Add todo (`suggestTodo`, `fileIntoGroup`, the Suggested todos tab, an answer's suggested todos, Needs attention's
+ * Create todo) can also queue the todo it filed (Add and queue, rmcfollow8): a queued walk that reaches it takes it,
+ * else it is queued as a TODO item where the user picks (handlers/entryActionRunner.ts `queueAddedTodo`).
  *
  * vscode-free.
  */
@@ -149,8 +153,10 @@ export function entryActionDetail(a: EntryAction): string | undefined {
         case 'copy': return `Copies to the clipboard: ${a.command}`;
         case 'queueTodo': return `Queues the todo ${a.todo}${at}: asks the quest, run and session`;
         case 'sendPrompt': return `Queues the prompt${a.quest ? ` into ${a.quest}${a.run ? ` / ${a.run}` : ''}` : ''}${at}: asks where. ${a.prompt}`;
-        case 'sendToQuestMaster': return `Sends the prompt to the quest master${a.quest ? ` of ${a.quest}` : ''}${at} (asks; Enter sends there): ${a.prompt}`;
-        case 'suggestTodo': return `Adds the todo ${String(a.record?.id ?? '')}${a.quest ? ` to ${a.quest}` : ''}: asks its id and where it goes`;
+        case 'sendToQuestMaster': return `Sends the prompt to the quest master${a.quest ? ` of ${a.quest}` : ''}${at}: asks your instruction for it (optional), then where (Enter sends there). ${a.prompt}`;
+        case 'suggestTodo': return a.id === CREATE_TODO_ACTION_ID
+            ? 'Creates a todo from this item: its title and description prefilled for editing, then its id and where it goes; closes the item unless you keep it open'
+            : `Adds the todo ${String(a.record?.id ?? '')}${a.quest ? ` to ${a.quest}` : ''}: asks its id and where it goes`;
         case 'fileIntoGroup': return `Files the todo ${String(a.record?.id ?? '')} into ${a.group ? `the group todo ${a.group}` : 'a group todo you pick'}`;
         case 'answer': return 'Answers with this choice';
         default: return undefined;
@@ -198,6 +204,45 @@ export interface BuiltInEntryContext {
     record?: Record<string, unknown>;
 }
 
+/**
+ * The prompt a Send to quest master sends with the user's `comment` (rmcfollow8): the instruction above the prompt and
+ * the entry it quotes; an empty comment leaves the prompt as it is.
+ */
+export function withUserInstruction(prompt: string, comment: string | undefined): string {
+    const instruction = (comment ?? '').trim();
+    if (!instruction) { return prompt; }
+    return ['**The user\'s instruction:**', '', instruction, '', '---', '', prompt].join('\n');
+}
+
+/** The id of Needs attention's Create todo (the editor's own action; handlers/qaAttention.ts runs it). */
+export const CREATE_TODO_ACTION_ID = `${BUILT_IN_ACTION_PREFIX}createTodo`;
+
+/** What Create todo prefills from a Needs-attention item. */
+export interface AttentionTodoSource {
+    id: string;
+    title: string;
+    text: string;
+    created: string;
+    source: { host?: string; quest?: string; run?: string; script?: string };
+}
+
+/**
+ * The todo Create todo prefills from a Needs-attention item (rmcfollow8): its title; its text, then where it came from
+ * (host, quest, run, script) and the item; not started, priority medium. `id` is the suggested id (asked again).
+ */
+export function attentionTodoRecord(item: AttentionTodoSource, id: string): Record<string, unknown> {
+    const s = item.source;
+    const from = [s.host ? `host ${s.host}` : '', s.quest ? `quest ${s.quest}` : '', s.run ? `run ${s.run}` : '', s.script ? `script ${s.script}` : ''].filter(Boolean).join(', ');
+    const body = item.text.trim();
+    return {
+        id,
+        title: item.title,
+        description: [...(body ? [body, ''] : []), `From the Needs-attention item ${item.id} (${item.created}${from ? `; ${from}` : ''}).`].join('\n'),
+        status: 'not-started',
+        priority: 'medium',
+    };
+}
+
 /** The prompt the editor's own Send to quest master sends: the entry quoted, the user asks the quest master to take it up. */
 export function questMasterPrompt(c: BuiltInEntryContext): string {
     const what = { answer: 'an answer', question: 'a question', decision: 'a todo waiting for decisions', suggested: 'a suggested todo', attention: 'a Needs-attention item' }[c.entry];
@@ -212,10 +257,14 @@ export function questMasterPrompt(c: BuiltInEntryContext): string {
 
 /**
  * The actions the editor offers on an entry beside an agent's: Send to quest master on every entry of a quest; Queue
- * todo on a todo waiting for decisions; File into group on a suggested todo.
+ * todo on a todo waiting for decisions; File into group on a suggested todo; Create todo on a Needs-attention item.
  */
 export function builtInEntryActions(c: BuiltInEntryContext): EntryAction[] {
     const out: EntryAction[] = [];
+    if (c.entry === 'attention') {
+        // Its record is made when it is clicked (the id's date code, the item's source): handlers/qaAttention.ts.
+        out.push({ id: CREATE_TODO_ACTION_ID, label: 'Create todo…', kind: 'suggestTodo', record: { id: 'todo', title: c.title }, ...(c.quest ? { quest: c.quest } : {}) });
+    }
     if (c.entry === 'suggested' && c.record) {
         out.push({ id: `${BUILT_IN_ACTION_PREFIX}fileIntoGroup`, label: 'File into group…', kind: 'fileIntoGroup', record: c.record, ...(c.quest ? { quest: c.quest } : {}) });
     }

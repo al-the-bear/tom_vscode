@@ -8,8 +8,8 @@
  *   RHO-3 disconnected: the bar "reconnecting", buttons disabled, a message posted meanwhile not sent; reconnect with
  *         `resume` {sessionId, lastSeq}; the same session gets what it missed without a ready message; a fresh session
  *         gets the page's `ready` again; reconnect on wake (`visibilitychange`) and the back-off growing to 30 s
- *   RHO-4 `confirm`, `pick` and `input` asks drawn as dialogs and answered as `reply` frames; `cancel` closes one; a
- *         dropped connection closes them
+ *   RHO-4 `confirm`, `pick` and `input` asks drawn as dialogs and answered as `reply` frames (a `multiline` input a text
+ *         area, Enter a new line); `cancel` closes one; a dropped connection closes them
  *   RHO-5 the clipboard messages kept in the page; `notify` and `result` as toasts; `navigate`; `gone` with its links;
  *         4001 "stopped"
  *   RHO-7 (rmcfollow2) the page's reports as `log` frames: a script error and a rejected promise (kept until the socket is
@@ -174,6 +174,15 @@ describe('the remote host script', () => {
         p.$('.tom-input').value = 'abc1';
         [...p.w.document.querySelectorAll('.tom-dialog-actions button')].find((b: any) => b.textContent === 'OK').click();
         assert.deepEqual(s.sent.at(-1), { v: 1, t: 'reply', askId: 'a3', value: { value: 'abc1' } });
+        // Several lines (rmcfollow8: the quest master's instruction): a text area, Enter a new line, OK sends.
+        s.frame({ v: 1, t: 'ask', askId: 'a3m', kind: 'input', request: { title: 'Your instruction', value: '', multiline: true } });
+        const area = p.$('textarea.tom-input.tom-input-multiline');
+        assert.ok(area, 'a text area');
+        area.value = 'File a todo\nand queue it';
+        area.dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Enter' }));
+        assert.ok(p.$('.tom-dialog'), 'Enter does not send');
+        [...p.w.document.querySelectorAll('.tom-dialog-actions button')].find((b: any) => b.textContent === 'OK').click();
+        assert.deepEqual(s.sent.at(-1), { v: 1, t: 'reply', askId: 'a3m', value: { value: 'File a todo\nand queue it' } });
         s.frame({ v: 1, t: 'ask', askId: 'a4', kind: 'confirm', request: { title: 'x', confirmLabel: 'OK' } });
         s.frame({ v: 1, t: 'cancel', askId: 'a4' });
         assert.equal(p.$('.tom-dialog'), null, 'cancelled by the master');

@@ -50,7 +50,8 @@ const BASE = {
 };
 
 function bar(doc: Json, scope: Json = doc): Json[] {
-    return [...scope.querySelectorAll('.entry-actions button[data-entry-action]')];
+    // The Add and queue companions (rmcfollow8) are checked on their own (QED-4).
+    return [...scope.querySelectorAll('.entry-actions button[data-entry-action]:not([data-entry-queue])')];
 }
 
 describe('the entry action bar (qaactions1)', () => {
@@ -115,7 +116,7 @@ describe('the entry action bar (qaactions1)', () => {
             ...BASE, tab: 'attention',
             attention: [{ id: 'att-1', title: 'T', textHtml: '', mode: 'notify', created: '', source: { host: 'h' }, actions: ACTIONS.slice(2, 4).concat(ACTIONS.slice(7)), isNew: false }],
         });
-        const att = [...p.doc.querySelectorAll('button[data-att-action]')] as Json[];
+        const att = [...p.doc.querySelectorAll('button[data-att-action]:not([data-att-queue])')] as Json[];
         assert.deepEqual(att.map((b) => b.querySelector('.codicon').className.replace('codicon codicon-', '')), ['add', 'folder-library', 'organization']);
         att[2].click();
         assert.deepEqual(p.posted.filter((m) => m.type === 'attentionAction').pop(), { type: 'attentionAction', id: 'att-1', action: 'builtin-questMaster' });

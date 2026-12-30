@@ -59,6 +59,8 @@ export interface AttentionItem {
     mode: AttentionMode;
     actions: AttentionAction[];
     closed?: boolean;
+    /** The todos the user created from the item (the Q&A editor's Create todo): the item was taken up. */
+    todos?: string[];
 }
 
 /** The user's click on an item. */
@@ -140,6 +142,7 @@ export function parseAttentionItem(raw: unknown): { item: AttentionItem } | { er
         version: r.version, id, created, source, title, text: typeof r.text === 'string' ? r.text : '', mode, actions,
         ...(str(r.updated) ? { updated: r.updated as string } : {}),
         ...(r.closed === true ? { closed: true } : {}),
+        ...(Array.isArray(r.todos) && r.todos.every((t) => typeof t === 'string') && r.todos.length ? { todos: [...r.todos as string[]] } : {}),
     };
     return { item };
 }
@@ -203,6 +206,17 @@ export function closeAttentionItem(id: string, now = new Date()): boolean {
     if ('error' in parsed) { return false; }
     writeJson(path.join(attentionClosedDir(), `${id}.json`), { ...parsed.item, closed: true, updated: now.toISOString() });
     try { fs.unlinkSync(file); } catch { /* another reader moved it */ }
+    return true;
+}
+
+/** Note on the open item `id` that the todo `todoId` was created from it (`todos`). False when it is not open. */
+export function noteAttentionTodo(id: string, todoId: string, now = new Date()): boolean {
+    if (!ID.test(id)) { return false; }
+    const file = path.join(attentionItemsDir(), `${id}.json`);
+    const parsed = parseAttentionItem(readJson(file));
+    if ('error' in parsed) { return false; }
+    const todos = [...(parsed.item.todos ?? []).filter((t) => t !== todoId), todoId];
+    writeJson(file, { ...parsed.item, todos, updated: now.toISOString() });
     return true;
 }
 

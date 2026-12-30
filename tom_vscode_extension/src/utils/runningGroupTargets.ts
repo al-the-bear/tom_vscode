@@ -155,3 +155,22 @@ export function insertMember(group: { comprisedOf: readonly string[]; phases?: r
     const phases = group.phases.map((p) => (after !== undefined && p.includes(after) && !has ? insert(p) : [...p]));
     return { comprisedOf, phases };
 }
+
+/**
+ * The queued walk that reaches todo `id` of `quest` by itself (rmcfollow8, Add and queue): a `<prefix>*` walk of its
+ * id group, or a GROUP item over a group todo listing it in `comprised_of` — running or queued, in queue order. The
+ * todo is then not queued a second time. Undefined: no walk takes it.
+ */
+export function walkTakingTodo(quest: string, id: string, items: readonly QueueItemForMarks[], todos: readonly GroupTodoForTargets[]): RunningGroupTarget | undefined {
+    return runningGroupTargets(quest, items, todos).find((t) => {
+        if (!t.queue) { return false; }
+        if (t.kind === 'prefix') { return numberIn(id, t.prefix) !== undefined; }
+        return (todos.find((g) => g.id === t.id)?.comprised_of ?? []).includes(id);
+    });
+}
+
+/** `the walk of the id group wk*` / `the walk of the group todo g1 (Build work)`, for the result of Add and queue. */
+export function walkName(t: RunningGroupTarget): string {
+    const where = t.queue ? ` (${queueText(t.queue)})` : '';
+    return t.kind === 'prefix' ? `the walk of the id group ${t.prefix}*${where}` : `the walk of the group todo ${t.id}${t.title ? ` "${t.title}"` : ''}${where}`;
+}

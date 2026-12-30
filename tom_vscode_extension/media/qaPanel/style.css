@@ -176,6 +176,8 @@ a.other-window { color: var(--vscode-textLink-foreground); text-decoration: unde
 .att-item.waiting { border-left-color: var(--vscode-charts-red, #e5534b); }
 .att-waiting { color: var(--vscode-charts-red, #e5534b); }
 .att-answered { color: var(--vscode-descriptionForeground); }
+/* The todos created from a Needs-attention item (Create todo): it was taken up. */
+.att-todos { color: var(--vscode-descriptionForeground); }
 .sug-desc.folded { max-height: 6.5em; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, black 70%, transparent); mask-image: linear-gradient(to bottom, black 70%, transparent); }
 button.link { background: none; border: none; padding: 0; color: var(--vscode-textLink-foreground); cursor: pointer; align-self: flex-start; }
 

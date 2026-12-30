@@ -212,10 +212,14 @@ function _queueFolderOrUndefined(): string | undefined {
     try { return getQueueFolder(); } catch { return undefined; }
 }
 
-/** The prompt queue's items, or none when the queue is not up (tests, early start). */
+/** The queue items of `quest`: this window's live queue for its own quest, else the quest's queue entry files. */
+export function queueItemsOfQuest(quest: string): QueueItemForMarks[] {
+    return quest === _windowQuest() ? _queueItemsForMarks() : questEntryMarksOf(quest);
+}
+
 /** The live ports of "Add into a running / queued group" (rmcfollow4): the quest's queue and the member a GROUP item runs. */
 const LIVE_ADD_INTO_GROUP_PORTS: AddIntoGroupPorts = {
-    queueItems: (quest) => (quest === _windowQuest() ? _queueItemsForMarks() : questEntryMarksOf(quest)),
+    queueItems: queueItemsOfQuest,
     runningMember: (quest, groupId) => {
         if (quest !== _windowQuest()) { return undefined; }
         const walk = `group:${quest}/${groupId}`;
@@ -230,6 +234,7 @@ const LIVE_ADD_INTO_GROUP_PORTS: AddIntoGroupPorts = {
     },
 };
 
+/** The prompt queue's items, or none when the queue is not up (tests, early start). */
 function _queueItemsForMarks(): QueueItemForMarks[] {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the queue manager imports this module's neighbours
