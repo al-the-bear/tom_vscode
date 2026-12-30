@@ -11,12 +11,14 @@
  *   SK-3 the answer import with the real binary: an answer typed into the rendition is written into the YAML and the
  *        rendition regenerated, both through the store; `dryRun` answers the diffs and writes nothing; a YAML dirty in
  *        an editor or past `expectedRevision` is refused and nothing is written; a rendition edited beyond its
- *        answers is refused (exit 2)
+ *        answers is refused (exit 2). The dry run and the refusal equal what the binary printed: the run the tool
+ *        made, on staged copies of the two files, recorded by a runner around the real one
  *   SK-4 the question register's `write`: the counts rewritten in the index through the store (a runner standing in)
  *   SK-5 no binary for the platform: `binaryMissing` with the expected path, `help` and `page`
- *   SK-6 Tom UAM, when the workspace holds it: each tool's verdict and finding count equal what the real binary
- *        printed. The binary's run is the one the tool made (recorded by a runner around the real one), checked to
- *        name the files a direct call names: each check starts the binary once, not twice (testtiming4)
+ *   SK-6 Tom UAM, when the workspace holds it: each read-only check's verdict and finding count, and the coverage
+ *        table, equal what the real binary printed. The binary's run is the one the tool made (recorded), checked to
+ *        name the files a direct call names: each check starts the binary once, not twice. The answer import is
+ *        compared in SK-3: on the Blueprint it renders the whole document again (about 38 s)
  *   SK-7 registration, the tool descriptions and doc/llm_tools.md
  *   SK-8 FREM from git (a runner standing in): the document where it is, `--dry-run` or `--rendition` (given, or the
  *        `.md` beside it), a document or rendition dirty in an editor and a document past `expectedRevision` refused
@@ -82,6 +84,23 @@ type Json = any;
 const parse = async (p: Promise<string>): Promise<Json> => JSON.parse(await p);
 const read = (rel: string): string => fs.readFileSync(path.join(ws, rel), 'utf8');
 const run = (check: SpecCheck, out: string, err = '', exitCode = 0) => readSpecCheckRun(check, { exitCode, stdout: out, stderr: err });
+
+interface RecordedRun { check: SpecCheck; args: string[]; stdout: string; exitCode: number }
+/**
+ * The real binary, run by the tools, each run recorded: a test compares a tool's answer with the run the tool read
+ * instead of starting the binary a second time.
+ */
+function recordingRunner(): { ran: RecordedRun[]; runChecks: SpecChecksDeps['runChecks'] } {
+    const ran: RecordedRun[] = [];
+    return {
+        ran,
+        runChecks: async (check, args, options) => {
+            const r = await runSpecChecks(check, args, options);
+            ran.push({ check, args, stdout: r.stdout, exitCode: r.exitCode });
+            return r;
+        },
+    };
+}
 
 describe('TomSpecs process checks', () => {
     test('SCT-1: the lines read back', () => {
@@ -226,8 +245,20 @@ describe('TomSpecs process checks', () => {
         const yamlBefore = read(yaml);
         const mdBefore = read(md);
         // Dry run: diffs, nothing written.
-        const dry = await withTiming('tomAi_specImportAnswers:typical', () => parse(specImportAnswersImpl(deps(), { file: yaml, rendition: md, dryRun: true })));
+        const recorder = recordingRunner();
+        const yamlTime = fs.statSync(path.join(ws, yaml)).mtimeMs;
+        const dry = await withTiming('tomAi_specImportAnswers:typical', () => parse(specImportAnswersImpl(deps({ runChecks: recorder.runChecks }), { file: yaml, rendition: md, dryRun: true })));
         assert.equal(dry.ok, true, JSON.stringify(dry));
+        // What the binary reported: a dry run runs it on staged copies of the two files (spec-staging.ts) and copies
+        // nothing back, which is what a direct `--dry-run` on them reports.
+        const importRun = recorder.ran.find((x) => x.check === 'import-answers');
+        assert.ok(importRun, 'the import ran the binary');
+        assert.deepEqual(importRun.args.slice(-2).map((a) => path.basename(a)), ['sbp.tomspecs.yaml', 'sbp.md'], importRun.args.join(' '));
+        assert.equal(dry.exitCode, importRun.exitCode);
+        const counts = /import\s+(\d+) answer\(s\), (\d+) other value\(s\)/.exec(importRun.stdout);
+        assert.ok(counts, importRun.stdout);
+        assert.deepEqual([dry.summary.answers, dry.summary.otherValues], [Number(counts[1]), Number(counts[2])]);
+        assert.equal(fs.statSync(path.join(ws, yaml)).mtimeMs, yamlTime, 'a dry run writes nothing');
         assert.equal(dry.summary.answers, 1);
         assert.equal(dry.summary.imported[0].questionId, 'PR-901');
         assert.equal(dry.files[0].file, yaml);
@@ -253,8 +284,10 @@ describe('TomSpecs process checks', () => {
         assert.match(read(md), /> \*\*Answer:\*\* \(a\)/);
         // A rendition changed beyond its answers is refused.
         fs.writeFileSync(path.join(ws, md), read(md).replace('Fixture Blueprint for the answer import.', 'Edited narrative.'));
-        const refused = await parse(specImportAnswersImpl(deps(), { file: yaml, rendition: md }));
+        const refusedRecorder = recordingRunner();
+        const refused = await parse(specImportAnswersImpl(deps({ runChecks: refusedRecorder.runChecks }), { file: yaml, rendition: md }));
         assert.deepEqual([refused.ok, refused.outcome, refused.exitCode], [false, 'refused', 2]);
+        assert.equal(refused.exitCode, refusedRecorder.ran.find((x) => x.check === 'import-answers')?.exitCode, 'the binary\'s own exit');
         assert.ok(refused.findings.some((f: Json) => f.kind === 'REFUSED'));
         assert.deepEqual(refused.files, []);
     });
@@ -297,14 +330,9 @@ describe('TomSpecs process checks', () => {
         if (why) { t.skip(why); return; }
         const B = 'tom_uam/tom_specs/documents';
         const P2 = 'tom_uam/tom_specs/phase2_solution_blueprint';
-        // The real binary, run by the tools; each run is recorded, so the test compares with the run the tool read
-        // instead of starting the binary a second time on the 16 MB Blueprint.
-        const ran: Array<{ check: SpecCheck; args: string[]; stdout: string; exitCode: number }> = [];
-        const recording: SpecChecksDeps['runChecks'] = async (check, args, options) => {
-            const run = await runSpecChecks(check, args, options);
-            ran.push({ check, args, stdout: run.stdout, exitCode: run.exitCode });
-            return run;
-        };
+        // Recorded, so the test compares with the run the tool read instead of starting the binary a second time on
+        // the 21 MB Blueprint.
+        const { ran, runChecks: recording } = recordingRunner();
         /** The binary run the tool made for `check`, checked to name every file a direct call names. */
         const runOf = (check: SpecCheck, files: string[]): { stdout: string; exitCode: number } => {
             const r = ran.find((x) => x.check === check);
@@ -337,26 +365,6 @@ describe('TomSpecs process checks', () => {
             const out = runOf('coverage', [sample, path.join(WORKSPACE, B, 'tom_uam.sbp.tomspecs.yaml')]).stdout;
             assert.deepEqual(cov.summary.table, out.split(/\r?\n/).filter((l) => l.trim() !== ''));
         }
-        // The import, as a dry run: what the binary's --dry-run reports, nothing written. On a copy in the sandbox:
-        // the Tom UAM documents are edited by their own sessions meanwhile, which would move the real file's time.
-        for (const rel of [`${B}/tom_uam.sbp.tomspecs.yaml`, `${B}/tom_uam.sbp.tomspecs.md`]) {
-            fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
-            fs.copyFileSync(path.join(WORKSPACE, rel), path.join(ws, rel));
-        }
-        fs.cpSync(path.join(UAM, 'checks'), path.join(ws, 'tom_uam', 'tom_specs', 'checks'), { recursive: true });
-        const yaml = path.join(ws, B, 'tom_uam.sbp.tomspecs.yaml');
-        const before = fs.statSync(yaml).mtimeMs;
-        const imp = JSON.parse(await specImportAnswersImpl(deps({ runChecks: recording }), { file: `${B}/tom_uam.sbp.tomspecs.yaml`, rendition: `${B}/tom_uam.sbp.tomspecs.md`, dryRun: true }));
-        // The import runs the binary on staged copies of the two files (spec-staging.ts), which is what a direct
-        // `--dry-run` on them reports: compare with that run.
-        const importRun = ran.find((x) => x.check === 'import-answers');
-        assert.ok(importRun, 'the import ran the binary');
-        assert.deepEqual(importRun.args.slice(-2).map((a) => path.basename(a)), ['tom_uam.sbp.tomspecs.yaml', 'tom_uam.sbp.tomspecs.md'], importRun.args.join(' '));
-        const { stdout: impOut, exitCode: impCode } = importRun;
-        assert.equal(imp.exitCode, impCode);
-        const counts = /import\s+(\d+) answer\(s\), (\d+) other value\(s\)/.exec(impOut);
-        if (counts) { assert.deepEqual([imp.summary.answers, imp.summary.otherValues], [Number(counts[1]), Number(counts[2])]); }
-        assert.equal(fs.statSync(yaml).mtimeMs, before, 'a dry run writes nothing');
     });
 
     test('SCT-8: FREM from git, the checks and the arguments', async () => {

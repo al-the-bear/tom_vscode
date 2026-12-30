@@ -85,7 +85,7 @@ function brokenMeridian(): string {
     return put('broken.tomspecs.yaml', store.render(loaded, { stamp: loaded.stamp }));
 }
 
-/** Meridian with the reading notation of every kind, a review comment, a reference list and a records table in its content. */
+/** The reading notation of every kind, a review comment, a reference list and a records table, as a root content. */
 const NOTATED_TEXT = [
     'The order system replaces the spreadsheets.',
     '',
@@ -107,10 +107,19 @@ const NOTATED_TEXT = [
     '- [FRE-REQU-ORDER-CAPTURE](#FRE-REQU-ORDER-CAPTURE)',
     ':::',
 ].join('\n');
-function notatedMeridian(name: string): string {
-    const loaded = store.load(path.join(ws, put(`tmp-${name}`, MERIDIAN_YAML)));
-    loaded.document.setContent('SBP/content', NOTATED_TEXT);
-    return put(name, store.render(loaded, { stamp: loaded.stamp }));
+let notatedText: string | undefined;
+/**
+ * A copy of Meridian's first functional requirement (its subtree alone) with the notated text as the root content:
+ * what the render switches need, at a fraction of Meridian's size, made once per file (testtiming10).
+ */
+function notatedSample(name: string): string {
+    if (notatedText === undefined) {
+        const loaded = store.load(path.join(ws, put('tmp-notated.tomspecs.yaml', MERIDIAN_YAML)));
+        const small = subtreeOf(loaded.document, FR1);
+        small.setContent('SBP/content', NOTATED_TEXT);
+        notatedText = store.render({ ...loaded, document: small }, { stamp: loaded.stamp });
+    }
+    return put(name, notatedText);
 }
 
 /** The YAML text of part of Meridian. */
@@ -319,15 +328,14 @@ describe('TomSpecs render switches', () => {
     before(() => { void service.model; void service.metaTree('SBP'); });
 
     test('SV-11: drop, unmark, appendix, references, heading divs, the header, the counts', async () => {
-        const file = notatedMeridian('notated.tomspecs.yaml');
+        const file = notatedSample('notated.tomspecs.yaml');
         const before = read(file);
         const plain = await run(specRenderImpl, { file });
         assert.equal(plain.ok, true);
         assert.equal(plain.readableHeader, undefined, 'no switch: a plain render');
         assert.match(plain.markdown, /Taken from the kickoff workshop\./);
 
-        // Not timed: a switch starts the bundled tomspecs, whose start-up stretches under the full suite's load;
-        // `tomAi_specRender:typical` (in-process) is the render's entry of record.
+        // Not timed: `tomAi_specRender:typical` (a render without switches, on Meridian) is the render's entry of record.
         const dropped = JSON.parse(await specRenderImpl(deps, { file, drop: ['provenance', 'editorial'] }));
         assert.equal(dropped.ok, true, JSON.stringify(dropped));
         assert.doesNotMatch(dropped.markdown, /kickoff workshop|Check the retention/, 'dropped with their content');
@@ -385,7 +393,7 @@ describe('TomSpecs render switches', () => {
     });
 
     test('SV-12: the usage errors', async () => {
-        const file = notatedMeridian('usage.tomspecs.yaml');
+        const file = notatedSample('usage.tomspecs.yaml');
         const usage = async (input: object, message: RegExp): Promise<void> => {
             const r = await run(specRenderImpl, { file, ...input });
             assert.equal(r.ok, false, JSON.stringify(input));

@@ -1,5 +1,6 @@
 /**
- * TomSpecs edit tools (vsctsa5), each on a fresh copy of the Meridian sample.
+ * TomSpecs edit tools (vsctsa5), each on a fresh copy of the Meridian sample: of its `introductionAndScope` alone,
+ * the whole sample where a test reaches outside it.
  *
  *   SE-1   setContent writes, changes the revision, and reads back
  *   SE-2   setContent refuses a non-leaf and leaves the file byte-identical; "" clears
@@ -63,6 +64,7 @@ import {
 } from '../spec-edit-tools.js';
 import { specGetSectionImpl, specOutlineImpl } from '../spec-tools.js';
 import { specValidateImpl } from '../spec-validate-tools.js';
+import { subtreeOf } from '../../services/som-spec-validation.js';
 import { SpecEditRefusal, setLeafValue } from '../spec-edit-core.js';
 import { SpecAnnotation, SpecClass, SpecDocument, SpecEditor, SpecField, SpecFieldKind, SpecModel, SpecRoot } from 'tom_som_typescript_runtime';
 import { resolveEffectiveTools } from '../../handlers/mcpServer-handler.js';
@@ -83,10 +85,28 @@ const service = SomModelService.instance;
 const deps: SpecToolDeps = { wsRoot: ws, store: new SomDocumentStore(service), service };
 
 let counter = 0;
-/** A fresh copy of the sample (optionally with extra text appended); returns its workspace-relative name. */
+let smallYaml: string | undefined;
+/**
+ * A fresh copy of Meridian's `introductionAndScope` alone — the requirement list, the summary with its stated
+ * counts —, optionally with extra text appended; returns its workspace-relative name. A test reaching outside it
+ * takes `copyMeridian()`. Made once per file: a write on the subtree costs about a quarter of one on Meridian
+ * (testtiming10).
+ */
 function copy(extra = ''): string {
+    if (smallYaml === undefined) {
+        const source = path.join(ws, 'small-source.tomspecs.yaml');
+        fs.writeFileSync(source, MERIDIAN_YAML);
+        const loaded = deps.store.load(source);
+        smallYaml = deps.store.render({ ...loaded, document: subtreeOf(loaded.document, 'SBP/introductionAndScope') }, { stamp: loaded.stamp });
+    }
     const name = `m${++counter}.tomspecs.yaml`;
-    fs.writeFileSync(path.join(ws, name), MERIDIAN_YAML + extra);
+    fs.writeFileSync(path.join(ws, name), smallYaml + extra);
+    return name;
+}
+/** A fresh copy of the whole Meridian sample; returns its workspace-relative name. */
+function copyMeridian(): string {
+    const name = `m${++counter}.tomspecs.yaml`;
+    fs.writeFileSync(path.join(ws, name), MERIDIAN_YAML);
     return name;
 }
 const read = (name: string): string => fs.readFileSync(path.join(ws, name), 'utf8');
@@ -118,7 +138,7 @@ describe('TomSpecs edit tools', () => {
         const file = copy();
         const r = await run(specSetContentImpl, { file, path: 'SBP/introductionAndScope', text: 'x' });
         assert.equal(r.code, 'wrongKind');
-        assert.equal(read(file), MERIDIAN_YAML);
+        assert.equal(read(file), smallYaml);
         const cleared = await run(specSetContentImpl, { file, path: 'SBP/content', text: '' });
         assert.equal(cleared.value, null);
         assert.equal((await section(file, 'SBP/content')).value, null);
@@ -149,7 +169,7 @@ describe('TomSpecs edit tools', () => {
         assert.equal(unreadable.code, 'wrongValue');
         assert.equal(unreadable.field.type, 'int');
         assert.match(unreadable.error, /lots/, 'the runtime\'s own refusal names the value');
-        assert.equal(read(file), MERIDIAN_YAML);
+        assert.equal(read(file), smallYaml);
         const ok = await run(specSetFormFieldImpl, { file, path: SYSCL, field: 'estimatedUserCount', value: 250 });
         assert.equal(ok.value, 250);
         assert.equal(field(await section(file, 'SBP/introductionAndScope/summary'), 'SYSCL', 'estimatedUserCount').value, 250);
@@ -200,7 +220,7 @@ describe('TomSpecs edit tools', () => {
         assert.equal(pattern.code, 'patternMismatch');
         const populated = await run(specAddNodeImpl, { file, parentPath: FR, childSegment: 'FRE-REQU-LST', fields: { [FREP]: { priority: 'urgent' } } });
         assert.equal(populated.code, 'wrongValue', 'a population error refuses the whole add');
-        assert.equal(read(file), MERIDIAN_YAML);
+        assert.equal(read(file), smallYaml);
     });
 
     test('SE-8: setItemSectionId', async () => {
@@ -280,7 +300,7 @@ describe('TomSpecs edit tools', () => {
         assert.equal(dry.ok, true);
         assert.equal(dry.written, false);
         assert.match(dry.diff, /^\+ +Dry\.$/m);
-        assert.equal(read(file), MERIDIAN_YAML);
+        assert.equal(read(file), smallYaml);
         const real = await run(specSetContentImpl, { file, path: 'SBP/content', text: 'Real.', expectedRevision: conflict.revision });
         assert.equal(real.written, true);
     });
@@ -430,7 +450,7 @@ describe('TomSpecs edit tools', () => {
     const codes = (r: Json): string[] => r.validation.introduced.map((e: Json) => e.code);
 
     test('SE-19: units — read, set, clear, batch', async () => {
-        const file = copy();
+        const file = copyMeridian();
         assert.equal((await section(file, MSGKR)).units, 'meridian_codespec_shared', 'the sample\'s own units');
         const outline = await run(specOutlineImpl, { file, path: 'SBP/informationAndDataModel', depth: 1 });
         assert.equal(outline.nodes.find((n: Json) => n.path === MSGKR).units, 'meridian_codespec_shared');
@@ -468,7 +488,7 @@ describe('TomSpecs edit tools', () => {
     });
 
     test('SE-20: the phase-8 codes surface through the edits and tomAi_specValidate', async () => {
-        const file = copy();
+        const file = copyMeridian();
         assert.deepEqual(codes(await run(specSetUnitsImpl, { file, path: MSGKR, units: 'nowhere' })), ['unknownUnit']);
         await run(specSetUnitsImpl, { file, path: MSGKR, units: null });
         assert.deepEqual(codes(await run(specSetUnitsImpl, { file, path: UNROUTED, units: 'meridian_codespec_server' })), ['unitsUnrouted']);

@@ -15,6 +15,8 @@
  *        since the preview writes nothing; tomspecs refusing the merge writes nothing
  *   RX-6 the real tomspecs: Apply rewrites only the edited block scalar of the YAML (a one-line diff), and the
  *        rendition beside it follows
+ *
+ * RX-4 to RX-7 start from the readable rendition exported once per file (`resetExported`); RX-2 and RX-3 export.
  */
 
 import * as fs from 'fs';
@@ -64,6 +66,23 @@ function deps(runMdExport: ReadableExchangeDeps['runMdExport'] = () => Promise.r
     return { spec: { wsRoot: ws, store, service: SomModelService.instance }, runMdExport, runReadable, extensionRoot: '/ext', node: { path: '/node', env: { ELECTRON_RUN_AS_NODE: '1' } }, gitShowFile: () => null }; // eslint-disable-line @typescript-eslint/naming-convention -- an environment variable
 }
 const readableOnly = { ...STAKEHOLDER_PRESET, format: 'readable' as const };
+let exportedOnce: string | null = null;
+/**
+ * reset(), then the readable rendition beside it as `exportReadable` writes it. Exported once per file: the export
+ * depends only on the sample (its header names the document's revision, the same after every reset); RX-2 and RX-3
+ * test the export itself.
+ */
+async function resetExported(): Promise<string> {
+    reset();
+    if (exportedOnce === null) {
+        const result = await exportReadable(deps(), RENDITION, readableOnly);
+        assert.equal(result.ok, true, result.error);
+        exportedOnce = fs.readFileSync(READABLE, 'utf8');
+    } else {
+        fs.writeFileSync(READABLE, exportedOnce);
+    }
+    return exportedOnce;
+}
 
 describe('readable rendition: export and import', () => {
     test('RX-1: the names', () => {
@@ -114,9 +133,7 @@ describe('readable rendition: export and import', () => {
     });
 
     test('RX-4: import — preview, then apply', async () => {
-        reset();
-        await exportReadable(deps(), RENDITION, readableOnly);
-        const exported = fs.readFileSync(READABLE, 'utf8');
+        const exported = await resetExported();
         const edited = exported.replace('TAH manages tenants (clients)', 'TAH manages tenants (the clients)');
         assert.notEqual(edited, exported, 'the sample holds the sentence edited');
         const before = fs.readFileSync(DOC, 'utf8');
@@ -138,9 +155,7 @@ describe('readable rendition: export and import', () => {
     });
 
     test('RX-5: import refusals', async () => {
-        reset();
-        await exportReadable(deps(), RENDITION, readableOnly);
-        const exported = fs.readFileSync(READABLE, 'utf8');
+        const exported = await resetExported();
         const added = exported.replace(/\n(## [^\n]+\n)/, '\n## <!--[NEWSEC]--> A section added by a reader\n\nText.\n\n$1');
         const refused = await previewReadableImport(deps(), RENDITION, added);
         assert.equal(refused.ok, true, refused.error);
@@ -156,9 +171,7 @@ describe('readable rendition: export and import', () => {
         assert.match(late.error ?? '', /changed since the preview/);
 
         // tomspecs refuses the merge: nothing is written.
-        reset();
-        await exportReadable(deps(), RENDITION, readableOnly);
-        const again = fs.readFileSync(READABLE, 'utf8').replace('TAH manages tenants (clients)', 'TAH manages tenants (the clients)');
+        const again = (await resetExported()).replace('TAH manages tenants (clients)', 'TAH manages tenants (the clients)');
         const p2 = await previewReadableImport(deps(), RENDITION, again);
         const before = fs.readFileSync(DOC, 'utf8');
         const refusedRun = await applyReadableImport(deps(undefined, async () => ({ exitCode: 1, stdout: 'CONFLICT SBP/x — sentenceRemoved\n', stderr: '' })), RENDITION, again, p2.revision!);
@@ -168,9 +181,7 @@ describe('readable rendition: export and import', () => {
     });
 
     test('RX-7: a rendition of record holding an answer its YAML lacks is not overwritten', async () => {
-        reset();
-        await exportReadable(deps(), RENDITION, readableOnly);
-        const edited = fs.readFileSync(READABLE, 'utf8').replace('TAH manages tenants (clients)', 'TAH manages tenants (the clients)');
+        const edited = (await resetExported()).replace('TAH manages tenants (clients)', 'TAH manages tenants (the clients)');
         const answered = fs.readFileSync(RENDITION, 'utf8').replace(/\n## /, '\n\n> **❓ BQ-1 — Scope:** one?\n>\n> **Answer:** (a) yes, one each\n\n## ');
         assert.notEqual(answered, fs.readFileSync(RENDITION, 'utf8'));
         fs.writeFileSync(RENDITION, answered);
@@ -191,10 +202,8 @@ describe('readable rendition: export and import', () => {
     });
 
     test('RX-6: the real tomspecs writes only the merged value', { skip: fs.existsSync(TOMSPECS) ? false : `no tomspecs at ${TOMSPECS}` }, async () => {
-        reset();
         // The document as the Dart runtime writes it (the sample is), and its rendition as tomspecs renders it.
-        await exportReadable(deps(), RENDITION, readableOnly);
-        const edited = fs.readFileSync(READABLE, 'utf8').replace('TAH manages tenants (clients)', 'TAH manages tenants (the clients)');
+        const edited = (await resetExported()).replace('TAH manages tenants (clients)', 'TAH manages tenants (the clients)');
         const before = fs.readFileSync(DOC, 'utf8').split('\n');
         const preview = await previewReadableImport(deps(), RENDITION, edited);
         const real = { ...deps(), runReadable: undefined };
