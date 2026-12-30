@@ -138,7 +138,7 @@ describe('the Needs attention tab', () => {
         await send({ type: 'ready' });
         const s = lastState();
         assert.equal(s.counts.attention, 2, 'two new items');
-        assert.match(page().title, /2 new/);
+        assert.equal(page().title, 'Q&A (2)', 'the tab counts the new items in short');
         assert.deepEqual(qaNewCounts([QUEST]).attention, 2, 'USER NOTIFICATIONS\' bar counts them');
         assert.deepEqual(s.attention.map((r: Json) => r.title), ['From an agent', 'Item s1'], 'newest first, any quest');
         const r = row('s1');
@@ -154,7 +154,7 @@ describe('the Needs attention tab', () => {
         scriptItem('s2', '2026-12-15T11:00:00Z');
         await send({ type: 'tab', tab: 'questions' });
         assert.equal(lastState().counts.attention, 1, 'a newer item is new');
-        assert.match(page().title, /1 new/);
+        assert.equal(page().title, 'Q&A (1)');
         await send({ type: 'search', query: 'agent' });
         assert.deepEqual(lastState().attention.map((x: Json) => x.title), ['From an agent'], 'the search narrows it');
         await send({ type: 'search', query: '' });

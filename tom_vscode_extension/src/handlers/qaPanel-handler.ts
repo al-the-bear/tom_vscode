@@ -135,7 +135,11 @@ import {
 /** The Q&A editor's command; {@link SHOW_ANSWERS_COMMAND} stays as its alias. */
 export const SHOW_QA_COMMAND = 'tomAi.showQuestionsAndAnswers';
 export const SHOW_ANSWERS_COMMAND = 'tomAi.showAnswers';
-const PAGE_TITLE = 'Tom AI — Questions and Answers';
+/**
+ * The editor's tab title: short, because macOS puts the active editor's title first in the window title and a long
+ * one hides the workspace's name in Mission Control, the Dock and ⌘-Tab (rmcfollow11).
+ */
+const PAGE_TITLE = 'Q&A';
 
 let panel: vscode.WebviewPanel | undefined;
 let watchers: fs.FSWatcher[] = [];
@@ -743,14 +747,19 @@ export function deleteTodoConfirmation(quest: string, todoId: string): PageConfi
     return { title: `Delete todo ${todoId}?`, text: `It moves to the -deleted file of quest ${quest}, from where it can be restored.`, confirmLabel: 'Delete todo' };
 }
 
+/**
+ * The tab title for `counts` with tab `shown` in view: `Q&A`, and one short count of what waits — the other tabs' new
+ * entries (the shown tab is read now) and the open suggested todos — `Q&A (3)`; each tab names its own count.
+ */
+export function qaPanelTitle(counts: QaCounts, shown: string): string {
+    const left = (['questions', 'answers', 'decisions', 'attention'] as const).filter((t) => t !== shown).reduce((n, t) => n + (counts[t] ?? 0), 0);
+    const waiting = left + (counts.suggested ?? 0);
+    return waiting ? `${PAGE_TITLE} (${waiting})` : PAGE_TITLE;
+}
+
 function updateTitle(state: Record<string, unknown>): void {
     if (!panel) { return; }
-    const counts = state.counts as QaCounts;
-    // The shown tab is read now; the other tabs' new entries remain. The open suggestions are named apart.
-    const left = (['questions', 'answers', 'decisions', 'attention'] as const).filter((t) => t !== desk.tab).reduce((n, t) => n + (counts[t] ?? 0), 0);
-    const open = counts.suggested ?? 0;
-    const parts = [...(left ? [`${left} new`] : []), ...(open ? [`${open} suggested todo${open === 1 ? '' : 's'}`] : [])];
-    panel.title = parts.length ? `${PAGE_TITLE} (${parts.join(', ')})` : PAGE_TITLE;
+    panel.title = qaPanelTitle(state.counts as QaCounts, desk.tab);
 }
 
 /** The editor's page at the desk: its host is the panel's webview page host while the panel is open. */
