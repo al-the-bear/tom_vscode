@@ -18,7 +18,7 @@
  *   RS-7 the reporter's lines become `{stage, file, durationMs}` rows: a file's time is the sum of its top-level
  *        tests', a file that crashed with no duration has null and counts as failed; a cut-off line is left out
  *   RS-8 the summary lists the N slowest files in descending order and each stage's time outside its tests and its
- *        slowest file; without timings the summary is the same as before
+ *        slowest file (not measurable when its files ran side by side); without timings the summary is the same as before
  *   RS-9 the reporter itself writes one line per test with its file, name, nesting, duration and status
  *   RS-10 (testtiming6) every test:* script loads scripts/test-preload.cjs and none uses --test-force-exit (it
  *         dropped results: the process ended before its last ones reached the runner); with the preload, a file
@@ -159,7 +159,8 @@ describe('run-test-stages', () => {
         assert.deepEqual(listed[0], [25, 'test:y', 'out/y24.test.js']);
         assert.ok(listed.every((row, i) => i === 0 || (row[0] as number) <= (listed[i - 1][0] as number)), 'descending');
         assert.match(text, /test:x\s+3 files, tests 4\.4 s, outside 5\.6 s, slowest out\/b\.test\.js 4\.0 s/);
-        assert.match(text, /test:y\s+25 files, tests 325\.0 s, outside 0\.0 s, slowest out\/y24\.test\.js 25\.0 s/, 'never below zero');
+        assert.match(text, /test:y\s+25 files, tests 325\.0 s, outside not measurable \(files ran in parallel\), slowest out\/y24\.test\.js 25\.0 s/,
+            'files run side by side: more test time than stage time, no outside time to tell');
         assert.doesNotMatch(text, /compile\s+\d+ files/, 'a stage without timings has no line');
         assert.equal(runner.summarize(results, []), runner.summarize(results), 'without timings, the summary as before');
         assert.doesNotMatch(runner.summarize(results), /Slowest|Per stage/);

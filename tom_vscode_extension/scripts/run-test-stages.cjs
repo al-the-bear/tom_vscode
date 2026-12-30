@@ -184,9 +184,11 @@ function summarizeTimings(results, files, slowest = SLOWEST_FILES) {
         const own = files.filter((f) => f.stage === r.stage);
         if (own.length === 0) { continue; }
         const inTests = own.reduce((sum, f) => sum + (f.durationMs || 0), 0);
-        const outside = Math.max(0, r.ms - inTests);
+        // Files run side by side (`--test-concurrency` above 1) add up to more than the stage took: the time outside
+        // the tests cannot be told then, and the stage says so instead of a misleading 0.
+        const outside = inTests > r.ms ? 'outside not measurable (files ran in parallel)' : `outside ${seconds(r.ms - inTests)}`;
         const worst = own.filter((f) => f.durationMs !== null).sort((a, b) => b.durationMs - a.durationMs)[0];
-        lines.push(`  ${r.stage.padEnd(width)}  ${own.length} files, tests ${seconds(inTests)}, outside ${seconds(outside)}${worst ? `, slowest ${worst.file} ${seconds(worst.durationMs)}` : ''}`);
+        lines.push(`  ${r.stage.padEnd(width)}  ${own.length} files, tests ${seconds(inTests)}, ${outside}${worst ? `, slowest ${worst.file} ${seconds(worst.durationMs)}` : ''}`);
     }
     return lines;
 }

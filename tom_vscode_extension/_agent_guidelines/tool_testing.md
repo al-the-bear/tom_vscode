@@ -364,7 +364,9 @@ test count and status) and `tests` (every test with its nesting). The summary
 lists the 20 slowest files and, per stage, the time in its tests, the time
 outside them and its slowest file. The time outside is process start-up and
 module loading (node:test starts one process per file): a stage where it is
-large is slow by its file count, not by its tests. A file that crashed before
+large is slow by its file count, not by its tests. In a stage whose files run
+side by side (utils, services) the tests add up to more than the stage took, and
+the summary says the time outside is not measurable. A file that crashed before
 reporting a time has none and is left out of the slowest list. To find the
 slowest tests of a file:
 
