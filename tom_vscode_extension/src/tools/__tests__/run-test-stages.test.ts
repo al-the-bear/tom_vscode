@@ -20,12 +20,17 @@
  *   RS-8 the summary lists the N slowest files in descending order and each stage's time outside its tests and its
  *        slowest file; without timings the summary is the same as before
  *   RS-9 the reporter itself writes one line per test with its file, name, nesting, duration and status
+ *   RS-10 (testtiming6) every test:* script loads scripts/test-preload.cjs and none uses --test-force-exit (it
+ *         dropped results: the process ended before its last ones reached the runner); with the preload, a file
+ *         whose jsdom window holds a 20 s timer ends at once and reports all its tests
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { spawnSync } from 'child_process';
 
 const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -178,5 +183,34 @@ describe('run-test-stages', () => {
             { file: 'out/a.test.js', test: 'S', nesting: 0, durationMs: 0.1, status: 'skip' },
             { file: null, test: 'out/crash.test.js', nesting: 0, durationMs: null, status: 'fail' },
         ]);
+    });
+
+    test('RS-10: the preload closes jsdom windows; no force exit', () => {
+        for (const [name, script] of Object.entries(PKG.scripts).filter(([k]) => k.startsWith('test:'))) {
+            assert.match(script, / --require \.\/scripts\/test-preload\.cjs /, `${name} loads the preload`);
+            assert.doesNotMatch(script, /--test-force-exit/, `${name}: --test-force-exit drops results`);
+        }
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rs10-'));
+        try {
+            const file = path.join(dir, 'held.test.js');
+            fs.writeFileSync(file, [
+                "const { test } = require('node:test');",
+                "const { JSDOM } = require('jsdom');",
+                "test('one', () => { const w = new JSDOM('<p>x</p>', { runScripts: 'outside-only' }).window; w.eval('setTimeout(() => {}, 20000)'); });",
+                "test('two', () => {});",
+            ].join('\n'));
+            const started = Date.now();
+            // A runner of its own, not a child of this one: without the context this process runs in.
+            const env: NodeJS.ProcessEnv = { ...process.env };
+            delete env.NODE_TEST_CONTEXT;
+            env['NODE_PATH'] = path.join(EXT_ROOT, 'node_modules');
+            const r = spawnSync(process.execPath, ['--test', '--require', path.join(EXT_ROOT, 'scripts', 'test-preload.cjs'), file],
+                { encoding: 'utf8', env, timeout: 60_000 });
+            assert.equal(r.status, 0, r.stdout + r.stderr);
+            assert.match(r.stdout, /^# tests 2$/m, 'both tests reported');
+            assert.ok(Date.now() - started < 15_000, `ended without waiting for the window's 20 s timer (${Date.now() - started} ms)`);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

@@ -325,13 +325,28 @@ is enough: `scripts/run-test-stages.cjs` runs every `test:*` script of
 `package.json` in the order it lists them, between `lint:media` and
 `audit:tools`. The build steps `compile` and `typecheck:media` are its first
 stages (there is no `pretest`); a failed `compile` skips the stages after it.
-Each script runs its files with `--test-force-exit`: a file's process ends once
-its tests and hooks are done, even when a timer is still pending (a page
-script's timer in a jsdom window the test left open, a module's delayed check).
-Without it such a timer held every process to its end, up to 20 s past its last
-test. A module that starts a timer still clears it in its `dispose` and unrefs
-timers that serve nothing after start: the flag shortens test runs, it does not
-excuse a leak in the extension.
+Each script loads `scripts/test-preload.cjs` into every test process
+(`--require`). It closes every jsdom window once the file's tests and hooks are
+done: a window a test left open keeps its page scripts' timers running, and the
+file's process lived on until they ended (up to 20 s past its last test). Not
+`--test-force-exit`: that ends the process while its last results may still be
+on their way to the runner, and runs then reported fewer tests than they ran
+(`run-test-stages.test.ts` RS-10 keeps it out). A module that starts a timer
+still clears it in its `dispose` and unrefs timers that serve nothing after
+start; the preload does not stand in for that.
+
+`test:utils` and `test:services` run four files at a time
+(`--test-concurrency=4`), the other stages one at a time. Measured on mbp (10
+cores, 2026-12-29), four at a time took utils from 613 s to 188 s and services
+from 60 s to 24 s with no new failure. Their files keep to their own sandboxes,
+and the timing checks among them (the Markdown Browser's linear-time checks)
+measure this process's CPU time, which other processes do not stretch.
+`test:tools` and `test:handlers` stay at one: their files share fixed paths, git
+repositories and servers, and some measure real time (CHSTL-2 failed at four).
+A test added to `utils/` or `services/` must therefore not write outside its own
+sandbox (`fs.mkdtempSync`) or open a fixed port, and must not depend on real
+elapsed time. A file that cannot keep to that belongs in a stage that runs one
+at a time.
 
 **Every stage runs.** The runner does not stop at a failing stage: the output
 of each streams as it runs, and a summary at the end lists every stage with
