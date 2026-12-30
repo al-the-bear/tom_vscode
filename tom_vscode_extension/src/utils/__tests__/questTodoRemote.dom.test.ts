@@ -13,6 +13,8 @@
  *   QTRD-5 the stylesheet: the desk-only controls hidden, one column under 600 px on the remote only
  *   QTRD-6 at the desk: the edit form as before, the edit form's choices asked, the toolbar's status buttons sending
  *          `expectStatus`
+ *   QTRD-7 (rmcfollow4) "Add into a running or queued group…": shown on the remote (no rule hides it) and at the desk,
+ *          a click posts `qtAddIntoRunningGroup` with the shown quest; hidden in the session todos' mode, posting nothing
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- todo YAML keys */
@@ -161,6 +163,36 @@ describe('the todos page on the remote', () => {
         for (const line of block.split('\n').filter((l) => l.includes('{') && !l.startsWith('@media'))) {
             assert.match(line.trim(), /^body\.qt-remote/, `a narrow rule of the remote only: ${line}`);
         }
+    });
+
+    test('QTRD-7: add into a running or queued group', (t) => {
+        const css = media('questTodoPanel', 'style.css');
+        assert.doesNotMatch(css, /body\.qt-remote #qt-btn-add-into-group/, 'not hidden on the remote');
+        const { w, posted } = setup(t, { questId: 'q1' });
+        const btn = w.document.getElementById('qt-btn-add-into-group');
+        assert.ok(btn, 'the toolbar button');
+        assert.notEqual(btn.style.display, 'none');
+        w.eval("qtCurrentQuestId = 'q1';");
+        posted.length = 0;
+        btn.click();
+        assert.deepEqual(posted, [{ type: 'qtAddIntoRunningGroup', questId: 'q1' }]);
+        const desk = setup(t, undefined);
+        desk.w.eval("qtCurrentQuestId = 'q2';");
+        desk.posted.length = 0;
+        desk.w.document.getElementById('qt-btn-add-into-group').click();
+        assert.deepEqual(desk.posted, [{ type: 'qtAddIntoRunningGroup', questId: 'q2' }], 'at the desk too');
+        // The session todos: no groups of a quest there.
+        const dom = new JSDOM(`<body>${media('questTodoPanel', 'fragment.html')}</body>`, { runScripts: 'outside-only' });
+        const sw = dom.window as Win;
+        t.after(() => sw.close());
+        const sposted: Array<Record<string, unknown>> = [];
+        sw.vscode = { postMessage: (m: Record<string, unknown>) => sposted.push(m), getState: () => undefined, setState: () => undefined };
+        sw.eval('var qtViewConfig = { mode: "session" };\n' + media('questTodoPanel', 'grouping.js') + media('questTodoPanel', 'main.js'));
+        const sbtn = sw.document.getElementById('qt-btn-add-into-group');
+        assert.equal(sbtn.style.display, 'none', 'hidden for session todos');
+        sposted.length = 0;
+        sbtn.click();
+        assert.deepEqual(types(sposted), [], 'and it posts nothing');
     });
 
     test('QTRD-6: at the desk as before', (t) => {

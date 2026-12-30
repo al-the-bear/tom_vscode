@@ -10,6 +10,8 @@
  *   group todos they were in; they stay where they are.
  * - **A new group todo** ({@link askNewGroupTodo}, {@link createGroupTodoWith}): its id (the date code appended) and
  *   title asked; created in the quest's own file with the todos as its members.
+ * - **A place in a group todo** ({@link joinGroupTodoAt}): a new todo right after a given member (the one a running
+ *   walk works on), else at the end.
  *
  * A picker asks through `port` when one is given (a page host's pick and text input, utils/pageHost.ts), else through
  * VS Code's QuickPick and input box.
@@ -26,6 +28,7 @@ import {
     todoRenames, validateTodoPrefix,
 } from '../utils/todoDestinationPicker';
 import { GROUP_STATUS, moveIntoGroupTodo } from '../utils/todoGroups';
+import { insertMember } from '../utils/runningGroupTargets';
 
 /** `the todo`, `todo <id>` or `the <n> todos`, for the pickers' titles. */
 function countLabel(ids: readonly string[], named = false): string {
@@ -48,7 +51,7 @@ async function pickChoice<C extends { label: string; description?: string }>(cho
 }
 
 /** A text: through `port` when given, else VS Code's input box. */
-async function askText(opts: { title: string; prompt: string; placeHolder?: string; value?: string; validate(value: string): PageTextCheck }, port?: PickerPort): Promise<string | undefined> {
+export async function askText(opts: { title: string; prompt: string; placeHolder?: string; value?: string; validate(value: string): PageTextCheck }, port?: PickerPort): Promise<string | undefined> {
     if (port) { return port.input({ title: opts.title, prompt: opts.prompt, ...(opts.placeHolder ? { placeholder: opts.placeHolder } : {}), ...(opts.value !== undefined ? { value: opts.value } : {}), validate: opts.validate }); }
     return vscode.window.showInputBox({
         title: opts.title, prompt: opts.prompt, ...(opts.placeHolder ? { placeHolder: opts.placeHolder } : {}), ...(opts.value !== undefined ? { value: opts.value } : {}),
@@ -175,6 +178,25 @@ export function joinGroupTodo(questId: string, groupId: string, ids: readonly st
         }
     }
     return result;
+}
+
+/**
+ * `id` (a todo of the quest) joins group todo `groupId`: right after its member `after` when given and a member,
+ * else at the end; in the phase holding `after` when the group has `phases` (utils/runningGroupTargets.ts
+ * `insertMember`). Answers the error, if any.
+ */
+export function joinGroupTodoAt(questId: string, groupId: string, id: string, after?: string): string | undefined {
+    const group = questTodo.findTodoById(questId, groupId);
+    if (!group || group.status !== GROUP_STATUS) { return `${groupId} is no group todo of ${questId}.`; }
+    const phases = Array.isArray(group.phases) ? (group.phases as string[][]) : undefined;
+    const next = insertMember({ comprisedOf: group.comprised_of ?? [], ...(phases ? { phases } : {}) }, id, after);
+    try {
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+        const written = questTodo.updateTodo(questId, groupId, { comprised_of: next.comprisedOf, ...(next.phases ? { phases: next.phases } : {}) } as never);
+        return written ? undefined : `${groupId} was not written.`;
+    } catch (e) {
+        return (e as Error).message;
+    }
 }
 
 /**

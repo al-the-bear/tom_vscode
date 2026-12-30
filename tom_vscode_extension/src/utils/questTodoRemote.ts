@@ -19,6 +19,8 @@ export const QUEST_TODO_REMOTE_MESSAGES: readonly string[] = [
     'qtGetPendingSelect', 'qtConsumePendingSelect', 'qtGetScope', 'qtSetScope', 'qtGetAllTags', 'qtGetRuns',
     'qtRenderMarkdown', 'qtSetQueueToggle', 'qtCompleteTodo', 'qtCancelTodo', 'qtReopenSelectedTodo',
     'qtWriteDecision', 'qtReleaseDecisions', 'qtSkipDecisions', 'qtQueueAsTodoItem', 'qtQueueTodoGroup',
+    // The one way to create a todo on the phone (rmcfollow4): into a group the queue walks, or a group todo.
+    'qtAddIntoRunningGroup',
     // The agent answer in the page's overlay (the Q&A page has no view of a trail answer; its editor mode is the desk's).
     'qtShowAgentAnswer',
 ];

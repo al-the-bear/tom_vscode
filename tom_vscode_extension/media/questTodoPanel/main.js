@@ -322,6 +322,17 @@ function qtNavPush(todoId) {
         var id = 'todo-' + Date.now().toString(36);
         qtShowNewTodoForm(id);
     });
+    // Add into a running / queued group (rmcfollow4): the handler asks the group, the title, the description, the id
+    // (and the place, when the group's walk runs a member now) — on the phone through the page's pickers.
+    var addIntoGroupBtn = document.getElementById('qt-btn-add-into-group');
+    if (addIntoGroupBtn) {
+        var quests = !qtViewConfig || (qtViewConfig.mode !== 'session' && qtViewConfig.mode !== 'workspace-file');
+        if (!quests) { addIntoGroupBtn.style.display = 'none'; }
+        addIntoGroupBtn.addEventListener('click', function() {
+            if (!quests) { return; }
+            vscode.postMessage({ type: 'qtAddIntoRunningGroup', questId: qtCurrentQuestId });
+        });
+    }
     // Mass Add button
     var massAddBtn = document.getElementById('qt-btn-mass-add');
     if (massAddBtn) massAddBtn.addEventListener('click', function() {

@@ -52,8 +52,11 @@ const FRESH_CODE_TOOLTIP = 'A fresh date code for this id (tomAi_generateIdPrefi
 const FRESH_CODE_BUTTON = 'freshCode';
 const ID_PROMPT = 'The id the todo is filed under (one word; the quest must not have it). The button puts in a fresh date code.';
 
-/** Ask the todo's id: the suggested one prefilled, a fresh date code on the button; `alsoTaken` ids count as taken too (todos added with it). Undefined when cancelled. */
-export function askTodoId(quest: string, suggested: string, now: () => Date = () => new Date(), alsoTaken: Iterable<string> = [], port?: PickerPort): Promise<string | undefined> {
+/**
+ * Ask the todo's id: the suggested one prefilled, a fresh date code on the button; `alsoTaken` ids count as taken too
+ * (todos added with it); `title` the box's title (default `Add todo to <quest>: its id`). Undefined when cancelled.
+ */
+export function askTodoId(quest: string, suggested: string, now: () => Date = () => new Date(), alsoTaken: Iterable<string> = [], port?: PickerPort, title = `Add todo to ${quest}: its id`): Promise<string | undefined> {
     const taken = new Set([...questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES).map((t) => t.id), ...alsoTaken]);
     const problem = (value: string): string | undefined => todoIdInputError(value, '', taken) ?? questTodo.todoIdRefusal(value.trim());
     const fresh = (value: string): string => {
@@ -63,7 +66,7 @@ export function askTodoId(quest: string, suggested: string, now: () => Date = ()
     };
     if (port) {
         return port.input({
-            title: `Add todo to ${quest}: its id`,
+            title,
             prompt: ID_PROMPT,
             value: suggested,
             ignoreFocusOut: true,
@@ -76,7 +79,7 @@ export function askTodoId(quest: string, suggested: string, now: () => Date = ()
         const box = vscode.window.createInputBox();
         let done = false;
         const finish = (value: string | undefined): void => { if (done) { return; } done = true; resolve(value); box.dispose(); };
-        box.title = `Add todo to ${quest}: its id`;
+        box.title = title;
         box.prompt = ID_PROMPT;
         box.value = suggested;
         box.ignoreFocusOut = true;
@@ -185,7 +188,7 @@ export interface FileTodoSource {
 }
 
 /** Create `todo` (id `id`) through tomAi_createQuestTodo's own create; answers the warning, or the error. */
-async function createAs(source: FileTodoSource, todo: Record<string, unknown>, asIs: boolean): Promise<{ ok: true; warning?: string } | { ok: false; error: string }> {
+export async function createAs(source: FileTodoSource, todo: Record<string, unknown>, asIs: boolean): Promise<{ ok: true; warning?: string } | { ok: false; error: string }> {
     const createdText = await createQuestTodoImpl(questTodoDepsFiledBy(source.filedBy), {
         questId: source.quest, todo, ...(source.file && asIs ? { file: source.file } : {}),
     } as CreateQuestTodoInput);

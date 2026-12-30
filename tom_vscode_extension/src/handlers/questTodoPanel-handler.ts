@@ -89,6 +89,7 @@ import { todoYamlBlock } from '../utils/todoIterationRecord';
 import { wireCompletionMessages } from '../utils/completionWiring';
 import { todoFormFieldError, todoFormUnchanged, todoRecordYaml } from '../utils/todoFormSave';
 import { fileTodosWithPickers, fileTodoWithPickers } from './todoAddFlow';
+import { addTodoIntoRunningGroup, type AddIntoGroupPorts } from './todoAddIntoGroup';
 import { groupPromptDirs } from '../services/groupPromptDirs';
 import { readGroupPrompts } from '../services/groupPromptStore';
 import { composeGroupPrompt, effectiveGroupDefault, groupPromptChoices, type GroupPromptChoice } from '../utils/groupPrompts';
@@ -212,6 +213,23 @@ function _queueFolderOrUndefined(): string | undefined {
 }
 
 /** The prompt queue's items, or none when the queue is not up (tests, early start). */
+/** The live ports of "Add into a running / queued group" (rmcfollow4): the quest's queue and the member a GROUP item runs. */
+const LIVE_ADD_INTO_GROUP_PORTS: AddIntoGroupPorts = {
+    queueItems: (quest) => (quest === _windowQuest() ? _queueItemsForMarks() : questEntryMarksOf(quest)),
+    runningMember: (quest, groupId) => {
+        if (quest !== _windowQuest()) { return undefined; }
+        const walk = `group:${quest}/${groupId}`;
+        const sending = (_queueItemsForMarks() as unknown as Array<QueueItemForMarks & { todoClaim?: { todoId?: string; released?: boolean } }>)
+            .find((i) => i.status === 'sending' && i.repeatCount === walk && i.todoClaim && !i.todoClaim.released);
+        return sending?.todoClaim?.todoId;
+    },
+    dateCode: () => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { buildIdPrefix } = require('../tools/id-prefix-tools.js') as typeof import('../tools/id-prefix-tools');
+        return buildIdPrefix(new Date());
+    },
+};
+
 function _queueItemsForMarks(): QueueItemForMarks[] {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the queue manager imports this module's neighbours
@@ -2702,6 +2720,20 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             }
             const todoPrompt = buildStackedTodoPrompt([_todoPromptFragment(todo, questId, msg.sourceFile)]);
             await _sendTodoPromptToChat(todoPrompt, String(msg.template || '__none__'), [todo.id], instance, todo.profile);
+            return true;
+        }
+        case 'qtAddIntoRunningGroup': {
+            // "Add into a running / queued group" (rmcfollow4): at the desk and on the phone, through the page's pickers there.
+            const asked = effectiveQuestId(msg.questId);
+            const quest = asked && !asked.startsWith('__') ? asked : _windowQuest();
+            if (!quest || quest === 'default') { _note('warning', 'Add into a group: open a quest first.'); return true; }
+            const r = await addTodoIntoRunningGroup(quest, LIVE_ADD_INTO_GROUP_PORTS, webview.remote ? webview.host : undefined);
+            if (r.ok) {
+                _note('info', `Added ${r.todoId} to ${quest}: ${r.where}.${r.warning ? ` ${r.warning}` : ''}`);
+                sendQuestTodoRefresh(webview);
+            } else if (!r.cancelled) {
+                _note('warning', `Add into a group: ${r.error}`);
+            }
             return true;
         }
         case 'qtQueueTodoGroup': {
