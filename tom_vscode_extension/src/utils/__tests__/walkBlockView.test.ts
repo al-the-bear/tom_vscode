@@ -10,6 +10,8 @@
  *   WB-5 a `blocked` status whose blockers all run first runs as not-started, unless it also waits for a version
  *   WB-6 a blocker earlier in the walk that the walk does not run holds: the user's own todo (the walk passes it),
  *        a todo the user skipped on the item; one the item's selection sends anyway (forced) does not
+ *   WB-7 a GROUP item over a reference to another quest's group: a member (`other/<id>`) blocked by a member the walk
+ *        runs earlier does not hold; one blocked by a todo of that quest outside the walk does, named with its quest
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- `blocked_by` is the todo schema's key */
@@ -127,5 +129,20 @@ describe('walk block view', () => {
         assert.equal(byId(view, 'f2_x').status, 'blocked');
         assert.equal(byId(view, 'f4_x').blockedReason, 'waits for q1/f3_x (not-started)', 'a skipped todo is not run either');
         assert.equal(byId(view, 'f6_x').blockedReason, undefined, 'a forced member is sent: it runs first');
+    });
+
+    test('WB-7: the members of a referenced group', () => {
+        // q1's reference dep to other/dep: members other/m1, other/m2 (blocked by m1), other/m3 (blocked by other/gate).
+        const todos: ViewTodo[] = [
+            { id: 'dep', status: 'group', recordQuest: 'other', comprisedOf: ['other/m1', 'other/m2', 'other/m3'] },
+            { id: 'other/m1', status: 'not-started' },
+            { id: 'other/m2', status: 'not-started', blockedBy: ['other/m1'] },
+            { id: 'other/m3', status: 'not-started', blockedBy: ['other/gate'] },
+        ];
+        const inOther: Record<string, string> = { m1: 'not-started', m2: 'not-started', m3: 'not-started', gate: 'not-started' };
+        const { ctx, states } = setup(todos, { statusOf: (quest, id) => (quest === 'other' ? inOther[id] : undefined) });
+        const view = walkBlockView('group:q1/dep', todos, states, ctx);
+        assert.equal(byId(view, 'other/m2').blockedReason, undefined, 'other/m1 runs first in the walk');
+        assert.equal(byId(view, 'other/m3').blockedReason, 'waits for other/gate (not-started)');
     });
 });

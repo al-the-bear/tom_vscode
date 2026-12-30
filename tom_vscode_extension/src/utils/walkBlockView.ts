@@ -68,7 +68,8 @@ export function effectiveBlock(
     const left = state.open.filter((entry) => {
         const target = blockerOf(entry, ctx.questId, ctx.quests);
         if (!target) { return true; }
-        if (target.quest === ctx.questId && earlier.has(target.id)) { return false; }
+        // A blocker the item runs earlier: one of its quest, or a member of a referenced group (`<quest>/<id>`).
+        if ((target.quest === ctx.questId && earlier.has(target.id)) || earlier.has(`${target.quest}/${target.id}`)) { return false; }
         return !ctx.queuedAhead(target.quest, target.id);
     });
     const until = (todo.blockedUntil ?? []).filter((c) => typeof c === 'string' && c.trim() !== '');

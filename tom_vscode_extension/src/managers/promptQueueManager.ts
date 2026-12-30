@@ -11410,12 +11410,16 @@ function readQuestTodoEntries(questId: string, ran?: ReadonlySet<string>): TodoI
         const { readAllTodos, resolveTodoPointer } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
         // A reference entry is walked as its record (tom_todo_model 7): its status, title and members; the walk's
         // reads and writes of it reach the record through the todo manager. One that does not resolve is passed.
-        const todos = readAllTodos(questId).flatMap((t) => {
+        const todos = readAllTodos(questId).flatMap((t): Array<ReturnType<typeof readAllTodos>[number]> => {
             if (!t.ref) { return [t]; }
             const record = resolveTodoPointer(questId, t.id);
             if (!record) { return []; }
-            const members = record.item.comprised_of?.map((m) => (m.includes('/') ? m : `${record.quest}/${m}`));
-            return [{ ...record.item, id: t.id, ...(members ? { comprised_of: members } : {}) }];
+            const qualify = (m: string): string => (m.includes('/') ? m : `${record.quest}/${m}`);
+            const members = record.item.comprised_of?.map(qualify);
+            const phases = Array.isArray(record.item.phases) ? (record.item.phases as string[][]).map((p) => p.map(qualify)) : undefined;
+            // A reference to another quest's group: a walk over it walks the record's members in that quest.
+            const recordQuest = record.quest !== questId && (members?.length || phases?.length) ? record.quest : undefined;
+            return [{ ...record.item, id: t.id, ...(members ? { comprised_of: members } : {}), ...(phases ? { phases } : {}), ...(recordQuest ? { recordQuest } : {}) }]; // eslint-disable-line @typescript-eslint/naming-convention -- the todo schema's YAML key
         });
         // A member placed in a todo-based partner quest is run there: a hold member of this walk (02b_rcy7).
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -11428,11 +11432,52 @@ function readQuestTodoEntries(questId: string, ran?: ReadonlySet<string>): TodoI
             // A GROUP item walks these (vscimpb127), phase by phase when the group has phases (04_cex1).
             ...(Array.isArray(t.comprised_of) ? { comprisedOf: t.comprised_of } : {}),
             ...(Array.isArray(t.phases) ? { phases: t.phases as string[][] } : {}),
+            ...(t.recordQuest ? { recordQuest: t.recordQuest } : {}),
             // A manual repeated todo waiting to be repeated is walked, once per walk.
             ...(t.status === 'waiting-for-repeat' && t.repeat?.rule === 'manual' && !(ran?.has(t.id)) ? { walkableRepeat: true } : {}),
         }));
-        return [...own, ...foreignMemberEntries(questId, own)];
+        const referenced = referencedGroupMemberEntries(own, ran);
+        const covered = new Set(referenced.map((m) => m.id));
+        return [...own, ...referenced, ...foreignMemberEntries(questId, own).filter((f) => !covered.has(`${f.quest}/${f.id}`))];
     } catch { return []; }
+}
+
+/**
+ * The members a reference to another quest's group walks (utils/todoWalkOrder.ts): the members its record names in
+ * the record's quest, read in full from there, each as a source with the id `<quest>/<id>` — the id the walk sends,
+ * claims and writes it under (the todo manager reaches the member's own file through it). A member that quest has
+ * placed in a todo-based partner quest carries that partner (a hold member, run there).
+ */
+function referencedGroupMemberEntries(own: readonly TodoIterationSource[], ran?: ReadonlySet<string>): TodoIterationSource[] {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { readPartnerPlacements } = require('../services/partnerPlacementsLive') as typeof import('../services/partnerPlacementsLive');
+    const out: TodoIterationSource[] = [];
+    const seen = new Set<string>();
+    for (const group of own) {
+        const recordQuest = group.recordQuest;
+        if (!recordQuest) { continue; }
+        const placements = readPartnerPlacements(recordQuest);
+        for (const ref of [...(group.comprisedOf ?? []), ...(group.phases ?? []).flat()]) {
+            if (!ref.startsWith(`${recordQuest}/`) || seen.has(ref)) { continue; }
+            seen.add(ref);
+            const memberId = ref.slice(recordQuest.length + 1);
+            const t = findTodoById(recordQuest, memberId);
+            if (!t) { continue; }
+            const qualify = (m: string): string => (m.includes('/') ? m : `${recordQuest}/${m}`);
+            const partner = partnerOfMember(placements, memberId);
+            out.push({
+                id: ref, title: t.title || t.description, status: t.status,
+                ...(partner ? { partnerQuest: partner } : {}),
+                ...(t.user_action === true ? { userAction: true } : {}),
+                ...(Array.isArray(t.comprised_of) ? { comprisedOf: t.comprised_of.map(qualify) } : {}),
+                ...(Array.isArray(t.phases) ? { phases: (t.phases as string[][]).map((p) => p.map(qualify)) } : {}),
+                ...(t.status === 'waiting-for-repeat' && t.repeat?.rule === 'manual' && !(ran?.has(ref)) ? { walkableRepeat: true } : {}),
+            });
+        }
+    }
+    return out;
 }
 
 /**
@@ -11496,6 +11541,21 @@ function walkEntriesOf(item: QueuedPrompt, questId: string): TodoIterationSource
     // What blocks each todo now (utils/todoBlockState.ts), as the item sees it (utils/walkBlockView.ts): a blocker
     // the item or an item ahead runs first does not hold, stale in-progress todos run, the user's skips are passed.
     const { states, todos } = questTodoBlockData(questId);
+    // A member of a referenced group (`<quest>/<id>`): its blocks from its own record, its bare blockers qualified
+    // with its quest, so the view judges them where they live (utils/walkBlockView.ts).
+    for (const e of entries) {
+        const slash = e.id.indexOf('/');
+        if (e.quest !== undefined || slash <= 0) { continue; }
+        const recordQuest = e.id.slice(0, slash);
+        const member = questTodoBlockData(recordQuest, new Set([e.id.slice(slash + 1)]));
+        const raw = member.todos.get(e.id.slice(slash + 1));
+        if (!raw) { continue; }
+        const qualified = { ...raw, id: e.id, blocked_by: raw.blocked_by?.map((b) => (b.includes('/') ? b : `${recordQuest}/${b}`)) }; // eslint-disable-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+        todos.set(e.id, qualified);
+        const root = todoQuestsRoot() ?? WsPaths.ai('quests');
+        const index = root ? questStatusIndex(root) : { statusOf: () => undefined, quests: new Set<string>() };
+        states.set(e.id, todoBlockState(qualified, questId, index.statusOf, index.quests));
+    }
     const viewed: ViewTodo[] = entries.map((e) => {
         const raw = e.quest === undefined ? todos.get(e.id) : undefined;
         return raw ? { ...e, blockedBy: raw.blocked_by, blockedUntil: raw.blocked_until } : e;
@@ -11554,7 +11614,10 @@ function questTodoBlockData(questId: string, only?: ReadonlySet<string>): { stat
 function readQuestTodoBlock(questId: string, todoId: string): string | undefined {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { readAllTodos, resolveTodoPointer } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        const { readAllTodos, resolveTodoPointer, qualifiedTodoOfOtherQuest } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        // `<quest>/<id>` of another quest (a member of a referenced group): the todo's record from its own quest.
+        const other = qualifiedTodoOfOtherQuest(questId, todoId);
+        if (other) { return readQuestTodoBlock(other.quest, other.id); }
         const todo = (readAllTodos(questId) as unknown as Array<Record<string, unknown>>).find((t) => t.id === todoId);
         if (!todo) { return undefined; }
         // A reference entry's record, from the quest it lives in (tom_todo_model 7).

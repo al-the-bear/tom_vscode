@@ -343,6 +343,8 @@ With a release-todo process chosen in the dialog, the release phase todo gets **
 
 A **reference todo** (a pointer) stands in one quest for a todo whose record lives in another: `{id, ref: <quest>/<id>}` and nothing else. It is listed, walked and blocked like a todo of its own; every write reaches the record. A release todo names a group of another quest by such a reference.
 
+A reference to **another quest's group** — a dependency group a release's dependency update filed in the provider's quest, or a group placed with a partner — is walked as that group: a GROUP item over it (queued in the quest that holds the reference, or by `tomAi_acceptPartnerMember`) runs the members the record names in the record's quest, in the queuing lane, one after the other, and writes their claim, status, notes and process position into that quest's file; the group there completes when its members do. A member of a third quest, or one the record's quest placed with another partner, is a hold member: run where it lives. A `prefix*` walk never opens a group: queue the reference as a GROUP item.
+
 A **partner lane**: a member of a release todo can be **placed** with a todo-based partner quest (one whose product does not run `tom_specs` with releases). The partner gets a pointer in its todo file and a request to its quest master, who queues it in one of its lanes or holds it for you. The walk there runs the record and writes status, notes and process position back to the owner's file; the owner's walk waits for it as a hold member.
 
 ```yaml

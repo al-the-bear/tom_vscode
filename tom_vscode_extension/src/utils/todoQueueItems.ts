@@ -21,6 +21,8 @@ export interface TodoForQueueItem {
     status?: string;
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's key
     comprised_of?: string[];
+    /** A reference entry's record quest (the todo manager answers it): its bare members live there. */
+    recordQuest?: string;
 }
 
 export type TodoQueueItemSpec =
@@ -37,7 +39,9 @@ export function isGroupTodo(todo: TodoForQueueItem | undefined): boolean {
  * of `quest` (`todo` as read; undefined: there is none). Refused: no quest, an
  * unknown todo, a GROUP item for a todo that is no group. The id pattern names
  * the todos the item runs (the panel's queued marks): the todo, or the group
- * and its members of the quest.
+ * and its members of the quest — for a reference to another quest's group, the
+ * record's members in that quest as `<quest>/<id>`, the ids its walk runs them
+ * under (utils/todoWalkOrder.ts).
  */
 export function todoQueueItemSpec(kind: 'todo' | 'group', quest: string, askedId: string, todo: TodoForQueueItem | undefined): TodoQueueItemSpec {
     if (!quest || quest === 'default') {
@@ -49,11 +53,13 @@ export function todoQueueItemSpec(kind: 'todo' | 'group', quest: string, askedId
     if (kind === 'group' && !isGroupTodo(todo)) {
         return { ok: false, error: `"${todo.id}" is no todo group (status \`group\` with \`comprised_of\`); queue it with \`todo\` instead.` };
     }
+    const recordQuest = todo.recordQuest && todo.recordQuest !== quest ? todo.recordQuest : undefined;
     const members = kind === 'group'
         ? (todo.comprised_of ?? [])
             .map((ref) => {
                 const slash = ref.indexOf('/');
-                return slash < 0 ? ref : (ref.slice(0, slash) === quest ? ref.slice(slash + 1) : '');
+                const [q, id] = slash < 0 ? [recordQuest ?? quest, ref] : [ref.slice(0, slash), ref.slice(slash + 1)];
+                return q === quest ? id : q === recordQuest ? `${q}/${id}` : '';
             })
             .filter((id) => !!id && id !== todo.id)
         : [];

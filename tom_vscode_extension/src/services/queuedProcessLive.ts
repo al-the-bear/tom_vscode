@@ -141,7 +141,9 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
         const partner = livePartnerOf(quest, id);
         // A record in a `-deleted` file counts as cancelled, as the release todo's plan counts it (08_cex12).
         const deleted = /-deleted\./.test(String((t as { _sourceFile?: string })._sourceFile ?? ''));
-        return walkRecordOf({ ...sourceOf(r ? { ...r.item, id: t.id } : t), ...(deleted ? { status: 'cancelled' } : {}), ...(partner ? { partnerQuest: partner } : {}) }, quest);
+        // A reference to another quest's group: its record's members in that quest are walked (utils/todoWalkOrder.ts).
+        const recordQuest = r && r.quest !== quest ? r.quest : undefined;
+        return walkRecordOf({ ...sourceOf(r ? { ...r.item, id: t.id } : t), ...(deleted ? { status: 'cancelled' } : {}), ...(partner ? { partnerQuest: partner } : {}), ...(recordQuest ? { recordQuest } : {}) }, quest);
     };
     return {
         definition: (id) => definitions().get(id),

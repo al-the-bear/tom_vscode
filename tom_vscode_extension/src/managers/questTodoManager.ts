@@ -1671,10 +1671,31 @@ export function listWorkspaceTodoFiles(): string[] {
 }
 
 /**
+ * A todo of another quest named in quest `questId` as `<quest>/<id>`: its quest and id; undefined for a plain id, an
+ * id naming `questId` itself, or a malformed one. A walk over a reference to another quest's group runs the record's
+ * members through its own quest under such ids (utils/todoWalkOrder.ts): reads answer the member as a reference
+ * entry's record (`ref`, `recordQuest`), writes reach the member's own file.
+ */
+export function qualifiedTodoOfOtherQuest(questId: string, todoId: string): { quest: string; id: string } | undefined {
+    const slash = todoId.indexOf('/');
+    if (slash <= 0) { return undefined; }
+    const quest = todoId.slice(0, slash);
+    const id = todoId.slice(slash + 1);
+    return quest !== questId && id !== '' && !id.includes('/') ? { quest, id } : undefined;
+}
+
+/**
  * Find a single todo by ID across all files in a quest.
  * Returns the item with `_sourceFile` set, or undefined.
  */
 export function findTodoById(questId: string, todoId: string): QuestTodoItem | undefined {
+    // A todo of another quest named `<quest>/<id>` (a member of a referenced group a walk runs here): answered as a
+    // reference entry's record, as the walk reads it.
+    const other = qualifiedTodoOfOtherQuest(questId, todoId);
+    if (other) {
+        const record = findTodoById(other.quest, other.id);
+        return record ? { ...record, id: todoId, ref: todoId, recordQuest: record.recordQuest ?? other.quest } : undefined;
+    }
     // Resolving an id must still reach a todo that was archived or deleted —
     // otherwise the caller cannot tell "no such todo" from "retired todo".
     const todo = lookupInQuest(questId, todoId);
@@ -1702,6 +1723,13 @@ export function releaseOfTodo(questId: string, todoId: string): { release: strin
  * deleted record answered), read through this manager; undefined when it is no reference entry or does not resolve.
  */
 export function resolveTodoPointer(questId: string, todoId: string): { quest: string; item: QuestTodoItem } | undefined {
+    // `<quest>/<id>` of another quest: that todo (its own reference followed).
+    const other = qualifiedTodoOfOtherQuest(questId, todoId);
+    if (other) {
+        const raw = lookupInQuest(other.quest, other.id);
+        if (raw?.ref) { return resolveTodoPointer(other.quest, other.id); }
+        return raw ? { quest: other.quest, item: raw } : undefined;
+    }
     const root = path.dirname(questFolder(questId));
     const res = new TodoResolver(liveTodoSource(root)).resolve(questId, todoId);
     if (!res.entry || res.entry.entry.ref === undefined || !res.record) { return undefined; }
@@ -1869,8 +1897,14 @@ export function settleGroupsOf(questId: string, todoIds: readonly string[]): voi
     const root = todoQuestsRoot();
     if (!root || !todoIds.length) { return; }
     const crossings = todoIds.flatMap((id) => {
-        const status = findTodoById(questId, id)?.status;
-        return status ? [{ quest: questId, id, status: String(status) }] : [];
+        const todo = findTodoById(questId, id);
+        if (!todo?.status) { return []; }
+        // A reference entry (or `<quest>/<id>` of another quest) is settled as its record, in the record's quest:
+        // the groups naming the record are there.
+        const record = todo.ref ? resolveTodoPointer(questId, id) : undefined;
+        return record
+            ? [{ quest: record.quest, id: record.item.id, status: String(record.item.status ?? todo.status) }]
+            : [{ quest: questId, id, status: String(todo.status) }];
     });
     applyBlockingCascade(crossings, root);
 }
@@ -1948,6 +1982,13 @@ export function updateTodo(
     todoId: string,
     updates: Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>>,
 ): QuestTodoItem | undefined {
+    // A todo of another quest named `<quest>/<id>` (a member of a referenced group a walk runs here): written in its
+    // own quest, as a reference entry's record is.
+    const other = qualifiedTodoOfOtherQuest(questId, todoId);
+    if (other) {
+        const after = updateTodo(other.quest, other.id, updates);
+        return after ? { ...after, id: todoId, ref: todoId, recordQuest: after.recordQuest ?? other.quest } : undefined;
+    }
     // A reference entry holds only `id` and `ref`: the update is written into its record, in the record's quest
     // (a walk that reached the pointer; the todo tools refuse such a write before it gets here).
     const raw = lookupInQuest(questId, todoId);
