@@ -169,7 +169,7 @@ import { describeQueueSendTarget } from '../utils/queueSendTarget';
 import { buildTodoContext, runWithTodoContext, type TodoContext } from '../utils/todoFieldPlaceholders';
 import { TodoResolver } from '../utils/todoResolver';
 import { groupEndText, groupStartText, parseWalkStage, parseWalkStageRuns, parseWalkStagesDone, promptStageOf, todoFinishedText, walkStageLabel, walkStageRunsToYaml, type PromptStage, type StageTodo, type WalkStage, type WalkStageRun, type WalkStageRunKind, type WalkStagesDone } from '../utils/groupWalkStages';
-import { applyQueueDefaultTransportToItem, collectWalkTodos, applyRepeatEditToItem, applyRepetitionAffixes, buildNextTemplateIterationParams, computeRemovalEffect, computeRepeatEditability, convertStagedToPending, decideAdvanceAfterCompletion, emptyTodoIterationReason, isEmptyTodoIterationError, parseTodoWalk, pickNextTodoForIteration, planMainStageDispatch, todoPrefixPatternError, walkableRepeatIds, releaseResolvedDecisionItems, releaseUnblockedTodos, needsAttentionStatus, blockHoldingWalk, resolveResendText, resolveTodoPrefixRepeatCount, shouldAutoPauseOnEmpty, type TodoIterationSource, type TodoUnblockPort } from '../utils/queueStep3Utils';
+import { applyQueueDefaultTransportToItem, collectWalkTodos, applyRepeatEditToItem, applyRepetitionAffixes, buildNextTemplateIterationParams, computeRemovalEffect, computeRepeatEditability, convertStagedToPending, decideAdvanceAfterCompletion, emptyTodoIterationReason, isEmptyTodoIterationError, parseTodoWalk, pickNextTodoForIteration, planMainStageDispatch, todoPrefixPatternError, walkableRepeatIds, releaseResolvedDecisionItems, releaseUnblockedTodos, needsAttentionStatus, blockHoldingWalk, resolveResendText, resolveTodoPrefixRepeatCount, shouldAutoPauseOnEmpty, type TodoIterationEntry, type TodoIterationSource, type TodoUnblockPort } from '../utils/queueStep3Utils';
 import { todoForStage, todoYamlBlock, withTodoYaml, type IterationStage } from '../utils/todoIterationRecord';
 import { applyCrashRecovery } from '../utils/queueCrashRecoveryUtils';
 import { mergeQueueReload } from '../utils/queueReloadMergeUtils';
@@ -277,7 +277,7 @@ import {
 } from '../utils/branchPlan';
 import { BranchesError, queueBranchCreator } from '../services/queueBranches';
 import { logResource } from '../services/resourceLog';
-import { acquireLeases, leaseSummary, parseLeaseWork, queueLeasePorts, releaseLeases, type HeldLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
+import { DEFAULT_MEMBER_WAIT, acquireLeases, leaseSummary, memberSkipAfterWait, memberSkipStart, parseLeaseWork, queueLeasePorts, releaseLeases, type HeldLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
 import { LEASES_ASPECT, LEASES_ASPECT_CHOICE, addedResources, leaseAction, type LeaseAction } from '../utils/leasePolicy';
 import { leaseRetryDelayMs, resourcesOverlap, type LeaseHolder } from '../utils/leaseTable';
 import { switchValue } from '../utils/processSettings';
@@ -8875,7 +8875,7 @@ export class PromptQueueManager {
             }
         }
         const walkEntries = iterationQuestId ? walkEntriesOf(item, iterationQuestId) : [];
-        const plan = planMainStageDispatch(
+        let plan = planMainStageDispatch(
             item.repeatCount,
             mainSentCount,
             mainRepeatCount,
@@ -8986,9 +8986,18 @@ export class PromptQueueManager {
         // lane that waits for them leaves the todo's status alone and retries with its back-off. A TODO item took its
         // todo's at its start; a todo the walk runs as a process item claims nothing here.
         const leaseQuest = this.activeQuestId() ?? '';
-        const leaseTodo = plan.mode === 'todo' && workTypeUnitOf(item).kind !== 'todo' && !item.processRun && !item.processChild && !item.processItem
+        let leaseTodo = plan.mode === 'todo' && workTypeUnitOf(item).kind !== 'todo' && !item.processRun && !item.processChild && !item.processItem
             && !this._walkTodoProcess(item, plan.todo.id) ? plan.todo : undefined;
-        if (leaseTodo && !(await this._leasesForTodo(item, leaseQuest, leaseTodo.id))) { return 'paused'; }
+        if (leaseTodo && plan.mode === 'todo') {
+            // A GROUP walk whose member waits for a lease may run another member first (rmcfollow21).
+            const chosen = await this._leaseTodoOfWalk(item, leaseQuest, leaseTodo, walkEntries);
+            if (!chosen) { return 'paused'; }
+            if (chosen.id !== leaseTodo.id) {
+                logQueue(`MP dispatch: ${item.id} runs ${chosen.id} while ${leaseTodo.id} waits for a lease`);
+                plan = { ...plan, todo: chosen };
+                leaseTodo = chosen;
+            }
+        }
         const iterationTodo = plan.mode === 'todo' && this.claimQuestTodo(item, plan.todo)
             ? plan.todo
             : undefined;
@@ -9692,9 +9701,14 @@ export class PromptQueueManager {
         if (!p) { return true; }
         const action = item.leaseWork?.action ?? this._leaseActionOf(item, quest, { kind, id });
         const needs = await p.needs(quest, id);
+        // A group holds for the whole walk only what it names itself (its packages and resources), unless it holds the
+        // whole group (`leases: whole-group`): then what its needs give, their fallbacks included (rmcfollow21).
+        const wholeGroup = kind === 'group' && p.flags(quest, id).wholeGroup === true;
+        if (kind === 'group' && item.leaseWork) { if (wholeGroup) { item.leaseWork.wholeGroup = true; } else { delete item.leaseWork.wholeGroup; } }
+        const resources = kind === 'group' && !wholeGroup && needs.source !== 'todo' ? [] : needs.resources;
         return this._takeLeases(item, p, {
             scope: kind === 'group' ? 'group' : 'item', key: kind === 'group' ? `group:${id}` : 'item', action,
-            resources: needs.resources, unknownPackages: needs.unknownPackages,
+            resources, unknownPackages: needs.unknownPackages,
             holder: this._leaseHolder(item, p, quest, kind === 'group' ? { group: id } : { todo: id }),
         });
     }
@@ -9704,7 +9718,7 @@ export class PromptQueueManager {
      * added (and, after a `claim_free` todo, the group's or the walk's hold goes too); this todo claims what it adds
      * to the group's or hold's leases (a prefix walk's `claim_hold` todo starts a hold). False: it waits.
      */
-    private async _leasesForTodo(item: QueuedPrompt, quest: string, todoId: string): Promise<boolean> {
+    private async _leasesForTodo(item: QueuedPrompt, quest: string, todoId: string, opts: { report?: boolean } = {}): Promise<boolean> {
         const p = queueLeasePorts();
         if (!p) { return true; }
         const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
@@ -9726,15 +9740,16 @@ export class PromptQueueManager {
         if (!work.group) { this._setLeasesAspect(item, action); }
         const flags = p.flags(quest, todoId);
         const needs = await p.needs(quest, todoId);
-        if (flags.claimHold && !work.group && !work.held.some((h) => h.scope === 'hold')) {
-            const held = await this._takeLeases(item, p, { scope: 'hold', key: 'hold', action, resources: needs.resources, unknownPackages: needs.unknownPackages, holder: this._leaseHolder(item, p, quest, {}) });
+        // A `claim_hold` todo starts a hold: in a walk, and in a group that does not hold the whole group (rmcfollow21).
+        if (flags.claimHold && !(work.group && work.wholeGroup) && !work.held.some((h) => h.scope === 'hold')) {
+            const held = await this._takeLeases(item, p, { scope: 'hold', key: 'hold', action, resources: needs.resources, unknownPackages: needs.unknownPackages, holder: this._leaseHolder(item, p, quest, {}) }, opts);
             if (!held) { return false; }
         }
         const already = work.held.filter((h) => h.scope === 'group' || h.scope === 'hold').flatMap((h) => h.resources);
         const go = await this._takeLeases(item, p, {
             scope: 'todo', key: `todo:${todoId}`, action, resources: addedResources(needs.resources, already, resourcesOverlap), unknownPackages: needs.unknownPackages,
             holder: this._leaseHolder(item, p, quest, { todo: todoId, ...(work.group ? { group: work.group } : {}) }),
-        });
+        }, opts);
         if (!go) { return false; }
         work.currentTodo = todoId;
         if (flags.claimFree) { work.freeAfter = todoId; }
@@ -9743,7 +9758,7 @@ export class PromptQueueManager {
     }
 
     /** Claim or check through the ports; a wait holds the item (a process item with its `lease-wait` hold) and retries. */
-    private async _takeLeases(item: QueuedPrompt, p: QueueLeasePorts, req: Parameters<typeof acquireLeases>[2]): Promise<boolean> {
+    private async _takeLeases(item: QueuedPrompt, p: QueueLeasePorts, req: Parameters<typeof acquireLeases>[2], opts: { report?: boolean } = {}): Promise<boolean> {
         const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
         item.leaseWork = work;
         const outcome = await acquireLeases(p, work, req);
@@ -9755,22 +9770,104 @@ export class PromptQueueManager {
             this.persist();
             return true;
         }
+        // Asked to report only (a group walk trying its members, rmcfollow21): the caller decides how long to wait.
+        if (opts.report) { return false; }
+        this._holdForLeaseWait(item, p, outcome.wait);
+        return false;
+    }
+
+    /** Hold `item` while it waits for leases (`text`), its next attempt after `ms` (default: the back-off of its attempt). */
+    private _holdForLeaseWait(item: QueuedPrompt, p: QueueLeasePorts, text: string, ms?: number): void {
         if (item.process) {
-            this._holdProcess(item, { kind: 'lease-wait', text: outcome.wait });
+            this._holdProcess(item, { kind: 'lease-wait', text });
         } else {
-            logQueue(`Item ${item.id}: ⏳ ${outcome.wait}`);
+            logQueue(`Item ${item.id}: ⏳ ${text}`);
             item.status = 'todo-blocked';
-            item.blockedOn = `⏳ ${outcome.wait}`;
+            item.blockedOn = `⏳ ${text}`;
             delete item.blockedTodo;
             item.awaitingAnswer = false;
             item.inFlightRepetition = undefined;
             this.persist();
             this._onDidChange.fire();
         }
-        const attempt = work.wait?.attempt ?? 1;
-        const timer = setTimeout(() => { this._retryLeaseWait(item.id); }, p.retryDelayMs?.(attempt) ?? leaseRetryDelayMs(attempt - 1));
+        const attempt = item.leaseWork?.wait?.attempt ?? 1;
+        const backOff = p.retryDelayMs?.(attempt) ?? leaseRetryDelayMs(attempt - 1);
+        const timer = setTimeout(() => { this._retryLeaseWait(item.id); }, ms === undefined ? backOff : Math.max(10, Math.min(ms, backOff)));
         (timer as { unref?: () => void }).unref?.();
-        return false;
+    }
+
+    /**
+     * The member a walk works on next, its leases taken (rmcfollow21); undefined: it waits (held, retried). A GROUP
+     * walk not `ordered: true` tries, while the member its order reaches waits for a lease another run holds, the next
+     * member whose resources are free (memberSkipAfterWait: the first member's first wait, then the following ones',
+     * then a rest) and comes back to the waiting one before the group ends. Any other walk waits for its todo.
+     */
+    private async _leaseTodoOfWalk(item: QueuedPrompt, quest: string, head: TodoIterationEntry, entries: readonly TodoIterationSource[]): Promise<TodoIterationEntry | undefined> {
+        const p = queueLeasePorts();
+        if (!p) { return head; }
+        const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
+        item.leaseWork = work;
+        const groupId = parseTodoWalk(item.repeatCount)?.kind === 'group' ? work.group : undefined;
+        const order = groupId && p.flags(quest, groupId).ordered !== true ? this._walkLeaseOrder(item, quest, groupId, head, entries) : [head];
+        if (order.length < 2) {
+            delete work.skip;
+            return (await this._leasesForTodo(item, quest, head.id)) ? head : undefined;
+        }
+        const ids = order.map((e) => e.id);
+        const times = p.memberWaitMs?.() ?? DEFAULT_MEMBER_WAIT;
+        let skip = memberSkipStart(work.skip, ids, p.now());
+        if (skip.restUntil && p.now().getTime() < Date.parse(skip.restUntil)) {
+            work.skip = skip;
+            this._holdForLeaseWait(item, p, `${work.wait?.text ?? 'waiting for leases'} — no member of ${groupId} can run: trying again at ${skip.restUntil}`, Date.parse(skip.restUntil) - p.now().getTime());
+            return undefined;
+        }
+        for (;;) {
+            if (await this._leasesForTodo(item, quest, skip.trying, { report: true })) {
+                // Its next round starts at the first open member again; a member's first wait is had once.
+                work.skip = { ...skip, since: p.now().toISOString() };
+                delete work.skip.restUntil;
+                this.persist();
+                return order.find((e) => e.id === skip.trying)!;
+            }
+            const r = memberSkipAfterWait(skip, ids, p.now(), times);
+            skip = r.skip;
+            work.skip = skip;
+            if (r.step.kind === 'try') { continue; }
+            const text = work.wait?.text ?? 'waiting for leases';
+            this._holdForLeaseWait(item, p, r.step.kind === 'rest'
+                ? `${text} — no member of ${groupId} can run: trying again at ${skip.restUntil}`
+                : `${text} (${skip.trying}${skip.trying === ids[0] ? '' : `, while ${ids[0]} waits`})`, r.step.ms);
+            return undefined;
+        }
+    }
+
+    /**
+     * The members a GROUP walk may run now, in its order (rmcfollow21): `head` (the one its order reaches), then the
+     * next ones it would reach — not past a member the walk holds at (a decision, a block) —, in `head`'s phase when the
+     * group has phases, never a member whose `blocked_by` or `dependencies` name an earlier open member.
+     */
+    private _walkLeaseOrder(item: QueuedPrompt, quest: string, groupId: string, head: TodoIterationEntry, entries: readonly TodoIterationSource[]): TodoIterationEntry[] {
+        const order: TodoIterationEntry[] = [head];
+        const taken = new Set([head.id]);
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+        const store = require('./questTodoManager') as typeof import('./questTodoManager');
+        const group = store.findTodoById(quest, groupId);
+        const phases = Array.isArray(group?.phases) ? (group!.phases as string[][]) : undefined;
+        const phase = phases?.find((ph) => ph.includes(head.id));
+        for (let guard = 0; guard < entries.length; guard++) {
+            const rest = entries.map((e) => (taken.has(e.id) ? { ...e, excluded: true } : e));
+            const next = planMainStageDispatch(item.repeatCount, 0, 0, rest);
+            if (next.mode !== 'todo' || taken.has(next.todo.id)) { break; }
+            taken.add(next.todo.id);
+            if (phase && !phase.includes(next.todo.id)) { break; }
+            const slash = next.todo.id.indexOf('/');
+            const raw = slash > 0 ? store.findTodoById(next.todo.id.slice(0, slash), next.todo.id.slice(slash + 1)) : store.findTodoById(quest, next.todo.id);
+            const waitsFor = [...(raw?.blocked_by ?? []), ...(raw?.dependencies ?? [])].map((b) => b.replace(/^[^/]+\//, ''));
+            const earlier = order.map((e) => e.id.replace(/^[^/]+\//, ''));
+            if (waitsFor.some((b) => earlier.includes(b))) { continue; }
+            order.push(next.todo);
+        }
+        return order;
     }
 
     /** A lease wait's next attempt: the held item back to pending, the queue looks at it again. */

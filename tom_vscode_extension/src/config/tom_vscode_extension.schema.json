@@ -217,7 +217,18 @@
             "type": "object",
             "description": "The lease switch of the queue: with it on, a todo's resources are claimed before its work is sent (in the revisioning mode main); off, they are only checked and the item waits while another run holds one. The workspace default; a quest's extension_config.<quest>.yaml `leases.enabled`, a run's `leases` queue setting and a running process's `settings.leases` win, innermost first. releasebranch-strict claims whatever the switch says; releasebranch-free claims only the merge.",
             "properties": {
-                "enabled": { "title": "Enabled", "type": "boolean", "default": false, "description": "Claim the todo's resources before its work is sent; off, only check and wait." }
+                "enabled": { "title": "Enabled", "type": "boolean", "default": false, "description": "Claim the todo's resources before its work is sent; off, only check and wait." },
+                "memberWait": {
+                    "title": "Group members' lease waits",
+                    "type": "object",
+                    "description": "A group walk claims each member's resources while that member runs. While a member waits for a lease another run holds, the walk (unless the group is ordered: true) tries the next member whose resources are free, and comes back to the waiting one before the group ends.",
+                    "properties": {
+                        "firstSeconds": { "title": "First wait (seconds)", "type": "number", "minimum": 0, "default": 300, "description": "How long the first open member waits for its leases before the next member is tried; once per member." },
+                        "nextSeconds": { "title": "Next waits (seconds)", "type": "number", "minimum": 0, "default": 15, "description": "How long every following member waits (and the first one, once it had its first wait) before the next one is tried." },
+                        "retrySeconds": { "title": "Retry interval (seconds)", "type": "number", "minimum": 0, "default": 60, "description": "After a round in which no member could run, how long the walk rests before it tries again from the first open member." }
+                    },
+                    "additionalProperties": false
+                }
             },
             "additionalProperties": false
         },

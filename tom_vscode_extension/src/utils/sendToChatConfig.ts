@@ -152,7 +152,11 @@ export interface SendToChatConfig {
      * extension_config.<quest>.yaml says nothing; a run's `leases` queue setting and a running process's setting win.
      * Unset: off (the queue checks and waits, claims nothing).
      */
-    leases?: { enabled?: boolean };
+    leases?: {
+        enabled?: boolean;
+        /** How long a group walk's members wait for their leases (rmcfollow21); defaults 300, 15 and 60 seconds. */
+        memberWait?: { firstSeconds?: number; nextSeconds?: number; retrySeconds?: number };
+    };
     /**
      * Agent collaboration (07_cex2, services/agentMessageDelivery.ts): the supervisor's reminder of the exchanges
      * still unanswered after their delivery was handled, every `reminderMinutes` after the last reminder was handled.

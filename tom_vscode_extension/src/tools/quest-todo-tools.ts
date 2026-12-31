@@ -391,7 +391,7 @@ export function validateNoFiledBy(record: unknown): string | undefined {
     return undefined;
 }
 
-/** `estimate`, `claim_hold` and `claim_free`, shared by create and update (todo.schema.json's descriptions). */
+/** `estimate`, `claim_hold`, `claim_free`, `leases` and `ordered`, shared by create and update (todo.schema.json's descriptions). */
 const EFFORT_AND_CLAIMS_SCHEMA = {
     estimate: {
         type: 'string',
@@ -404,6 +404,15 @@ const EFFORT_AND_CLAIMS_SCHEMA = {
     claim_free: {
         type: 'boolean',
         description: 'When this todo is completed, the queue releases everything its group holds. false (update) removes it.',
+    },
+    leases: {
+        type: 'string',
+        enum: ['whole-group', 'per-member', ''],
+        description: 'A group todo\'s leases: `whole-group` holds every member\'s resources for the whole walk; unset (`per-member`, the default) each member claims its own while it runs, the group itself only what it names. "" (update) removes it.',
+    },
+    ordered: {
+        type: 'boolean',
+        description: 'A group todo whose order matters: its walk never runs a later member while an earlier one waits for a lease (the default skips ahead to a member whose resources are free). false (update) removes it.',
     },
 } as const;
 
@@ -421,6 +430,10 @@ export function validateEffortAndClaims(record: unknown): string | undefined {
     const r = record as Record<string, unknown>;
     const fields: Record<string, unknown> = {};
     for (const key of ['estimate', 'claim_hold', 'claim_free']) { if (key in r) { fields[key] = r[key]; } }
+    if ('leases' in r && r.leases !== undefined && r.leases !== null && !['whole-group', 'per-member', ''].includes(String(r.leases))) {
+        return `leases: "${String(r.leases)}" — whole-group or per-member ("" removes it)`;
+    }
+    if ('ordered' in r && r.ordered !== undefined && r.ordered !== null && typeof r.ordered !== 'boolean') { return 'ordered: true or false'; }
     return todoFormFieldError(fields);
 }
 
@@ -724,6 +737,8 @@ export interface CreateQuestTodoInput {
         estimate?: string;
         claim_hold?: boolean;
         claim_free?: boolean;
+        leases?: 'whole-group' | 'per-member';
+        ordered?: boolean;
         /** Who created the todo. */
         author?: string;
     } & Omit<TodoReleaseModelFields, 'resources'> & { resources?: string[] | null };
@@ -1085,6 +1100,10 @@ export interface UpdateQuestTodoInput {
         claim_hold?: boolean;
         /** false removes it. */
         claim_free?: boolean;
+        /** "" removes it. */
+        leases?: 'whole-group' | 'per-member' | '';
+        /** false removes it. */
+        ordered?: boolean;
         user_action?: boolean;
         repeat?: TodoRepeat | null;
         remind?: TodoRepeat | null;

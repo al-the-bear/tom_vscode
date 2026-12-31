@@ -243,6 +243,13 @@ export interface QuestTodoItem extends TodoReleaseModelFields {
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
     claim_free?: boolean;
     /**
+     * A group todo's leases (rmcfollow21, services/queueLeases.ts): `whole-group` holds every member's resources for the
+     * whole walk; absent (`per-member`), each member claims its own while it runs.
+     */
+    leases?: 'whole-group' | 'per-member';
+    /** A group todo whose order matters: its walk never runs a later member while an earlier one waits for a lease. */
+    ordered?: boolean;
+    /**
      * What happens when the todo is completed (utils/todoOnDone.ts): the
      * targets, the actions, instructions, notify prompt, report_to. Its
      * `unblock` targets carry this todo in their `blocked_by` while it is not
@@ -596,7 +603,7 @@ const VERIFIED_TODO_FIELDS = new Set<string>([
     'tags', 'dependencies', 'blocked_by', 'comprised_of', 'blocked_until', 'references',
     'decisions', 'scope', 'user_action', 'repeat', 'next_repeat', 'repeat_count', 'on_done', 'filed_by',
     'remind', 'next_remind', 'remind_count', 'reminders', 'guidelines', 'chat_variables',
-    'estimate', 'author', 'claim_hold', 'claim_free',
+    'estimate', 'author', 'claim_hold', 'claim_free', 'leases', 'ordered',
     ...TODO_ORCHESTRATION_FIELDS,
     ...TODO_RELEASE_MODEL_KEYS,
 ]);
@@ -749,6 +756,9 @@ function nodeToTodo(node: YAMLMap, sourceFile?: string): QuestTodoItem {
     if (author) { item.author = author; }
     if (get('claim_hold') === true) { item.claim_hold = true; }
     if (get('claim_free') === true) { item.claim_free = true; }
+    const leases = getStr('leases');
+    if (leases === 'whole-group' || leases === 'per-member') { item.leases = leases; }
+    if (get('ordered') === true) { item.ordered = true; }
     const repeatNode = node.get('repeat', true);
     if (isMap(repeatNode)) { item.repeat = (repeatNode as YAMLMap).toJSON() as TodoRepeat; }
     const nextRepeat = getStr('next_repeat');
@@ -1031,7 +1041,7 @@ const BUILT_TODO_KEYS = new Set<string>([
     'completed_by', 'last_answer', 'scope', 'decisions', 'created', '_sourceFile', '_extra',
     'user_action', 'repeat', 'next_repeat', 'repeat_count', 'on_done', 'filed_by', 'due', 'due_reminded',
     'remind', 'next_remind', 'remind_count', 'reminders', 'guidelines', 'chat_variables',
-    'estimate', 'author', 'claim_hold', 'claim_free',
+    'estimate', 'author', 'claim_hold', 'claim_free', 'leases', 'ordered',
     ...TODO_ORCHESTRATION_FIELDS,
     ...TODO_RELEASE_MODEL_KEYS,
 ]);
@@ -1096,6 +1106,8 @@ function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string
     if (todo.author) { plain.author = todo.author; }
     if (todo.claim_hold === true) { plain.claim_hold = true; }
     if (todo.claim_free === true) { plain.claim_free = true; }
+    if (todo.leases) { plain.leases = todo.leases; }
+    if (todo.ordered === true) { plain.ordered = true; }
     if (todo.repeat) { plain.repeat = todo.repeat; }
     if (todo.next_repeat) { plain.next_repeat = todo.next_repeat; }
     if (todo.repeat_count !== undefined) { plain.repeat_count = todo.repeat_count; }
@@ -1256,12 +1268,13 @@ function applyTodoUpdates(
         applied.user_action = userAction;
     }
     // The flags are written only as `true`; false removes the key (like user_action).
-    for (const flag of ['claim_hold', 'claim_free'] as const) {
+    for (const flag of ['claim_hold', 'claim_free', 'ordered'] as const) {
         if (updates[flag] === undefined) { continue; }
         const on = updates[flag] === true ? true : undefined;
         setOrDelete(item, flag, on);
         applied[flag] = on;
     }
+    if (updates.leases !== undefined) { setOrDelete(item, 'leases', updates.leases || undefined); applied.leases = updates.leases || undefined; }
     if (updates.estimate !== undefined) { setOrDelete(item, 'estimate', updates.estimate || undefined); applied.estimate = updates.estimate || undefined; }
     if (updates.author !== undefined) { setOrDelete(item, 'author', updates.author || undefined); applied.author = updates.author || undefined; }
     if (updates.scope !== undefined) {
