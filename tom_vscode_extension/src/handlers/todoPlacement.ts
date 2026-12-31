@@ -278,6 +278,17 @@ export function joinGroupTodoAt(questId: string, groupId: string, id: string, af
     }
 }
 
+/** Write a group todo's new member order (rmcfollow22, utils/groupMemberOrder.ts): its `comprised_of` and `phases`. Answers the error, if any. */
+export function writeGroupOrder(questId: string, groupId: string, order: { comprisedOf: string[]; phases?: string[][] }): string | undefined {
+    try {
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+        const written = questTodo.updateTodo(questId, groupId, { comprised_of: order.comprisedOf, ...(order.phases ? { phases: order.phases } : {}) } as never);
+        return written ? undefined : `${groupId} was not written.`;
+    } catch (e) {
+        return (e as Error).message;
+    }
+}
+
 /**
  * Ask the id and the title of a new group todo of the quest with `ids` as its members: the typed id gets the date code
  * appended (`<typed>_<code>`, as tomAi_generateIdPrefix gives it); an id the quest has (archived and deleted

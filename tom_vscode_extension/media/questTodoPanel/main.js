@@ -1216,27 +1216,53 @@ function qtDueMark(t) {
 }
 
 /**
- * The Do next button of a group member (vscimpb159): it moves the member so the group's walk takes it next — right
- * after the group's todo in progress, or first when none is. `doNext`: `{kind: 'prefix'}` in a prefix group (the host
- * flags the row `do_next_prefix`), `{kind: 'group', group}` in a group todo's section (the group row lists the members
- * that may move, `do_next_members`). Empty where it is not offered.
+ * The Do next button of a group member (vscimpb159). `doNext`: `{kind: 'prefix'}` in a prefix group (the host flags
+ * the row `do_next_prefix`): renamed so the walk takes it next. `{kind: 'group', group}` in a group todo's section:
+ * the member's Move to top buttons instead (qtMemberMoveButtons). Empty where it is not offered.
  */
 function qtDoNextButton(t, ref, doNext) {
-    if (!doNext || !t) return '';
-    var attrs;
-    if (doNext.kind === 'prefix') {
-        if (t.do_next_prefix !== true) return '';
-        attrs = ' data-qt-donext-kind="prefix" data-qt-donext-todo="' + qtEsc(String(t.id)) + '"';
-    } else {
-        var g = doNext.group;
-        if (!g || !Array.isArray(g.do_next_members) || g.do_next_members.indexOf(ref) < 0) return '';
-        attrs = ' data-qt-donext-kind="group" data-qt-donext-group="' + qtEsc(String(g.id)) + '" data-qt-donext-ref="' + qtEsc(ref) + '"';
-        t = g;
-    }
-    var title = doNext.kind === 'prefix'
-        ? 'Do next: renamed so the walk over this group takes it right after the todo in progress (first when none is); asks to confirm the new id'
-        : 'Do next: moved in the group\'s member list right after the member in progress (first when none is)';
-    return '<button class="qt-do-next-btn"' + attrs + ' data-qt-donext-quest="' + qtEsc(qtQuestKey(t)) + '" title="' + qtEsc(title) + '"><span class="codicon codicon-debug-step-out"></span></button>';
+    if (!doNext || !t) { return ''; }
+    if (doNext.kind === 'group') { return qtMemberMoveButtons(doNext.group, ref); }
+    if (t.do_next_prefix !== true) { return ''; }
+    var title = 'Do next: renamed so the walk over this group takes it right after the todo in progress (first when none is); asks to confirm the new id';
+    return '<button class="qt-do-next-btn" data-qt-donext-kind="prefix" data-qt-donext-todo="' + qtEsc(String(t.id)) + '" data-qt-donext-quest="' + qtEsc(qtQuestKey(t)) + '" title="' + qtEsc(title) + '"><span class="codicon codicon-debug-step-out"></span></button>';
+}
+
+/** The group kinds whose members are ordered elsewhere (the release planning): no member order buttons. */
+var QT_FIXED_ORDER_GROUP_KINDS = ['release', 'release_phase', 'candidates'];
+
+/** One member order button (rmcfollow22): posts qtGroupMemberOrder with `action` for group `g` (and member `ref`). */
+function qtMemberOrderButton(g, action, ref, label, title, cls) {
+    return '<button class="qt-member-order-btn' + (cls ? ' ' + cls : '') + '" data-qt-member-order="' + action + '" data-qt-member-group="' + qtEsc(String(g.id)) + '"' +
+        (ref ? ' data-qt-member-order-ref="' + qtEsc(ref) + '"' : '') + ' data-qt-member-quest="' + qtEsc(qtQuestKey(g)) + '" title="' + qtEsc(title) + '">' + label + '</button>';
+}
+
+/**
+ * A group member's up buttons (rmcfollow22): Move to top (right after the member running now, else the last in
+ * progress, else the last completed) and Move to top after the blocking members. Only on the members the host lists
+ * as movable (`move_members`: open, not running).
+ */
+function qtMemberMoveButtons(g, ref) {
+    if (!g || !Array.isArray(g.move_members) || g.move_members.indexOf(ref) < 0) { return ''; }
+    return qtMemberOrderButton(g, 'top', ref, '\u2912', 'Move to top: right after the member running now (else the last in progress, else the last completed); a member it depends on stays before it') +
+        qtMemberOrderButton(g, 'topAfterBlocking', ref, '\u2912\u26d3\ufe0f', 'Move to top, after the blocking members: right after the open members at the top that block another todo');
+}
+
+/** The members section's buttons on top (rmcfollow22): Sort by priority and Remove completed members. */
+function qtMemberToolbar(g, doneCount) {
+    if (!g || QT_FIXED_ORDER_GROUP_KINDS.indexOf(g.group_kind) >= 0) { return ''; }
+    return '<div class="qt-member-toolbar">' +
+        qtMemberOrderButton(g, 'sort', '', '<span class="codicon codicon-list-ordered"></span> Sort by priority', 'Sort the open members: blocking members first, then by priority, never before a member they wait for; shows the new order to apply') +
+        (doneCount > 0 ? qtMemberOrderButton(g, 'removeCompleted', '', '<span class="codicon codicon-clear-all"></span> Remove completed', 'Remove the completed members from the group (the todos stay); asks to confirm') : '') +
+        '</div>';
+}
+
+/** Post a member order action of a clicked qt-member-order-btn. */
+function qtPostMemberOrder(btn) {
+    var msg = { type: 'qtGroupMemberOrder', action: btn.getAttribute('data-qt-member-order'), questId: btn.getAttribute('data-qt-member-quest') || qtCurrentQuestId, groupId: btn.getAttribute('data-qt-member-group') || '' };
+    var ref = btn.getAttribute('data-qt-member-order-ref');
+    if (ref) { msg.ref = ref; }
+    vscode.postMessage(msg);
 }
 
 function qtRenderTodoRow(t, doNext) {
@@ -1544,7 +1570,7 @@ function qtListHtml(filtered, renderOrder, groups, quest, grouped) {
         var tgExpanded = qtIsGroupExpanded(qtTodoGroupKey(qtKeyOf(tg.todo)));
         html += qtRenderTodoGroupHeader(tg, tgExpanded);
         if (!tgExpanded) continue;
-        html += '<div class="qt-todogroup-members">';
+        html += '<div class="qt-todogroup-members">' + qtMemberToolbar(tg.todo, (tg.todo.group_members || []).filter(function(m) { return m.found && m.status === 'completed'; }).length);
         var phaseShown = -1;
         for (var tm = 0; tm < tg.members.length; tm++) {
             var member = tg.members[tm];
@@ -1843,19 +1869,18 @@ function qtRenderList() {
             vscode.postMessage({ type: 'qtGetTemplates' });
         });
     });
-    // Do next on a group member (vscimpb159): the host moves it (a prefix group: asks to confirm the new id).
+    // Do next on a prefix group member (vscimpb159): the host renames it (asks to confirm the new id).
     pane.querySelectorAll('.qt-do-next-btn').forEach(function(btn) {
         btn.addEventListener('click', function(e) {
             e.stopPropagation();
-            var kind = btn.getAttribute('data-qt-donext-kind');
-            var msg = { type: 'qtDoNext', kind: kind, questId: btn.getAttribute('data-qt-donext-quest') || qtCurrentQuestId };
-            if (kind === 'group') {
-                msg.groupId = btn.getAttribute('data-qt-donext-group') || '';
-                msg.ref = btn.getAttribute('data-qt-donext-ref') || '';
-            } else {
-                msg.todoId = btn.getAttribute('data-qt-donext-todo') || '';
-            }
-            vscode.postMessage(msg);
+            vscode.postMessage({ type: 'qtDoNext', kind: 'prefix', questId: btn.getAttribute('data-qt-donext-quest') || qtCurrentQuestId, todoId: btn.getAttribute('data-qt-donext-todo') || '' });
+        });
+    });
+    // A group todo's members (rmcfollow22): Sort by priority, Remove completed, Move to top (also after the blocking).
+    pane.querySelectorAll('.qt-member-order-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            qtPostMemberOrder(btn);
         });
     });
     pane.querySelectorAll('.qt-move-btn').forEach(function(btn) {
@@ -2573,6 +2598,7 @@ function qtRenderGroupRows(todo) {
             '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;" id="qt-d-comprised-wrap" title="The group\'s members (comprised_of), in order; the group completes once every member is done">' +
             qtRenderTodoBadges(members, 'comprised-of') +
             '<button class="qt-edit-btn" id="qt-d-comprised-add" title="Add member">\u2795</button></div>' +
+            (members.length ? '<div id="qt-d-member-toolbar">' + qtMemberToolbar(todo, members.filter(function(ref) { var i = qtMemberInfo(ref); return !!i && i.status === 'completed'; }).length) + '</div>' : '') +
             (QT_GROUP_QUEUE_AVAILABLE ? '<button class="qt-edit-btn" id="qt-d-group-queue" title="Queue this group as a GROUP item to the panel\'s queue target">\u23f5 Queue group</button>' : '')) +
         '</div>';
     if ((todo.part_of || []).length) {
@@ -3252,6 +3278,12 @@ function qtRenderDetail(todo) {
     qtAttachTodoBadgeHandlers('blocking');
     qtAttachTodoBadgeHandlers('comprised-of');
     qtAttachTodoBadgeHandlers('part-of');
+    var memberToolbar = document.getElementById('qt-d-member-toolbar');
+    if (memberToolbar) {
+        memberToolbar.querySelectorAll('.qt-member-order-btn').forEach(function(btn) {
+            btn.addEventListener('click', function() { qtPostMemberOrder(btn); });
+        });
+    }
     document.getElementById('qt-d-comprised-add').addEventListener('click', function() { qtShowTodoPicker('comprised-of'); });
     var groupQueueBtn = document.getElementById('qt-d-group-queue');
     if (groupQueueBtn) { groupQueueBtn.addEventListener('click', function() { qtPauseButton(groupQueueBtn); qtQueueTodoGroup(todo.id); }); }
@@ -3335,6 +3367,7 @@ function qtRenderTodoBadges(ids, category) {
         return '<span class="qt-todo-badge" data-qt-badge-cat="' + category + '" data-qt-badge-id="' + qtEsc(id) + '" title="' + qtEsc(title) + '">' +
             (info ? '<span class="qt-badge-status">' + qtStatusIcon(info.status) + '</span>' : '') +
             qtEsc(id) +
+            (category === 'comprised-of' && qtDetailTodo ? qtMemberMoveButtons(qtDetailTodo, id) : '') +
             (cat.ordered && idx > 0 ? '<span class="qt-badge-move" data-qt-badge-cat="' + category + '" data-qt-badge-id="' + qtEsc(id) + '" data-qt-move-dir="-1" title="Move up">\u25c0</span>' : '') +
             (cat.ordered && idx < ids.length - 1 ? '<span class="qt-badge-move" data-qt-badge-cat="' + category + '" data-qt-badge-id="' + qtEsc(id) + '" data-qt-move-dir="1" title="Move down">\u25b6</span>' : '') +
             (cat.readOnly ? '' : '<span class="qt-badge-remove" data-qt-badge-cat="' + category + '" data-qt-badge-id="' + qtEsc(id) + '">\u00d7</span>') +
@@ -3360,7 +3393,7 @@ function qtAttachTodoBadgeHandlers(category) {
     if (!wrap) return;
     wrap.querySelectorAll('.qt-todo-badge[data-qt-badge-cat="' + category + '"]').forEach(function(badge) {
         badge.addEventListener('click', function(e) {
-            if (e.target.closest('.qt-badge-remove') || e.target.closest('.qt-badge-move')) return;
+            if (e.target.closest('.qt-badge-remove') || e.target.closest('.qt-badge-move') || e.target.closest('.qt-member-order-btn')) { return; }
             qtGoToTodoRef(badge.dataset.qtBadgeId || '');
         });
     });
@@ -3373,6 +3406,12 @@ function qtAttachTodoBadgeHandlers(category) {
             qtDetailTodo[cat.field] = arr;
             qtRefreshTodoBadges(category);
             qtAutoSave();
+        });
+    });
+    wrap.querySelectorAll('.qt-member-order-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            qtPostMemberOrder(btn);
         });
     });
     wrap.querySelectorAll('.qt-badge-move[data-qt-badge-cat="' + category + '"]').forEach(function(mv) {
@@ -5344,6 +5383,12 @@ function qtHandleMessage(msg) {
             });
             vscode.postMessage({ type: 'qtGetTodos', questId: qtCurrentQuestId, file: qtCurrentFile });
             break;
+        case 'qtGroupOrderChanged':
+            // A group's members were reordered or removed (rmcfollow22): its detail again when it is the one shown.
+            if (qtDetailTodo && String(qtDetailTodo.id) === String(msg.groupId || '') && (!msg.questId || qtDetailQuestId() === msg.questId)) {
+                vscode.postMessage({ type: 'qtGetTodo', questId: msg.questId || qtCurrentQuestId, todoId: String(qtDetailTodo.id), sourceFile: qtSourceFileForId(qtSelectedTodoId) || undefined });
+            }
+            break;
         case 'qtRenamed':
             // Renamed by the ID edit button: select it under its new id and load the list again.
             qtSelectedTodoId = msg.todoId ? qtKeyFor(msg.questId || qtDetailQuestId(), msg.todoId) : '';
@@ -6104,12 +6149,30 @@ function qtRenderRemoteDetail(todo) {
         '<div class="qt-remote-row qt-remote-status-row">' + statusButtons + '</div>' +
         '<div class="qt-remote-row" id="qt-remote-queue">' + qtRemoteQueueHtml(todo, quest) + '</div>' +
         qtRemoteDecisionsHtml(todo) +
+        qtRemoteMembersHtml(todo) +
         qtRemoteTextSection('Description', todo.description, true) +
         qtRemoteTextSection('Notes', todo.notes, false) +
         qtRemoteRefsHtml(todo) +
         '<div class="qt-remote-row"><button type="button" class="qt-remote-btn" id="qt-remote-agent-answer"><span class="codicon codicon-comment-discussion"></span> Agent answer</button></div>' +
         '</div>';
     qtBindRemoteDetail(todo, quest);
+}
+
+/**
+ * The phone's Members section of a group todo (rmcfollow22): the members in order with their status, Sort by
+ * priority and Remove completed on top, each open member's up buttons (Move to top, also after the blocking members).
+ */
+function qtRemoteMembersHtml(todo) {
+    var members = Array.isArray(todo.group_members) ? todo.group_members : [];
+    if (!members.length) { return ''; }
+    var done = members.filter(function(m) { return !m.found || m.status === 'completed' || m.status === 'cancelled'; }).length;
+    var lines = members.map(function(m) {
+        return '<li class="qt-remote-member"><span class="status-icon">' + (m.found ? qtStatusIcon(m.status) : '\u2753') + '</span> ' +
+            '<span class="tid">' + qtEsc(m.ref) + '</span> <span class="ttitle">' + qtEsc(m.title || '') + '</span>' + qtMemberMoveButtons(todo, m.ref) + '</li>';
+    }).join('');
+    return '<details class="qt-remote-section" id="qt-remote-members" open><summary>Members (' + done + '/' + members.length + ' done)</summary>' +
+        qtMemberToolbar(todo, members.filter(function(m) { return m.found && m.status === 'completed'; }).length) +
+        '<ul class="qt-remote-members">' + lines + '</ul></details>';
 }
 
 /** The Queue block again (the open windows changed), the rest of the detail as it is. */
@@ -6139,6 +6202,9 @@ function qtBindRemoteDetail(todo, quest) {
     var sourceFile = qtSourceFileForId(qtSelectedTodoId) || undefined;
     var back = document.getElementById('qt-remote-back');
     if (back) { back.addEventListener('click', function() { document.body.classList.remove('qt-remote-detail-open'); }); }
+    pane.querySelectorAll('.qt-member-order-btn').forEach(function(b) {
+        b.addEventListener('click', function() { qtPostMemberOrder(b); });
+    });
     pane.querySelectorAll('.qt-remote-status-btn').forEach(function(b) {
         b.addEventListener('click', function() {
             if (b.disabled) { return; }

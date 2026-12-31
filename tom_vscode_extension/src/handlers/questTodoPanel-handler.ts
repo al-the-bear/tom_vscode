@@ -47,7 +47,8 @@ import { normaliseTodoResources, releaseModelShapeError } from '../utils/todoRel
 import { liveTodoResolver } from '../services/todoResolverLive';
 import { addTodoToCandidates, candidateHiddenIds, isCandidatesFile, proposeTodoToProduct, releaseMenuFor } from '../services/todoReleaseMenu';
 import { readQuestProducts } from '../utils/questProducts';
-import { groupDoNextOrder, prefixDoNextPlan, withDoNext } from '../utils/todoDoNext';
+import { prefixDoNextPlan, withDoNext } from '../utils/todoDoNext';
+import { groupOrderRefusal, movableMembers, moveToTop, removeCompleted, sortMembers, type OrderMember, type OrderResult } from '../utils/groupMemberOrder';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
 import { blockedUntilVerdicts, groupListInfo, questStatusIndex } from '../utils/todoBlockingCascade';
 import { blockersNotAhead, outsideBlockers, outsideBlockersQuestion, type OutsideBlocker } from '../utils/todoBlockState';
@@ -1047,7 +1048,7 @@ import { latestTodoAnswer } from '../utils/todoAgentAnswer';
 import { todayLocalDate } from '../utils/todoDates';
 import { appendTodoNote, guideMeClosingAsk, interpretGuideMeReply } from '../utils/guideMeClosing';
 import { GROUP_STATUS } from '../utils/todoGroups';
-import { askGroupPlace, askNewGroupTodo, createGroupTodoWith, groupPlacePorts, joinGroupTodo, pickGroupTodo, pickIdGroup, placeInIdGroup } from './todoPlacement';
+import { askGroupPlace, askNewGroupTodo, createGroupTodoWith, groupPlacePorts, joinGroupTodo, pickGroupTodo, pickIdGroup, placeInIdGroup, writeGroupOrder } from './todoPlacement';
 export { getQuestTodoCss, getQuestTodoHtmlFragment };
 
 
@@ -2071,8 +2072,20 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             _sendTodoDetail(questId, typed.trim(), post, r.file);
             return true;
         }
+        case 'qtGroupMemberOrder': {
+            // A group's members (rmcfollow22): Sort by priority, Move to top (also after the blocking members), Remove completed.
+            const quest = effectiveQuestId(msg.questId);
+            const r = await groupMemberOrderAction(quest, { action: String(msg.action || ''), groupId: String(msg.groupId || ''), ...(msg.ref ? { ref: String(msg.ref) } : {}) }, webview.host);
+            if (r.message) { _note(r.ok ? 'info' : 'warning', r.message); }
+            if (r.written) {
+                sendQuestTodoRefresh(webview);
+                // The page shows the group's detail again when it shows that group (its Members, and no stale order saved back).
+                post({ type: 'qtGroupOrderChanged', questId: quest, groupId: String(msg.groupId || '') });
+            }
+            return true;
+        }
         case 'qtDoNext': {
-            // A group member's Do next (vscimpb159): it moves so the group's walk takes it next.
+            // A prefix group member's Do next (vscimpb159): renamed so the walk over its prefix takes it next.
             await _doNext(effectiveQuestId(msg.questId), msg, post);
             return true;
         }
@@ -3651,6 +3664,8 @@ function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void
             if (partOf.length) { payload.part_of = partOf; }
             if (Array.isArray(payload.comprised_of) || payload.status === 'group') {
                 payload.group_members = info.members(resolvedQuestId, payload.comprised_of ?? []);
+                // The members the move buttons are offered on (rmcfollow22): open, not running now.
+                payload.move_members = _moveMembersOf(resolvedQuestId, payload.id, payload.group_members);
             }
         }
     }
@@ -3678,8 +3693,15 @@ function _withTodoGroups(list: TodoListItem[], questId: string): TodoListItem[] 
         // A reference entry's row is its record's (tom_todo_model 7), marked with the record's quest.
         const resolved = list.some((r) => r.ref) ? withResolvedPointers(list, questOf, (quest, id) => _resolvedPointerRecord(root, quest, id)) : list;
         // Do next on the members of a prefix group or a group todo (vscimpb159).
-        return withDoNext(withTodoGroups(resolved, questOf, groupListInfo(root)), questOf,
+        const rows = withDoNext(withTodoGroups(resolved, questOf, groupListInfo(root)), questOf,
             (quest) => questTodo.readAllTodos(quest).map((t) => ({ id: t.id, status: t.status })));
+        // A group row's movable members (rmcfollow22): the list's Move to top buttons.
+        return rows.map((row) => {
+            const quest = questOf(row);
+            if (!quest || !row.group_members?.length) { return row; }
+            const move = _moveMembersOf(quest, row.id, row.group_members);
+            return move.length ? { ...row, move_members: move } : row;
+        });
     } catch {
         return list;
     }
@@ -4109,30 +4131,100 @@ async function _queueTodo(todo: questTodo.QuestTodoItem, questId: string | undef
  * id, then renamed as the todo rename does (references follow, a stub per committed old id). `kind: 'group'`: member
  * `ref` of group todo `groupId` moves within its `comprised_of`.
  */
-async function _doNext(questId: string, msg: { kind?: unknown; todoId?: unknown; groupId?: unknown; ref?: unknown }, post: (m: any) => void): Promise<void> {
-    if (!questId || questId.startsWith('__')) { return; }
-    if (msg.kind === 'group') {
-        const groupId = String(msg.groupId || '');
-        const ref = String(msg.ref || '');
-        const group = questTodo.findTodoById(questId, groupId);
-        const root = todoQuestsRoot();
-        if (!group || !root || !ref) {
-            vscode.window.showErrorMessage(`Do next: group ${groupId} of quest ${questId} not found.`);
-            return;
+/** The refs of a group's members the move buttons are offered on (rmcfollow22): open, not the one running now. */
+function _moveMembersOf(quest: string, groupId: string, members: ReadonlyArray<{ ref: string; status?: string; found: boolean }>): string[] {
+    const group = questTodo.findTodoById(quest, groupId) as { group_kind?: string } | undefined;
+    if (groupOrderRefusal(group?.group_kind)) { return []; }
+    return movableMembers({ comprisedOf: members.map((m) => m.ref) }, members.map((m) => ({ ref: m.ref, status: m.found ? m.status : 'completed' })), runningGroupMember(quest, groupId));
+}
+
+/** A group's members as the order reads them: status, priority, waits and whether each blocks an open todo. */
+export function groupOrderMembers(quest: string, refs: readonly string[]): OrderMember[] {
+    const split = (ref: string, inQuest: string): { q: string; id: string } => (ref.includes('/') ? { q: ref.slice(0, ref.indexOf('/')), id: ref.slice(ref.indexOf('/') + 1) } : { q: inQuest, id: ref });
+    const isOpen = (status: string | undefined): boolean => !['completed', 'cancelled'].includes(String(status || '').trim().toLowerCase());
+    return refs.map((ref) => {
+        const { q, id } = split(ref, quest);
+        let t: questTodo.QuestTodoItem | undefined;
+        try { t = questTodo.findTodoById(q, id); } catch { t = undefined; }
+        if (!t) { return { ref, status: 'completed' }; }
+        const blocking = (t.blocking ?? []).some((b) => {
+            const target = split(b, q);
+            let other: questTodo.QuestTodoItem | undefined;
+            try { other = questTodo.findTodoById(target.q, target.id); } catch { other = undefined; }
+            return !other || isOpen(other.status);
+        });
+        return {
+            ref, status: t.status, ...(t.priority ? { priority: t.priority } : {}), ...(t.title ? { title: t.title } : {}), ...(blocking ? { blocking } : {}),
+            ...(t.blocked_by?.length ? { blocked_by: t.blocked_by } : {}), ...(t.dependencies?.length ? { dependencies: t.dependencies } : {}),
+        };
+    });
+}
+
+/** A numbered member list for the confirmation: `1. ref — title`. */
+function memberListText(order: readonly string[], members: readonly OrderMember[]): string {
+    return order.map((r, i) => `${i + 1}. ${r}${members.find((m) => m.ref === r)?.title ? ` — ${members.find((m) => m.ref === r)!.title}` : ''}`).join('\n');
+}
+
+/**
+ * A group's member action (rmcfollow22, utils/groupMemberOrder.ts): `sort` (Sort by priority, confirmed with the old
+ * and the new order), `top` / `topAfterBlocking` (Move to top of `ref`, one click), `removeCompleted` (confirmed).
+ * Asks through `host` (the desk's or the phone's page host). Answers what to tell and whether `comprised_of` was written.
+ */
+export async function groupMemberOrderAction(quest: string, req: { action: string; groupId: string; ref?: string }, host: Pick<PageHost, 'confirm'>): Promise<{ ok: boolean; written: boolean; message?: string }> {
+    const group = quest && !quest.startsWith('__') ? questTodo.findTodoById(quest, req.groupId) : undefined;
+    if (!group || !(group.status === 'group' || Array.isArray(group.comprised_of))) { return { ok: false, written: false, message: `${req.groupId} is no group todo of ${quest}.` }; }
+    const refused = groupOrderRefusal((group as { group_kind?: string }).group_kind);
+    if (refused) { return { ok: false, written: false, message: `${req.groupId}: ${refused}.` }; }
+    const order = { comprisedOf: group.comprised_of ?? [], ...(Array.isArray(group.phases) ? { phases: group.phases as string[][] } : {}) };
+    const members = groupOrderMembers(quest, order.comprisedOf);
+    const running = runningGroupMember(quest, req.groupId);
+    let r: OrderResult;
+    let what: string;
+    switch (req.action) {
+        case 'sort': {
+            r = sortMembers(order, members, { quest, ...(running ? { running } : {}) });
+            if (!r.changed) { return { ok: true, written: false, message: `${req.groupId}: the members are in priority order already.${r.notes.length ? ` ${r.notes.join('; ')}.` : ''}` }; }
+            const ok = await host.confirm({
+                title: `Sort the members of ${req.groupId} by priority?`,
+                text: `Blocking members first, then by priority, never before a member they wait for; done, running and in-progress members keep their places.${r.notes.length ? ` ${r.notes.join('; ')}.` : ''}\n\nNow:\n${memberListText(order.comprisedOf, members)}\n\nNew:\n${memberListText(r.comprisedOf, members)}`,
+                confirmLabel: 'Apply',
+            });
+            if (!ok) { return { ok: true, written: false }; }
+            what = 'sorted by priority';
+            break;
         }
-        const members = groupListInfo(root).members(questId, group.comprised_of ?? []).map((m) => ({ ref: m.ref, status: m.found ? m.status : undefined }));
-        const order = groupDoNextOrder(members, ref);
-        if (!order) {
-            vscode.window.showWarningMessage(`Do next: ${ref} cannot move in group ${groupId} (it is next already, in progress or closed).`);
-            return;
+        case 'top':
+        case 'topAfterBlocking': {
+            const moved = moveToTop(order, members, req.ref ?? '', { quest, ...(running ? { running } : {}), afterBlocking: req.action === 'topAfterBlocking' });
+            if ('refused' in moved) { return { ok: false, written: false, message: `Move to top: ${moved.refused}.` }; }
+            if (!moved.changed) { return { ok: true, written: false, message: `${req.ref} is at the top already.` }; }
+            r = moved;
+            what = `${req.ref} moved to the top${req.action === 'topAfterBlocking' ? ', after the blocking members' : ''}${moved.placedAfter ? ` (placed after ${moved.placedAfter}, which it depends on)` : ''}`;
+            break;
         }
-        if (!questTodo.updateTodo(questId, groupId, { comprised_of: order } as never)) {
-            vscode.window.showErrorMessage(`Do next: group ${groupId} could not be written.`);
-            return;
+        case 'removeCompleted': {
+            const removed = removeCompleted(order, members);
+            if (!removed.changed) { return { ok: true, written: false, message: `${req.groupId} has no completed member.` }; }
+            const ok = await host.confirm({
+                title: `Remove ${removed.removed.length} completed member${removed.removed.length === 1 ? '' : 's'} from ${req.groupId}?`,
+                text: `${removed.removed.join(', ')} leave the group; the todos stay in their files.`,
+                confirmLabel: 'Remove',
+            });
+            if (!ok) { return { ok: true, written: false }; }
+            r = removed;
+            what = `removed ${removed.removed.join(', ')}`;
+            break;
         }
-        vscode.window.showInformationMessage(`${ref} runs next in group ${groupId}.`);
-        return;
+        default:
+            return { ok: false, written: false, message: `Unknown member action ${req.action}.` };
     }
+    const error = writeGroupOrder(quest, req.groupId, r);
+    if (error) { return { ok: false, written: false, message: `${req.groupId} was not written: ${error}` }; }
+    return { ok: true, written: true, message: `${req.groupId}: ${what}.` };
+}
+
+async function _doNext(questId: string, msg: { todoId?: unknown }, post: (m: any) => void): Promise<void> {
+    if (!questId || questId.startsWith('__')) { return; }
     const todoId = String(msg.todoId || '');
     const prefix = todoIdPrefix(todoId);
     const all = questTodo.readAllTodosShared(questId, questTodo.ALL_TODO_FILES);
