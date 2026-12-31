@@ -16,8 +16,9 @@
  * the versions are recorded in vendor/tom_som/versions.json instead, with the
  * packed model's `modelHash`: a model can change under an unchanged version,
  * and only the hash says so; and with `aiBuild` (`head`, `dirty`), the ai_build
- * commit the pack was taken from, which `tomspecs :gate-extension-bundles`
- * compares with ai_build's HEAD to name what needs a repack.
+ * commit the pack was taken from, which buildkit's rule
+ * `release.bundled-copies` (configured in buildkit.yaml) compares with
+ * ai_build's HEAD to name what needs a repack.
  *
  * The packages live in ai_build, two levels up from this extension's repo
  * (tom_ai/ai_build). TOM_SOM_AI_BUILD overrides that location. Neither package
@@ -229,7 +230,7 @@ function main(aiBuild, packedFrom = packedFromRecord(aiBuild, false)) {
     const meta = JSON.parse(fs.readFileSync(path.join(aiBuild, PACKAGES[1], 'meta', 'spec_model.meta.json'), 'utf8'));
     versions.modelHash = meta.modelHash ?? null;
     // The ai_build commit the pack was taken from, and whether the packed
-    // paths held uncommitted changes then: `tomspecs :gate-extension-bundles`
+    // paths held uncommitted changes then: buildkit's `release.bundled-copies`
     // compares it with ai_build's HEAD and names what needs a repack.
     versions.aiBuild = packedFrom;
     fs.writeFileSync(path.join(VENDOR_DIR, 'versions.json'), `${JSON.stringify(versions, null, 2)}\n`);

@@ -78,9 +78,11 @@ Between installs, the CodeSpecs freshness test (CS-2-B) fails once ai_build's
 model moves on; `npm run som:pack && npm install` (what every install does)
 brings the checkout level. Which bundled copies an ai_build change has made
 stale — the SOM packages, the CodeSpecs resources, the `tomspecs` binary — is
-answered from the ai_build side by `tomspecs :gate-extension-bundles` (run by
-hand in `tom_ai/ai_build/tom_specs_clitool`), which compares each copy with
-ai_build's HEAD and names its repack command; `som:pack` records the commit it
+answered by buildkit's rule `release.bundled-copies`, configured in this
+package's `buildkit.yaml` (run by hand from the agent container's root:
+`buildkit :check --path tom_ai/vscode/tom_vscode_extension --rule
+release.bundled-copies`), which compares each copy with ai_build's HEAD and
+names its repack command; `som:pack` records the commit it
 packed in `vendor/tom_som/versions.json` (`aiBuild`) for it. The install
 scripts also compile `tomspecs` (tom_specs_clitool's binary, which the tools call) into
 `bin/<platform>/` (`npm run codespecs:build`; with `TOM_SOM_FROM_HEAD=1`, or by hand
