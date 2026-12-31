@@ -84,7 +84,8 @@ export function todoIdPatternMatches(pattern: string, todo: TodoForMarks): boole
 
 /**
  * The status rank the queue editor sorts by (statusSortRank in
- * media/shared/queueEntryUtils.js; QM-3 holds the two equal).
+ * media/shared/queueEntryUtils.js; QM-3 holds the two equal). In a run with a
+ * sending item the parked ones rank after it: {@link queueDisplayRank}.
  */
 export function statusSortRank(status: string): number {
     switch (status) {
@@ -104,14 +105,36 @@ export function statusSortRank(status: string): number {
     }
 }
 
+/** The rank of a parked item (`waiting`, `retry`, `error`) in a run that sends: after the sending item, before pending. */
+export const PARKED_BEHIND_SENDING_RANK = 5.5;
+
+const PARKED = new Set(['waiting', 'retry', 'error']);
+
+/**
+ * The rank each item is listed by in its run's list (rmcfollow13): statusSortRank, except that an item placed in front
+ * of a held item runs first (-1, pefix2a) and that the parked items (`waiting`, `retry`, `error`) of a run with a
+ * sending (or chat) item stand after it — a parked item no longer halts its run, and it must not cover the item that
+ * runs; a run that sends nothing keeps them at its head. The webview twin is queueDisplayRankFn in
+ * media/shared/queueEntryUtils.js (QM-9).
+ */
+export function queueDisplayRank(items: readonly QueueItemForMarks[]): (item: QueueItemForMarks) => number {
+    const ahead = aheadOfHeldIds(items);
+    const sendingRuns = new Set(items.filter((i) => i.status === 'sending' || i.status === 'chat').map(queueItemRun));
+    return (item) => {
+        if (ahead.has(item.id)) { return -1; }
+        const status = item.status || 'staged';
+        if (PARKED.has(status) && sendingRuns.has(queueItemRun(item))) { return PARKED_BEHIND_SENDING_RANK; }
+        return statusSortRank(status);
+    };
+}
+
 /** Each item's number in its run's list of the queue editor (`#1` first in every run tab), by id. */
 export function queueDisplayNumbers(items: readonly QueueItemForMarks[]): Map<string, number> {
     const done = statusSortRank('sent');
     const out = new Map<string, number>();
     const runs = [...new Set(items.map(queueItemRun))];
-    // Items placed in front of a held item run first: listed above it, as the editor shows them (pefix2a).
-    const ahead = aheadOfHeldIds(items);
-    const rank = (item: QueueItemForMarks): number => (ahead.has(item.id) ? -1 : statusSortRank(item.status || 'staged'));
+    // Items placed in front of a held item run first; a run that sends lists its parked items after the running one.
+    const rank = queueDisplayRank(items);
     for (const run of runs) {
         const order = items
             .map((item, idx) => ({ item, idx }))

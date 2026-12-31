@@ -15,6 +15,10 @@
  *        run's items first; an item finishing moves the numbers behind it up, so the signature the panel is told
  *        on changes
  *   QM-8 the todo panel names the run of an item outside the default run (`chg1 #1`), on the row and the group
+ *   QM-9 (rmcfollow13) a run with a sending (or chat) item lists it first and its parked items (`waiting`, `retry`,
+ *        `error`) after it in queue order; a run without one keeps its parked items at its head; each run by its own
+ *        rule; `decision-needed` stays at the head — the extension's order, its webview twin (queueDisplayRankFn in
+ *        media/shared/queueEntryUtils.js) and the queue editor's list (jsdom) agree
  */
 
 import test, { describe } from 'node:test';
@@ -25,7 +29,7 @@ import * as vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 
 import {
-    queueDisplayNumbers, queuedTodoPatterns, statusSortRank, todoIdPatternMatches, todoIdPatternOf, todoQueueMarkEntries, todoQueueMarks, todoQueueMarkTitle,
+    queueDisplayNumbers, queueDisplayRank, queuedTodoPatterns, statusSortRank, todoIdPatternMatches, todoIdPatternOf, todoQueueMarkEntries, todoQueueMarks, todoQueueMarkTitle,
 } from '../todoQueueMarks.js';
 
 const ROOT = join(__dirname, '..', '..', '..');
@@ -191,6 +195,79 @@ describe('queued todos', () => {
             assert.equal(w.document.querySelector('[data-qt-id="chg1"] .qt-queued').textContent, '⏵run7 #1');
             assert.equal(w.document.querySelector('[data-qt-id="chg2"] .qt-queued').textContent, '⏵#3');
             assert.match(w.document.querySelector('.qt-group-header[data-qt-group="chg"] .qt-group-queued').getAttribute('title'), /^Queued: #3 \(first\), #1 \(run run7\) — 2 of 2 todos$/);
+        } finally {
+            w.close();
+        }
+    });
+
+    test('QM-9: a run that sends lists its running item first, its parked items after it', () => {
+        type Item = { id: string; status: string; run?: string; createdAt?: string };
+        const order = (items: Item[], run = 'default'): string[] => [...queueDisplayNumbers(items)]
+            .filter(([id]) => (items.find((i) => i.id === id)!.run ?? 'default') === run)
+            .sort((a, b) => a[1] - b[1]).map(([id]) => id);
+        const context: Record<string, unknown> = {};
+        vm.createContext(context);
+        vm.runInContext(media('shared', 'queueEntryUtils.js'), context);
+        const twinRankFn = context.queueDisplayRankFn as (items: Item[]) => (item: Item) => number;
+        /** The webview twin's order of one run, as the editor sorts it (rank, then queue order). */
+        const twinOrder = (items: Item[], run = 'default'): string[] => {
+            const own = items.filter((i) => (i.run ?? 'default') === run);
+            const rank = twinRankFn(own);
+            return own.map((item, idx) => ({ item, idx })).sort((a, b) => rank(a.item) - rank(b.item) || a.idx - b.idx).map((x) => x.item.id);
+        };
+        // tom_secrets_manager, 2026-12-29: the walk sends (index 30), six walk items parked behind it (39–54).
+        const report: Item[] = [
+            { id: 'w39', status: 'waiting' }, { id: 'w42', status: 'waiting' }, { id: 'w45', status: 'waiting' },
+            { id: 's30', status: 'sending' },
+            { id: 'w48', status: 'waiting' }, { id: 'w51', status: 'waiting' }, { id: 'w54', status: 'waiting' },
+            { id: 'p60', status: 'pending' },
+        ];
+        // The queue's array order: the sending item's index 30 comes first.
+        const queued = [report[3], ...report.filter((i) => i.id !== 's30')];
+        const expected = ['s30', 'w39', 'w42', 'w45', 'w48', 'w51', 'w54', 'p60'];
+        assert.deepEqual(order(queued), expected, 'the sending item first, the waiting ones in queue order after it');
+        assert.deepEqual(twinOrder(queued), expected, 'the webview twin');
+        // A stopped run (parked and pending only): the parked ones at its head, as before.
+        const stopped: Item[] = [{ id: 'p1', status: 'pending' }, { id: 'w1', status: 'waiting' }, { id: 'p2', status: 'pending' }];
+        assert.deepEqual(order(stopped), ['w1', 'p1', 'p2']);
+        assert.deepEqual(twinOrder(stopped), ['w1', 'p1', 'p2']);
+        // A retry and an error beside a sending (or chat) item.
+        for (const running of ['sending', 'chat']) {
+            const mixed: Item[] = [{ id: 'e1', status: 'error' }, { id: 'r1', status: 'retry' }, { id: 'run', status: running }, { id: 'p1', status: 'pending' }];
+            assert.deepEqual(order(mixed), ['run', 'e1', 'r1', 'p1'], running);
+            assert.deepEqual(twinOrder(mixed), ['run', 'e1', 'r1', 'p1'], `${running} (twin)`);
+        }
+        // Two runs: each by its own rule.
+        const two: Item[] = [
+            { id: 'a-w', status: 'waiting', run: 'ra' }, { id: 'a-s', status: 'sending', run: 'ra' },
+            { id: 'b-w', status: 'waiting', run: 'rb' }, { id: 'b-p', status: 'pending', run: 'rb' },
+        ];
+        assert.deepEqual([order(two, 'ra'), order(two, 'rb')], [['a-s', 'a-w'], ['b-w', 'b-p']]);
+        assert.deepEqual([twinOrder(two, 'ra'), twinOrder(two, 'rb')], [['a-s', 'a-w'], ['b-w', 'b-p']]);
+        // decision-needed stays at the head (it explains why its lane holds).
+        const held: Item[] = [{ id: 'dn', status: 'decision-needed' }, { id: 's1', status: 'sending' }, { id: 'w1', status: 'waiting' }];
+        assert.deepEqual(order(held), ['dn', 's1', 'w1']);
+        assert.deepEqual(twinOrder(held), ['dn', 's1', 'w1']);
+        // An item queued in front of the held head runs first (pefix2a), as before.
+        const inFront: Item[] = [{ id: 's1', status: 'sending' }, { id: 'w1', status: 'waiting' }, { id: 'dn', status: 'decision-needed' }];
+        assert.deepEqual(order(inFront), ['s1', 'dn', 'w1']);
+        assert.deepEqual(twinOrder(inFront), ['s1', 'dn', 'w1']);
+        // The ranks themselves are twins.
+        for (const items of [queued, stopped, two, held, inFront]) {
+            const rank = twinRankFn(items);
+            for (const item of items) { assert.equal(queueDisplayRank(items)(item), rank(item), `${item.id} ranked alike`); }
+        }
+        // The queue editor's list (jsdom): the report's run as the editor draws it.
+        const base = { type: 'normal', transport: 'anthropic', template: '(None)', expandedText: '', prePrompts: [], followUps: [], createdAt: '2026-12-29T07:00:00.000Z' };
+        const drawn = queued.map((i) => ({ ...base, ...i, originalText: `prompt-${i.id}` }));
+        const html = media('queueEditor', 'index.html').replace(/<script[\s\S]*?<\/script>/g, '');
+        const w = new JSDOM(html, { runScripts: 'outside-only' }).window as Win;
+        try {
+            w.acquireVsCodeApi = () => ({ postMessage: () => undefined, setState: () => undefined, getState: () => undefined });
+            w.__INIT__ = { state: { items: drawn, autoSend: true, anthropicProfiles: [] }, queueDefaultPickerHtml: '', addFormPickerHtml: '' };
+            w.eval([media('shared', 'mdOverlay.js'), media('shared', 'queueEntryUtils.js'), media('shared', 'queueEntryRenderFunctions.js'), media('shared', 'queueEntryMessageHandlers.js'), media('queueEditor', 'main.js')].join('\n;\n'));
+            const shown = [...w.document.querySelectorAll('.queue-item')].map((el: Win) => /prompt-([a-z]\d+)/.exec(el.textContent ?? '')?.[1]);
+            assert.deepEqual(shown, expected, 'the editor draws the running item on top');
         } finally {
             w.close();
         }

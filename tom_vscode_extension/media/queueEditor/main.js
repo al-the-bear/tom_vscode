@@ -733,9 +733,9 @@ function render() {
     list.innerHTML = '<div class="empty">The queue of run ' + escapeHtml(settingsRun()) + ' is empty</div>';
     return;
   }
-  // Items placed in front of a held item run first: they are shown above it.
-  const aheadOfHeld = aheadOfHeldIds(runItems);
-  const displayRank = function(item) { return aheadOfHeld[item.id] ? -1 : statusSortRank(item.status || 'staged'); };
+  // Items placed in front of a held item run first: they are shown above it; a run that sends lists its running item
+  // above its parked ones (rmcfollow13, queueDisplayRankFn).
+  const displayRank = queueDisplayRankFn(runItems);
   const sortedItems = [...runItems]
     .map(function(item, idx) { return { item: item, idx: idx }; })
     .sort(function(a, b) {
