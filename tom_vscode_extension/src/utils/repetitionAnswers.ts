@@ -28,6 +28,8 @@ export interface RepetitionAnswer {
     earlier?: string[];
     /** The profile the repetition ran with when its todo named one (vscimpb174): the chip names it. */
     profile?: string;
+    /** When its todo was claimed (ISO): the time the repetition took is `at` minus this (qmeminfo1). */
+    startedAt?: string;
 }
 
 /** What this module reads and writes of a queue item. */
@@ -75,11 +77,15 @@ export function recordRepetitionAnswer(
     now: Date = new Date(),
     backgroundLeft = false,
     profile?: string,
+    startedAt?: string,
 ): void {
     const key = repetitionKeyOf(item, resolve);
     if (!key || !text.trim()) { return; }
     const list = [...(item.repetitionAnswers ?? [])];
-    const entry: RepetitionAnswer = { key, text, at: now.toISOString(), ...(backgroundLeft ? { backgroundLeft: true as const } : {}), ...(profile ? { profile } : {}) };
+    const entry: RepetitionAnswer = {
+        key, text, at: now.toISOString(), ...(backgroundLeft ? { backgroundLeft: true as const } : {}), ...(profile ? { profile } : {}),
+        ...(startedAt ? { startedAt } : {}),
+    };
     const at = list.findIndex((a) => a.key === key);
     if (at >= 0) { list[at] = entry; } else { list.push(entry); }
     item.repetitionAnswers = list.slice(-MAX_REPETITION_ANSWERS);
@@ -99,6 +105,7 @@ export function repetitionAnswersFromYaml(raw: unknown): RepetitionAnswer[] | un
             ...(typeof a.continuations === 'number' && a.continuations > 0 ? { continuations: a.continuations } : {}),
             ...(Array.isArray(a.earlier) && a.earlier.length ? { earlier: a.earlier.map((t) => String(t)) } : {}),
             ...(typeof a.profile === 'string' && a.profile ? { profile: a.profile } : {}),
+            ...(typeof a['started-at'] === 'string' && a['started-at'] ? { startedAt: a['started-at'] } : {}),
         }));
     return list.length ? list : undefined;
 }

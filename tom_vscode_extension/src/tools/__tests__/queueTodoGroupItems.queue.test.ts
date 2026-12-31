@@ -14,6 +14,9 @@
  *   TGI-6 a GROUP item's walk to the end completes the group (pefix2): its last member completed by the walk (a
  *         cancelled member does not keep it open; `completed_by` is written), and a group whose members were all
  *         done before the walk (written outside the todo writer) completes when its walk ends
+ *   TGI-7 (qmeminfo1) the member list's details from the records the walk reads: priority, the earlier members a
+ *         member depends on (`after`), the due date with `overdue`, the profile / role only when not the item's; a
+ *         walked member's kept answer records when its todo was claimed (`startedAt`), persisted in the entry file
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -34,7 +37,8 @@ fs.writeFileSync(path.join(QDIR, `overview.${QUEST}.md`), '# Q1\n');
 fs.mkdirSync(path.join(WS, '.tom'), { recursive: true });
 fs.writeFileSync(path.join(WS, '.tom', 'tom_vscode_extension.json'), JSON.stringify({
     anthropic: {
-        profiles: [{ id: 'sdk', name: 'SDK', systemPrompt: '', configurationId: 'c-sdk' }],
+        // `other`: a member's own profile in TGI-7.
+        profiles: [{ id: 'sdk', name: 'SDK', systemPrompt: '', configurationId: 'c-sdk' }, { id: 'other', name: 'Other', systemPrompt: '', configurationId: 'c-sdk' }],
         configurations: [{ id: 'c-sdk', name: 'Agent SDK', model: 'claude-test', transport: 'agentSdk' }],
     },
 }, null, 2));
@@ -298,6 +302,38 @@ describe('TODO and GROUP items', () => {
         assert.equal(turns.length, 0, 'nothing left to walk');
         assert.ok(live(before), 'the item ran (a walk over nothing ends as an empty walk)');
         assert.equal(todoOf('grp4_x').status, 'completed', 'the walk\'s end settles the group');
+    });
+
+    test('TGI-7: the member list\'s details; the answer\'s start', async () => {
+        reset();
+        const file = path.join(QDIR, `todos.${QUEST}.todo.yaml`);
+        const doc = YAML.parse(fs.readFileSync(file, 'utf8')) as { todos: Json[] };
+        doc.todos.push(
+            { id: 'grp7_x', title: 'the details group', status: 'group', comprised_of: ['det1_x', 'det2_x', 'det3_x'] },
+            { id: 'det1_x', title: 'first', status: 'not-started', priority: 'high', due: '2020-01-01', profile: 'sdk' },
+            { id: 'det2_x', title: 'second', status: 'not-started', priority: 'low', dependencies: ['det1_x'], profile: 'other', role: 'reviewer' },
+            { id: 'det3_x', title: 'third', status: 'not-started', blocked_by: [`${QUEST}/det2_x`, 'outside_x'], due: '2999-12-31' },
+        );
+        fs.writeFileSync(file, YAML.stringify(doc));
+        const item = await queue().enqueue({ originalText: 'walk ${repeatTodoId}', repeatCount: todoWalkValue('group', QUEST, 'grp7_x'), transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-items', deferSend: true } as never);
+        const rows = queue().groupMembers(item.id)!;
+        const pick = (m: Json) => ({ id: m.id, priority: m.priority, after: m.after, due: m.due, overdue: m.overdue, profile: m.profile, role: m.role });
+        assert.deepEqual(rows.map(pick), [
+            { id: 'det1_x', priority: 'high', after: undefined, due: '2020-01-01', overdue: true, profile: undefined, role: undefined },
+            { id: 'det2_x', priority: 'low', after: ['det1_x'], due: undefined, overdue: undefined, profile: 'other', role: 'reviewer' },
+            { id: 'det3_x', priority: undefined, after: ['det2_x'], due: '2999-12-31', overdue: undefined, profile: undefined, role: undefined },
+        ], 'its own profile (sdk is the item\'s) shows no chip; an outside blocker is no "after"');
+        queue().remove(item.id);
+
+        // A walked member: its kept answer records when its todo was claimed.
+        script = (opts) => { const id = walkedIn(opts); if (id) { setStatus(id, 'completed'); } return `Did ${id}.\nMore lines.`; };
+        const walked = await run(todoWalkValue('group', QUEST, 'grp7_x'), { todoIdPattern: 'det1_x' });
+        const answers = live(walked).repetitionAnswers ?? [];
+        const first = answers.find((a) => a.key === 'det1_x');
+        assert.ok(first?.startedAt, `the start is kept: ${JSON.stringify(answers)}`);
+        assert.ok(Date.parse(first!.startedAt!) <= Date.parse(first!.at));
+        await settleQueue();
+        assert.match(entryText(walked.id), /started-at: /, 'persisted in the entry file');
     });
 
     test('TGI-4: every item carries its kind', async () => {

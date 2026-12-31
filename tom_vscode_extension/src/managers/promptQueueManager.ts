@@ -198,7 +198,8 @@ import { recordTodoAnswer, type TodoAnswerPort } from '../utils/todoLastAnswer';
 import { itemToSendBetween, isLoopItem, orderForBetween, toggleSendBetween, nextQueuePosition, runningLoopAbove, topQueuePosition } from '../utils/queueSendBetween';
 import { ACTIVE_QUEUE_STATUSES, PARKED_QUEUE_STATUSES, canRelocateQueueItem, laneInsertIndex, queueStatusChoices, type LaneItem, type LanePlace, type ManualQueueStatus } from '../utils/queueStatusChange';
 import { orderForYield, yieldTarget, yieldUnavailableReason } from '../utils/queueYield';
-import { groupItemMembers, parseGroupSelection, selectionOf, withMemberChoice, withSelectionFlags, type GroupMemberView, type GroupSelection } from '../utils/groupItemSelection';
+import { groupItemMembers, memberDetailsOf, parseGroupSelection, selectionOf, withMemberChoice, withSelectionFlags, type GroupMemberView, type GroupSelection, type MemberDetails, type MemberDetailsSource } from '../utils/groupItemSelection';
+import { todayLocalDate } from '../utils/todoDates';
 import { claimTodo, reclaimForResend, releaseTodoClaim, settleGroupClaim, todoClaimFromYaml, todoClaimToYaml, type TodoClaim, type TodoStatusPort } from '../utils/queueTodoClaim';
 import { resolveVariables } from '../utils/variableResolver.js';
 import { computeHealthCheckDecisions } from '../utils/queueStep4Utils';
@@ -3628,7 +3629,13 @@ export class PromptQueueManager {
         const sent = walkableRepeatIds(item);
         const sendingId = item.status === 'sending' && item.todoClaim && !item.todoClaim.released ? item.todoClaim.todoId : undefined;
         if (sendingId) { sent.delete(sendingId); }
-        return groupItemMembers({ walk, todos: readQuestTodoEntries(questId), selection: item.groupSelection, sent, sendingId });
+        // The rows' details (qmeminfo1) from the records the walk's read reads anyway: no second read.
+        const details = new Map<string, MemberDetails>();
+        const todos = readQuestTodoEntries(questId, undefined, (t) => { details.set(t.id, memberDetailsOf(t)); });
+        return groupItemMembers({
+            walk, todos, selection: item.groupSelection, sent, sendingId, details, today: todayLocalDate(),
+            itemProfile: item.anthropicProfileId, itemRole: item.role,
+        });
     }
 
     /**
@@ -4050,7 +4057,7 @@ export class PromptQueueManager {
                 // The turn's last text, marked: the stage did not finish, the user moved past it.
                 const kept = byContinue ? `${answer}${CONTINUE_ANSWER_MARK}` : answer;
                 container.answerText = kept;
-                if (container === sending) { recordRepetitionAnswer(sending, kept, resolveRepeatCount, new Date(), false, this._walkTodoProfile(sending)); }
+                if (container === sending) { recordRepetitionAnswer(sending, kept, resolveRepeatCount, new Date(), false, this._walkTodoProfile(sending), sending.todoClaim?.claimedAt); }
                 logQueue(`Captured most-recent LLM answer (${answer.length} chars) for ${sending.id} stage=${last.kind}`);
             }
         } catch (err) {
@@ -7651,7 +7658,7 @@ export class PromptQueueManager {
                 if (waitItem && stageForAnswer === waitItem) {
                     // A turn that ended with background work still running: its answer (the hint in it) shows red.
                     // The todo's own profile, when it named one: the answer chip names it (vscimpb174).
-                    recordRepetitionAnswer(waitItem, result.text, resolveRepeatCount, new Date(), result.backgroundLeft === true, this._walkTodoProfile(waitItem));
+                    recordRepetitionAnswer(waitItem, result.text, resolveRepeatCount, new Date(), result.backgroundLeft === true, this._walkTodoProfile(waitItem), waitItem.todoClaim?.claimedAt);
                     if (result.backgroundLeft) { waitItem.answerBackgroundLeft = true; } else { delete waitItem.answerBackgroundLeft; }
                 }
             }
@@ -11742,6 +11749,7 @@ export class PromptQueueManager {
                 ...(a.backgroundLeft ? { 'background-left': true } : {}),
                 ...(a.continuations ? { continuations: a.continuations, ...(a.earlier?.length ? { earlier: a.earlier } : {}) } : {}),
                 ...(a.profile ? { profile: a.profile } : {}),
+                ...(a.startedAt ? { 'started-at': a.startedAt } : {}),
             })) } : {}),
             ...(item.answerBackgroundLeft ? { 'answer-background-left': true } : {}),
             ...(item.walkContinuations !== undefined ? { 'walk-continuations': item.walkContinuations } : {}),
@@ -11935,7 +11943,7 @@ function await_import_ChatVariablesStore(): { quest: string } | undefined {
  * siblings are excluded by `readAllTodos`' default scope, so a retired todo
  * neither inflates the series count nor gets dispatched again.
  */
-function readQuestTodoEntries(questId: string, ran?: ReadonlySet<string>): TodoIterationSource[] {
+function readQuestTodoEntries(questId: string, ran?: ReadonlySet<string>, onRecord?: (todo: MemberDetailsSource) => void): TodoIterationSource[] {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { readAllTodos, resolveTodoPointer } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
@@ -11956,6 +11964,7 @@ function readQuestTodoEntries(questId: string, ran?: ReadonlySet<string>): TodoI
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { readPartnerPlacements } = require('../services/partnerPlacementsLive') as typeof import('../services/partnerPlacementsLive');
         const placements = readPartnerPlacements(questId);
+        if (onRecord) { for (const t of todos) { onRecord(t); } }
         const own: TodoIterationSource[] = todos.map(t => ({
             id: t.id, title: t.title || t.description, status: t.status,
             ...(partnerOfMember(placements, t.id) ? { partnerQuest: partnerOfMember(placements, t.id) } : {}),

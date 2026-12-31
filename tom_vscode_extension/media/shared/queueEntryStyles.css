@@ -287,14 +287,27 @@ body.queue-editor-page > .queue-scroll { flex: 1 1 auto; min-height: 0; overflow
 /* A GROUP item's members (vscimpb129): → being sent, ✓ sent, a checkbox for the others. */
 .group-members { margin: 4px 0; padding: 4px 6px; border: 1px solid var(--vscode-panel-border, #8884); border-radius: 3px; font-size: 0.85em; }
 .group-members .gm-head { font-weight: 600; margin-bottom: 2px; }
-.group-members .gm-row { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.group-members .gm-row { display: flex; align-items: center; gap: 6px; padding: 1px 0; white-space: nowrap; overflow: hidden; min-width: 0; }
 .group-members .gm-mark { min-width: 1.2em; }
 .group-members .gm-sending .gm-mark { color: var(--vscode-charts-blue, #3794ff); font-weight: 700; }
 .group-members .gm-sent .gm-mark { color: var(--vscode-charts-green, #89d185); white-space: nowrap; }
 .group-members .gm-sent .gm-mark.gm-attention { color: var(--vscode-charts-yellow, #cca700); }
 .group-members .gm-id { font-family: var(--vscode-editor-font-family, monospace); }
 .group-members .gm-status { opacity: 0.75; }
-.group-members .gm-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-members .gm-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+/* A member row's details (qmeminfo1): small, never wrapping; on a narrow page the title gives way first. */
+.group-members .gm-prio { font-size: 0.8em; flex: none; }
+.group-members .gm-prio-high { color: var(--vscode-charts-red, #f14c4c); }
+.group-members .gm-prio-medium { color: var(--vscode-charts-yellow, #cca700); }
+.group-members .gm-prio-low { color: var(--vscode-charts-blue, #3794ff); }
+.group-members .gm-prio-other { opacity: 0.6; }
+.group-members .gm-after, .group-members .gm-due, .group-members .gm-own, .group-members .gm-took { flex: none; opacity: 0.8; max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
+.group-members .gm-due.gm-overdue { color: var(--vscode-errorForeground, #f14c4c); opacity: 1; }
+.group-members .gm-own { border: 1px solid var(--vscode-panel-border, #8884); border-radius: 3px; padding: 0 3px; }
+.group-members .gm-legend { cursor: help; opacity: 0.7; font-weight: normal; }
+@media (max-width: 600px) {
+  .group-members .gm-after, .group-members .gm-own, .group-members .gm-due { max-width: 6em; }
+}
 .group-members .gm-chosen .gm-id { font-style: italic; }
 .group-members .gm-bar { display: flex; gap: 6px; margin-top: 4px; }
 

@@ -901,6 +901,71 @@ function queueWalkQuest(item) {
  * while the item is staged, pending or sending (or held because its walk had
  * nothing to send), with Select all and Reset to rules.
  */
+/**
+ * The marks of a member row (qmeminfo1), each with its meaning: the one legend of the member lists (the ⓘ in their
+ * head) and the source of the marks' tooltips. The state marks of qmemicons1 / qmemicons2 join it.
+ */
+var GROUP_MEMBER_MARKS = [
+  { key: 'sending', mark: '\u2192', text: 'being sent now' },
+  { key: 'sent', mark: '\u2713', text: 'sent by this item and completed; the tooltip is the first line of its answer and the time it took' },
+  { key: 'attention', mark: '\u26a0', text: 'sent by this item, not completed: it needs attention' },
+  { key: 'priority', mark: '\u25cf', text: 'its priority: red high (or critical), yellow medium, blue low' },
+  { key: 'after', mark: '\u21b3', text: 'after an earlier member of the list it depends on (dependencies / blocked_by)' },
+  { key: 'due', mark: '\ud83d\udcc5', text: 'its target date, red when it has passed' },
+  { key: 'profile', mark: '\u2699', text: 'the profile or role it runs with, when it is not the item\'s own' },
+];
+
+/** The legend of the member marks: one line per mark (the ⓘ tooltip in the list's head). */
+function groupMemberLegend() {
+  return GROUP_MEMBER_MARKS.map(function(m) { return m.mark + '  ' + m.text; }).join('\n');
+}
+
+/** The first line of a walk's answer for `memberId` and the time it took (`3 min`), from the item's kept answers. */
+function memberAnswerSummary(item, memberId) {
+  var list = Array.isArray(item.repetitionAnswers) ? item.repetitionAnswers : [];
+  var a = null;
+  for (var i = 0; i < list.length; i++) { if (list[i] && String(list[i].key) === String(memberId)) { a = list[i]; } }
+  if (!a || typeof a.text !== 'string') { return null; }
+  var first = a.text.split('\n').map(function(l) { return l.trim(); }).filter(Boolean)[0] || '';
+  if (first.length > 160) { first = first.slice(0, 159) + '\u2026'; }
+  var took = '';
+  var start = a.startedAt ? Date.parse(a.startedAt) : NaN;
+  var end = a.at ? Date.parse(a.at) : NaN;
+  if (!isNaN(start) && !isNaN(end) && end >= start) {
+    var mins = Math.round((end - start) / 60000);
+    took = mins < 1 ? '< 1 min' : mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min';
+  }
+  return { first: first, took: took };
+}
+
+/** A member row's detail marks (qmeminfo1): priority dot, "after X", due date, own profile or role. */
+function memberDetailMarks(m) {
+  var out = '';
+  var tips = [];
+  if (m.priority) {
+    var p = String(m.priority).toLowerCase();
+    var cls = p === 'high' || p === 'critical' ? 'gm-prio-high' : p === 'medium' ? 'gm-prio-medium' : p === 'low' ? 'gm-prio-low' : 'gm-prio-other';
+    out += '<span class="gm-prio ' + cls + '" title="' + escapeHtml('Priority: ' + m.priority) + '">\u25cf</span>';
+    tips.push('priority ' + m.priority);
+  }
+  if (Array.isArray(m.after) && m.after.length) {
+    out += '<span class="gm-after" title="' + escapeHtml('Runs after ' + m.after.join(', ') + ', which it depends on') + '">\u21b3 ' + escapeHtml(m.after.join(', ')) + '</span>';
+    tips.push('after ' + m.after.join(', '));
+  }
+  if (m.due) {
+    out += '<span class="gm-due' + (m.overdue ? ' gm-overdue' : '') + '" title="' + escapeHtml((m.overdue ? 'Overdue: due ' : 'Due ') + m.due) + '">\ud83d\udcc5 ' + escapeHtml(m.due) + '</span>';
+    tips.push((m.overdue ? 'overdue since ' : 'due ') + m.due);
+  }
+  var own = [];
+  if (m.profile) { own.push('profile ' + m.profile); }
+  if (m.role) { own.push('role ' + m.role); }
+  if (own.length) {
+    out += '<span class="gm-own" title="' + escapeHtml('Runs with its own ' + own.join(' and ') + ', not the item\'s') + '">\u2699 ' + escapeHtml(m.profile || m.role) + '</span>';
+    tips.push('its own ' + own.join(', '));
+  }
+  return { html: out, tips: tips };
+}
+
 function renderGroupMembers(item, safeId, expanded) {
   var members = item.groupMembers;
   if (!Array.isArray(members) || members.length === 0) { return ''; }
@@ -922,10 +987,13 @@ function renderGroupMembers(item, safeId, expanded) {
     if (m.marker === 'sending') {
       mark = '<span class="gm-mark gm-sending" title="Being sent now">\u2192</span>';
     } else if (m.marker === 'sent') {
-      // The mark alone (✓ completed, ⚠ needs attention); the outcome is its tooltip.
+      // The mark alone (✓ completed, ⚠ needs attention); the outcome, the answer's first line and the time it took are its tooltip.
       var attention = m.outcome === 'needs attention';
-      mark = '<span class="gm-mark gm-sent' + (attention ? ' gm-attention' : '') + '" title="' + escapeHtml('Sent by this item' + (m.outcome ? ': ' + m.outcome : '')) + '">'
-        + (attention ? '\u26a0' : '\u2713') + '</span>';
+      var answer = memberAnswerSummary(item, m.id);
+      var sentTip = 'Sent by this item' + (m.outcome ? ': ' + m.outcome : '') + (answer && answer.took ? ' (took ' + answer.took + ')' : '') + (answer && answer.first ? '\n' + answer.first : '');
+      mark = '<span class="gm-mark gm-sent' + (attention ? ' gm-attention' : '') + '" title="' + escapeHtml(sentTip) + '">'
+        + (attention ? '\u26a0' : '\u2713') + '</span>'
+        + (answer && answer.took ? '<span class="gm-took" title="' + escapeHtml('The walk took ' + answer.took + ' for it') + '">' + escapeHtml(answer.took) + '</span>' : '');
     } else {
       var held = m.status === 'blocked' || m.status === 'decision-needed';
       var why = m.chosen ? (m.checked ? 'Checked by hand' : 'Unchecked by hand')
@@ -933,9 +1001,13 @@ function renderGroupMembers(item, safeId, expanded) {
       mark = '<input type="checkbox" class="gm-box" data-member="' + escapeHtml(m.id) + '"' + (m.checked ? ' checked' : '') + (editable ? '' : ' disabled')
         + ' onchange="setGroupMember(\'' + safeId + '\', \'' + escapeHtml(m.id) + '\', this.checked)" title="' + escapeHtml(why) + '">';
     }
-    return '<div class="gm-row gm-' + escapeHtml(m.marker) + (m.chosen ? ' gm-chosen' : '') + '" data-member="' + escapeHtml(m.id) + '">'
+    // One line (the phone too): what does not fit is cut, and the row's tooltip says it all.
+    var details = memberDetailMarks(m);
+    var rowTip = [m.id, m.status, m.title].filter(Boolean).concat(details.tips).join(' \u00b7 ');
+    return '<div class="gm-row gm-' + escapeHtml(m.marker) + (m.chosen ? ' gm-chosen' : '') + '" data-member="' + escapeHtml(m.id) + '" title="' + escapeHtml(rowTip) + '">'
       + mark
       + ' <span class="gm-id">' + queueTodoLink(m.id, queueWalkQuest(item)) + '</span>'
+      + details.html
       + ' <span class="gm-status">' + escapeHtml(m.status || '') + '</span>'
       + ' <span class="gm-title">' + escapeHtml(m.title || '') + '</span>'
       + '</div>';
@@ -947,7 +1019,7 @@ function renderGroupMembers(item, safeId, expanded) {
       + '</div>'
     : '';
   // A `<prefix>*` walk lists its todos the same way (lowest number first).
-  return '<div class="group-members"><div class="gm-head">' + listHead + '</div>' + rows + bar + '</div>';
+  return '<div class="group-members"><div class="gm-head"><span class="gm-head-label">' + listHead + '</span> <span class="gm-legend" title="' + escapeHtml(groupMemberLegend()) + '">\u24d8</span></div>' + rows + bar + '</div>';
 }
 
 /*

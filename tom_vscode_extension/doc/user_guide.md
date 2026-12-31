@@ -1641,8 +1641,17 @@ Queue them from the todo panel with **Queue as todo item** (in the detail view; 
 A GROUP item lists its group's **members** in the queue editor, in their order in **Members**, each with its id, status and title, and a marker for what the walk does with it — and a `<prefix>*` walk lists its **Todos** the same way, lowest number first. The list is read from the todo files each time: after every finished todo, and whenever a todo file changes (a todo added, renumbered, cancelled or archived, in any window), it is drawn again:
 
 - **→** the member being sent now;
-- **✓** a member this item sent and completed, **⚠** one it sent that is not completed (*needs attention*); the outcome is the mark's tooltip;
+- **✓** a member this item sent and completed, **⚠** one it sent that is not completed (*needs attention*); the mark's tooltip is the outcome, the first line of the walk's answer and the time it took, which also stands beside the mark;
 - a **checkbox** for every member still to come, checked when the walk will send it.
+
+Beside the id, each row shows what the member's record says, only where it has something:
+
+- **●** its priority: red high (or critical), yellow medium, blue low;
+- **↳ X** the earlier members of the list it depends on (`dependencies` or `blocked_by`);
+- **📅** its target date (`due`), red once it has passed while the member is open;
+- **⚙** the profile or role it names when that is not the item's own.
+
+The **ⓘ** in the list's head is the legend of these marks. A row stays one line, on the phone too: the title gives way first, and the row's tooltip lists everything.
 
 The checkboxes start from the walk's rules, the same as a `<prefix>*` walk's: every open member — a blocked or decision-needed one too, the walk holds there until its blocker is completed or its decision taken —, not your own. You may check any member — a completed one too — (a checked blocked member is sent without waiting) and uncheck any; **Select all** checks every member still to come, **Reset to rules** drops your choices. The walk then sends exactly the checked members, in their order, each once. Your choices are stored on the item (`group-selection` in its entry file); a member added to the group later starts as the rules say, and a member removed from it is gone from the list. The list can be changed while the item is staged, pending or sending (for the members still to come), and while it waits because its walk had nothing to send. Agents read the members with their marker in `tomAi_listQueue` (`members`: → being sent, ✓ sent, ☑ will be sent, ☐ will not) and set them with `tomAi_updateQueueItem` (`groupSelection`: the member ids to send).
 
