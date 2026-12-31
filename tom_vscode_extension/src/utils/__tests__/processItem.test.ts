@@ -31,8 +31,8 @@ import assert from 'node:assert/strict';
 import { positionFromYaml, positionToYaml } from '../processStateYaml.js';
 import { selectProcess, validateProcessDefinition, type ProcessDefinition, type ProcessState } from '../processDefinition.js';
 import {
-    orderForSlot, parseProcessChild, parseProcessHold, parseProcessProgress, parseQueuedProcess, processItemRefusal, processSlot,
-    type SlotItem,
+    orderForSlot, parseProcessChild, parseProcessHold, parseProcessProgress, parseQueuedProcess, processItemRefusal, processSlot, withHistory,
+    type ProcessHistoryEntry, type SlotItem,
 } from '../processItem.js';
 import { QueuedProcessService, type ProcessQueueItem, type ProcessTodoRecord } from '../../services/queuedProcessService.js';
 import type { TodoProcessEntry } from '../todoReleaseModel.js';
@@ -138,6 +138,22 @@ describe('the process item', () => {
         const slot = processSlot(items, items[0]);
         assert.deepEqual(slot.map((e) => `${e.item.id}:${e.why}`), ['c1:child', 'c2:child', 'm1:message', 'next:next']);
         assert.deepEqual(orderForSlot(items, items[0], slot.map((e) => e.item)).map((i) => i.id), ['c1', 'c2', 'm1', 'next', 'p', 'other-lane', 'plain']);
+        // qslotloop1: another process item of the lane — a message, a child or a send-between — never takes the slot:
+        // it would be held run-busy by the running one at once.
+        const withProcess = [...items, { id: 'pm', status: 'pending', run: 'r1', message: true, process: { id: 'qk', todo: 'x' } }, { id: 'pc', status: 'pending', run: 'r1', processChild: { item: 'p', position: 'k' }, process: { id: 'qk', todo: 'y' } }] as SlotItem[];
+        assert.deepEqual(processSlot(withProcess, withProcess[0]).map((e) => e.item.id), ['c1', 'c2', 'm1', 'next']);
+    });
+
+    test('PRIT-11: identical slot records collapse (qslotloop1)', () => {
+        const slot = (at: string, ids: string[]): ProcessHistoryEntry => ({ at, kind: 'slot', position: 'a/s1', todo: 'q1/t1', depth: 0, items: ids.map((id) => ({ id, why: 'message' as const })) });
+        let h = withHistory(undefined, slot('2026-12-31T10:00:00Z', ['m1']));
+        h = withHistory(h, slot('2026-12-31T10:00:01Z', ['m1']));
+        assert.equal(h.length, 1, 'the same slot again: one record');
+        h = withHistory(h, slot('2026-12-31T10:00:02Z', ['m2']));
+        assert.equal(h.length, 2, 'another item: its own record');
+        h = withHistory(h, { at: '2026-12-31T10:00:03Z', kind: 'prompt', position: 'a/s1', todo: 'q1/t1', depth: 0, prompt: 'p', answer: 'a' } as ProcessHistoryEntry);
+        h = withHistory(h, slot('2026-12-31T10:00:04Z', ['m2']));
+        assert.equal(h.length, 4, 'after a prompt the same item makes a new slot');
     });
 
     test('PRIT-5: start, move, finish, abort, stale marks', () => {

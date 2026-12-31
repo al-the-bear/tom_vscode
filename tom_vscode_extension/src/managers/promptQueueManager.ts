@@ -27,7 +27,7 @@ import { RoleOverrides, queueItemRoleView, rolesShownInChatVariable, type QueueI
 import { markerInsertIndex, openMarkerIds, stepRunProgress, type ProcessMoveSpec, type StepRunProgress, type TodoProcessScope } from '../utils/processMoveMarker';
 import { positionKey, type RunnerAction } from '../utils/queuedProcessRunner';
 import {
-    orderForSlot, withChildInHistory, withHistory, type ProcessHistoryEntry, parseProcessChild, parseAppliedProcessSettings, type AppliedProcessSettings, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf,
+    orderForSlot, withChildInHistory, withHistory, type ProcessHistoryEntry, parseProcessChild, parseAppliedProcessSettings, type AppliedProcessSettings, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf, runBusyBy,
     type ProcessChild, type ProcessHold, type ProcessProgress, type QueuedProcess,
 } from '../utils/processItem';
 import { PHASE_HOLD_INCONSISTENT, type QueuedProcessService } from '../services/queuedProcessService';
@@ -2504,6 +2504,9 @@ export class PromptQueueManager {
             // A process item (04_cex4) is looked at again by its runner; an open ask waits for its decision.
             if (item.processHold) {
                 if (item.processHold.kind === 'ask-user') { continue; }
+                // Run-busy (qslotloop1): not released while the process item it waits for is still open — one that only
+                // steps aside for its slot has not finished; released, the two would swap without end.
+                if (item.processHold.kind === 'run-busy' && runBusyBy(this._items, item)) { continue; }
             } else if (item.groupOpen && questId) {
                 // Held at its end with open members (groupopen1): released once a member can be sent again or none is open.
                 const still = this._groupOpenStill(item, questId);
