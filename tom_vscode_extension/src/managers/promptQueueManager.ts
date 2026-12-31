@@ -280,7 +280,7 @@ import {
 } from '../utils/branchPlan';
 import { BranchesError, queueBranchCreator } from '../services/queueBranches';
 import { logResource } from '../services/resourceLog';
-import { DEFAULT_MEMBER_WAIT, acquireLeases, leaseSummary, memberSkipAfterWait, memberSkipStart, parseLeaseWork, queueLeasePorts, releaseLeases, type HeldLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
+import { DEFAULT_MEMBER_WAIT, acquireLeases, leaseHandOverResumeNote, leaseSummary, memberSkipAfterWait, memberSkipStart, parseLeaseWork, queueLeasePorts, releaseLeases, type HeldLeases, type LeaseHandOver, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
 import { LEASES_ASPECT, LEASES_ASPECT_CHOICE, addedResources, leaseAction, type LeaseAction } from '../utils/leasePolicy';
 import { leaseRetryDelayMs, resourcesOverlap, type LeaseHolder } from '../utils/leaseTable';
 import { switchValue } from '../utils/processSettings';
@@ -3812,7 +3812,9 @@ export class PromptQueueManager {
         const questId = this.activeQuestId() ?? (walk.kind === 'group' ? walk.quest : undefined);
         if (!questId) { return undefined; }
         const sent = walkableRepeatIds(item);
-        const sendingId = item.status === 'sending' && item.todoClaim && !item.todoClaim.released ? item.todoClaim.todoId : undefined;
+        // The member in flight: the one being sent, or the one whose turn handed a lease claim over (leasewait1).
+        const handedOver = item.leaseWork?.handOver?.resume ? item.leaseWork.handOver.todo : undefined;
+        const sendingId = item.status === 'sending' && item.todoClaim && !item.todoClaim.released ? item.todoClaim.todoId : handedOver;
         if (sendingId) { sent.delete(sendingId); }
         // The rows' details (qmeminfo1) from the records the walk's read reads anyway: no second read.
         const details = new Map<string, MemberDetails>();
@@ -6566,6 +6568,29 @@ export class PromptQueueManager {
                 return;
             }
         }
+        // Its turn handed a lease claim over (leasewait1): claimed now — waiting, with Proceed anyway, as before its work
+        // was sent — then its last stage is sent again in its session, with a note.
+        const handOver = item.leaseWork?.handOver;
+        if (handOver?.resume && item.lastDispatched) {
+            const p = queueLeasePorts();
+            if (p) {
+                const quest = this.activeQuestId() ?? '';
+                const go = await this._takeLeases(item, p, {
+                    scope: 'tool', key: `handover:${handOver.at}`, action: 'claim', resources: handOver.resources,
+                    holder: this._leaseHolder(item, p, quest, handOver.todo ? { todo: handOver.todo } : {}),
+                });
+                if (!go) { return; }
+            }
+            delete item.leaseWork!.handOver;
+            this.persist();
+            logQueue(`sendItem: item ${item.id} has the leases its turn handed over — its last stage is sent again`);
+            try {
+                await this.resendLastPrompt(item.id, undefined, { note: leaseHandOverResumeNote(handOver, item.leaseWork) });
+            } catch (err) {
+                this._markItemError(item, err, `sendItem(${item.id}) after a handed-over lease claim`, readInterruptionFromError(err));
+            }
+            return;
+        }
         // Its wait was interrupted (vscimpb82): the stage it waited in is sent again, with a note.
         if (item.resumeAfterWait) {
             item.resumeAfterWait = undefined;
@@ -7849,6 +7874,12 @@ export class PromptQueueManager {
             if (waitItem && this._waitInterrupted.delete(waitItem.id)) {
                 this._addItemSendUsage(waitItem, result.usage);
                 this._stepBackAfterWaitInterrupt(waitItem);
+                return { answerText: result.text, superseded: true };
+            }
+            // The turn handed a lease claim over (leasewait1): the item waits for it, then sends this stage again.
+            if (waitItem?.leaseWork?.handOver && !waitItem.leaseWork.handOver.resume) {
+                this._addItemSendUsage(waitItem, result.usage);
+                this._stepBackForLeaseHandOver(waitItem);
                 return { answerText: result.text, superseded: true };
             }
             if (stageForAnswer) {
@@ -9882,6 +9913,46 @@ export class PromptQueueManager {
         }
         this.persist();
         this._onDidChange.fire();
+    }
+
+    /**
+     * Take over an agent's timed-out claim (leasewait1, tomAi_claimLeases): the item, while its turn runs, keeps the
+     * claim; when the turn ends it waits for the resources as before its work was sent (holders shown, Proceed
+     * anyway offered) and then sends its last stage again in its session. False: no sending item to take it over.
+     */
+    handOverLeaseClaim(id: string, handOver: LeaseHandOver): boolean {
+        const item = this._items.find((i) => i.id === id);
+        if (!item || item.status !== 'sending' || !item.lastDispatched) { return false; }
+        const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
+        item.leaseWork = work;
+        const before = work.handOver;
+        work.handOver = before && !before.resume
+            ? { ...before, resources: [...new Set([...before.resources, ...handOver.resources])], reason: [...new Set([before.reason, handOver.reason])].join('; ') }
+            : { ...handOver, resources: [...handOver.resources] };
+        delete work.handOver.resume;
+        logQueue(`Item ${id}: an agent's lease claim handed over to the item — ${work.handOver.resources.join(', ')} (${handOver.reason})`);
+        this.persist();
+        this._onDidChange.fire();
+        return true;
+    }
+
+    /**
+     * After the turn that handed a claim over (leasewait1): this frame stands down and the item goes back to pending
+     * at its place; when it runs again it claims the resources (waiting, with Proceed anyway) and sends its last
+     * stage again with leaseHandOverResumeNote.
+     */
+    private _stepBackForLeaseHandOver(item: QueuedPrompt): void {
+        const live = this._items.find(i => i.id === item.id) ?? item;
+        this._itemEpochs.set(live.id, (this._itemEpochs.get(live.id) ?? 0) + 1);
+        if (live.leaseWork?.handOver) { live.leaseWork.handOver.resume = true; }
+        live.status = 'pending';
+        live.awaitingAnswer = false;
+        live.inFlightRepetition = undefined;
+        delete live.waitingFor;
+        logQueue(`Item ${live.id}: its turn handed a lease claim over — it waits for ${live.leaseWork?.handOver?.resources.join(', ')} before its prompt is sent again`);
+        this.persist();
+        this._onDidChange.fire();
+        setTimeout(() => { void this.sendNext(); }, 0);
     }
 
     /** Release what an agent claimed for item `id` (all, or `resources`); answers what was released. */

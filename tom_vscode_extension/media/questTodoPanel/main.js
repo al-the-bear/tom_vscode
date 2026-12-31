@@ -1121,6 +1121,15 @@ function qtBlockingMark(t) {
     return '<span class="qt-blocking" title="Blocks: ' + qtEsc(open.join(', ')) + '">⛓️</span>';
 }
 
+/**
+ * ⏳🔒 on a todo a queue item waits at for leases another run holds, and on its group (leasewait1, `leaseWait`, set by
+ * the host): the tooltip names the resources and their holders; the queue editor offers Proceed anyway.
+ */
+function qtLeaseWaitMark(t) {
+    if (!t.leaseWait) { return ''; }
+    return '<span class="qt-lease-wait" title="' + qtEsc(t.leaseWait + '\n(Proceed anyway in the Prompt Queue)') + '">⏳🔒</span>';
+}
+
 /** One todo row of the list pane. */
 /**
  * The prompt queue will run this todo: the number of the queue item that runs
@@ -1323,6 +1332,7 @@ function qtRenderTodoRow(t, doNext) {
         qtRepeatMark(t) +
         qtRemindMark(t) +
         qtQueuedMark(t) +
+        qtLeaseWaitMark(t) +
         qtBlockingMark(t) +
         qtDueMark(t) +
         '<span class="ttitle">' + qtEsc(t.title || '') + '</span>' +

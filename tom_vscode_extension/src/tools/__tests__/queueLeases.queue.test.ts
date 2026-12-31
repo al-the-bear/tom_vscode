@@ -44,6 +44,10 @@
  *           way: a member waiting for a lease waits its first wait, the next free member of its phase runs first, the
  *           waiting one before the next phase; a member that depends on the waiting one never runs ahead of it; an
  *           `ordered: true` group never runs a later member first
+ *   QLEA-19 (leasewait1) an agent's timed-out claim handed over: the turn ends, the walk waits at its member (not set
+ *           blocked) for the resource, its holder shown, the member and its group marked waiting in the member list and
+ *           the todo panel; the lease freed, the stage is sent again with the note "claimed now"; a second hand-over
+ *           passed with Proceed anyway is sent again with the resource not protected, and the walk ends
  */
 
 import test, { after, describe } from 'node:test';
@@ -104,6 +108,7 @@ import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { runLane, settleQueue, wait, waitForQueue } from './_queueWait.js';
+import { todoLeaseWaits, type QueueItemLeaseWait } from '../../utils/todoQueueMarks.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -807,6 +812,58 @@ describe('leases in the queue: per member (rmcfollow21)', () => {
         await waitForQueue(() => loopTurns().length >= 2 && queue().items.every((i) => i.status === 'sent'), { what: 'both members', timeoutMs: 8000 });
         await settleQueue();
         assert.deepEqual(loopTurns(), ['o1', 'o2']);
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLEA-19: an agent\'s timed-out claim handed over to the walk', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([
+            { id: 'hw', title: 'HW', status: 'group', comprised_of: ['v1', 'v2'] },
+            { id: 'v1', status: 'not-started' }, { id: 'v2', status: 'not-started' },
+        ]);
+        table = occupied(table, new Date());
+        let item: QueuedPrompt | undefined;
+        const handOvers: Record<string, number> = {};
+        script = (text) => {
+            const id = /Do (v\d)/.exec(text)?.[1];
+            // The first turn of each member: its claim of busy/ times out and is handed over to the item.
+            if (id && !/handed over to the queue/.test(text) && !handOvers[id]) {
+                handOvers[id] = 1;
+                assert.equal(queue().handOverLeaseClaim(item!.id, { resources: [`${R}#busy/${id}`], reason: `the schema for ${id}`, todo: id, at: new Date().toISOString() }), true);
+                return `Left for later: busy/${id}`;
+            }
+            if (id) { updateTodo(QUEST, id, { status: 'completed' }); }
+            return 'done';
+        };
+        item = await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/hw', processChoice: 'none', workType: 'none' });
+        await runLane();
+        await waitForQueue(() => live(item!).status === 'todo-blocked' && !!live(item!).leaseWork?.wait, { what: 'waiting for the handed-over lease' });
+        const w = live(item!).leaseWork!;
+        assert.equal(w.wait!.todo, 'v1', 'the wait is v1\'s');
+        assert.deepEqual(w.wait!.holders!.map((h) => [h.quest, h.run, h.todo]), [['q2', 'r9', 't9']], 'its holder shown');
+        assert.match(live(item!).blockedOn ?? '', /^⏳ /);
+        const todosNow = YAML.parse(fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8')) as { todos: Array<{ id: string; status: string }> };
+        assert.notEqual(todosNow.todos.find((t) => t.id === 'v1')?.status, 'blocked', 'the member is not set blocked');
+        assert.deepEqual((queue().groupMembers(item!.id) ?? []).filter((m) => m.leaseWait).map((m) => m.id), ['v1'], 'the member list marks v1');
+        const waits = todoLeaseWaits(queue().items as unknown as QueueItemLeaseWait[]);
+        assert.match(waits.get('v1') ?? '', /^Waits for leases: .*q2\/r9/);
+        assert.match(waits.get('hw') ?? '', /^Waits for leases \(at v1\): /, 'the group shows the wait');
+        // The lease is freed: the stage is sent again in its session, with the note.
+        table = releaseInTable(table, OTHER).table;
+        await waitForQueue(() => turns.some((t) => /^\[Sent again after your lease claim was handed over/.test(t)), { what: 'v1 sent again' });
+        const resent = turns.find((t) => /^\[Sent again after your lease claim/.test(t))!;
+        assert.match(resent, /\(the schema for v1\): claimed now: git:\/\/github\.com\/o\/app#busy\/v1\./);
+        assert.match(resent, /Do v1/, 'the stage itself follows the note');
+        // v2's claim is handed over too; the user passes it with Proceed anyway.
+        table = occupied(table, new Date());
+        await waitForQueue(() => live(item!).status === 'todo-blocked' && live(item!).leaseWork?.wait?.todo === 'v2', { what: 'waiting at v2' });
+        assert.equal(queue().proceedAnywayLeases(item!.id), true);
+        await waitForQueue(() => live(item!).status === 'sent', { what: 'the walk ended' });
+        const second = turns.filter((t) => /^\[Sent again after your lease claim/.test(t))[1];
+        assert.match(second, /not protected \(the user chose Proceed anyway while another run holds them\): git:\/\/github\.com\/o\/app#busy\/v2/);
+        const done = YAML.parse(fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8')) as { todos: Array<{ id: string; status: string }> };
+        assert.deepEqual(done.todos.filter((t) => t.id !== 'hw').map((t) => [t.id, t.status]), [['v1', 'completed'], ['v2', 'completed']]);
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 });

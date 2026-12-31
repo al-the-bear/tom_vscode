@@ -30,7 +30,7 @@ import { DuplicateSubmitGuard } from '../utils/duplicateSubmitGuard';
 import { isTodoAlreadyQueued } from '../utils/todoQueueDuplicates';
 import type { PromptQueueManager } from '../managers/promptQueueManager';
 import { resolveTodoButtonTemplate, todoButtonTemplateUse, TODO_BUTTON_TEMPLATE_INFO, type TodoButtonTemplateUse } from '../utils/todoButtonTemplates';
-import { queuedTodoPatterns, rowQuestOf, todoIdPatternMatches, todoIdPatternOf, todoQueueMarkEntries, todoQueueMarksByQuest, todoQueueMarkTitle, type QueueItemForMarks, type TodoQueueMarkEntry } from '../utils/todoQueueMarks';
+import { queuedTodoPatterns, rowQuestOf, todoIdPatternMatches, todoIdPatternOf, todoLeaseWaits, todoQueueMarkEntries, todoQueueMarksByQuest, todoQueueMarkTitle, type QueueItemForMarks, type QueueItemLeaseWait, type TodoQueueMarkEntry } from '../utils/todoQueueMarks';
 import { wireQuestHintMessages } from './questHint-handler';
 import * as vscode from 'vscode';
 import { questShortDescription, windowWorkspaceQuests, workspaceQuestChoices } from '../services/aiWorkspaceLive';
@@ -256,7 +256,8 @@ function _ensureQueueMarksListener(): void {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- see _queueItemsForMarks
         const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager');
         // The queued patterns and the window quest's process lights (02b_rcy3): a light that changes redraws the badges.
-        const marksSignature = (): string => JSON.stringify([queuedTodoPatterns(_queueItemsForMarks()), [..._processBadges(WsPaths.getWorkspaceQuestId() ?? '').entries()]]);
+        // The lease waits too (leasewait1): a wait that starts or ends redraws the ⏳🔒 marks.
+        const marksSignature = (): string => JSON.stringify([queuedTodoPatterns(_queueItemsForMarks()), [..._processBadges(WsPaths.getWorkspaceQuestId() ?? '').entries()], [...todoLeaseWaits(_queueItemsForMarks() as QueueItemLeaseWait[]).entries()]]);
         _queueMarksSignature = marksSignature();
         const onQueueChange = (): void => {
             const signature = marksSignature();
@@ -359,17 +360,23 @@ function _withQueueMarks(m: any, webview: TodoPageSession): any {
         const quest = otherQuest ? listQuest : listQuest === ALL_QUESTS_LIST ? rowQuestOf(t) : '';
         return quest && quest !== windowQuest ? foreignOf(quest).get(t.id) : undefined;
     };
-    if (rowMarks.size === 0 && badges.size === 0 && !otherQuest && listQuest !== ALL_QUESTS_LIST) { return m; }
+    // The todos this window's queue items wait at for leases, and their groups (leasewait1): the window quest's rows.
+    const leaseWaits = otherQuest ? new Map<string, string>() : todoLeaseWaits(_queueItemsForMarks() as QueueItemLeaseWait[]);
+    const leaseWaitOf = (t: { id: string; sourceFile?: string }): string | undefined =>
+        (listQuest === ALL_QUESTS_LIST && rowQuestOf(t) !== windowQuest ? undefined : leaseWaits.get(t.id));
+    if (rowMarks.size === 0 && badges.size === 0 && leaseWaits.size === 0 && !otherQuest && listQuest !== ALL_QUESTS_LIST) { return m; }
     return {
         ...m,
         todos: m.todos.map((t: { id: string; sourceFile?: string }) => {
             const entries = rowMarks.get(t);
             const processBadges = rowProcessBadges(m.questId, windowQuest, t, badges) ?? foreignBadges(t);
+            const leaseWait = leaseWaitOf(t);
             // `queued`: the numbers as each run's tab of the queue editor shows them; `queuedRuns`: their runs.
             return {
                 ...t,
                 ...(entries ? { queued: entries.map((e) => e.number), queuedRuns: entries.map((e) => e.run), queuedTitle: todoQueueMarkTitle(entries) } : {}),
                 ...(processBadges ? { processBadges } : {}),
+                ...(leaseWait ? { leaseWait } : {}),
             };
         }),
     };

@@ -256,6 +256,7 @@
 .qt-todo-item .qt-queued { flex-shrink: 0; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8em; padding: 0 4px; border-radius: 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); cursor: default; }
 /* A todo that blocks open todos (its `blocking`): ⛓️ beside the status icon. */
 .qt-todo-item .qt-blocking { flex-shrink: 0; font-size: 0.9em; }
+.qt-todo-item .qt-lease-wait { flex-shrink: 0; font-size: 0.9em; cursor: help; }
 /* The user's own todos (user_action: true): 👤 before the title and a purple title,
    a colour no status uses (blocked's border is the warning yellow, in-progress's the info blue). */
 .qt-todo-item.user-action .ttitle { color: var(--vscode-charts-purple, #b180d7); }

@@ -169,6 +169,40 @@ export function queuedTodoPatterns(items: readonly QueueItemForMarks[]): Array<{
         .filter((x): x is { pattern: string; number: number; run: string } => !!x.pattern);
 }
 
+/** What {@link todoLeaseWaits} reads of a queue item beyond the marks: its lease wait (services/queueLeases.ts). */
+export interface QueueItemLeaseWait extends QueueItemForMarks {
+    leaseWork?: { wait?: { text: string; todo?: string }; group?: string };
+}
+
+/**
+ * The todos queue items wait at for leases another run holds (leasewait1), each with the line the todo panel's ⏳🔒
+ * mark shows: the todo the waiting claim is for and — a group walk or a group process — its group, so the group shows
+ * that it waits instead of its members being marked blocked. Only items held for the wait (`todo-blocked`).
+ */
+export function todoLeaseWaits(items: readonly QueueItemLeaseWait[]): Map<string, string> {
+    const waits = new Map<string, string>();
+    const add = (id: string | undefined, line: string): void => {
+        if (!id) { return; }
+        waits.set(id, waits.has(id) ? `${waits.get(id)}\n${line}` : line);
+    };
+    for (const i of items) {
+        const wait = i.leaseWork?.wait;
+        if (i.status !== 'todo-blocked' || !wait) { continue; }
+        const what = wait.text.replace(/^waiting for leases: /, '');
+        const group = groupOfWalk(i.repeatCount) ?? i.leaseWork?.group;
+        const todo = wait.todo ?? (i.todoIdPattern && !/[*,]/.test(i.todoIdPattern) ? i.todoIdPattern : undefined);
+        add(todo, `Waits for leases: ${what}`);
+        if (group && group !== todo) { add(group, `Waits for leases${todo ? ` (at ${todo})` : ''}: ${what}`); }
+    }
+    return waits;
+}
+
+/** The group id of a GROUP walk's repeat count (`group:<quest>/<id>`), else undefined. */
+function groupOfWalk(repeatCount: number | string | undefined): string | undefined {
+    const m = typeof repeatCount === 'string' ? /^group:(?:[^/]+\/)?(.+)$/.exec(repeatCount.trim()) : null;
+    return m ? m[1] : undefined;
+}
+
 /**
  * The queued todos among `todos`: each with the numbers of the unfinished
  * items that name it, ascending. `walks: false` (todos of another quest than
