@@ -57,6 +57,7 @@ The timed calls compare the fixture's workspace path with `tom_ai/vscode/…`; i
 | `ideaToTodosProcess.test.ts` | the idea_to_todos process | IT-1, IT-2, IT-4 | the tests expect the id form `<NN><g>_<stem><n>`; the process definition in the shared `_ai/processes/idea_to_todos/` now writes `<NN><g>_<idea-id><n>` |
 | `providerSdks.test.ts` | provider SDKs | PRSD-1 | `resources/providers/providers.json` is not what the committed `package-lock.json` gives (`npm run providers:manifest`) |
 | `describe-tool.test.ts` | tomAi_describeTool | DETO-3 | the descriptions of tomAi_specConvert, tomAi_specBackfill, tomAi_specPrefill, tomAi_specDeriveFields and tomAi_specNormalize are past the length limit since `main`'s `3f5cb5ac` ("TomSpecs tools keep the rendition guard") |
+| `codespecs-tools.test.ts` | CodeSpecs tools | CS-2-B | the test compares the packed SOM model with the main checkout `tom_ai/ai_build`, at model 1.30.0 since `main`'s `81f6c5cd`; the branch packs from the tom_ai_build worktree (1.29.0) until 04a_agkit8 merges `main` into it (recorded by 04c_agkit1, 2026-12-31) |
 | `moduleCatalogue.test.ts` | the module catalogue | MOCA-1 | `main`'s `3f5cb5ac` added `src/services/rendition-guard.ts` without naming it in `_agent_guidelines/architecture.md` |
 
 ## Notes for later runs on the branch
