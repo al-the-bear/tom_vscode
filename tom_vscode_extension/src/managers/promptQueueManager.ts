@@ -2634,8 +2634,8 @@ export class PromptQueueManager {
      * What the walk view (utils/walkBlockView.ts) reads of the queue for `item`:
      * the todos the items ahead of it run — the single todos they name, the open
      * todos of their walks and groups — and the todos another running item holds
-     * a claim on. Ahead: before it in the queue and not finished (sent, failed
-     * and chat sends do not count).
+     * a claim on. Ahead: before it in the queue, in its own lane, and not finished (sent, failed and chat sends do
+     * not count). Lanes run side by side, so an item of another lane never runs first (walkahead1).
      */
     private _walkQueueFacts(item: QueuedPrompt, questId: string): { queuedAhead(quest: string, id: string): boolean; claimedElsewhere(id: string): boolean } {
         let ahead: Set<string> | undefined;
@@ -2643,7 +2643,8 @@ export class PromptQueueManager {
             if (ahead) { return ahead; }
             ahead = new Set<string>();
             const at = this._items.indexOf(item);
-            const before = at < 0 ? [] : this._items.slice(0, at).filter((i) => !['sent', 'error', 'chat', 'chat-sent'].includes(i.status));
+            const lane = itemRun(item);
+            const before = at < 0 ? [] : this._items.slice(0, at).filter((i) => itemRun(i) === lane && !['sent', 'error', 'chat', 'chat-sent'].includes(i.status));
             let entries: TodoIterationSource[] | undefined;
             for (const i of before) {
                 for (const id of (i.todoIdPattern ?? '').split(',').map((p) => p.trim()).filter((p) => p && !p.endsWith('*'))) { ahead.add(id); }

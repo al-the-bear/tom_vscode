@@ -52,6 +52,7 @@ import { groupOrderRefusal, movableMembers, moveToTop, removeCompleted, sortMemb
 import { isTodoOverdue, localDate } from '../utils/todoDue';
 import { blockedUntilVerdicts, groupListInfo, questStatusIndex } from '../utils/todoBlockingCascade';
 import { blockersNotAhead, outsideBlockers, outsideBlockersQuestion, type OutsideBlocker } from '../utils/todoBlockState';
+import { itemRun } from '../utils/queueLanes';
 import { collectPrefixTodos } from '../utils/queueStep3Utils';
 import { todoQuestsRoot } from '../utils/todoBlockingSync';
 import { runDependencyCleanup, type CleanupScope } from '../services/todoDependencyCleanup';
@@ -4308,14 +4309,17 @@ export function groupTodoMembers(quest: string, group: questTodo.QuestTodoItem |
 /**
  * What the members of a group about to be queued (in walk order) wait for that does not run before them:
  * unmet `blocked_by` entries naming a todo that is no member, or a member at or after them (`laterInGroup`).
- * A blocker of this window's quest that the prompt queue already holds — a single todo, a `<prefix>*` walk or
- * a GROUP item naming it — is marked `queuedAhead`.
+ * A blocker of this window's quest that the prompt queue already holds in run `run` — a single todo, a
+ * `<prefix>*` walk or a GROUP item naming it — is marked `queuedAhead`; an item of another run does not run first,
+ * the lanes run side by side (walkahead1). `run` defaults to the window's run, the one the queue target preselects.
  */
-export function groupOutsideBlockers(quest: string, members: readonly questTodo.QuestTodoItem[]): OutsideBlocker[] {
+export function groupOutsideBlockers(quest: string, members: readonly questTodo.QuestTodoItem[], run: string = _windowRuns().windowRun): OutsideBlocker[] {
     const root = todoQuestsRoot() ?? WsPaths.ai('quests');
     if (!root || !members.length) { return []; }
     const index = questStatusIndex(root);
-    const queued = (_queueItemsForMarks() ?? []).filter((i) => !['sent', 'chat', 'chat-sent'].includes(i.status)).map((i) => todoIdPatternOf(i)).filter((p): p is string => !!p);
+    const queued = (_queueItemsForMarks() ?? [])
+        .filter((i) => !['sent', 'chat', 'chat-sent'].includes(i.status) && itemRun(i as Parameters<typeof itemRun>[0]) === run)
+        .map((i) => todoIdPatternOf(i)).filter((p): p is string => !!p);
     const windowQuest = _windowQuest();
     return outsideBlockers(members, quest, index.statusOf, index.quests, (blockerQuest, id) =>
         blockerQuest === windowQuest && queued.some((p) => todoIdPatternMatches(p, { id, status: index.statusOf(blockerQuest, id) })));
@@ -4327,8 +4331,8 @@ export function groupOutsideBlockers(quest: string, members: readonly questTodo.
  * them (not completed, not ahead in the prompt queue, not earlier in the group), the user is warned and asked
  * whether to queue it all the same. Every member is queued, blocked or not. Answers whether to go on.
  */
-export async function confirmGroupBlockers(quest: string, members: readonly questTodo.QuestTodoItem[], what: string, port?: PickerPort): Promise<boolean> {
-    const blockers = blockersNotAhead(groupOutsideBlockers(quest, members));
+export async function confirmGroupBlockers(quest: string, members: readonly questTodo.QuestTodoItem[], what: string, port?: PickerPort, run?: string): Promise<boolean> {
+    const blockers = blockersNotAhead(groupOutsideBlockers(quest, members, run));
     if (!blockers.length) { return true; }
     const q = outsideBlockersQuestion(what, blockers);
     if (port) { return port.confirm({ title: q.message, text: q.detail, confirmLabel: 'Queue anyway' }); }
@@ -4868,7 +4872,8 @@ async function queueTodoAsItem(questId: string, todoId: string, instance = 'pane
     if (!spec.ok) { _note('warning', spec.error); return { error: spec.error }; }
     if (_isRepeatedTodoAction(`${todoQuest}/${spec.id}`, `queue-${kind}-item`, undefined, `queued: ${kind} item ${spec.id}`)) { return { cancelled: true }; }
     // A group: its members' blockers outside the group first, before anything else is asked.
-    if (kind === 'group' && !await confirmGroupBlockers(todoQuest, groupTodoMembers(todoQuest, todo), `The group ${spec.id}`, opts.port)) { return { cancelled: true }; }
+    // The check comes before the target is asked: the run the target preselects is the lane it counts (walkahead1).
+    if (kind === 'group' && !await confirmGroupBlockers(todoQuest, groupTodoMembers(todoQuest, todo), `The group ${spec.id}`, opts.port, opts.defaultRun)) { return { cancelled: true }; }
     let text: string;
     let template: string | undefined;
     if (kind === 'todo') {

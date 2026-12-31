@@ -8,8 +8,9 @@
  *   in the walk's order: lowest number first, or the group's member order —
  *   not the user's own todos and not the skipped ones, which the walk passes
  *   and so never runs first, unless the item's selection sends them), or
- *   a todo a queue item ahead of this one runs (a single todo it names, or an
- *   open todo of its walk or group), is taken as done by the time the blocked
+ *   a todo a queue item ahead of this one in its own lane runs (a single todo
+ *   it names, or an open todo of its walk or group; an item of another lane
+ *   runs side by side, never first), is taken as done by the time the blocked
  *   todo is reached; the todo runs. Only the entries left decide.
  * - **A walk runs its in-progress todos too.** An `in-progress` todo of the
  *   series that this item has not run, and that no running queue item works
@@ -31,7 +32,7 @@ export interface WalkBlockContext {
     questId: string;
     quests: ReadonlySet<string>;
     statusOf: StatusLookup;
-    /** A todo the item ahead of this one in the queue runs (it will be done first). */
+    /** A todo an item ahead of this one in its own lane runs (it will be done first; another lane's does not, walkahead1). */
     queuedAhead(quest: string, id: string): boolean;
     /** A todo a running queue item (another than this one) holds a claim on. */
     claimedElsewhere(id: string): boolean;
