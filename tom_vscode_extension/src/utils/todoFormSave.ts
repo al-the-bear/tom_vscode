@@ -14,14 +14,20 @@ import * as YAML from 'yaml';
 export const TODO_FORM_FIELDS = [
     'title', 'status', 'priority', 'description', 'tags', 'dependencies', 'blocked_by', 'comprised_of', 'notes', 'scope',
     'references', 'decisions', 'created', 'completed_date', 'completed_by', 'user_action', 'repeat', 'remind', 'reminders', 'on_done',
-    'blocked_until', 'remind_target', 'remind_prompt', 'claim_hold', 'claim_free', 'estimate',
+    'blocked_until', 'remind_target', 'remind_prompt', 'claim_hold', 'claim_free', 'leases', 'ordered', 'estimate',
 ] as const;
 
 /** Flags: written only as `true`; absent and false agree, and a form without the checkbox changes nothing. */
-const FLAG_FIELDS: ReadonlySet<string> = new Set(['user_action', 'claim_hold', 'claim_free']);
+const FLAG_FIELDS: ReadonlySet<string> = new Set(['user_action', 'claim_hold', 'claim_free', 'ordered']);
 
-/** Fields a form without their section sends as undefined: nothing changes then (null clears them). */
-const SECTION_FIELDS: ReadonlySet<string> = new Set(['repeat', 'remind', 'reminders', 'on_done', 'blocked_until', 'remind_target', 'remind_prompt', 'estimate']);
+/**
+ * Fields a form without their section sends as undefined: nothing changes then (null clears them). `leases`: only a
+ * group todo's form has it.
+ */
+const SECTION_FIELDS: ReadonlySet<string> = new Set(['repeat', 'remind', 'reminders', 'on_done', 'blocked_until', 'remind_target', 'remind_prompt', 'estimate', 'leases']);
+
+/** A group todo's `leases` as the todo schema takes it (rmcfollow21); empty removes it. */
+const GROUP_LEASES: ReadonlySet<string> = new Set(['whole-group', 'per-member']);
 
 /** Absent, null, '' and [] are the same: no value. */
 function normalise(value: unknown): unknown {
@@ -67,7 +73,8 @@ const REMIND_TARGET = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_-]+$/;
 /**
  * Why the form's values of the fields the todo schema constrains cannot be written, or undefined: `blocked_until`
  * (each `<package> >= <x.y.z>`), `estimate` (an ISO-8601 duration), `remind_target` (`<quest>/<run>`),
- * `remind_prompt` (text), `claim_hold` / `claim_free` (flags). An empty value (null, '' or []) removes the field.
+ * `remind_prompt` (text), `claim_hold` / `claim_free` / `ordered` (flags), `leases` (`whole-group` or `per-member`).
+ * An empty value (null, '' or []) removes the field.
  */
 export function todoFormFieldError(form: Record<string, unknown>): string | undefined {
     const bu = form.blocked_until;
@@ -86,8 +93,12 @@ export function todoFormFieldError(form: Record<string, unknown>): string | unde
     }
     const prompt = form.remind_prompt;
     if (prompt !== undefined && prompt !== null && typeof prompt !== 'string') { return 'remind_prompt: text'; }
-    for (const flag of ['claim_hold', 'claim_free']) {
+    for (const flag of ['claim_hold', 'claim_free', 'ordered']) {
         if (form[flag] !== undefined && form[flag] !== null && typeof form[flag] !== 'boolean') { return `${flag}: true or false`; }
+    }
+    const leases = form.leases;
+    if (leases !== undefined && leases !== null && leases !== '' && !(typeof leases === 'string' && GROUP_LEASES.has(leases))) {
+        return `leases: "${String(leases)}" — whole-group (the group holds every member's resources from its first member to its last) or empty (each member's while it runs)`;
     }
     return undefined;
 }

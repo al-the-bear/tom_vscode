@@ -25,7 +25,7 @@ import { inheritedProcessRun, parseProcessRun, runInProcessPosition, type Proces
 import { livePromptRole, runWithQueueRole } from '../services/queueRoleContext';
 import { RoleOverrides, queueItemRoleView, rolesShownInChatVariable, type QueueItemRoleView, type QueueRoleSource } from '../utils/promptRole';
 import { markerInsertIndex, openMarkerIds, stepRunProgress, type ProcessMoveSpec, type StepRunProgress, type TodoProcessScope } from '../utils/processMoveMarker';
-import { positionKey } from '../utils/queuedProcessRunner';
+import { positionKey, type RunnerAction } from '../utils/queuedProcessRunner';
 import {
     orderForSlot, withChildInHistory, withHistory, type ProcessHistoryEntry, parseProcessChild, parseAppliedProcessSettings, type AppliedProcessSettings, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf,
     type ProcessChild, type ProcessHold, type ProcessProgress, type QueuedProcess,
@@ -9813,21 +9813,32 @@ export class PromptQueueManager {
             delete work.skip;
             return (await this._leasesForTodo(item, quest, head.id)) ? head : undefined;
         }
-        const ids = order.map((e) => e.id);
+        const chosen = await this._leaseFirstFree(item, p, order.map((e) => e.id), groupId!, (id) => this._leasesForTodo(item, quest, id, { report: true }));
+        return chosen === undefined ? undefined : order.find((e) => e.id === chosen);
+    }
+
+    /**
+     * Skip ahead (rmcfollow21): try `ids` (the member a group's walk or loop reached first, then the ones it may run
+     * ahead of it) with `tryLease`, as memberSkipAfterWait says — the first member's first wait, then the following
+     * ones', then a rest — and answer the first whose leases were taken; undefined: the item is held and retried.
+     */
+    private async _leaseFirstFree(item: QueuedPrompt, p: QueueLeasePorts, ids: readonly string[], group: string, tryLease: (id: string) => Promise<boolean>): Promise<string | undefined> {
+        const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
+        item.leaseWork = work;
         const times = p.memberWaitMs?.() ?? DEFAULT_MEMBER_WAIT;
         let skip = memberSkipStart(work.skip, ids, p.now());
         if (skip.restUntil && p.now().getTime() < Date.parse(skip.restUntil)) {
             work.skip = skip;
-            this._holdForLeaseWait(item, p, `${work.wait?.text ?? 'waiting for leases'} — no member of ${groupId} can run: trying again at ${skip.restUntil}`, Date.parse(skip.restUntil) - p.now().getTime());
+            this._holdForLeaseWait(item, p, `${work.wait?.text ?? 'waiting for leases'} — no member of ${group} can run: trying again at ${skip.restUntil}`, Date.parse(skip.restUntil) - p.now().getTime());
             return undefined;
         }
         for (;;) {
-            if (await this._leasesForTodo(item, quest, skip.trying, { report: true })) {
+            if (await tryLease(skip.trying)) {
                 // Its next round starts at the first open member again; a member's first wait is had once.
                 work.skip = { ...skip, since: p.now().toISOString() };
                 delete work.skip.restUntil;
                 this.persist();
-                return order.find((e) => e.id === skip.trying)!;
+                return skip.trying;
             }
             const r = memberSkipAfterWait(skip, ids, p.now(), times);
             skip = r.skip;
@@ -9835,10 +9846,56 @@ export class PromptQueueManager {
             if (r.step.kind === 'try') { continue; }
             const text = work.wait?.text ?? 'waiting for leases';
             this._holdForLeaseWait(item, p, r.step.kind === 'rest'
-                ? `${text} — no member of ${groupId} can run: trying again at ${skip.restUntil}`
+                ? `${text} — no member of ${group} can run: trying again at ${skip.restUntil}`
                 : `${text} (${skip.trying}${skip.trying === ids[0] ? '' : `, while ${ids[0]} waits`})`, r.step.ms);
             return undefined;
         }
+    }
+
+    /**
+     * The member a group process's loop over todos starts (rmcfollow23), its leases taken: while the member the loop
+     * reached waits for a lease another run holds, the next member it may start whose resources are free (the same
+     * waits as a GROUP walk, _leaseFirstFree), never into the next phase, never ahead of a member it waits for; the
+     * waiting one before the loop ends. A group `ordered: true`, a group holding its whole group's leases (its members
+     * claim only what they add) and a loop with one member to start leave it to the first prompt's claim, as before.
+     * Undefined: the item is held and retried.
+     */
+    private async _leaseLoopMember(item: QueuedPrompt, quest: string, action: Extract<RunnerAction, { kind: 'move' }>): Promise<Extract<RunnerAction, { kind: 'move' }> | undefined> {
+        const p = queueLeasePorts();
+        const started = action.member;
+        const work = item.leaseWork;
+        if (!p || !started || !work?.group || started.pseudoGroup || started.member.state === 'group') { return action; }
+        const service = this.processService;
+        const [groupQuest, groupId] = processTodoOf(item.process!, quest);
+        const order = p.flags(groupQuest, groupId).ordered === true ? [] : service.loopLeaseOrder(item, quest, (m, earlier) => this._waitsForEarlier(m.quest, m.id, earlier));
+        const ids = order.filter((e) => e.candidate).map((e) => e.ref);
+        if (ids.length < 2 || ids[0] !== started.member.ref) {
+            delete work.skip;
+            return action;
+        }
+        // Another quest's member claims nothing here (its first prompt does not either): it is free.
+        const chosen = await this._leaseFirstFree(item, p, ids, groupId, async (ref) => {
+            const id = this._processTodoIdHere(ref);
+            return id ? this._leasesForTodo(item, quest, id, { report: true }) : true;
+        });
+        if (chosen === undefined) { return undefined; }
+        if (chosen === ids[0]) { return action; }
+        const deferred = order.slice(0, order.findIndex((e) => e.ref === chosen)).map((e) => e.ref);
+        const ahead = service.next(item, quest, this._items, this.anthropicSessionOf(item), { deferred });
+        if (ahead.kind !== 'move' || ahead.member?.member.ref !== chosen) { throw new Error(`Process item: the loop did not start ${chosen} ahead of ${deferred.join(', ')}`); }
+        logQueue(`Process item ${item.id}: ${chosen} starts ahead of ${deferred.join(', ')}, which wait${deferred.length === 1 ? 's' : ''} for leases`);
+        return ahead;
+    }
+
+    /** Whether todo `id` of `quest` waits for one of `earlier` (`<quest>/<id>` or plain ids): its `blocked_by` or `dependencies`. */
+    private _waitsForEarlier(quest: string, id: string, earlier: readonly string[]): boolean {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+        const store = require('./questTodoManager') as typeof import('./questTodoManager');
+        const raw = store.findTodoById(quest, id);
+        const bare = (ref: string): string => ref.replace(/^[^/]+\//, '');
+        const waitsFor = [...(raw?.blocked_by ?? []), ...(raw?.dependencies ?? [])].map(bare);
+        const before = earlier.map(bare);
+        return waitsFor.some((b) => before.includes(b));
     }
 
     /**
@@ -9861,10 +9918,10 @@ export class PromptQueueManager {
             taken.add(next.todo.id);
             if (phase && !phase.includes(next.todo.id)) { break; }
             const slash = next.todo.id.indexOf('/');
-            const raw = slash > 0 ? store.findTodoById(next.todo.id.slice(0, slash), next.todo.id.slice(slash + 1)) : store.findTodoById(quest, next.todo.id);
-            const waitsFor = [...(raw?.blocked_by ?? []), ...(raw?.dependencies ?? [])].map((b) => b.replace(/^[^/]+\//, ''));
-            const earlier = order.map((e) => e.id.replace(/^[^/]+\//, ''));
-            if (waitsFor.some((b) => earlier.includes(b))) { continue; }
+            const waits = slash > 0
+                ? this._waitsForEarlier(next.todo.id.slice(0, slash), next.todo.id.slice(slash + 1), order.map((e) => e.id))
+                : this._waitsForEarlier(quest, next.todo.id, order.map((e) => e.id));
+            if (waits) { continue; }
             order.push(next.todo);
         }
         return order;
@@ -10186,9 +10243,12 @@ export class PromptQueueManager {
                     continue;
                 }
                 case 'move': {
-                    const applied = service.applyMove(item, quest, action);
+                    // A loop over a group's todos starting a member: the next free member first while it waits for a lease (rmcfollow23).
+                    const move = action.member ? await this._leaseLoopMember(item, quest, action) : action;
+                    if (!move) { return 'paused'; }
+                    const applied = service.applyMove(item, quest, move);
                     if (!applied.ok) { throw new Error(`Process item: ${applied.reason}`); }
-                    logQueue(`Process item ${item.id}: ${action.why}${action.notes?.length ? ` (${action.notes.join('; ')})` : ''}`);
+                    logQueue(`Process item ${item.id}: ${move.why}${move.notes?.length ? ` (${move.notes.join('; ')})` : ''}`);
                     this.persist();
                     this._onDidChange.fire();
                     continue;

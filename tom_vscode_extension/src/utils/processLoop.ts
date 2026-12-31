@@ -9,6 +9,9 @@
  * - **Members that are not plain.** A hold member (a group of another quest, a partner member) is passed with a note,
  *   never walked. A group with no open member is passed and counts as finished. A plain todo among a release phase
  *   todo's members (a loop over groups) runs as a one-member group (`pseudoGroup`, the chat variable `todogroup-pseudo`).
+ * - **Held back for a lease** (rmcfollow23): the members `deferred` names (they wait for a lease another run holds) are
+ *   passed over, so the next member whose resources are free starts; when nothing else may start — the members left
+ *   are held back, hold the walk, wait for the next phase or are all done — the first one held back starts after all.
  * - **The cap.** `maxIterations` (default three times the members at the loop's start) caps the members a loop
  *   starts, repeats included; reaching it stops the item as *needs attention*.
  * - **A todo iteration** ends when its process has ended and the todo is completed; a todo still open gets the walk's
@@ -65,16 +68,27 @@ function finishedHere(progress: LoopProgress, member: WalkMember): boolean {
 /**
  * The next member of `loop` over the walk order `order` (re-read now), with what this item did so far. `over:
  * todos` runs the group's todos; `over: groups` runs the release phase todo's groups (a plain todo as a one-member
- * group). `isEmptyGroup(member)` says whether a group member has no open member of its own.
+ * group). `isEmptyGroup(member)` says whether a group member has no open member of its own. `deferred`: refs of
+ * members held back (they wait for a lease): passed over while another member may start.
  */
 export function nextLoopMember(
     loop: Pick<ProcessLoop, 'over' | 'maxIterations'>,
     order: GroupWalkOrder,
     progress: LoopProgress,
     isEmptyGroup: (member: WalkMember) => boolean = () => false,
+    deferred: readonly string[] = [],
 ): LoopNext {
     const notes: string[] = [];
     const finishedNow: string[] = [];
+    let heldBack: WalkMember | undefined;
+    // The first member held back, when nothing else may start (it is the one the loop reached).
+    const orHeldBack = (other: LoopNext): LoopNext => {
+        if (!heldBack) { return other; }
+        if (progress.iterations >= loopCap(loop, progress)) {
+            return { kind: 'needs-attention', text: `the loop reached its cap of ${loopCap(loop, progress)} iterations at ${heldBack.ref}`, notes, finishedNow };
+        }
+        return { kind: 'member', member: heldBack, pseudoGroup: false, notes, finishedNow };
+    };
     for (const m of order.members) {
         if (m.state === 'done' || m.state === 'missing' || m.state === 'excluded') { continue; }
         if (m.where !== 'walked') {
@@ -85,12 +99,16 @@ export function nextLoopMember(
         if (m.state === 'pass') { notes.push(`${m.id} is passed (${m.record?.userAction ? 'the user\'s own' : m.status})`); continue; }
         if (m.state === 'hold') {
             const reason = m.status === 'decision-needed' || m.status === 'failed' ? 'decision-needed' : 'todo-blocked';
-            return { kind: 'hold', reason, member: m, text: `${m.ref} (${m.status}${m.record?.blockedReason ? `: ${m.record.blockedReason}` : ''})`, notes, finishedNow };
+            return orHeldBack({ kind: 'hold', reason, member: m, text: `${m.ref} (${m.status}${m.record?.blockedReason ? `: ${m.record.blockedReason}` : ''})`, notes, finishedNow });
         }
         if (m.state === 'waits') {
-            return { kind: 'hold', reason: 'phase', member: m, text: `phase ${order.currentPhase + 1} of ${order.group} is not finished`, notes, finishedNow };
+            return orHeldBack({ kind: 'hold', reason: 'phase', member: m, text: `phase ${order.currentPhase + 1} of ${order.group} is not finished`, notes, finishedNow });
         }
         const isGroup = m.state === 'group';
+        if (!isGroup && loop.over === 'todos' && deferred.includes(m.ref)) {
+            heldBack ??= m;
+            continue;
+        }
         if (loop.over === 'groups' && isGroup && isEmptyGroup(m)) {
             notes.push(`${m.id} has no open member: passed, counted as finished`);
             finishedNow.push(m.ref);
@@ -106,7 +124,7 @@ export function nextLoopMember(
         if (progress.lastPhase !== undefined && m.phase < progress.lastPhase) { notes.push(`phase ${m.phase + 1} of ${order.group} reopened: ${m.id} was added to it`); }
         return { kind: 'member', member: m, pseudoGroup: loop.over === 'groups' && !isGroup, notes, finishedNow };
     }
-    return { kind: 'done', notes, finishedNow };
+    return orHeldBack({ kind: 'done', notes, finishedNow });
 }
 
 /** The progress after `member` started. */

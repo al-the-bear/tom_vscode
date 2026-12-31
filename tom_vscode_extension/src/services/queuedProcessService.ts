@@ -24,11 +24,11 @@
 import { planWrapper, pseudoVariables, wrapperEnd, type WrapperRecord } from '../utils/pseudoWrappers';
 import {
     EMPTY_PROCESS_STATE, applyProcessChange, availableMoves, inputKindOf, decisionAt, decisionStepAt, findPhase, findStep, passExcluded, selectProcess, userActionAt,
-    type ConditionOptions, type ProcessChange, type ProcessDecidedBy, type ProcessDefinition, type ProcessState,
+    type ConditionOptions, type ProcessChange, type ProcessDecidedBy, type ProcessDefinition, type ProcessLoop, type ProcessState,
 } from '../utils/processDefinition';
 import { decisionDialog, positionText, userActionConfirmation } from '../utils/processActionPrompt';
 import { nextRunnerAction, positionKey, type RunnerAction, type RunnerChild } from '../utils/queuedProcessRunner';
-import { loopFinished, openMembers, type LoopProgress } from '../utils/processLoop';
+import { loopFinished, nextLoopMember, openMembers, type LoopProgress } from '../utils/processLoop';
 import { endNestedLevel, pushNestedLevel } from '../utils/processStack';
 import { passPhasesUpTo, type GroupWalkOrder, type WalkMember } from '../utils/todoWalkOrder';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
@@ -333,9 +333,10 @@ export class QueuedProcessService {
     }
 
     /**
-     * The next action of `item`. `items`: the queue (children, lane); `session`: the item's session name.
+     * The next action of `item`. `items`: the queue (children, lane); `session`: the item's session name. `deferred`:
+     * members of a loop over todos held back for a lease (rmcfollow23): the loop starts another member first.
      */
-    next(item: ProcessQueueItem, quest: string, items: readonly ProcessQueueItem[], session: string): RunnerAction {
+    next(item: ProcessQueueItem, quest: string, items: readonly ProcessQueueItem[], session: string, opts: { deferred?: readonly string[] } = {}): RunnerAction {
         const todo = this._todo(item, quest);
         if (!todo) { return { kind: 'error', reason: `the todo ${item.process?.todo ?? '?'} of the process item is gone` }; }
         const stack = entryStack(todo.entry);
@@ -358,7 +359,7 @@ export class QueuedProcessService {
             : todoStatus === 'blocked' || todo.record.blockedReason
                 ? { todo: { kind: 'todo-blocked' as const, text: `${todo.record.quest}/${todo.record.id} ${todo.record.blockedReason ?? 'is blocked'}` } }
                 : undefined;
-        const loop = this._loopInput(item, quest, stack.levels, progress);
+        const loop = this._loopInput(item, quest, stack.levels, progress, opts.deferred);
         // The phase hold of a release phase todo (08_cex12): between its members, at its own level only.
         const phase = this._phaseHold(item, todo.record, stack.levels.length, loop?.order, progress);
         if (phase && 'inconsistent' in phase) {
@@ -451,11 +452,41 @@ export class QueuedProcessService {
         return `${q}/${id}`;
     }
 
-    private _loopInput(item: ProcessQueueItem, quest: string, levels: readonly ProcessState[], progress: ProcessProgress) {
-        const top = levels[levels.length - 1];
+    /**
+     * The members a loop over todos at the item's running level may start now, in the loop's order (rmcfollow23): the
+     * member it reaches, then each next one it would start while the ones before it are held back (nextLoopMember with
+     * `deferred`) — never into the next phase, never past a member it holds at. `candidate` false: a member that
+     * waits for an earlier one (`waitsFor(member, earlierRefs)`), passed over but never started ahead of it. Empty:
+     * no loop over todos runs there.
+     */
+    loopLeaseOrder(item: ProcessQueueItem, quest: string, waitsFor: (member: WalkMember, earlier: readonly string[]) => boolean): Array<{ ref: string; candidate: boolean }> {
+        const stack = entryStack(this._todo(item, quest)?.entry);
+        if (!stack) { return []; }
+        const top = stack.levels[stack.levels.length - 1];
+        const loop = this._loopDefAt(top);
+        if (!loop || loop.over !== 'todos') { return []; }
+        const input = this._loopInput(item, quest, stack.levels, item.processProgress ?? emptyProgress());
+        if (!input) { return []; }
+        const out: Array<{ ref: string; candidate: boolean }> = [];
+        for (let guard = 0; guard <= input.order.members.length; guard++) {
+            const refs = out.map((e) => e.ref);
+            const next = nextLoopMember(loop, input.order, input.progress, input.isEmptyGroup, refs);
+            if (next.kind !== 'member' || refs.includes(next.member.ref)) { break; }
+            out.push({ ref: next.member.ref, candidate: !refs.length || !waitsFor(next.member, refs) });
+        }
+        return out;
+    }
+
+    /** The loop of the step `top` stands at (not at its decision point). */
+    private _loopDefAt(top: ProcessState): ProcessLoop | undefined {
+        if (top.decision) { return undefined; }
         const def = this.ports.definition(top.process);
-        const step = def?.phases.find((p) => p.id === top.phase)?.steps.find((s) => s.id === top.step) as { loop?: unknown } | undefined;
-        if (!step?.loop || top.decision) { return undefined; }
+        return (def?.phases.find((p) => p.id === top.phase)?.steps.find((s) => s.id === top.step) as { loop?: ProcessLoop } | undefined)?.loop;
+    }
+
+    private _loopInput(item: ProcessQueueItem, quest: string, levels: readonly ProcessState[], progress: ProcessProgress, deferred?: readonly string[]) {
+        const top = levels[levels.length - 1];
+        if (!this._loopDefAt(top)) { return undefined; }
         const ref = this.levelTodoRef(item, quest, levels);
         const key = positionKey(top);
         // The group's work starts when the loop enters it: its review todo first, so the loop walks it last (07_cex9).
@@ -466,7 +497,7 @@ export class QueuedProcessService {
         const passed = levels.length === 1 ? passedPhase(progress, ref) : undefined;
         const order = passed === undefined ? read : passPhasesUpTo(read, passed);
         const loopProgress: LoopProgress = progress.loops?.[key] ?? { finished: {}, iterations: 0, startMembers: openMembers(order) };
-        return { order, progress: loopProgress, ...(this.ports.isEmptyGroup ? { isEmptyGroup: this.ports.isEmptyGroup } : {}) };
+        return { order, progress: loopProgress, ...(this.ports.isEmptyGroup ? { isEmptyGroup: this.ports.isEmptyGroup } : {}), ...(deferred?.length ? { deferred } : {}) };
     }
 
     /** The input template the next prompt of `levels`' top level goes out with: once per level. */

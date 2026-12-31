@@ -2842,6 +2842,8 @@ function qtSumScope(t) {
     if (qtList(t.resources).length) {parts.push(qtPlural(t.resources.length, 'resource'));}
     if (t.claim_hold === true) {parts.push('holds group claims');}
     if (t.claim_free === true) {parts.push('frees group claims');}
+    if (t.leases === 'whole-group') {parts.push('holds the whole group');}
+    if (t.ordered === true) {parts.push('ordered');}
     return { filled: parts.length > 0, summary: qtJoin(parts) };
 }
 
@@ -3022,7 +3024,20 @@ function qtScopeBody(todo) {
             '<div class="qt-field-error" id="qt-d-resources-error"></div>') +
         qtFormRow('Group claims', '<span class="qt-claims">' +
             '<label title="claim_hold: the queue holds this todo’s claims for its group across the following stages of the same walk item, until a claim_free todo is completed or the item ends"><input type="checkbox" id="qt-d-claim-hold"' + (todo.claim_hold === true ? ' checked' : '') + '> hold for the group</label>' +
-            '<label title="claim_free: when this todo is completed, the queue releases everything its group holds"><input type="checkbox" id="qt-d-claim-free"' + (todo.claim_free === true ? ' checked' : '') + '> free when completed</label></span>');
+            '<label title="claim_free: when this todo is completed, the queue releases everything its group holds"><input type="checkbox" id="qt-d-claim-free"' + (todo.claim_free === true ? ' checked' : '') + '> free when completed</label></span>') +
+        qtGroupLeasesRow(todo);
+}
+
+/**
+ * A group todo's leases (rmcfollow21): `leases: whole-group` (the group holds every member's resources from its first
+ * member to its last; unset, each member's while it runs) and `ordered` (its walk or loop never runs a later member
+ * ahead of one waiting for a lease). Only for a group todo.
+ */
+function qtGroupLeasesRow(todo) {
+    if (!qtIsGroupTodo(todo)) { return ''; }
+    return qtFormRow('Group leases', '<span class="qt-claims">' +
+        '<label title="leases: whole-group — the group holds every member’s resources from its first member to its last; unset, each member’s while it runs"><input type="checkbox" id="qt-d-leases-whole"' + (todo.leases === 'whole-group' ? ' checked' : '') + '> hold the whole group</label>' +
+        '<label title="ordered — the walk or loop never runs a later member ahead of one that waits for a lease another run holds"><input type="checkbox" id="qt-d-ordered"' + (todo.ordered === true ? ' checked' : '') + '> ordered (never skip ahead)</label></span>');
 }
 
 function qtReadOnlyRow(label, value, title) {
@@ -3088,7 +3103,7 @@ function qtWireNewDetailFields() {
         document.getElementById('qt-d-estimate-error').textContent = err;
         if (!err) {qtAutoSave();}
     });}
-    ['qt-d-remind-quest', 'qt-d-remind-run', 'qt-d-remind-prompt', 'qt-d-claim-hold', 'qt-d-claim-free'].forEach(function(id) {
+    ['qt-d-remind-quest', 'qt-d-remind-run', 'qt-d-remind-prompt', 'qt-d-claim-hold', 'qt-d-claim-free', 'qt-d-leases-whole', 'qt-d-ordered'].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) {el.addEventListener('change', qtAutoSave);}
     });
@@ -3096,7 +3111,8 @@ function qtWireNewDetailFields() {
 
 /**
  * The new fields as the form sends them (absent where the form has no such field): `blocked_until` (null when
- * empty), `remind_target` (`<quest>/<run>`, '' clears it), `remind_prompt`, `claim_hold` / `claim_free`, `estimate`.
+ * empty), `remind_target` (`<quest>/<run>`, '' clears it), `remind_prompt`, `claim_hold` / `claim_free`, a group's
+ * `leases` (`whole-group`, '' clears it; a stored `per-member` is kept while unchecked) and `ordered`, `estimate`.
  */
 function qtReadNewDetailFields() {
     var el = function(id) { return document.getElementById(id); };
@@ -3112,6 +3128,10 @@ function qtReadNewDetailFields() {
     if (el('qt-d-remind-prompt')) {out.remind_prompt = el('qt-d-remind-prompt').value;}
     if (el('qt-d-claim-hold')) {out.claim_hold = el('qt-d-claim-hold').checked;}
     if (el('qt-d-claim-free')) {out.claim_free = el('qt-d-claim-free').checked;}
+    if (el('qt-d-leases-whole')) {
+        out.leases = el('qt-d-leases-whole').checked ? 'whole-group' : (qtDetailTodo && qtDetailTodo.leases === 'per-member' ? 'per-member' : '');
+    }
+    if (el('qt-d-ordered')) {out.ordered = el('qt-d-ordered').checked;}
     if (el('qt-d-estimate')) {out.estimate = el('qt-d-estimate').value.trim();}
     return out;
 }

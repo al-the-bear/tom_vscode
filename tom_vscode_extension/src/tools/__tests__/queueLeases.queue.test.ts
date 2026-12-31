@@ -40,6 +40,10 @@
  *   QLEA-17 skip ahead: a member waiting for a lease held elsewhere waits its first wait, then the next member whose
  *           resources are free runs first, and the waiting one runs before the group ends; with every member waiting
  *           the walk waits the retry interval and tries again; an `ordered: true` group never runs a later member first
+ *   QLEA-18 (rmcfollow23) a group process (a process item whose loop runs over the group's todos) skips ahead the same
+ *           way: a member waiting for a lease waits its first wait, the next free member of its phase runs first, the
+ *           waiting one before the next phase; a member that depends on the waiting one never runs ahead of it; an
+ *           `ordered: true` group never runs a later member first
  */
 
 import test, { after, describe } from 'node:test';
@@ -722,6 +726,80 @@ describe('leases in the queue: per member (rmcfollow21)', () => {
         await waitForQueue(() => turns.some((t) => /^\*\*Group end\*\*/.test(t)), { what: 'the group end', timeoutMs: 8000 });
         await settleQueue();
         assert.deepEqual(memberTurns(), ['start', 'kg1', 'kg2', 'end']);
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLEA-18: a group process skips ahead too; never into the next phase, never ahead of what it waits for; ordered never', async () => {
+        const loopTurns = (): string[] => turns.map((t) => /^Any for (\S+?)\./.exec(t)?.[1] ?? t.slice(0, 30));
+        const runGroup = async (group: string, members: number): Promise<void> => {
+            await enqueue({ originalText: 'Group', repeatCount: `group:q1/${group}`, processChoice: 'explicit', workType: 'group_any' });
+            await runLane();
+            await waitForQueue(() => loopTurns().filter((t) => !t.startsWith('Group')).length >= members && queue().items.every((i) => i.status === 'sent' || i.status === 'error'),
+                { what: `the ${members} members of ${group}`, timeoutMs: 10000 });
+            await settleQueue();
+        };
+        // Phases: s1 waits for busy/, s2 (same phase, free) runs first; s1 runs before s3 (the next phase).
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        memberWait = { firstMs: 300, nextMs: 100, retryMs: 300 };
+        writeTodos([
+            { id: 'sg', title: 'SG', status: 'group', comprised_of: ['s1', 's2', 's3'], phases: [['s1', 's2'], ['s3']] },
+            { id: 's1', status: 'not-started' }, { id: 's2', status: 'not-started' }, { id: 's3', status: 'not-started' },
+        ]);
+        need('s1', [`${R}#busy/s1`]);
+        need('s2', [`${R}#free/s2`]);
+        need('s3', [`${R}#free/s3`]);
+        table = occupied(table, new Date());
+        script = (text) => {
+            // s2 ran first; the other run gives busy/ back while it works.
+            if (/^Any for s2\./.test(text)) { table = releaseInTable(table, OTHER).table; }
+            return agent(text);
+        };
+        await runGroup('sg', 3);
+        assert.deepEqual(loopTurns(), ['s2', 's1', 's3'], 's2 first while s1 waited; s1 before the next phase');
+        assert.ok(calls.indexOf(`claim s2 ${R}#free/s2`) > calls.findIndex((c) => c.startsWith('claim s1')), `s1 was tried first: ${calls.join(' | ')}`);
+
+        // Dependencies: d2 waits for d1 (busy), so d3 runs first, then d1, then d2.
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        memberWait = { firstMs: 300, nextMs: 100, retryMs: 300 };
+        writeTodos([
+            { id: 'dg', title: 'DG', status: 'group', comprised_of: ['d1', 'd2', 'd3'] },
+            { id: 'd1', status: 'not-started' }, { id: 'd2', status: 'not-started', dependencies: ['d1'] }, { id: 'd3', status: 'not-started' },
+        ]);
+        need('d1', [`${R}#busy/d1`]);
+        need('d2', [`${R}#free/d2`]);
+        need('d3', [`${R}#free/d3`]);
+        table = occupied(table, new Date());
+        script = (text) => {
+            if (/^Any for d3\./.test(text)) { table = releaseInTable(table, OTHER).table; }
+            return agent(text);
+        };
+        await runGroup('dg', 3);
+        assert.deepEqual(loopTurns(), ['d3', 'd1', 'd2'], 'd2 never ahead of d1, which it depends on');
+        assert.equal(calls.some((c) => c.startsWith('claim d2') && calls.indexOf(c) < calls.findIndex((x) => x.startsWith('claim d3'))), false, `d2 not tried ahead of d3: ${calls.join(' | ')}`);
+
+        // ordered: true — o1 waits, o2 is never run before it.
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        memberWait = { firstMs: 100, nextMs: 50, retryMs: 100 };
+        retryDelayFor = () => 100;
+        writeTodos([
+            { id: 'og', title: 'OG', status: 'group', comprised_of: ['o1', 'o2'], ordered: true },
+            { id: 'o1', status: 'not-started' }, { id: 'o2', status: 'not-started' },
+        ]);
+        flagsOf.og = { ordered: true };
+        need('o1', [`${R}#busy/o1`]);
+        need('o2', [`${R}#free/o2`]);
+        table = occupied(table, new Date());
+        await enqueue({ originalText: 'Group', repeatCount: 'group:q1/og', processChoice: 'explicit', workType: 'group_any' });
+        await runLane();
+        await waitForQueue(() => calls.filter((c) => c.startsWith('claim o1')).length >= 3, { what: 'o1 tried three times', timeoutMs: 8000 });
+        assert.equal(calls.some((c) => c.startsWith('claim o2')), false, `an ordered group never tries o2 first: ${calls.join(' | ')}`);
+        table = releaseInTable(table, OTHER).table;
+        await waitForQueue(() => loopTurns().length >= 2 && queue().items.every((i) => i.status === 'sent'), { what: 'both members', timeoutMs: 8000 });
+        await settleQueue();
+        assert.deepEqual(loopTurns(), ['o1', 'o2']);
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 });
