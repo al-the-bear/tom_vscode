@@ -72,7 +72,7 @@ describe('due: the overdue state and the one reminder', () => {
     test('DU-1: the tools write and report due and overdue', async () => {
         const c = await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'late', description: 'x', title: 'Late one', due: '2026-12-01T18:00:00+01:00' } }));
         assert.equal(c.ok, true, c.error);
-        assert.match(fs.readFileSync(todoFile, 'utf8'), /\n {4}due: 2026-12-01\n/, 'written as its date');
+        assert.match(fs.readFileSync(todoFile, 'utf8'), /\n {4}due: "2026-12-01"\n/, 'written as its date (quoted: tom_aiom_ts_api writes a date quoted, the format of tom_todo_model accepted 2026-12-30 in 04a_agkit11)');
         await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'today', description: 'x', due: '2026-12-02' } }));
         await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'done', description: 'x', due: '2026-11-01', status: 'completed' } }));
         await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'none', description: 'x' } }));

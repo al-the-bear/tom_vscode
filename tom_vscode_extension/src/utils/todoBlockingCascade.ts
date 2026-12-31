@@ -38,7 +38,7 @@ import * as path from 'path';
 import { relativeInside } from './pathCompare';
 import { isMap, isSeq, parse, type YAMLMap } from 'yaml';
 import { isArchivedOrDeletedTodoFile, isSuggestedTodoFile } from './todoArchiveNames';
-import { liveQuestTodoFiles } from 'tom_aiom_ts_api';
+import { liveQuestTodoFiles, type PomContext } from 'tom_aiom_ts_api';
 import { pomContextForAi } from './pomContext';
 import { setAfterTodoWriteHook, writeTodoFileText } from './todoFileWrites';
 import { loadTodoYaml, todoYamlText } from './todoYamlDocument';
@@ -469,7 +469,7 @@ export function todoPartOf(questsRoot: string, quest: string, id: string): strin
 }
 
 /** Write `changes` (status, a notes line, `updated`; a completion's `completed_date`) into their live files. */
-function writeStatusChanges(changes: readonly StatusWrite[], fileOf: ReadonlyMap<string, string>, today: string): void {
+function writeStatusChanges(changes: readonly StatusWrite[], fileOf: ReadonlyMap<string, string>, today: string, context: PomContext): void {
     const byFile = new Map<string, StatusWrite[]>();
     for (const d of changes) {
         const f = fileOf.get(`${d.quest}/${d.id}`);
@@ -498,7 +498,7 @@ function writeStatusChanges(changes: readonly StatusWrite[], fileOf: ReadonlyMap
                 map.set('notes', typeof notes === 'string' && notes.trim() ? `${notes.replace(/\s+$/, '')}\n\n${line}` : line);
                 map.set('updated', today);
             }
-            writeTodoFileText(file, todoYamlText(doc));
+            writeTodoFileText(file, todoYamlText(doc), context);
         }
     } finally {
         applying = false;
@@ -532,7 +532,7 @@ export function applyBlockingCascade(crossings: readonly StatusCrossing[], quest
         const groups = liveGroups(questsRoot);
         const changes = groupDecisions(round, groups.map((g) => g.group), statusOf);
         if (!changes.length) { break; }
-        writeStatusChanges(changes, new Map(groups.map((g) => [`${g.group.quest}/${g.group.id}`, g.file])), today);
+        writeStatusChanges(changes, new Map(groups.map((g) => [`${g.group.quest}/${g.group.id}`, g.file])), today, pomContextForAi(path.dirname(questsRoot)));
         emitNotifications(changes.map((d) => ({
             type: 'todoChanged' as const,
             todo: { id: d.id, quest: d.quest, fields: [{ field: 'status', old: d.from, new: d.to }] },
@@ -573,7 +573,7 @@ export function applyBlockingCascade(crossings: readonly StatusCrossing[], quest
         }
     }
     if (!writes.length) { return []; }
-    writeStatusChanges(writes, new Map(loaded.map((l) => [`${l.dependent.quest}/${l.dependent.id}`, l.file])), today);
+    writeStatusChanges(writes, new Map(loaded.map((l) => [`${l.dependent.quest}/${l.dependent.id}`, l.file])), today, pomContextForAi(path.dirname(questsRoot)));
     // @TOM INFO › NOTIFICATIONS (vscimpb124): the dependents' status changes, done by the extension; then the entries removed.
     if (decisions.length) {
         emitNotifications(decisions.map((d) => ({

@@ -409,9 +409,23 @@ export function moveTodoToSiblingByStatus(filePath: string, todoId: string): Tod
 class TodoEdit {
     constructor(readonly map: Record<string, unknown>) {}
     get(key: string): unknown { return this.map[key]; }
-    set(key: string, value: unknown): void { this.map[key] = value; }
+    /** Set [key] to [value] without its `undefined` parts (undefined itself removes the key). */
+    set(key: string, value: unknown): void {
+        if (value === undefined) { delete this.map[key]; } else { this.map[key] = withoutUndefined(value); }
+    }
     delete(key: string): void { delete this.map[key]; }
     has(key: string): boolean { return Object.prototype.hasOwnProperty.call(this.map, key); }
+}
+
+/**
+ * [value] without the `undefined` entries of its maps (an array's stay, as null), as a YAML document's `createNode`
+ * left them out: tom_aiom_ts_api's writer writes an `undefined` value as `null` (a reference read as
+ * `{type, path, url, …}` with only `path` set must be written back as `{path}`).
+ */
+function withoutUndefined(value: unknown): unknown {
+    if (Array.isArray(value)) { return value.map((v) => (v === undefined ? v : withoutUndefined(v))); }
+    if (!isPlainMap(value)) { return value; }
+    return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, withoutUndefined(v)]));
 }
 
 /** A todo file's text and its parse. */
@@ -438,7 +452,19 @@ function readTodoFileText(filePath: string): TodoFileText {
  */
 function commitTodoFile(filePath: string, before: string | null, after: string, holds: (text: TodoText) => boolean = () => true): void {
     if (after === before) { return; }
-    settleTodoCommit(filePath, before, after, commitTodoText(pomContextForFile(filePath), filePath, before, after, holds));
+    const done = commitTodoText(pomContextForFile(filePath), filePath, before, after, holds);
+    if (done.files.length === 0 && done.error) {
+        // A write lost to another writer of the file: the API read it back, found it gone and put the old text back.
+        // The check after every call of this function (assertTodoPersisted / assertTodoFieldsPersisted, held by
+        // todoWriteSitesGuard.test.ts) reports it, naming the todo and the fields; any other failure is thrown here.
+        let onDisk: string | null;
+        try { onDisk = fs.readFileSync(filePath, 'utf8'); } catch { onDisk = null; }
+        if (onDisk !== after) {
+            console.warn(`[todo write] ${done.error}`);
+            return;
+        }
+    }
+    settleTodoCommit(filePath, before, after, done);
 }
 
 /** [text] with the file-level `updated` set to today. */
@@ -1205,7 +1231,7 @@ function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string
         try { carried = withTodoDates(carried); } catch { /* keep as written */ }
         Object.assign(plain, carried);
     }
-    return plain;
+    return withoutUndefined(plain) as Record<string, unknown>;
 }
 
 /**

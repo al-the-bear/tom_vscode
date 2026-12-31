@@ -28,6 +28,7 @@ import {
 } from 'tom_aiom_ts_api';
 
 import { pomContextForFile } from './pomContext';
+import type { PomContext } from 'tom_aiom_ts_api';
 import { todayLocalDate } from './todoDates';
 import { assertTodoYamlText } from './todoYamlDocument';
 
@@ -76,14 +77,15 @@ export function settleTodoCommit(filePath: string, before: string | null, after:
 }
 
 /**
- * Write a todo file's whole [text] and keep `blocking` in step. Text the YAML parser would refuse is never written
- * (a `TodoYamlError` naming the file and every problem).
+ * Write a todo file's whole [text] and keep `blocking` in step across the quests of [context] (default: the file's
+ * own `_ai`, {@link pomContextForFile}; a writer that walks a quests folder passes that folder's context). Text the
+ * YAML parser would refuse is never written (a `TodoYamlError` naming the file and every problem).
  */
-export function writeTodoFileText(filePath: string, text: string): BlockingChange[] {
+export function writeTodoFileText(filePath: string, text: string, context: PomContext = pomContextForFile(filePath)): BlockingChange[] {
     assertTodoYamlText(filePath, text);
     let before: string | null;
     try { before = fs.readFileSync(filePath, 'utf8'); } catch { before = null; }
-    const done = commitTodoText(pomContextForFile(filePath), filePath, before, text, () => true);
+    const done = commitTodoText(context, filePath, before, text, () => true);
     return settleTodoCommit(filePath, before, text, done);
 }
 

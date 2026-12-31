@@ -17,7 +17,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { isMap, isSeq, parse, type YAMLMap } from 'yaml';
 
-import { liveQuestTodoFiles } from 'tom_aiom_ts_api';
+import { liveQuestTodoFiles, type PomContext } from 'tom_aiom_ts_api';
 import { pomContextForAi } from '../utils/pomContext';
 import { setBlocking } from '../utils/todoYamlDocument';
 import { writeTodoFileText } from '../utils/todoFileWrites';
@@ -73,7 +73,7 @@ export function scopeTest(scope: CleanupScope): (quest: string, id: string) => b
 }
 
 /** Apply `changes` to `file` (one write); answers whether it was written. */
-function writeChanges(file: string, changes: readonly CleanupChange[], today: string): boolean {
+function writeChanges(file: string, changes: readonly CleanupChange[], today: string, context: PomContext): boolean {
     const doc = loadTodoYaml(file);
     const todos = doc.get('todos', true);
     if (!isSeq(todos)) { return false; }
@@ -99,7 +99,7 @@ function writeChanges(file: string, changes: readonly CleanupChange[], today: st
         }
         touched = true;
     }
-    if (touched) { writeTodoFileText(file, todoYamlText(doc)); }
+    if (touched) { writeTodoFileText(file, todoYamlText(doc), context); }
     return touched;
 }
 
@@ -124,7 +124,7 @@ export async function runDependencyCleanup(
     for (const l of loaded) { if (inScope(l.todo.quest, l.todo.id)) { byFile.set(l.file, [...(byFile.get(l.file) ?? []), l.todo]); } }
     for (const [file, todos] of byFile) {
         const mine = changes.filter((c) => todos.some((t) => t.quest === c.quest && t.id === c.id));
-        if (mine.length && writeChanges(file, mine, today)) { written.push(file); }
+        if (mine.length && writeChanges(file, mine, today, pomContextForAi(path.dirname(questsRoot)))) { written.push(file); }
         // Count each todo of the file, a step at a time, so the progress moves even over a large file.
         for (let i = 0; i < todos.length; i++) {
             checked++;

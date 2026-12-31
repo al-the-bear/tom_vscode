@@ -1,4 +1,6 @@
 /**
+ * Dates on disk are checked as tom_aiom_ts_api writes them: the API's writer (tom_todo_model's format, accepted 2026-12-30 in 04a_agkit11) writes a date quoted (idea agentkit_and_om, 04c_agkit1).
+ *
  * The quest-todo writers write the schema's dates as dates and carry the six
  * Worktracker orchestration fields (wonetestd7).
  *
@@ -84,12 +86,12 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
             id: 'd1', description: 'dated', status: 'completed', completed_date: '2026-10-20T12:37:25+0200',
         } }));
         assert.equal(created.ok, true, created.error);
-        assert.equal(fieldLine('completed_date'), 'completed_date: 2026-10-20');
+        assert.equal(fieldLine('completed_date'), 'completed_date: "2026-10-20"', 'written as the date it names, quoted');
         const updated = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'd1', updates: { completed_date: '2026-10-21T00:30:00+02:00' } }));
         assert.equal(updated.ok, true, updated.error);
         assert.equal(updated.todo.completed_date, '2026-10-21', 'the date in its own offset, not the UTC date');
         assert.equal(findTodoById(QUEST, 'd1')?.completed_date, '2026-10-21');
-        assert.equal(fieldLine('completed_date'), 'completed_date: 2026-10-21');
+        assert.equal(fieldLine('completed_date'), 'completed_date: "2026-10-21"');
     });
 
     test('QTDAO-2: not a date is refused and nothing is written', async () => {
@@ -136,7 +138,7 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         ].join('\n'));
         const r = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'old', updates: { title: '' } }));
         assert.equal(r.ok, true, r.error);
-        assert.equal(fieldLine('created'), 'created: 2026-10-01');
+        assert.equal(fieldLine('created'), 'created: "2026-10-01"');
         assert.equal(fieldLine('title'), undefined, 'cleared, not `title: null`');
         assert.doesNotMatch(raw(), /: null$/m);
         // completed_date is not named by the update: it is left to the date the caller set, untouched.
@@ -147,9 +149,9 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
 
     test('QTDAO-5: the writer stamps the local date', async () => {
         await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 's1', description: 'stamped' } }));
-        assert.equal(fieldLine('created'), `created: ${todayLocalDate()}`);
+        assert.equal(fieldLine('created'), `created: "${todayLocalDate()}"`);
         await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 's1', updates: { notes: 'n' } }));
-        assert.equal(fieldLine('updated'), `updated: ${todayLocalDate()}`);
+        assert.equal(fieldLine('updated'), `updated: "${todayLocalDate()}"`);
     });
 
     test('QTDAO-6: user_action', async () => {

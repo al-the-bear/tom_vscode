@@ -81,21 +81,20 @@ export function pomContext(): PomContext {
 }
 
 /**
- * The context for a write of the todo file [filePath]: the window's, else (no window layout: a run without VS Code,
- * or a window without `_ai`) the `_ai` folder the file lies in, else the file's own folder — as the extension's
- * todo writers judged a file by its own `_ai/quests` when no quests folder was configured.
+ * The context for a write of the todo file [filePath]: the `_ai` folder the file lies in (a quest's file belongs to
+ * its own `_ai`; the window's `_ai`, reached through a link, resolves to the same folder), else the window's, else
+ * (no window layout: a run without VS Code) the file's own folder. A writer that knows its quests folder passes its
+ * own context instead ({@link pomContextForAi}).
  */
 export function pomContextForFile(filePath: string): PomContext {
-    let windowContext: PomContext | undefined;
-    try {
-        windowContext = pomContext();
-    } catch {
-        windowContext = undefined; // no VS Code host or no `_ai` in the window: the file's own `_ai` decides
-    }
-    if (windowContext) { return windowContext; }
     const norm = filePath.replace(/\\/g, '/');
     const at = norm.lastIndexOf('/_ai/');
-    return pomContextForAi(at >= 0 ? filePath.slice(0, at + '/_ai'.length) : path.dirname(filePath));
+    if (at >= 0) { return pomContextForAi(filePath.slice(0, at + '/_ai'.length)); }
+    try {
+        return pomContext();
+    } catch {
+        return pomContextForAi(path.dirname(filePath)); // no VS Code host or no `_ai` in the window
+    }
 }
 
 /** Forgets the context (tests that switch workspaces). */

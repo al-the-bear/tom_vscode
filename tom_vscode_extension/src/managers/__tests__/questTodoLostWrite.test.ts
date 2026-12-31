@@ -40,7 +40,8 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
  */
 const realFs = createRequire(__filename)('fs') as typeof fs;
 
-const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-lostwrite-'));
+// At its real path: tom_aiom_ts_api writes a todo file at its real path, and the lost-write fault matches it there.
+const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-lostwrite-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
 import {

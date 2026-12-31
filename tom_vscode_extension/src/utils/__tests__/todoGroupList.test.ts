@@ -18,8 +18,12 @@ import { groupListInfo } from '../todoBlockingCascade.js';
 import { todoListItem, withTodoGroups } from '../todoListItem.js';
 
 const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
-const root = fs.mkdtempSync(path.join(EXT_ROOT, '..', '..', '..', 'ztmp', 'vscode_extension_261116_vscimpb126_groups-'));
-after(() => fs.rmSync(root, { recursive: true, force: true }));
+// The quests folder of an `_ai`: the cascade lists the live todo files through tom_aiom_ts_api, which reads the
+// quests of an `_ai` folder (`<_ai>/quests`, as WsPaths.ai('quests') always is; idea agentkit_and_om 04c_agkit1).
+const base = fs.mkdtempSync(path.join(EXT_ROOT, '..', '..', '..', 'ztmp', 'vscode_extension_261116_vscimpb126_groups-'));
+const root = path.join(base, '_ai', 'quests');
+fs.mkdirSync(root, { recursive: true });
+after(() => fs.rmSync(base, { recursive: true, force: true }));
 
 function write(quest: string, file: string, yaml: string): void {
     fs.mkdirSync(path.join(root, quest), { recursive: true });

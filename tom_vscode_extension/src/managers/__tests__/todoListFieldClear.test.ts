@@ -70,7 +70,7 @@ describe('an emptied list field from the todo panel', () => {
         assert.equal(todoFormUnchanged(bare, { title: 'Bare', status: 'not-started', description: 'no lists', ...EMPTIED }), true, 'nothing to write');
         assert.equal(todoFormUnchanged(bare, { title: 'Bare 2', status: 'not-started', description: 'no lists', ...EMPTIED }), false);
         assert.ok(updateTodoInFile(todoFile, 'bare', { title: 'Bare 2', ...EMPTIED } as never));
-        const written = fs.readFileSync(todoFile, 'utf8').replace(/^\s*updated: \d{4}-\d{2}-\d{2}\n/gm, '');
+        const written = fs.readFileSync(todoFile, 'utf8').replace(/^\s*updated: "?\d{4}-\d{2}-\d{2}"?\n/gm, '') // quoted or not: the API's writer (tom_todo_model's format, accepted 2026-12-30 in 04a_agkit11) writes a date quoted;
         assert.equal(written, FIXTURE.replace('title: Bare\n', 'title: Bare 2\n'), 'only the title changed (beside the `updated` stamps)');
     });
 });

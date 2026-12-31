@@ -120,7 +120,7 @@ describe('clearing an optional field omits the key', () => {
         updateTodoInFile(todoFile, 'o1', { completed_date: '2026-03-04', notes: 'new notes' });
 
         const raw = rawFile();
-        assert.match(raw, /completed_date: 2026-03-04/);
+        assert.match(raw, /completed_date: "2026-03-04"/, 'quoted: tom_aiom_ts_api writes a date quoted, the format of tom_todo_model accepted 2026-12-30 in 04a_agkit11');
         assert.match(raw, /notes: new notes/);
     });
 

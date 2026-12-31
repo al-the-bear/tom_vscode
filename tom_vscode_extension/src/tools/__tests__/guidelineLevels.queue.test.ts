@@ -264,7 +264,8 @@ describe('guideline choices per level', () => {
         const created = JSON.parse(await CREATE_QUEST_TODO_TOOL.execute({ questId: QUEST, todo: { id: 't3_aktl-made', title: 'Made', description: 'D', status: 'not-started', guidelines: { night: 'on' } } } as never));
         assert.equal(created.ok, true, JSON.stringify(created));
         assert.deepEqual(findTodoById(QUEST, 't3_aktl-made')?.guidelines, { night: 'on' });
-        assert.match(fs.readFileSync(path.join(WS, '_ai', 'quests', QUEST, `todos.${QUEST}.todo.yaml`), 'utf8'), /guidelines:\n\s+night: on/);
+        assert.match(fs.readFileSync(path.join(WS, '_ai', 'quests', QUEST, `todos.${QUEST}.todo.yaml`), 'utf8'), /guidelines:\n\s+night: "?on"?/,
+            'quoted or not: tom_aiom_ts_api quotes a string YAML 1.1 reads as a boolean (agentkit_and_om 04c_agkit1)');
         assert.match(await CREATE_QUEST_TODO_TOOL.execute({ questId: QUEST, todo: { id: 't4_aktl-bad', title: 'Bad', description: 'D', status: 'not-started', guidelines: { mood: 'on' } } } as never), /no guideline aspect/);
         const updated = JSON.parse(await UPDATE_QUEST_TODO_TOOL.execute({ questId: QUEST, todoId: 't3_aktl-made', updates: { guidelines: { language: 'de' } } } as never));
         assert.equal(updated.ok, true, JSON.stringify(updated));
