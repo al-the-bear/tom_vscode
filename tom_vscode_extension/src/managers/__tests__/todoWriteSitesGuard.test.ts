@@ -7,12 +7,14 @@
  * enumerated the sites, so each reader counted afresh. This guard is the
  * enumeration.
  *
- * WHAT IT DOES (WS-*), over `questTodoManager.ts` and `todoArchive.ts`, by
+ * WHAT IT DOES (WS-*), over `questTodoManager.ts` and `todoFileWrites.ts` (the
+ * extension's todo writes on tom_aiom_ts_api, idea agentkit_and_om 04c_agkit1:
+ * the raw writes are now the API's `commitTodoText` and its moves), by
  * walking the TypeScript AST (so comments and strings cannot fake a site):
  *
  *   WS-1  Finds the WRITER FUNCTIONS: functions that write a file passed in as
- *         a parameter and leave the check to their caller (`saveDocument`,
- *         `saveDocumentWithSchema`, `writeTodosIntoTarget`). They are derived,
+ *         a parameter and leave the check to their caller (`commitTodoFile`,
+ *         `removeTodoEntry`, `editTodosInFile`). They are derived,
  *         not listed, so a new wrapper around `fs.writeFileSync` is picked up
  *         by itself. A function that writes a parameter path AND verifies it
  *         (`moveTodosOrThrow`) is not a writer: its own write is a site.
@@ -22,14 +24,14 @@
  *         whether it is verified or exempt; the census cannot drift silently.
  *   WS-3  Every write site that is not exempt is followed, later in the same
  *         function, by a verifier call (`assertTodoPersisted`,
- *         `assertTodoFieldsPersisted`, `assertMovePersisted`) whose arguments
+ *         `assertTodoFieldsPersisted`, `assertMoveComplete`) whose arguments
  *         include the written file's expression. Matching on the file matters:
  *         a function writing two files must not count a check of the second
  *         for the first (WS-7).
  *   WS-4  Every exemption names a real site and gives a reason, so the list
  *         cannot outlive what it excuses.
  *   WS-5  Not vacuous: the walk must find the known site
- *         `updateTodo → saveDocument(filePath)` and at least as many sites as
+ *         `updateTodo → commitTodoFile(filePath)` and at least as many sites as
  *         the census holds. A scanner that finds nothing would otherwise
  *         report everything verified.
  */
@@ -42,59 +44,67 @@ import * as ts from 'typescript';
 
 // out/managers/__tests__ -> project root is three levels up.
 const ROOT = join(__dirname, '..', '..', '..');
-const FILES = ['src/managers/questTodoManager.ts', 'src/utils/todoArchive.ts'];
+const FILES = ['src/managers/questTodoManager.ts', 'src/utils/todoFileWrites.ts'];
 
 /** Calls that confirm a write by re-reading the file. */
-const VERIFIERS = new Set(['assertTodoPersisted', 'assertTodoFieldsPersisted', 'assertMovePersisted']);
+const VERIFIERS = new Set(['assertTodoPersisted', 'assertTodoFieldsPersisted', 'assertMoveComplete']);
 
 /**
- * Raw file writes (the callee's last name). `writeTodoFileText` is the todo
- * writers' file write: it writes the text and then keeps `blocking` in step
- * with `blocked_by` (utils/todoBlockingSync.ts).
+ * Raw file writes (the callee's last name): the fs writes, and tom_aiom_ts_api's — `commitTodoText` (an atomic write,
+ * read back, `blocking` kept in step) and its moves (imported as `api…`).
  */
-const RAW_WRITES = /^(writeFileSync|appendFileSync|writeFile|appendFile|writeTodoFileText)$/;
+const RAW_WRITES = /^(writeFileSync|appendFileSync|writeFile|appendFile|commitTodoText|apiArchiveTodos|apiDeleteTodos|apiArchiveAllCompleted|apiDeleteAllCancelled|apiRestoreTodos)$/;
+
+/** The API's writes take the context first: their written file is the second argument. */
+function pathArgument(call: ts.CallExpression): ts.Expression | undefined {
+    return call.arguments[/^(commitTodoText|api[A-Z])/.test(calleeName(call)) ? 1 : 0];
+}
 
 /**
  * The census: every write site, as `<file>: <function> → <callee>(<path>)`.
  * Adding a write means adding it here, and so deciding what verifies it.
  */
 const CENSUS = [
-    'questTodoManager.ts: createTodo → saveDocument(filePath)',
-    'questTodoManager.ts: createTodo → saveDocumentWithSchema(filePath)',
-    'questTodoManager.ts: createTodoInFile → saveDocument(filePath)',
-    'questTodoManager.ts: deleteTodo → saveDocument(filePath)',
-    'questTodoManager.ts: ensureTodoFile → saveDocumentWithSchema(filePath)',
-    'questTodoManager.ts: checkAndSetTodo → saveDocument(filePath)',
-    'questTodoManager.ts: moveTodo → saveDocument(filePath)',
-    'questTodoManager.ts: moveTodoToDestination → saveDocument(sourcePath)',
-    'questTodoManager.ts: placeTodoInGroup → saveDocument(filePath)',
-    'questTodoManager.ts: renameQuestTodo → saveDocument(source)',
-    'questTodoManager.ts: renameQuestTodo → saveDocument(source)',
-    'questTodoManager.ts: renameQuestTodo → saveDocument(target)',
-    'questTodoManager.ts: retargetPointers → saveDocument(file)',
-    'questTodoManager.ts: rewriteLinkEntries → saveDocument(file)',
-    'questTodoManager.ts: rewriteTodoReferences → saveDocument(file)',
-    'questTodoManager.ts: updateTodo → saveDocument(filePath)',
-    'questTodoManager.ts: updateTodoInFile → saveDocument(filePath)',
-    'todoArchive.ts: moveTodosOrThrow → writeTodoFileText(sourceFilePath)',
-    'todoArchive.ts: moveTodosOrThrow → writeTodosIntoTarget(targetFile)',
-    'todoArchive.ts: restoreTodosOrThrow → writeTodoFileText(siblingFilePath)',
-    'todoArchive.ts: restoreTodosOrThrow → writeTodosIntoTarget(targetFile)',
+    'questTodoManager.ts: checkAndSetTodo → commitTodoFile(filePath)',
+    'questTodoManager.ts: createTodo → commitTodoFile(filePath)',
+    'questTodoManager.ts: createTodoInFile → commitTodoFile(filePath)',
+    'questTodoManager.ts: createTodoInFile → ensureTodoFile(filePath)',
+    'questTodoManager.ts: deleteTodo → removeTodoEntry(filePath)',
+    'questTodoManager.ts: moveTodo → removeTodoEntry(filePath)',
+    'questTodoManager.ts: moveTodoToDestination → removeTodoEntry(sourcePath)',
+    'questTodoManager.ts: placeTodoInGroup → commitTodoFile(filePath)',
+    'questTodoManager.ts: renameQuestTodo → commitTodoFile(source)',
+    'questTodoManager.ts: renameQuestTodo → commitTodoFile(source)',
+    'questTodoManager.ts: renameQuestTodo → commitTodoFile(target)',
+    'questTodoManager.ts: retargetPointers → editTodosInFile(file)',
+    'questTodoManager.ts: rewriteLinkEntries → editTodosInFile(file)',
+    'questTodoManager.ts: rewriteTodoReferences → editTodosInFile(file)',
+    'questTodoManager.ts: updateTodo → commitTodoFile(filePath)',
+    'questTodoManager.ts: updateTodoInFile → commitTodoFile(filePath)',
 ];
 
-/** Write sites with nothing to verify, and why. */
-const EXEMPT = new Map<string, string>([
-    [
-        'questTodoManager.ts: ensureTodoFile → saveDocumentWithSchema(filePath)',
-        'creates an empty todo file when none exists; there is no todo whose presence could be asserted, '
-        + 'and the first todo written into it is verified by its own create',
-    ],
-]);
+/**
+ * Write sites with nothing to verify, and why. None: `ensureTodoFile`, which creates an empty todo file, is a writer
+ * function now (its caller `createTodoInFile` verifies the todo it writes into the file).
+ */
+const EXEMPT = new Map<string, string>([]);
 
+/**
+ * The writer functions. The moves of todoFileWrites.ts check themselves (`settleMove` → `assertMoveComplete`, after
+ * the API's own read-back) and `writeTodoFileText` is the whole-file write of the writers outside these files (the
+ * format migrations, the cleanup, the fill-in): the API reads the text back before it answers.
+ */
 const EXPECTED_WRITERS = [
-    'questTodoManager.ts: saveDocument',
-    'questTodoManager.ts: saveDocumentWithSchema',
-    'todoArchive.ts: writeTodosIntoTarget',
+    'questTodoManager.ts: commitTodoFile',
+    'questTodoManager.ts: editTodosInFile',
+    'questTodoManager.ts: ensureTodoFile',
+    'questTodoManager.ts: removeTodoEntry',
+    'todoFileWrites.ts: archiveAllCompleted',
+    'todoFileWrites.ts: archiveTodos',
+    'todoFileWrites.ts: deleteAllCancelled',
+    'todoFileWrites.ts: deleteTodos',
+    'todoFileWrites.ts: restoreTodos',
+    'todoFileWrites.ts: writeTodoFileText',
 ];
 
 interface Site {
@@ -143,23 +153,28 @@ function scan(sources: Map<string, string>): Scan {
         parsed.set(name, ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true));
     }
 
-    // WS-1: writer functions — a raw write whose path argument is a parameter,
-    // with no verification of that path inside the function itself.
+    // WS-1: writer functions — a raw write (or a call to a writer function) whose path argument is a parameter,
+    // with no verification of that path inside the function itself; repeated until no new writer turns up, so a
+    // helper over a writer (`removeTodoEntry` over `commitTodoFile`) is a writer too.
     const writerNames = new Set<string>();
     const writers: string[] = [];
-    for (const [name, sf] of parsed) {
-        eachCall(sf, (call) => {
-            if (!RAW_WRITES.test(calleeName(call))) { return; }
-            const fn = enclosingFunction(call);
-            const arg = call.arguments[0];
-            if (!fn || !arg || !ts.isIdentifier(arg)) { return; }
-            const params = fn.parameters.map((p) => p.name.getText(sf));
-            const selfVerified = isVerified({ key: '', fn, call, pathText: arg.text }, sf);
-            if (params.includes(arg.text) && !selfVerified && !writerNames.has(functionName(fn))) {
-                writerNames.add(functionName(fn));
-                writers.push(`${name}: ${functionName(fn)}`);
-            }
-        });
+    for (let grew = true; grew;) {
+        grew = false;
+        for (const [name, sf] of parsed) {
+            eachCall(sf, (call) => {
+                if (!RAW_WRITES.test(calleeName(call)) && !writerNames.has(calleeName(call))) { return; }
+                const fn = enclosingFunction(call);
+                const arg = pathArgument(call);
+                if (!fn || !arg || !ts.isIdentifier(arg)) { return; }
+                const params = fn.parameters.map((p) => p.name.getText(sf));
+                const selfVerified = isVerified({ key: '', fn, call, pathText: arg.text }, sf);
+                if (params.includes(arg.text) && !selfVerified && !writerNames.has(functionName(fn))) {
+                    writerNames.add(functionName(fn));
+                    writers.push(`${name}: ${functionName(fn)}`);
+                    grew = true;
+                }
+            });
+        }
     }
 
     // WS-2: write sites — calls to writer functions, raw writes outside them.
@@ -171,8 +186,8 @@ function scan(sources: Map<string, string>): Scan {
             if (!isRaw && !writerNames.has(callee)) { return; }
             const fn = enclosingFunction(call);
             if (!fn) { return; }
-            if (isRaw && writerNames.has(functionName(fn))) { return; } // the writer's own write
-            const pathText = call.arguments[0]?.getText(sf) ?? '';
+            if (writerNames.has(functionName(fn))) { return; } // the writer's own write
+            const pathText = pathArgument(call)?.getText(sf) ?? '';
             sites.push({
                 key: `${name}: ${functionName(fn)} → ${calleeText(call, sf)}(${pathText})`,
                 fn,
@@ -216,8 +231,8 @@ describe('todo write sites are enumerated and verified (WS-*)', () => {
 
     test('WS-5: the walk is not vacuous', () => {
         assert.ok(
-            keys.includes('questTodoManager.ts: updateTodo → saveDocument(filePath)'),
-            'the known site updateTodo → saveDocument(filePath) was not found; the scanner is broken',
+            keys.includes('questTodoManager.ts: updateTodo → commitTodoFile(filePath)'),
+            'the known site updateTodo → commitTodoFile(filePath) was not found; the scanner is broken',
         );
         assert.ok(keys.length >= CENSUS.length, `found only ${keys.length} write sites`);
     });
@@ -232,7 +247,7 @@ describe('todo write sites are enumerated and verified (WS-*)', () => {
             [...CENSUS].sort(),
             'a todo-document write was added, removed or renamed. Update CENSUS in this file, '
             + 'and follow the new write with assertTodoPersisted / assertTodoFieldsPersisted / '
-            + 'assertMovePersisted on the same file (or add an EXEMPT entry with the reason).',
+            + 'assertMoveComplete on the same file (or add an EXEMPT entry with the reason).',
         );
     });
 
@@ -261,7 +276,7 @@ describe('todo write sites are enumerated and verified (WS-*)', () => {
         const markerFields = "assertTodoFieldsPersisted(filePath, todoId, applied, 'updateTodo');";
         assert.ok(text.includes(marker) && text.includes(markerFields), 'updateTodo verification calls not found');
         sources.set('questTodoManager.ts', text.replace(marker, '').replace(markerFields, ''));
-        assert.deepEqual(unverified(scan(sources)), ['questTodoManager.ts: updateTodo → saveDocument(filePath)']);
+        assert.deepEqual(unverified(scan(sources)), ['questTodoManager.ts: updateTodo → commitTodoFile(filePath)']);
     });
 
     test('WS-7: a check of one file does not count for another', () => {
@@ -272,12 +287,15 @@ describe('todo write sites are enumerated and verified (WS-*)', () => {
         const sources = readSources();
         const text = sources.get('questTodoManager.ts')!;
         sources.set('questTodoManager.ts', `${text}
-function twoFileWriter(firstFile: string, secondFile: string, doc: Document, todoId: string): void {
-    saveDocument(firstFile, doc);
-    saveDocument(secondFile, doc);
+function twoFileWriter(dir: string, text: string, todoId: string): void {
+    // Files of its own (no parameter), so the scanner sees sites here, not a writer function.
+    const firstFile = path.join(dir, 'a.todo.yaml');
+    const secondFile = path.join(dir, 'b.todo.yaml');
+    commitTodoFile(firstFile, null, text);
+    commitTodoFile(secondFile, null, text);
     assertTodoPersisted(secondFile, todoId, 'present', 'twoFileWriter');
 }
 `);
-        assert.deepEqual(unverified(scan(sources)), ['questTodoManager.ts: twoFileWriter → saveDocument(firstFile)']);
+        assert.deepEqual(unverified(scan(sources)), ['questTodoManager.ts: twoFileWriter → commitTodoFile(firstFile)']);
     });
 });

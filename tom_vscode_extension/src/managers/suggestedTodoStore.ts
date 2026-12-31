@@ -20,7 +20,7 @@ import * as path from 'path';
 
 import { listQuestIds, persistentTodoPath } from './questTodoManager';
 import * as questTodo from './questTodoManager';
-import { archiveTodos, deleteTodos } from '../utils/todoArchive';
+import { archiveTodos, deleteTodos } from '../utils/todoFileWrites';
 import { archivedTodoFileName, deletedTodoFileName, suggestedTodoFileName } from '../utils/todoArchiveNames';
 import { localDateOf } from '../utils/todoDates';
 import type { EntryAction } from '../utils/entryActions';

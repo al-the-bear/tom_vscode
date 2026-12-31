@@ -1,6 +1,6 @@
 /**
  * Every string a todo field is given round-trips through the todo store's write and re-read (questTodoManager.ts,
- * utils/todoYamlDocument.ts `todoYamlText`, utils/todoBlockingSync.ts `writeTodoFileText`).
+ * utils/todoYamlDocument.ts `todoYamlText`, utils/todoFileWrites.ts `writeTodoFileText`).
  *
  * The bug this pins: `updateTodo` set a multi-line `notes` text (a blank line, then lines starting with "- " and a
  * backtick) on a todo whose `notes` was a one-line plain scalar. `map.set` kept that node and its plain style, and the
@@ -28,7 +28,7 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-roundtrip-'));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
 import { createTodoInFile, findTodoByIdInFile, updateTodoInFile } from '../questTodoManager.js';
-import { writeTodoFileText } from '../../utils/todoBlockingSync.js';
+import { writeTodoFileText } from '../../utils/todoFileWrites.js';
 import { TodoYamlError } from '../../utils/todoYamlDocument.js';
 
 const todoFile = path.join(tmpRoot, 'todos.rtquest.todo.yaml');

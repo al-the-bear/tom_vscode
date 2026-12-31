@@ -11,13 +11,13 @@
  *   `group` when it is a group todo (`comprised_of`), `decision-needed` when it
  *   holds an open decision, else `not-started`. A `blocked` todo without any
  *   `blocked_by` is left alone (what it waits for is not machine-readable).
- * - `blocking` is what the other todos' `blocked_by` say (expectedBlocking,
- *   todoBlocking.ts), judged after the removals of the same pass.
+ * - `blocking` is what the other todos' `blocked_by` say (tom_aiom_ts_api's
+ *   `expectedBlocking`), judged after the removals of the same pass.
  *
  * vscode-free, no fs.
  */
 
-import { expectedBlocking, sameRefs, type TodoRelationRecord } from './todoBlocking';
+import { expectedBlocking, sameRefs, type TodoRelation } from 'tom_aiom_ts_api';
 import { blockerOf, isDone } from './todoBlockingCascade';
 
 /** A live todo as the cleanup reads it. */
@@ -94,7 +94,7 @@ export function planDependencyCleanup(
         }
     }
     // 2. `blocking`, from the blocked_by lists as they are after the removals.
-    const records: TodoRelationRecord[] = all.map((t) => ({
+    const records: TodoRelation[] = all.map((t) => ({
         scopeKey: `quest:${t.quest}`, quest: t.quest, id: t.id,
         blockedBy: keptBlockedBy.get(`${t.quest}/${t.id}`) ?? t.blockedBy, blocking: t.blocking,
     }));

@@ -31,7 +31,7 @@ import {
 } from '../../utils/releaseTodoMembers';
 import { groupWalkOrder, type WalkRecord } from '../../utils/todoWalkOrder';
 import { collectPrefixTodos } from '../../utils/queueStep3Utils';
-import { addTodoRetiredListener, notifyTodosRetired } from '../../utils/todoArchive';
+import { addTodoRetiredListener, notifyTodosRetired } from '../../utils/todoFileWrites';
 import { acceptPartnerMemberImpl, placePartnerMemberImpl } from '../../tools/partner-member-tools';
 import { withTiming } from '../../tools/__tests__/_timing.js';
 

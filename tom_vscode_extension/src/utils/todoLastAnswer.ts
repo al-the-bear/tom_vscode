@@ -8,7 +8,7 @@
  * the todo is completed by then, the answer is written onto it, replacing any
  * earlier one, so the result can be read from the todo (the todo panel shows
  * it for completed todos). A todo the run did not complete gets nothing, and
- * the archive strips the field (todoArchive.ts).
+ * the archive strips the field (utils/todoFileWrites.ts, `dropLastAnswer` of tom_aiom_ts_api's move).
  *
  * Pure over a small port, so it is tested without the vscode-coupled queue.
  */

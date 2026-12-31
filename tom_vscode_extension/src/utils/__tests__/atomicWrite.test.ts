@@ -1,13 +1,15 @@
 /**
  * Writing a file so no reader ever sees it empty or half written (src/utils/atomicWrite.ts), and the todo
- * files' writes going through it (src/utils/todoBlockingSync.ts).
+ * files' writes going through an atomic write: tom_aiom_ts_api's `commitTodoText` (its own atomic write, tested in
+ * the API), which the extension's todo writes call (utils/todoFileWrites.ts, managers/questTodoManager.ts; idea
+ * agentkit_and_om 04c_agkit1 replaced todoBlockingSync.ts).
  *
  *   AW-1 a reader in another process, polling the file while it is rewritten many times, only ever reads
  *        one whole version: never an empty or a partial file
  *   AW-2 the file keeps its permission bits; no temporary file is left behind; a missing folder is an error
  *        and leaves nothing
- *   AW-3 the todo file writes use it: `writeTodoFileText` and the blocking sync's own write go through
- *        writeFileAtomic, no raw writeFileSync is left in todoBlockingSync.ts
+ *   AW-3 the todo file writes are atomic: `writeTodoFileText` and the todo manager's writes go through the API's
+ *        `commitTodoText`; no raw writeFileSync of a todo file is left in todoFileWrites.ts or questTodoManager.ts
  */
 
 import test, { describe } from 'node:test';
@@ -84,9 +86,12 @@ describe('atomic write', () => {
         assert.deepEqual(fs.readdirSync(dir).sort(), ['f.yaml', 'fresh.yaml']);
     });
 
-    test('AW-3: the todo writes use it', () => {
-        const source = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'utils', 'todoBlockingSync.ts'), 'utf8');
-        assert.equal((source.match(/fs\.writeFileSync\(/g) ?? []).length, 0, 'no raw write of a todo file');
-        assert.equal((source.match(/writeFileAtomic\(/g) ?? []).length, 2, 'writeTodoFileText and the blocking sync');
+    test('AW-3: the todo writes are atomic', () => {
+        const src = (rel: string): string => fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', rel), 'utf8');
+        for (const rel of ['utils/todoFileWrites.ts', 'managers/questTodoManager.ts']) {
+            const source = src(rel);
+            assert.equal((source.match(/fs\.writeFileSync\(/g) ?? []).length, 0, `no raw write of a todo file in ${rel}`);
+            assert.ok((source.match(/commitTodoText\(/g) ?? []).length >= 1, `${rel} writes through the API's commitTodoText`);
+        }
     });
 });

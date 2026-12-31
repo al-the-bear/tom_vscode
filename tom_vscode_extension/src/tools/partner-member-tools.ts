@@ -198,7 +198,7 @@ export const PARTNER_MEMBER_TOOLS = [PLACE_PARTNER_MEMBER_TOOL, ACCEPT_PARTNER_M
 
 /** Activation: a pointer deleted in any quest ends as `pointer-removed` in its owner's placements. Answers the stop function. */
 export function installPartnerPointerListener(log: (line: string) => void = () => undefined): () => void {
-    const { addTodoRetiredListener } = require('../utils/todoArchive') as typeof import('../utils/todoArchive');
+    const { addTodoRetiredListener } = require('../utils/todoFileWrites') as typeof import('../utils/todoFileWrites');
     return addTodoRetiredListener((retired) => {
         for (const t of retired) {
             if (!t.ref || t.kind === 'archived') { continue; }

@@ -20,7 +20,7 @@ installVscodeStub({ workspaceFolders: [tmpRoot] });
 
 // Safe to import after the stub is wired into the resolver.
 import { createTodo, findTodoById, releaseDecisions, updateTodo } from '../questTodoManager.js';
-import { answerTodoDecisions } from '../../utils/todoDecisions.js';
+import { answerTodoDecisions } from 'tom_aiom_ts_api';
 import type { QuestTodoItem } from '../questTodoManager.js';
 
 const QUEST = 'dsquest';

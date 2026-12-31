@@ -74,7 +74,7 @@ import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { confirmProcessAction, installProcessMoveMarkers } from '../../services/processActionService.js';
 import { installTodoProcessRetire } from '../../services/todoProcessRetire.js';
-import { archiveTodos, deleteTodos, setTodoRetiredHook } from '../../utils/todoArchive.js';
+import { archiveTodos, deleteTodos, setTodoRetiredHook } from '../../utils/todoFileWrites.js';
 import { ALL_TODO_FILES } from '../../utils/todoArchiveNames.js';
 import { GET_PROCESS_STATE_TOOL, RESET_PROCESS_TOOL, SET_PROCESS_STATE_TOOL } from '../quest-process-tools.js';
 import { decisionEntriesText } from './_qaJournal.js';

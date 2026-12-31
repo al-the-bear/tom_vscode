@@ -13,7 +13,7 @@
  */
 
 import { findTodoById, releaseDecisions, updateTodo } from '../managers/questTodoManager';
-import { setDecisionText } from '../utils/todoDecisions';
+import { setDecisionText } from 'tom_aiom_ts_api';
 import { skipDecisionTodo } from './qaPageData';
 
 /** Write the answer of decision `index` of todo `todoId` of quest `quest` (see the module comment). */

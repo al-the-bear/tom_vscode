@@ -25,7 +25,7 @@
 import { userInteractions, type InteractionView, type UserInteractions } from './userInteractions';
 import { livePicker, type LivePicker, type PickerResponse } from './livePickers';
 import { readWindowInteractions, sendWindowRequest, type WindowRequest } from './windowRequests';
-import { answerTodoDecisions, decisionOptionLetters, isDecisionResolved, normaliseTodoDecisions } from '../utils/todoDecisions';
+import { answerTodoDecisions, decisionOptionLetters, isDecisionResolved, normaliseTodoDecisions } from 'tom_aiom_ts_api';
 import type { UserNotificationRow } from '../utils/userNotifications';
 
 /** The kinds a row answers inline. */

@@ -3,7 +3,7 @@
  * `processes` entry as it was (in the `-archived` / `-deleted` sibling), and the process is ended — its queue items
  * that are not sent yet (its Proceed prompts and their items, its process-move marker, a process item and its
  * children) are removed, and the quest's Q&A journal records it. The todo writers call it through the retire hook of
- * utils/todoArchive.ts (archive and delete moves, the hard delete of the todo manager): the todo tools and the todo
+ * utils/todoFileWrites.ts (archive and delete moves, the hard delete of the todo manager): the todo tools and the todo
  * panel take those paths.
  *
  * In progress: a process with prompts whose position is not `completed`; a state-only process not at an end status
@@ -15,7 +15,7 @@
 import { isEndStatus, type FlowFacet } from '../utils/processFlowFacet';
 import { entryStack } from '../utils/processItem';
 import { parseProcessEntry } from '../utils/processStateYaml';
-import type { RetiredTodo } from '../utils/todoArchive';
+import type { RetiredTodo } from '../utils/todoFileWrites';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 
 /** What the service needs of a queue item. */
@@ -120,6 +120,6 @@ export function liveTodoProcessRetirePorts(): TodoProcessRetirePorts {
 /** Install the retire hook of the todo writers (activation). */
 export function installTodoProcessRetire(): void {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { setTodoRetiredHook } = require('../utils/todoArchive') as typeof import('../utils/todoArchive');
+    const { setTodoRetiredHook } = require('../utils/todoFileWrites') as typeof import('../utils/todoFileWrites');
     setTodoRetiredHook((todos) => { retireTodoProcesses(liveTodoProcessRetirePorts(), todos); });
 }

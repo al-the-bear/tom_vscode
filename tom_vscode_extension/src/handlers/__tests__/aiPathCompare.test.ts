@@ -55,7 +55,9 @@ const layoutMod = require('../../utils/workspaceLayout.js') as typeof import('..
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { WsPaths } = require('../../utils/workspacePaths.js') as typeof import('../../utils/workspacePaths.js');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { todoScopeOf } = require('../../utils/todoBlocking.js') as typeof import('../../utils/todoBlocking.js');
+const { todoScopeOf } = require('tom_aiom_ts_api') as typeof import('tom_aiom_ts_api');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { pomContextForAi } = require('../../utils/pomContext.js') as typeof import('../../utils/pomContext.js');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { MdBrowserRegistry } = require('../../utils/mdBrowserRegistry.js') as typeof import('../../utils/mdBrowserRegistry.js');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -102,7 +104,7 @@ describe('_ai paths by their real paths', () => {
         const linkQuests = path.join(CONTAINER, '_ai', 'quests');
         const rootQuests = path.join(ROOT_AI, 'quests');
         for (const [file, quests] of [[viaLink, rootQuests], [viaRoot, linkQuests], [viaLink, linkQuests], [viaRoot, rootQuests]]) {
-            assert.deepEqual(todoScopeOf(file, quests), { scopeKey: 'quest:qa', quest: 'qa' }, `${file} in ${quests}`);
+            assert.deepEqual(todoScopeOf(pomContextForAi(path.dirname(quests)), file), { scopeKey: 'quest:qa', quest: 'qa' }, `${file} in ${quests}`);
         }
     });
 

@@ -10,7 +10,7 @@ Key source files:
 | Concern | File |
 | --- | --- |
 | Sibling naming rule | `src/utils/todoArchiveNames.ts` |
-| Move operations (archive/delete) | `src/utils/todoArchive.ts` |
+| Move operations (archive/delete/restore) | `tom_aiom_ts_api` (`todoArchive`, `todoWrite`), run with the extension's reactions in `src/utils/todoFileWrites.ts` |
 | Session todo file naming | `src/utils/sessionTodoNames.ts` |
 | Panel handler | `src/handlers/questTodoPanel-handler.ts` |
 | Panel webview (buttons) | `media/questTodoPanel/fragment.html` + `main.js` |
@@ -28,7 +28,7 @@ todos.vscode_extension.todo.yaml
   → todos-deleted.vscode_extension.todo.yaml    (delete target)
 ```
 
-Rules (all enforced in `todoArchive.ts` / `todoArchiveNames.ts`):
+Rules (all enforced in `tom_aiom_ts_api`'s moves, run through `src/utils/todoFileWrites.ts`, and `todoArchiveNames.ts`):
 
 - **Archive** moves only `status: completed` todos and stamps each with
   `archived: <date>`.
@@ -55,8 +55,10 @@ Rules (all enforced in `todoArchive.ts` / `todoArchiveNames.ts`):
 - All operations return `TodoMoveResult { moved, replaced, skipped[{id,
   reason}], targetFile, error? }` so UI and tools can report precisely what
   happened. A non-empty `replaced` means the target already held those ids.
-- Source YAML formatting/comments are preserved (yaml Document/CST API);
-  `todoArchive.ts` is vscode-free and unit-tested under `npm run test:utils`.
+- Source YAML formatting/comments are preserved (the API edits the file's text:
+  a splice, only the moved todos' lines change); the moves are unit-tested in
+  `tom_aiom_ts_api` and, as the extension runs them, in
+  `src/utils/__tests__/todoArchive.test.ts` (`npm run test:utils`).
 
 This **replaces the pre-TRA backup mechanism** (TRA03): there are no
 `*.backup.todo.yaml` files and no restore-from-backup action anymore. Deleting
@@ -210,7 +212,7 @@ be started: starting it means guessing. Two schema features carry that.
   question with its context and options), and `decision` (the answer, absent
   until the user gives one). The edit form renders them as an accordion — open
   shows all three fields, closed shows only the summary. Parsing/normalising is
-  the pure `src/utils/todoDecisions.ts`; the tools
+  `tom_aiom_ts_api`'s pure `todoDecisions`; the tools
   (`tomAi_createQuestTodo` / `tomAi_updateQuestTodo` / `tomAi_getQuestTodo` /
   `tomAi_listQuestTodos`) round-trip both. On update, passing `decisions`
   **replaces** the whole list; omitting it leaves the list untouched.
@@ -247,7 +249,7 @@ Two behaviours hang off the status:
   the quest's todos, the archived ones included: the open ones first, answered
   in place — Save writes the decision through `questTodoManager.updateTodo`
   and, with the todo's last open decision, sets a `decision-needed` todo
-  `not-started` (`answerTodoDecision` in `utils/todoDecisions.ts`). No decisions
+  `not-started` (`answerTodoDecision` of `tom_aiom_ts_api`). No decisions
   file is written: an archived todo keeps its decisions.
 - **Queue iteration holds at it.** A `prefix*` walk never runs a
   `decision-needed` todo; when it is the todo the walk would take next it pauses
@@ -323,11 +325,12 @@ blocked, and `releaseUnblockedTodos` releases it once the 👤 todo is completed
 `blocking` lists the LIVE todos whose `blocked_by` names the todo: a bare id in
 the same quest, `<quest>/<id>` from another; a todo of a non-quest todo file
 (`workspace.todo.yaml`) is named only inside that file. It is derived and never
-set: every todo file write in the extension goes through `writeTodoFileText`
-(`src/utils/todoBlockingSync.ts`), which writes the text and then recomputes
-`blocking` for the todos the write can have changed — those named by the
-file's `blocked_by` before or after the write, and the file's own todos. The
-rules are pure in `src/utils/todoBlocking.ts`. Terminal siblings
+set: every todo file write in the extension goes through `tom_aiom_ts_api`'s
+`commitTodoText` (the todo manager, and `writeTodoFileText` of
+`src/utils/todoFileWrites.ts` for the writers that edit a YAML document), which
+writes the text and then recomputes `blocking` for the todos the write can have
+changed — those named by the file's `blocked_by` before or after the write, and
+the file's own todos. The rules are the API's `todoBlocking`. Terminal siblings
 (`-archived` / `-deleted`) are not live and are never rewritten; archiving a
 blocked todo drops it from its blocker's list. The corpus scan keeps a stat
 cache (measured 2026-10-29: 60 live files, 175 ms cold, a few ms warm).
@@ -366,7 +369,7 @@ A process item (the queue's `process`, collab_execution 04_cex4) queued for a si
 - **The wrapper:** id `auto_<date code>-<todo id>` (`-2`, `-3`, … when taken; the date code from `src/utils/idPrefix.ts`), in the todo's quest and its own todo file, `status: group`, `comprised_of: [<todo>]`, `generated: true`, and the todo's own `review` when it is `review` or `no_review` (else none: the process, run, quest and workspace levels decide, and the built-in default leaves a generated wrapper unreviewed; reviewed, the loop's `ensureReviewTodo` adds the built-in review todo as the wrapper's last member). A todo already in a group is wrapped for that run only: its real group is not touched. `generated` is written only by the process item (`releaseModelWriteRefusal` refuses it to the general todo tools).
 - **Never a release todo:** a group or a todo queued with a release-todo process is refused (a release todo and its release phase todos are filed only by the release-todo tools). A group queued directly runs by its own work type, without a wrapper.
 - **`todogroup-pseudo` / `todogroup-todo-count`:** `true` / `1` on a wrapper, `false` / its member count on a group queued directly — in the process entry's `variables` (the `when:` conditions) and as placeholders (`utils/todoFieldPlaceholders.ts`).
-- **Its end:** completed when the process ends with its member completed, cancelled when it ends otherwise; archived with its member (`archiveTodos` takes the completed wrappers whose one member it archives, `completedWrappersOf` in `utils/todoArchive.ts`). An item removed (or aborted) before its first prompt moves the wrapper to the `-deleted` sibling, its member taken out; removed later, the member stays and the wrapper is cancelled. A todo completed before the item starts ends the item without prompts and without a wrapper.
+- **Its end:** completed when the process ends with its member completed, cancelled when it ends otherwise; archived with its member (`archiveTodos` takes the completed wrappers whose one member it archives, `completedWrappersOf` of `tom_aiom_ts_api`). An item removed (or aborted) before its first prompt moves the wrapper to the `-deleted` sibling, its member taken out; removed later, the member stays and the wrapper is cancelled. A todo completed before the item starts ends the item without prompts and without a wrapper.
 - **In the panel:** a wrapper row has an *auto* badge (`.qt-auto-badge`); the toolbar's wand toggle `#qt-btn-hide-generated` (*hide generated*, `qtHideGenerated`, on by default, saved as `hideGenerated` in the panel state) hides them. `todoListItem` carries `generated`.
 - **Tests:** `queuedProcess.queue.test.ts` (QPW-1..5), `processItem.test.ts` (PRIT-9), `questTodoGenerated.dom.test.ts` (QTG-1..2).
 

@@ -186,7 +186,7 @@ import { questTodoUnblockPort } from '../utils/questTodoUnblockPort';
 import { todoBlockState } from '../utils/todoBlockState';
 import { questStatusIndex } from '../utils/todoBlockingCascade';
 import { effectiveBlock, walkBlockView, type ViewTodo, type WalkBlockContext } from '../utils/walkBlockView';
-import { todoQuestsRoot } from '../utils/todoBlockingSync';
+import { todoQuestsRoot } from '../utils/todoFileWrites';
 import { queuedByFrom, queuedByToYaml, type QueuedBy } from '../utils/queuedBy';
 import { onDoneDueAtSettle } from '../utils/todoOnDoneRun';
 import { runTodoOnDone, takeDeferredTodoOnDone } from '../services/todoOnDoneRunner';

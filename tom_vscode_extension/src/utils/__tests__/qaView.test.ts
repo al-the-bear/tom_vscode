@@ -1,5 +1,5 @@
 /**
- * The Q&A page's model (src/utils/qaView.ts) and the decision answer rule (src/utils/todoDecisions.ts).
+ * The Q&A page's model (src/utils/qaView.ts) and the decision answer rule (tom_aiom_ts_api's todoDecisions).
  *
  *   QV-1 the filter: current quest, the workspace's quests (the current one included), selected quests (existing only);
  *        a stored filter of unknown shape is the default
@@ -23,7 +23,7 @@ import {
     decisionEntriesOf, markShown, newCount, normaliseQaFilter, normaliseQaMarker, qaFilterLabel, qaQuestChoices, questionEntries, questsOfFilter,
     sortDecisionEntries, QA_FILTER_LABEL_MAX,
 } from '../qaView.js';
-import { answerTodoDecision, answerTodoDecisions, decisionOptionLetters } from '../todoDecisions.js';
+import { answerTodoDecision, answerTodoDecisions, decisionOptionLetters } from 'tom_aiom_ts_api';
 import type { QaItem } from '../qaJournal.js';
 import type { UserAnswer } from '../userAnswers.js';
 

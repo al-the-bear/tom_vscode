@@ -11,8 +11,12 @@ import * as path from 'path';
 
 import { createPomContext, type PomContext } from 'tom_aiom_ts_api';
 
-import { WsPaths } from './workspacePaths';
-import { onDidChangeLayout } from './workspaceLayout';
+import { hostSlugOf } from './hostSlug';
+
+// Loaded on first use: workspacePaths.ts loads VS Code, and the todo writers that build their context here
+// (todoFileWrites.ts, the cascade, the format migration) are imported by tests that run without it.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const wsPaths = (): typeof import('./workspacePaths').WsPaths => (require('./workspacePaths') as typeof import('./workspacePaths')).WsPaths;
 
 /** The Needs-attention folder: `TOM_ATTENTION_DIR` when set, else `~/.tom/attention`. */
 export function attentionFolderFromEnv(env: NodeJS.ProcessEnv = process.env): string {
@@ -20,14 +24,28 @@ export function attentionFolderFromEnv(env: NodeJS.ProcessEnv = process.env): st
     return configured ? path.resolve(configured) : path.join(os.homedir(), '.tom', 'attention');
 }
 
+/**
+ * The context for the `_ai` folder [aiFolder] (a format migration's, a cascade's quests root's parent): this host,
+ * the attention folder from the environment, the Tom root the folder above it.
+ */
+export function pomContextForAi(aiFolder: string): PomContext {
+    return createPomContext({
+        tomRoot: path.dirname(aiFolder),
+        aiFolder,
+        host: hostSlugOf(),
+        attentionFolder: attentionFolderFromEnv(),
+    });
+}
+
 /** The context of the window's current layout, or undefined while it has no `_ai` folder. */
 export function buildPomContext(): PomContext | undefined {
-    const aiFolder = WsPaths.aiRoot;
+    const paths = wsPaths();
+    const aiFolder = paths.aiRoot;
     if (!aiFolder) { return undefined; }
     return createPomContext({
-        tomRoot: WsPaths.tomRoot ?? path.dirname(aiFolder),
+        tomRoot: paths.tomRoot ?? path.dirname(aiFolder),
         aiFolder,
-        host: WsPaths.hostSlug(),
+        host: paths.hostSlug(),
         attentionFolder: attentionFolderFromEnv(),
     });
 }
@@ -40,12 +58,15 @@ let current: { aiRoot: string; context: PomContext } | undefined;
  */
 export function initPomContext(): { dispose(): void } {
     refresh();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { onDidChangeLayout } = require('./workspaceLayout') as typeof import('./workspaceLayout');
     return onDidChangeLayout(() => refresh());
 }
 
 function refresh(): void {
     const context = buildPomContext();
-    current = context && WsPaths.aiRoot ? { aiRoot: WsPaths.aiRoot, context } : undefined;
+    const aiRoot = wsPaths().aiRoot;
+    current = context && aiRoot ? { aiRoot, context } : undefined;
 }
 
 /**
@@ -53,10 +74,28 @@ function refresh(): void {
  * it is built from the layout as it is now.
  */
 export function pomContext(): PomContext {
-    const aiRoot = WsPaths.aiRoot;
+    const aiRoot = wsPaths().aiRoot;
     if (!current || current.aiRoot !== aiRoot) { refresh(); }
     if (!current) { throw new Error('No Tom AI workspace: the window has no _ai folder.'); }
     return current.context;
+}
+
+/**
+ * The context for a write of the todo file [filePath]: the window's, else (no window layout: a run without VS Code,
+ * or a window without `_ai`) the `_ai` folder the file lies in, else the file's own folder — as the extension's
+ * todo writers judged a file by its own `_ai/quests` when no quests folder was configured.
+ */
+export function pomContextForFile(filePath: string): PomContext {
+    let windowContext: PomContext | undefined;
+    try {
+        windowContext = pomContext();
+    } catch {
+        windowContext = undefined; // no VS Code host or no `_ai` in the window: the file's own `_ai` decides
+    }
+    if (windowContext) { return windowContext; }
+    const norm = filePath.replace(/\\/g, '/');
+    const at = norm.lastIndexOf('/_ai/');
+    return pomContextForAi(at >= 0 ? filePath.slice(0, at + '/_ai'.length) : path.dirname(filePath));
 }
 
 /** Forgets the context (tests that switch workspaces). */

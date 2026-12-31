@@ -178,8 +178,9 @@ import { defaultLocalLlmConfigId, dropLocalLlmPanelKeys, dropRemovedPanelSection
 import { migrateDefaultRunProcess } from './defaultRunMigration';
 import { isFlatProcessStateText, parseProcessStateStack, processStateUpdated, stringifyProcessStateStack } from './processDefinition';
 import { AI_FORMAT_FILE, AI_FORMAT_VERSION, localDate, readAiFormatStamp, writeAiFormatStamp } from './aiFormatVersion';
-import { expectedBlocking, sameRefs } from './todoBlocking';
-import { liveQuestTodoFiles, relationsOfText, setBlocking } from './todoBlockingSync';
+import { expectedBlocking, liveQuestTodoFiles, relationsOfText, sameRefs } from 'tom_aiom_ts_api';
+import { pomContextForAi } from './pomContext';
+import { setBlocking } from './todoYamlDocument';
 import { mergeYamlLayout } from './yamlLayoutMerge';
 import { dropAskToolNamesFromYaml, dropAskToolSettings } from './removedAskTools';
 import { aspectDefinitionText, DEFINITION_FILE, LEGACY_DEFINITION_FILE } from './aspectFileMigration';
@@ -552,9 +553,9 @@ class Run {
 
     /** Every live todo file of the quests walked, with its doc and the edits to make. */
     todos(quests: string[]): void {
-        const questsRoot = path.join(this.opts.aiRoot, 'quests');
-        const files = liveQuestTodoFiles(questsRoot);
-        const records = files.flatMap((f) => relationsOfText(f, fs.readFileSync(f, 'utf8'), questsRoot));
+        const context = pomContextForAi(this.opts.aiRoot);
+        const files = liveQuestTodoFiles(context);
+        const records = files.flatMap((f) => relationsOfText(context, f, fs.readFileSync(f, 'utf8')));
         const walked = new Set(quests);
         for (const file of files) {
             const quest = path.basename(path.dirname(file));

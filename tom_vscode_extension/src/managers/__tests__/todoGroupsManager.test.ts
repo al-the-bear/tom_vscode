@@ -27,7 +27,7 @@ const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(EXT_ROOT, '..', '..', '
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
 import * as questTodo from '../questTodoManager.js';
-import { archiveTodos } from '../../utils/todoArchive.js';
+import { archiveTodos } from '../../utils/todoFileWrites.js';
 import { GROUP_COMPLETED_BY } from '../../utils/todoGroups.js';
 import { createQuestTodoImpl, getQuestTodoImpl, updateQuestTodoImpl, type QuestTodoToolsDeps } from '../../tools/quest-todo-tools.js';
 

@@ -1,5 +1,5 @@
 /**
- * The todo panel's quest scope (utils/todoPanelScope.ts) and Restore (utils/todoArchive.ts restoreTodos), vscimpb137.
+ * The todo panel's quest scope (utils/todoPanelScope.ts) and Restore (utils/todoFileWrites.ts restoreTodos, on tom_aiom_ts_api), vscimpb137.
  *
  *   PS-1 the default: the window's quest, live files, the groups combined, the prefix by default
  *   PS-2 normalising: unknown kinds and orders fall back, `one` gets a quest, `picked` and `prefix` are kept
@@ -37,7 +37,7 @@ import {
     todoPanelScopeKey,
 } from '../todoPanelScope.js';
 import { liveTodoFileName } from '../todoArchiveNames.js';
-import { restoreTodos } from '../todoArchive.js';
+import { restoreTodos } from '../todoFileWrites.js';
 
 const SOURCES = { all: ['alpha', 'beta', 'gamma', 'vx'], open: ['gamma', 'vx', 'gone'], windowQuest: 'vx' };
 

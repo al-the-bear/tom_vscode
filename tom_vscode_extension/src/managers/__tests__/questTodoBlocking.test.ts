@@ -1,7 +1,7 @@
 /**
  * `blocking` through the todo manager's own writers: every path that writes a
  * todo file keeps the reverse of `blocked_by` in step
- * (src/utils/todoBlockingSync.ts, called from questTodoManager and todoArchive).
+ * (tom_aiom_ts_api's blocking sync, through questTodoManager and utils/todoFileWrites.ts).
  *
  *   QBM-1 updating a todo's blocked_by writes the blocker's blocking; clearing it removes it again
  *   QBM-2 a todo created in another quest with `<quest>/<id>` in blocked_by appears as `<quest>/<id>`

@@ -18,7 +18,7 @@
  * vscode-free and pure.
  */
 
-import { addressKey, blockingRefFor, resolveTodoRef, type TodoAddress } from './todoBlocking';
+import { addressKey, blockingRefFor, resolveTodoRef, type TodoAddress } from 'tom_aiom_ts_api';
 
 export const GROUP_STATUS = 'group';
 
@@ -29,7 +29,7 @@ export const GROUP_COMPLETED_BY = 'tom-ai (every member of the group is done)';
 
 /** A group todo, as the rules read it. */
 export interface GroupRecord {
-    /** `quest:<quest>` or `file:<path>` (todoBlocking.ts). */
+    /** `quest:<quest>` or `file:<path>` (tom_aiom_ts_api's `todoScopeOf`). */
     scopeKey: string;
     quest?: string;
     id: string;
@@ -50,7 +50,7 @@ export function partOfRefs(target: TodoAddress, groups: readonly GroupRecord[]):
             const named = resolveTodoRef(ref, g);
             return !!named && addressKey(named) === key;
         })) { continue; }
-        const name = blockingRefFor({ scopeKey: g.scopeKey, quest: g.quest, id: g.id, blockedBy: [], blocking: [] }, target.scopeKey);
+        const name = blockingRefFor({ scopeKey: g.scopeKey, quest: g.quest ?? null, id: g.id }, target.scopeKey);
         if (name) { refs.add(name); }
     }
     return [...refs].sort();
@@ -79,7 +79,7 @@ export type GroupStatusLookup = (quest: string, id: string) => string | undefine
 
 /** The quest and id a `comprised_of` entry of a group in `ownQuest` names (undefined: malformed). */
 function memberOf(entry: string, ownQuest: string): { quest: string; id: string } | undefined {
-    const named = resolveTodoRef(entry, { scopeKey: `quest:${ownQuest}`, quest: ownQuest });
+    const named = resolveTodoRef(entry, { scopeKey: `quest:${ownQuest}` });
     if (!named || !named.scopeKey.startsWith('quest:')) { return undefined; }
     return { quest: named.scopeKey.slice('quest:'.length), id: named.id };
 }

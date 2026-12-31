@@ -17,7 +17,7 @@
  * - **`todogroup-pseudo` / `todogroup-todo-count`**: whether the group the process runs on is a wrapper, and how many
  *   todos it holds — for `when:` conditions and the prompts' placeholders.
  * - **Its end**: completed with its member when the process ends with the member completed (archived with its member,
- *   utils/todoArchive.ts), cancelled when it ends otherwise; an item removed before its first prompt moves its wrapper
+ *   utils/todoFileWrites.ts on tom_aiom_ts_api), cancelled when it ends otherwise; an item removed before its first prompt moves its wrapper
  *   to the `-deleted` sibling (its member taken out); removed later, the member stays and the wrapper is cancelled. A
  *   wrapped todo completed by someone else before the item started ends the item without prompts.
  *

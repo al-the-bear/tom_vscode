@@ -1,10 +1,13 @@
 /**
- * Tests for the todo archive/delete move operations (TRA01).
+ * Tests for the todo archive/delete move operations (TRA01): tom_aiom_ts_api's moves as the extension runs them
+ * (utils/todoFileWrites.ts: the API's move, the after-write and retire reactions, the half-done guard; idea
+ * agentkit_and_om, 04c_agkit1 — the extension's todoArchive.ts was replaced). The same cases; `completionDateOf` is the
+ * API's, which takes the fallback date (the extension passes today's local date).
  *
  * Strategy: a real on-disk fixture under `os.tmpdir()` holding a source
  * *.todo.yaml file; each test creates a fresh temp dir so tests are
- * fully isolated. The operations are pure fs+yaml (no vscode import),
- * so they run under plain `node --test`.
+ * fully isolated. The workspace (for the PomContext) is a temporary folder
+ * with an `_ai`, through the VS Code stub.
  */
 import test, { describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,14 +17,24 @@ import * as path from 'path';
 import { parseDocument } from 'yaml';
 import { createRequire } from 'module';
 
+import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
+
+const WORKSPACE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-archive-ws-')));
+fs.mkdirSync(path.join(WORKSPACE, '_ai', 'quests'), { recursive: true });
+installVscodeStub({ workspaceFolders: [WORKSPACE] });
+process.on('exit', () => fs.rmSync(WORKSPACE, { recursive: true, force: true }));
+
+import { completionDateOf as apiCompletionDateOf } from 'tom_aiom_ts_api';
 import {
     archiveTodos,
     deleteTodos,
     archiveAllCompleted,
-    completionDateOf,
     deleteAllCancelled,
-} from '../todoArchive.js';
+} from '../todoFileWrites.js';
 import { todayLocalDate } from '../todoDates.js';
+
+/** The API's completion date with the extension's fallback, today's local date. */
+const completionDateOf = (updated: unknown): string => apiCompletionDateOf(updated, todayLocalDate());
 
 const SCHEMA_LINE = '# yaml-language-server: $schema=../../schemas/yaml/todo.schema.json';
 
@@ -82,7 +95,8 @@ function readTodoMap(filePath: string): Record<string, Record<string, unknown>> 
 }
 
 beforeEach(() => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-archive-'));
+    // At its real path: the API writes a todo file at its real path, and the lost-write fault (SCC84) matches it there.
+    tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-archive-')));
     sourceFile = path.join(tmp, 'todos.myquest.todo.yaml');
     fs.writeFileSync(sourceFile, SOURCE_YAML, 'utf8');
 });

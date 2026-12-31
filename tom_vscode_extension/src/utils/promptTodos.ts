@@ -15,8 +15,8 @@ import * as path from 'path';
 import { isMap, isSeq, parse as parseYaml, parseDocument, type YAMLSeq } from 'yaml';
 
 import { buildIdPrefix } from './idPrefix';
-import { forceBlockStyle } from './todoArchive';
-import { writeTodoFileText } from './todoBlockingSync';
+import { forceBlockStyle } from './todoYamlDocument';
+import { writeTodoFileText } from './todoFileWrites';
 import type { TodoProcessEntry } from './todoReleaseModel';
 import { todoYamlText } from './todoYamlDocument';
 

@@ -10,7 +10,7 @@
 
 import type { BlockableTodo, TodoUnblockPort } from './queueStep3Utils';
 import { questStatusIndex } from './todoBlockingCascade';
-import { todoQuestsRoot } from './todoBlockingSync';
+import { todoQuestsRoot } from './todoFileWrites';
 import { WsPaths } from './workspacePaths';
 
 export function questTodoUnblockPort(writeStatus: TodoUnblockPort['writeStatus']): TodoUnblockPort {

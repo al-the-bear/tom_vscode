@@ -26,7 +26,7 @@
  *
  * Only a crossing triggers it, so the dependents' own changes (blocked ↔
  * not-started) start no further cascade. The hook runs after every write of a
- * live quest todo file (todoBlockingSync.writeTodoFileText): the todo panel,
+ * live quest todo file (the after-write hook of utils/todoFileWrites.ts): the todo panel,
  * the todo editor, the todo tools, archiving and the queue alike.
  *
  * The rule ({@link cascadeDecisions}) is pure; the rest reads and writes files.
@@ -38,7 +38,9 @@ import * as path from 'path';
 import { relativeInside } from './pathCompare';
 import { isMap, isSeq, parse, type YAMLMap } from 'yaml';
 import { isArchivedOrDeletedTodoFile, isSuggestedTodoFile } from './todoArchiveNames';
-import { liveQuestTodoFiles, setAfterTodoWriteHook, writeTodoFileText } from './todoBlockingSync';
+import { liveQuestTodoFiles } from 'tom_aiom_ts_api';
+import { pomContextForAi } from './pomContext';
+import { setAfterTodoWriteHook, writeTodoFileText } from './todoFileWrites';
 import { loadTodoYaml, todoYamlText } from './todoYamlDocument';
 import { emitNotifications } from '../services/notificationLog';
 import { groupDecisions, partOfRefs, type GroupRecord } from './todoGroups';
@@ -309,7 +311,7 @@ export function questStatusIndex(questsRoot: string): { statusOf: StatusLookup; 
 
 function liveDependents(questsRoot: string): LoadedTodo[] {
     const out: LoadedTodo[] = [];
-    for (const file of liveQuestTodoFiles(questsRoot)) {
+    for (const file of liveQuestTodoFiles(pomContextForAi(path.dirname(questsRoot)))) {
         const quest = path.basename(path.dirname(file));
         for (const t of readTodos(file)) {
             const blockedBy = strings(t.blocked_by);
@@ -377,7 +379,7 @@ interface StatusWrite { quest: string; id: string; from: string; to: string; not
 /** The live todos naming another in `comprised_of` (any status), with their files. */
 function liveGroups(questsRoot: string): Array<{ file: string; group: GroupRecord }> {
     const out: Array<{ file: string; group: GroupRecord }> = [];
-    for (const file of liveQuestTodoFiles(questsRoot)) {
+    for (const file of liveQuestTodoFiles(pomContextForAi(path.dirname(questsRoot)))) {
         const quest = path.basename(path.dirname(file));
         for (const t of readTodos(file)) {
             const comprisedOf = strings(t.comprised_of);

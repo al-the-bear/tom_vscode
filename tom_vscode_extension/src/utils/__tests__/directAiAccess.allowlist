@@ -29,11 +29,7 @@ src/tools/chat-enhancement-tools.ts | todos | → tom_aiom_ts_api todos
 src/utils/issueItems.ts | todos | → tom_aiom_ts_api todos
 src/utils/questScaffold.ts | todos | → tom_aiom_ts_api todos
 src/utils/releaseView.ts | todos | → tom_aiom_ts_api todos
-src/utils/todoArchive.ts | todos | → tom_aiom_ts_api todos
-src/utils/todoBlocking.ts | todos | → tom_aiom_ts_api todos
 src/utils/todoBlockingCascade.ts | todos | → tom_aiom_ts_api todos
-src/utils/todoBlockingSync.ts | todos | → tom_aiom_ts_api todos
-src/utils/todoDecisions.ts | todos | → tom_aiom_ts_api todos
 src/utils/todoIdIndex.ts | todos | → tom_aiom_ts_api todos
 
 # questRecords

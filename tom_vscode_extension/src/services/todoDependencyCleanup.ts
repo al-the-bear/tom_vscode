@@ -17,7 +17,10 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { isMap, isSeq, parse, type YAMLMap } from 'yaml';
 
-import { liveQuestTodoFiles, setBlocking, writeTodoFileText } from '../utils/todoBlockingSync';
+import { liveQuestTodoFiles } from 'tom_aiom_ts_api';
+import { pomContextForAi } from '../utils/pomContext';
+import { setBlocking } from '../utils/todoYamlDocument';
+import { writeTodoFileText } from '../utils/todoFileWrites';
 import { hasOpenDecisions } from '../utils/todoBlockingCascade';
 import { loadTodoYaml, todoYamlText } from '../utils/todoYamlDocument';
 import { emitNotifications } from './notificationLog';
@@ -39,7 +42,7 @@ function strings(value: unknown): string[] {
 /** Every live todo under `questsRoot`, with its file. */
 export function readLiveTodos(questsRoot: string): Array<{ file: string; todo: CleanupTodo }> {
     const out: Array<{ file: string; todo: CleanupTodo }> = [];
-    for (const file of liveQuestTodoFiles(questsRoot)) {
+    for (const file of liveQuestTodoFiles(pomContextForAi(path.dirname(questsRoot)))) {
         const quest = path.basename(path.dirname(file));
         let data: unknown;
         try { data = parse(fs.readFileSync(file, 'utf8')); } catch { continue; }

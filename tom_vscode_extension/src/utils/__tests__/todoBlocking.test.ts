@@ -1,6 +1,9 @@
 /**
- * `blocking`, the reverse of `blocked_by` (src/utils/todoBlocking.ts) and the
- * sync that keeps it in step after a write (src/utils/todoBlockingSync.ts).
+ * `blocking`, the reverse of `blocked_by`, and the sync that keeps it in step after a write: tom_aiom_ts_api's
+ * `todoBlocking` (idea agentkit_and_om, 04c_agkit1: the extension's todoBlocking.ts and todoBlockingSync.ts were
+ * replaced by it). The same cases; the API takes the PomContext of the `_ai` folder in place of the quests root and
+ * answers null (a file scope's `quest`, an unresolvable ref) where the extension's modules left the key out or
+ * answered undefined.
  *
  *   TB-1  scopes: a file directly in `<quests>/<quest>/` is that quest; any other file is its own scope
  *   TB-2  refs: a bare id names a todo of the same scope, `<quest>/<id>` one of that quest
@@ -25,30 +28,38 @@ import * as path from 'path';
 import { parse } from 'yaml';
 
 import {
-    TodoRelationRecord,
+    createPomContext,
     expectedBlocking,
     resolveTodoRef,
+    syncBlockingAfterWrite,
     todoScopeOf,
-} from '../todoBlocking';
-import { syncBlockingAfterWrite } from '../todoBlockingSync';
+    type PomContext,
+    type TodoRelation,
+} from 'tom_aiom_ts_api';
 
-function rec(scopeKey: string, id: string, blockedBy: string[] = [], quest?: string): TodoRelationRecord {
-    return { scopeKey, quest: quest ?? (scopeKey.startsWith('quest:') ? scopeKey.slice(6) : undefined), id, blockedBy, blocking: [] };
+function rec(scopeKey: string, id: string, blockedBy: string[] = [], quest?: string): TodoRelation {
+    return { scopeKey, quest: quest ?? (scopeKey.startsWith('quest:') ? scopeKey.slice(6) : null), id, blockedBy, blocking: [] };
 }
 
-describe('todoBlocking rules', () => {
+/** The context whose quests folder is [quests]. */
+function contextOf(quests: string): PomContext {
+    return createPomContext({ tomRoot: path.dirname(path.dirname(quests)), aiFolder: path.dirname(quests), host: 'test', attentionFolder: path.join(os.tmpdir(), 'attention') });
+}
+
+describe('todo blocking rules (tom_aiom_ts_api)', () => {
     test('TB-1: scopes', () => {
-        assert.deepEqual(todoScopeOf('/w/_ai/quests/qa/todos.qa.todo.yaml', '/w/_ai/quests'), { scopeKey: 'quest:qa', quest: 'qa' });
-        assert.deepEqual(todoScopeOf('/w/_ai/quests/qa/sub/x.todo.yaml', '/w/_ai/quests'), { scopeKey: 'file:/w/_ai/quests/qa/sub/x.todo.yaml' });
-        assert.deepEqual(todoScopeOf('/w/workspace.todo.yaml', '/w/_ai/quests'), { scopeKey: 'file:/w/workspace.todo.yaml' });
+        const ctx = contextOf('/w/_ai/quests');
+        assert.deepEqual(todoScopeOf(ctx, '/w/_ai/quests/qa/todos.qa.todo.yaml'), { scopeKey: 'quest:qa', quest: 'qa' });
+        assert.deepEqual(todoScopeOf(ctx, '/w/_ai/quests/qa/sub/x.todo.yaml'), { scopeKey: 'file:/w/_ai/quests/qa/sub/x.todo.yaml', quest: null });
+        assert.deepEqual(todoScopeOf(ctx, '/w/workspace.todo.yaml'), { scopeKey: 'file:/w/workspace.todo.yaml', quest: null });
     });
 
     test('TB-2: refs', () => {
         const from = { scopeKey: 'quest:qa', quest: 'qa' };
         assert.deepEqual(resolveTodoRef('t1', from), { scopeKey: 'quest:qa', id: 't1' });
         assert.deepEqual(resolveTodoRef('qb/t2', from), { scopeKey: 'quest:qb', id: 't2' });
-        assert.equal(resolveTodoRef('  ', from), undefined);
-        assert.equal(resolveTodoRef('a/b/c', from), undefined);
+        assert.equal(resolveTodoRef('  ', from), null);
+        assert.equal(resolveTodoRef('a/b/c', from), null);
     });
 
     test('TB-3: expected blocking', () => {
@@ -67,7 +78,7 @@ describe('todoBlocking rules', () => {
 // --- the sync, over a temporary quests folder -------------------------------
 
 function sandbox(): { root: string; quests: string } {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-blocking-'));
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-blocking-')));
     const quests = path.join(root, '_ai', 'quests');
     fs.mkdirSync(path.join(quests, 'qa'), { recursive: true });
     fs.mkdirSync(path.join(quests, 'qb'), { recursive: true });
@@ -90,10 +101,10 @@ function todosYaml(todos: Array<Record<string, unknown>>): string {
 
 /** Write a todo file the way a writer does: text before, write, then sync. */
 function write(file: string, todos: Array<Record<string, unknown>>, quests: string) {
-    const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
+    const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
     const after = todosYaml(todos);
     fs.writeFileSync(file, after, 'utf8');
-    return syncBlockingAfterWrite(file, before, after, quests);
+    return syncBlockingAfterWrite(contextOf(quests), file, before, after);
 }
 
 function todoOf(file: string, id: string): Record<string, unknown> {
@@ -101,7 +112,7 @@ function todoOf(file: string, id: string): Record<string, unknown> {
     return data.todos.find((t) => t.id === id)!;
 }
 
-describe('todoBlocking sync', () => {
+describe('todo blocking sync (tom_aiom_ts_api)', () => {
     test('TB-4: adding a blocked_by writes the blocking, same quest and across quests', () => {
         const { quests } = sandbox();
         const qa = path.join(quests, 'qa', 'todos.qa.todo.yaml');

@@ -22,7 +22,7 @@ import { DEFAULT_RUN } from '../utils/processRuns';
 import { positionFromYaml } from '../utils/processStateYaml';
 import { runOfStateFile } from '../utils/legacyProcessStateFiles';
 import { isArchivedOrDeletedTodoFile } from '../utils/todoArchiveNames';
-import { writeTodoFileText } from '../utils/todoBlockingSync';
+import { writeTodoFileText } from '../utils/todoFileWrites';
 import { todoYamlText } from '../utils/todoYamlDocument';
 import {
     MIGRATED_FROM_FIELD,

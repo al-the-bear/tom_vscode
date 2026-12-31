@@ -1,6 +1,8 @@
 /**
  * Tests for the todo `decisions` model — the list of things the user has to
- * decide before a todo can be started.
+ * decide before a todo can be started. tom_aiom_ts_api's `todoDecisions` (idea
+ * agentkit_and_om, 04c_agkit1: the extension's todoDecisions.ts was replaced by
+ * it); the same cases.
  *
  * The normaliser is the gate between hand-written YAML and everything that
  * reads it (the panel, the archive journal, the MCP tools), so it has to make
@@ -16,7 +18,8 @@ import {
     normaliseTodoDecisions,
     isDecisionResolved,
     hasUnresolvedDecisions,
-} from '../todoDecisions.js';
+    type TodoDecisionEntry,
+} from 'tom_aiom_ts_api';
 
 describe('normaliseTodoDecisions', () => {
 
@@ -100,13 +103,16 @@ describe('normaliseTodoDecisions', () => {
 
 describe('isDecisionResolved', () => {
 
+    // Whole decisions (TodoDecisionEntry), as the extension passed them; the API reads only `decision`.
+    const entry = (d: TodoDecisionEntry): TodoDecisionEntry => d;
+
     test('a recorded decision is resolved', () => {
-        assert.equal(isDecisionResolved({ summary: 's', decision: 'do it' }), true);
+        assert.equal(isDecisionResolved(entry({ summary: 's', decision: 'do it' })), true);
     });
 
     test('no decision, or a blank one, is unresolved', () => {
-        assert.equal(isDecisionResolved({ summary: 's' }), false);
-        assert.equal(isDecisionResolved({ summary: 's', decision: '   ' }), false);
+        assert.equal(isDecisionResolved(entry({ summary: 's' })), false);
+        assert.equal(isDecisionResolved(entry({ summary: 's', decision: '   ' })), false);
     });
 });
 

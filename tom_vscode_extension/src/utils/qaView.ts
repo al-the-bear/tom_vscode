@@ -25,7 +25,7 @@
  */
 
 import { isArchivedTodoFile, isDeletedTodoFile } from './todoArchiveNames';
-import { decisionOptionLetters, normaliseTodoDecisions } from './todoDecisions';
+import { decisionOptionLetters, normaliseTodoDecisions } from 'tom_aiom_ts_api';
 import type { EntryAction } from './entryActions';
 import type { QaItem } from './qaJournal';
 import type { UserAnswer } from './userAnswers';
@@ -388,7 +388,8 @@ export function decisionTodosOf(quest: string, todos: readonly QaTodoInput[]): Q
                 ...(d.decision_needed ? { needed: d.decision_needed } : {}),
                 ...(d.decision ? { decision: d.decision } : {}),
                 options: decisionOptionLetters(d.decision_needed),
-                ...(d.actions?.length ? { actions: d.actions } : {}),
+                // Checked when written (decisionActionsError): each action is an entry action.
+                ...(d.actions?.length ? { actions: d.actions as unknown as EntryAction[] } : {}),
             })),
             waiting: status === 'decision-needed',
             editable: !DECISIONS_READ_ONLY.has(status),

@@ -17,7 +17,7 @@ import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { Document, parseDocument, YAMLMap, YAMLSeq, Scalar, isMap, isSeq } from 'yaml';
+import { commitTodoText, filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, TodoText, TodoTextFormatError, yamlEntry, type TodoDecisionEntry as TodoDecision } from 'tom_aiom_ts_api';
 import { WsPaths } from '../utils/workspacePaths';
 import { normalizeAspectChoices } from '../utils/aspectChoices';
 import { normalizeTodoChatVariables, type TodoChatVariables } from '../utils/todoRunSettings';
@@ -27,10 +27,10 @@ import { liveTodoSource } from '../services/todoResolverLive';
 import { TODO_ORCHESTRATION_FIELDS, toTodoDate, todayLocalDate, withTodoDates, type TodoOrchestrationField } from '../utils/todoDates';
 import { ISO_DURATION } from '../utils/todoFormSave';
 import { coarseProjectType, listedProjects } from '../services/workspaceProjects';
-import { forceBlockStyle, notifyTodosRetired, questOfTodoFile as questFolderNameOf, archiveTodos as archiveTodosInFile, deleteTodos as deleteTodosInFile, type TodoMoveResult as TodoFileMoveResult } from '../utils/todoArchive';
+import { archiveTodos as archiveTodosInFile, deleteTodos as deleteTodosInFile, notifyTodosRetired, settleTodoCommit, todoQuestsRoot, type TodoMoveResult as TodoFileMoveResult } from '../utils/todoFileWrites';
+import { pomContextForFile } from '../utils/pomContext';
 import { ALL_TODO_FILES, deletedTodoFileName, isArchivedOrDeletedTodoFile, isSuggestedTodoFile, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
-import { filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, type TodoDecision } from '../utils/todoDecisions';
-import { loadTodoYaml, todoYamlText } from '../utils/todoYamlDocument';
+import { parseTodoYaml } from '../utils/todoYamlDocument';
 import { formatRepeatMoment, parseRepeatMoment, repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
 import { applySnooze, type SnoozeTarget } from '../utils/todoSnooze';
 import {
@@ -38,7 +38,6 @@ import {
     repeatOnDoneWithReminders, ringsAtAll, sameReminderEntry, type RepeatMove, type RepeatMovedTodo, type TodoReminderEntry,
 } from '../utils/todoRemind';
 import { groupInsertIndex, todoIdInputError, todoIdPrefix, validateTodoPrefix } from '../utils/todoDestinationPicker';
-import { setTodoQuestsRoot, todoQuestsRoot, writeTodoFileText } from '../utils/todoBlockingSync';
 import { emitNotifications } from '../services/notificationLog';
 import { todoCreatedDraft, todoUpdateDraft } from '../utils/notificationDrafts';
 // Registers the hook by which blocked todos follow their blockers, and groups their members, on every write (vscimpb121, vscimpb125).
@@ -51,19 +50,20 @@ import {
     type FiledByContext, type TodoFiledBy, type TodoOnDone,
 } from '../utils/todoOnDone';
 
-export { normaliseTodoDecisions, isDecisionResolved, hasUnresolvedDecisions, type TodoDecision } from '../utils/todoDecisions';
+export { normaliseTodoDecisions, isDecisionResolved, hasUnresolvedDecisions, type TodoDecisionEntry as TodoDecision } from 'tom_aiom_ts_api';
 
-// Archive/delete move operations (TRA01) — implemented as pure fs+yaml
-// utilities so they are unit-testable; surfaced here as manager API.
+// Archive/delete move operations (TRA01): tom_aiom_ts_api's moves with the extension's reactions
+// (utils/todoFileWrites.ts), surfaced here as manager API.
 export {
     archiveTodos,
     deleteTodos,
     archiveAllCompleted,
     deleteAllCancelled,
+    restoreTodos,
+    type TodoMoveOptions,
     type TodoMoveResult,
     type TodoMoveSkip,
-    type TodoMoveOptions,
-} from '../utils/todoArchive';
+} from '../utils/todoFileWrites';
 export {
     ALL_TODO_FILES,
     archivedTodoFileName,
@@ -126,7 +126,7 @@ export interface QuestTodoItem extends TodoReleaseModelFields {
     /**
      * The live todos whose `blocked_by` names this one (bare ids in the same
      * quest, `<quest>/<id>` from another): the reverse of `blocked_by`. Derived
-     * — every write keeps it in step (utils/todoBlockingSync.ts) — so no update
+     * — every write keeps it in step (tom_aiom_ts_api's blocking sync) — so no update
      * path takes it.
      */
     blocking?: string[];
@@ -403,32 +403,120 @@ export function moveTodoToSiblingByStatus(filePath: string, todoId: string): Tod
 // ============================================================================
 
 /**
- * Parse a YAML file into a Document (preserving CST).
- *
- * Refuses a file the parser found problems in — chiefly a duplicate key, which
- * the yaml package reports without throwing. Tolerating it here would leave the
- * document unwritable (`doc.toString()` refuses) and the failure would surface
- * far from its cause; `TodoYamlError` names the file, the line and the
- * objection instead. See `utils/todoYamlDocument.ts`.
+ * A todo's plain map, edited key by key. The API writes it back as a text splice (`TodoText.withItem`): only the
+ * changed keys' lines differ, comments and unknown keys stay.
  */
-function loadDocument(filePath: string): Document {
-    return loadTodoYaml(filePath);
+class TodoEdit {
+    constructor(readonly map: Record<string, unknown>) {}
+    get(key: string): unknown { return this.map[key]; }
+    set(key: string, value: unknown): void { this.map[key] = value; }
+    delete(key: string): void { delete this.map[key]; }
+    has(key: string): boolean { return Object.prototype.hasOwnProperty.call(this.map, key); }
 }
 
-/** Write a Document back, preserving formatting. */
-function saveDocument(filePath: string, doc: Document): void {
-    configureBlockingSync();
-    writeTodoFileText(filePath, todoYamlText(doc));
+/** A todo file's text and its parse. */
+interface TodoFileText {
+    readonly text: string;
+    readonly parsed: TodoText;
 }
 
 /**
- * Tell the `blocking` sync where this workspace's quests are. Every write of
- * a todo file goes through `writeTodoFileText` (utils/todoBlockingSync.ts),
- * which writes the text and then keeps `blocking` in step with `blocked_by`
- * for the todos the write can have changed.
+ * Read a todo file for an edit. Refuses a file the parser found problems in (a `TodoYamlError` naming the file and
+ * every problem) and one without a `todos` list (the splice cannot edit it).
  */
-function configureBlockingSync(): void {
-    setTodoQuestsRoot(WsPaths.ai('quests') || path.join(aiRootOrEmpty(), 'quests'));
+function readTodoFileText(filePath: string): TodoFileText {
+    const text = fs.readFileSync(filePath, 'utf8');
+    const parsed = parseTodoText(filePath, text);
+    if (!parsed) { throw new Error(`${filePath} holds no todos list; it cannot be edited as a todo file.`); }
+    return { text, parsed };
+}
+
+/**
+ * Write [after] over [filePath] (whose text was [before]; null: a new file) through tom_aiom_ts_api: an atomic write,
+ * read back and checked with [holds], `blocking` kept in step across every quest; then the extension's after-write
+ * reaction (the blocking cascade).
+ */
+function commitTodoFile(filePath: string, before: string | null, after: string, holds: (text: TodoText) => boolean = () => true): void {
+    if (after === before) { return; }
+    settleTodoCommit(filePath, before, after, commitTodoText(pomContextForFile(filePath), filePath, before, after, holds));
+}
+
+/** [text] with the file-level `updated` set to today. */
+function withFileUpdated(text: string): string {
+    return TodoText.parse(text).withFileKey('updated', todayLocalDate());
+}
+
+/**
+ * Todo [todoId] of [file] edited by [mutate] on a copy of its plain map, the todo's own `updated` stamped with today
+ * when [stampTodo]: the new text (the file's `updated` stamped too), the todo before and after; undefined when the
+ * file holds no such todo.
+ */
+function editedTodoText(
+    file: TodoFileText,
+    todoId: string,
+    mutate: (item: TodoEdit) => void,
+    stampTodo = true,
+): { text: string; before: Record<string, unknown>; after: Record<string, unknown> } | undefined {
+    const entry = file.parsed.entryFor(todoId);
+    if (!entry) { return undefined; }
+    const before = structuredClone(entry.raw) as Record<string, unknown>;
+    const item = new TodoEdit(structuredClone(entry.raw) as Record<string, unknown>);
+    mutate(item);
+    if (stampTodo) { item.set('updated', todayLocalDate()); }
+    const edited = file.parsed.withItem(entry.index, item.map);
+    return { text: edited === file.text ? edited : withFileUpdated(edited), before, after: item.map };
+}
+
+/**
+ * Remove todo [todoId] from [filePath] (the file's `updated` stamped), through the API's commit: its plain map as it
+ * was, or undefined when the file holds no such todo.
+ */
+function removeTodoEntry(filePath: string, todoId: string): Record<string, unknown> | undefined {
+    if (!fs.existsSync(filePath)) { return undefined; }
+    const file = readTodoFileText(filePath);
+    const entry = file.parsed.entryFor(todoId);
+    if (!entry) { return undefined; }
+    commitTodoFile(filePath, file.text, withFileUpdated(file.parsed.withoutTodo(entry.index)), (t) => t.entryFor(todoId) === null);
+    return structuredClone(entry.raw) as Record<string, unknown>;
+}
+
+/**
+ * Edit the todos of [filePath] in place: [mutate] gets each todo's plain map and its id and answers whether it
+ * changed it. One commit for the file (no `updated` stamps); answers the changed todos' maps by id ([write] false:
+ * nothing written, the count only).
+ */
+function editTodosInFile(
+    filePath: string,
+    mutate: (item: TodoEdit, id: string) => boolean,
+    write = true,
+): Map<string, Record<string, unknown>> {
+    const file = readTodoFileText(filePath);
+    let text = file.text;
+    const changed = new Map<string, Record<string, unknown>>();
+    file.parsed.entries.forEach((_, index) => {
+        const parsed = TodoText.parse(text);
+        const entry = parsed.entries[index];
+        const item = new TodoEdit(structuredClone(entry.raw) as Record<string, unknown>);
+        if (!mutate(item, String(entry.raw.id ?? ''))) { return; }
+        changed.set(String(item.get('id') ?? ''), item.map);
+        text = parsed.withItem(index, item.map);
+    });
+    if (write && text !== file.text) { commitTodoFile(filePath, file.text, text); }
+    return changed;
+}
+
+/** Map every string of the list [value] through [next] (undefined: unchanged); answers the new list and the count. */
+function mapStringList(value: unknown, next: (entry: string) => string | undefined): { list: unknown[]; changed: number } | undefined {
+    if (!Array.isArray(value)) { return undefined; }
+    let changed = 0;
+    const list = value.map((entry: unknown) => {
+        if (typeof entry !== 'string') { return entry; }
+        const to = next(entry);
+        if (to === undefined || to === entry) { return entry; }
+        changed++;
+        return to;
+    });
+    return { list, changed };
 }
 
 /**
@@ -462,9 +550,9 @@ function assertTodoPersisted(
     expected: 'present' | 'absent',
     operation: string,
 ): void {
-    let onDisk: Document;
+    let onDisk: TodoFileText;
     try {
-        onDisk = loadDocument(filePath);
+        onDisk = readTodoFileText(filePath);
     } catch (err) {
         throw new Error(
             `${operation} wrote "${todoId}" to ${path.basename(filePath)}, but the file ` +
@@ -472,10 +560,7 @@ function assertTodoPersisted(
             `is NOT confirmed — inspect the file before trusting either outcome.`,
         );
     }
-    const seq = onDisk.get('todos', true);
-    const present = isSeq(seq) && seq.items.some(
-        (item: unknown) => isMap(item) && String((item as YAMLMap).get('id')) === todoId,
-    );
+    const present = onDisk.parsed.entries.some((e) => String(e.raw.id) === todoId);
     if (present === (expected === 'present')) { return; }
 
     throw new Error(
@@ -658,47 +743,38 @@ function schemaComment(filePath: string): string {
 }
 
 /**
- * Write a Document with the schema comment prepended.
- * If the document already has the schema comment, it won't be duplicated.
- */
-function saveDocumentWithSchema(filePath: string, doc: Document): void {
-    let content = todoYamlText(doc);
-    if (!content.startsWith('# yaml-language-server:')) {
-        content = schemaComment(filePath) + content;
-    }
-    configureBlockingSync();
-    writeTodoFileText(filePath, content);
-}
-
-/**
  * Write the `decisions` list onto a todo node, or remove the key when there is
  * nothing left to decide. Normalised on the way in so a hand-edited or
  * tool-supplied list cannot persist unlabelled rows.
  */
-function setDecisions(doc: Document, item: YAMLMap, decisions: TodoDecision[] | undefined): void {
+function setDecisions(item: TodoEdit, decisions: TodoDecision[] | undefined): void {
     const normalised = normaliseTodoDecisions(decisions);
     if (!normalised) {
         item.delete('decisions');
         return;
     }
-    const node = doc.createNode(normalised);
-    forceBlockStyle(node);
-    item.set('decisions', node);
+    item.set('decisions', normalised);
 }
 
-/** Convert a YAML map node to a plain QuestTodoItem. */
-function nodeToTodo(node: YAMLMap, sourceFile?: string): QuestTodoItem {
-    const get = (key: string): unknown => node.get(key);
+/** Whether [v] is a plain map (a YAML mapping as the API reads it). */
+function isPlainMap(v: unknown): v is Record<string, unknown> {
+    return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** Convert a todo's plain map (an entry of the API's `TodoText`) to a QuestTodoItem. */
+function mapToTodo(node: Readonly<Record<string, unknown>>, sourceFile?: string): QuestTodoItem {
+    const get = (key: string): unknown => node[key];
     const getStr = (key: string): string | undefined => {
         const v = get(key);
         return v === undefined || v === null ? undefined : String(v);
     };
     const getArr = (key: string): string[] | undefined => {
-        const seq = node.get(key, true);
-        if (!isSeq(seq)) { return undefined; }
-        return seq.items.map((i: unknown) =>
-            i instanceof Scalar ? String(i.value) : String(i),
-        );
+        const seq = get(key);
+        return Array.isArray(seq) ? seq.map((i: unknown) => String(i)) : undefined;
+    };
+    const getMap = (key: string): Record<string, unknown> | undefined => {
+        const v = get(key);
+        return isPlainMap(v) ? v : undefined;
     };
 
     const item: QuestTodoItem = {
@@ -749,67 +825,56 @@ function nodeToTodo(node: YAMLMap, sourceFile?: string): QuestTodoItem {
     if (author) { item.author = author; }
     if (get('claim_hold') === true) { item.claim_hold = true; }
     if (get('claim_free') === true) { item.claim_free = true; }
-    const repeatNode = node.get('repeat', true);
-    if (isMap(repeatNode)) { item.repeat = (repeatNode as YAMLMap).toJSON() as TodoRepeat; }
+    const repeat = getMap('repeat');
+    if (repeat) { item.repeat = structuredClone(repeat) as unknown as TodoRepeat; }
     const nextRepeat = getStr('next_repeat');
     if (nextRepeat) { item.next_repeat = nextRepeat; }
     const repeatCount = get('repeat_count');
     if (typeof repeatCount === 'number') { item.repeat_count = repeatCount; }
-    const remindNode = node.get('remind', true);
-    if (isMap(remindNode)) { item.remind = (remindNode as YAMLMap).toJSON() as TodoRepeat; }
+    const remind = getMap('remind');
+    if (remind) { item.remind = structuredClone(remind) as unknown as TodoRepeat; }
     const nextRemind = getStr('next_remind');
     if (nextRemind) { item.next_remind = nextRemind; }
     const remindCount = get('remind_count');
     if (typeof remindCount === 'number') { item.remind_count = remindCount; }
-    const remindersNode = node.get('reminders', true);
-    if (isSeq(remindersNode) && remindersNode.items.length) {
-        item.reminders = (remindersNode.toJSON() as unknown[]).filter((e): e is TodoReminderEntry => !!e && typeof e === 'object' && !Array.isArray(e))
+    const reminders = get('reminders');
+    if (Array.isArray(reminders) && reminders.length) {
+        item.reminders = reminders.filter(isPlainMap)
             .map((e) => Object.fromEntries(Object.entries(e).map(([k, v]) => [k, String(v)])) as TodoReminderEntry);
     }
-    const onDoneNode = node.get('on_done', true);
-    if (isMap(onDoneNode)) { item.on_done = (onDoneNode as YAMLMap).toJSON() as TodoOnDone; }
-    const guidelinesNode = node.get('guidelines', true);
-    if (isMap(guidelinesNode)) {
-        const choices = normalizeAspectChoices((guidelinesNode as YAMLMap).toJSON());
+    const onDone = getMap('on_done');
+    if (onDone) { item.on_done = structuredClone(onDone) as TodoOnDone; }
+    const guidelines = getMap('guidelines');
+    if (guidelines) {
+        const choices = normalizeAspectChoices(structuredClone(guidelines));
         if (choices) { item.guidelines = choices; }
     }
-    const chatVariablesNode = node.get('chat_variables', true);
-    if (isMap(chatVariablesNode)) {
-        const vars = normalizeTodoChatVariables((chatVariablesNode as YAMLMap).toJSON());
+    const chatVariables = getMap('chat_variables');
+    if (chatVariables) {
+        const vars = normalizeTodoChatVariables(structuredClone(chatVariables));
         if (vars) { item.chat_variables = vars; }
     }
-    const filedByNode = node.get('filed_by', true);
-    if (isMap(filedByNode)) {
-        item.filed_by = Object.fromEntries(Object.entries((filedByNode as YAMLMap).toJSON() as Record<string, unknown>)
-            .map(([k, v]) => [k, String(v)])) as TodoFiledBy;
+    const filedBy = getMap('filed_by');
+    if (filedBy) {
+        item.filed_by = Object.fromEntries(Object.entries(filedBy).map(([k, v]) => [k, String(v)])) as TodoFiledBy;
     }
 
     // The release model's keys (tom_todo_model 7): plain values.
     for (const key of TODO_RELEASE_MODEL_KEYS) {
-        const value = node.get(key, true);
-        if (value === undefined || value === null) { continue; }
-        const plain = isMap(value) || isSeq(value) ? (value as YAMLMap | YAMLSeq).toJSON() : (value instanceof Scalar ? value.value : value);
-        if (plain === undefined || plain === null || plain === '') { continue; }
-        (item as unknown as Record<string, unknown>)[key] = plain;
+        const value = get(key);
+        if (value === undefined || value === null || value === '') { continue; }
+        (item as unknown as Record<string, unknown>)[key] = structuredClone(value);
     }
 
     // scope
-    const scopeNode = node.get('scope', true);
-    if (isMap(scopeNode)) {
+    const scope = getMap('scope');
+    if (scope) {
         item.scope = {
-            module: scopeNode.get('module') as string | undefined,
-            area: scopeNode.get('area') as string | undefined,
+            module: scope.module as string | undefined,
+            area: scope.area as string | undefined,
         };
-        const projects = scopeNode.get('projects', true);
-        if (isSeq(projects)) {
-            item.scope.projects = projects.items.map((i: unknown) =>
-                i instanceof Scalar ? String(i.value) : String(i));
-        }
-        const files = scopeNode.get('files', true);
-        if (isSeq(files)) {
-            item.scope.files = files.items.map((i: unknown) =>
-                i instanceof Scalar ? String(i.value) : String(i));
-        }
+        if (Array.isArray(scope.projects)) { item.scope.projects = scope.projects.map((i: unknown) => String(i)); }
+        if (Array.isArray(scope.files)) { item.scope.files = scope.files.map((i: unknown) => String(i)); }
     }
 
     // references
@@ -817,32 +882,29 @@ function nodeToTodo(node: YAMLMap, sourceFile?: string): QuestTodoItem {
     // A PLAIN STRING IS STILL READ. The schema types references as maps, and
     // the tools reject anything else (SCE243). But a string already in a file,
     // written by hand or by an older build, must not make the todo lose its
-    // references on the next read: this reader used to `.filter(isMap)`, which
-    // did exactly that. Such a string is read as `{path}`.
-    const refsNode = node.get('references', true);
-    if (isSeq(refsNode)) {
-        item.references = refsNode.items
+    // references on the next read. Such a string is read as `{path}`.
+    const refs = get('references');
+    if (Array.isArray(refs)) {
+        item.references = refs
             .map((entry: unknown): QuestTodoReference | undefined => {
-                if (isMap(entry)) {
-                    const m = entry as YAMLMap;
+                if (isPlainMap(entry)) {
                     return {
-                        type: m.get('type') as string | undefined,
-                        path: m.get('path') as string | undefined,
-                        url: m.get('url') as string | undefined,
-                        description: m.get('description') as string | undefined,
-                        lines: m.get('lines') as string | undefined,
+                        type: entry.type as string | undefined,
+                        path: entry.path as string | undefined,
+                        url: entry.url as string | undefined,
+                        description: entry.description as string | undefined,
+                        lines: entry.lines as string | undefined,
                     };
                 }
-                const raw = entry instanceof Scalar ? entry.value : entry;
-                return typeof raw === 'string' ? { path: raw } : undefined;
+                return typeof entry === 'string' ? { path: entry } : undefined;
             })
             .filter((r): r is QuestTodoReference => r !== undefined);
     }
 
     // decisions — normalised so every reader gets a labelled list or nothing.
-    const decisionsNode = node.get('decisions', true);
-    if (isSeq(decisionsNode)) {
-        item.decisions = normaliseTodoDecisions(decisionsNode.toJSON());
+    const decisions = get('decisions');
+    if (Array.isArray(decisions)) {
+        item.decisions = normaliseTodoDecisions(structuredClone(decisions));
     }
 
     // SCE5: anything this reader does not recognise, kept so a move carries it.
@@ -850,10 +912,9 @@ function nodeToTodo(node: YAMLMap, sourceFile?: string): QuestTodoItem {
     // key nobody enumerated — a later schema addition, or a hand-written field —
     // would otherwise be dropped in transit and the move would look clean.
     const extra: Record<string, unknown> = {};
-    for (const pair of node.items) {
-        const key = String((pair.key as Scalar)?.value ?? pair.key);
+    for (const [key, value] of Object.entries(node)) {
         if (BUILT_TODO_KEYS.has(key)) { continue; }
-        extra[key] = (pair.value as Scalar)?.value ?? pair.value;
+        extra[key] = structuredClone(value);
     }
     if (Object.keys(extra).length) {
         (item as { _extra?: Record<string, unknown> })._extra = extra;
@@ -915,6 +976,21 @@ export function readTodoFileShared(filePath: string): readonly QuestTodoItem[] {
     return cachedTodoFile(filePath)?.items ?? [];
 }
 
+/**
+ * A todo file's text as the API's `TodoText` (tom_aiom_ts_api): undefined for YAML without a `todos` list (read as
+ * no todos). YAML the parser objects to (a duplicate key, say) is refused with a `TodoYamlError` naming the file and
+ * every problem, so a file that could not be written back is never read as if it could.
+ */
+function parseTodoText(filePath: string, text: string): TodoText | undefined {
+    try {
+        return TodoText.parse(text);
+    } catch (e) {
+        if (!(e instanceof TodoTextFormatError)) { throw e; }
+        parseTodoYaml(filePath, text);
+        return undefined;
+    }
+}
+
 /** The file's current version: parsed once per version (its stat), with its id index; undefined when it is no file. */
 function cachedTodoFile(filePath: string): CachedTodoFile | undefined {
     let st: fs.Stats;
@@ -924,10 +1000,9 @@ function cachedTodoFile(filePath: string): CachedTodoFile | undefined {
     const cached = todoFileCache.get(filePath);
     if (cached && cached.stamp === stamp) { return cached; }
     lookupStats.parses++;
-    const doc = loadDocument(filePath);
-    const todosNode = doc.get('todos', true);
+    const parsed = parseTodoText(filePath, fs.readFileSync(filePath, 'utf8'));
     const basename = path.basename(filePath);
-    const items = isSeq(todosNode) ? todosNode.items.filter(isMap).map((n: YAMLMap) => nodeToTodo(n, basename)) : [];
+    const items = parsed ? parsed.entries.map((e) => mapToTodo(e.raw, basename)) : [];
     const index = new Map<string, QuestTodoItem>();
     for (const t of items) { if (typeof t.id === 'string' && !index.has(t.id)) { index.set(t.id, t); } }
     const entry: CachedTodoFile = { stamp, items, index };
@@ -957,21 +1032,14 @@ export function ensureTodoFile(
     if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
     }
-    // Build YAML content as a string so todos: [] renders as block-style "todos: []"
-    const parts: string[] = [];
-    if (header) {
-        for (const [k, v] of Object.entries(header)) {
-            if (typeof v === 'string') { parts.push(`${k}: ${v}`); }
-            else if (typeof v === 'object' && v !== null) {
-                const subDoc = new Document(v);
-                parts.push(`${k}:\n` + subDoc.toString().split('\n').map(l => '  ' + l).join('\n').trimEnd());
-            }
-        }
+    // The header keys as given, the creation date, and an empty `todos` list, below the schema comment.
+    let text = schemaComment(filePath);
+    for (const [k, v] of Object.entries(header ?? {})) {
+        if (typeof v === 'string' || (typeof v === 'object' && v !== null)) { text += yamlEntry(k, v, 0, '\n'); }
     }
-    parts.push(`created: "${todayLocalDate()}"`);
-    parts.push('todos: []');
-    const doc = parseDocument(parts.join('\n') + '\n');
-    saveDocumentWithSchema(filePath, doc);
+    text += yamlEntry('created', todayLocalDate(), 0, '\n');
+    text += 'todos: []\n';
+    commitTodoFile(filePath, null, text);
 }
 
 /**
@@ -992,23 +1060,9 @@ export function createTodoInFile(
     const refused = todoIdRefusal(String(todo.id ?? ''));
     if (refused) { throw new Error(refused); }
     ensureTodoFile(filePath, header);
-    const doc = loadDocument(filePath);
-
-    let todosNode = doc.get('todos', true);
-    if (!isSeq(todosNode)) {
-        doc.set('todos', doc.createNode([]));
-        todosNode = doc.get('todos', true) as YAMLSeq;
-    }
-
+    const file = readTodoFileText(filePath);
     const plain = buildTodoPlain(todo);
-
-    const newNode = doc.createNode(plain);
-    forceBlockStyle(newNode);
-    (todosNode as YAMLSeq).add(newNode);
-    // Ensure the todos sequence itself is block-style
-    forceBlockStyle(todosNode);
-    doc.set('updated', todayLocalDate());
-    saveDocument(filePath, doc);
+    commitTodoFile(filePath, file.text, withFileUpdated(file.parsed.withInserted(plain)), (t) => t.entryFor(todo.id) !== null);
     assertTodoPersisted(filePath, todo.id, 'present', 'createTodoInFile');
     assertTodoFieldsPersisted(filePath, todo.id, plain, 'createTodoInFile');
 
@@ -1056,7 +1110,7 @@ const BUILT_TODO_KEYS = new Set<string>([
  * UNRECOGNISED KEYS ARE CARRIED, not enumerated away. A move reads a todo off
  * disk and writes it back, so anything this routine does not know about — a
  * field a later schema adds, or one somebody wrote by hand — would be lost in
- * transit. `nodeToTodo` collects them into `_extra` and they are written back
+ * transit. `mapToTodo` collects them into `_extra` and they are written back
  * last.
  */
 function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string, unknown> {
@@ -1080,7 +1134,7 @@ function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string
     if (todo.references && todo.references.length) {
         // The tools reject bare strings (SCE243). An internal caller that
         // passes one anyway gets it stored as `{path}`, the shape
-        // `nodeToTodo` reads it back as, so nothing reaches disk unreadable.
+        // `mapToTodo` reads it back as, so nothing reaches disk unreadable.
         plain.references = todo.references.map((ref) =>
             typeof ref === 'string' ? { path: ref } : ref,
         );
@@ -1155,7 +1209,7 @@ function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string
 }
 
 /**
- * Apply an update to a todo's YAML map, returning what was written (for the
+ * Apply an update to a todo's plain map, returning what was written (for the
  * read-back). The ONE routine both update paths use (`updateTodo`,
  * `updateTodoInFile`): they were copies and had drifted — `updateTodo`
  * cleared a field with `set(key, undefined)`, which the yaml package writes as
@@ -1166,8 +1220,7 @@ function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string
  *   date it names).
  */
 function applyTodoUpdates(
-    doc: Document,
-    item: YAMLMap,
+    item: TodoEdit,
     updates: Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>>,
 ): Record<string, unknown> {
     const completedDate = toTodoDate('completed_date', updates.completed_date);
@@ -1223,12 +1276,12 @@ function applyTodoUpdates(
     if (updates.status !== undefined) { item.set('status', updates.status); applied.status = updates.status; }
     if (updates.priority !== undefined) { setOrDelete(item, 'priority', updates.priority); applied.priority = updates.priority; }
     if (updates.notes !== undefined) { setOrDelete(item, 'notes', updates.notes); applied.notes = updates.notes; }
-    if (updates.tags !== undefined) { setOrDelete(item, 'tags', updates.tags?.length ? doc.createNode(updates.tags) : undefined); applied.tags = updates.tags; }
-    if (updates.dependencies !== undefined) { setOrDelete(item, 'dependencies', updates.dependencies?.length ? doc.createNode(updates.dependencies) : undefined); applied.dependencies = updates.dependencies; }
-    if (updates.blocked_by !== undefined) { setOrDelete(item, 'blocked_by', updates.blocked_by?.length ? doc.createNode(updates.blocked_by) : undefined); applied.blocked_by = updates.blocked_by; }
-    if (updates.comprised_of !== undefined) { setOrDelete(item, 'comprised_of', updates.comprised_of?.length ? doc.createNode(updates.comprised_of) : undefined); applied.comprised_of = updates.comprised_of; }
-    if (updates.blocked_until !== undefined) { setOrDelete(item, 'blocked_until', updates.blocked_until?.length ? doc.createNode(updates.blocked_until) : undefined); applied.blocked_until = updates.blocked_until; }
-    if (updates.decisions !== undefined) { setDecisions(doc, item, updates.decisions); applied.decisions = normaliseTodoDecisions(updates.decisions) ?? []; }
+    if (updates.tags !== undefined) { setOrDelete(item, 'tags', updates.tags?.length ? (updates.tags) : undefined); applied.tags = updates.tags; }
+    if (updates.dependencies !== undefined) { setOrDelete(item, 'dependencies', updates.dependencies?.length ? (updates.dependencies) : undefined); applied.dependencies = updates.dependencies; }
+    if (updates.blocked_by !== undefined) { setOrDelete(item, 'blocked_by', updates.blocked_by?.length ? (updates.blocked_by) : undefined); applied.blocked_by = updates.blocked_by; }
+    if (updates.comprised_of !== undefined) { setOrDelete(item, 'comprised_of', updates.comprised_of?.length ? (updates.comprised_of) : undefined); applied.comprised_of = updates.comprised_of; }
+    if (updates.blocked_until !== undefined) { setOrDelete(item, 'blocked_until', updates.blocked_until?.length ? (updates.blocked_until) : undefined); applied.blocked_until = updates.blocked_until; }
+    if (updates.decisions !== undefined) { setDecisions(item, updates.decisions); applied.decisions = normaliseTodoDecisions(updates.decisions) ?? []; }
     if (completedDate !== undefined) { setOrDelete(item, 'completed_date', completedDate); applied.completed_date = completedDate; }
     // Completed without a date (vscimpb205): today's local date, unless the update gives one or the todo has one already.
     if (updates.status === 'completed' && updates.completed_date === undefined && !item.get('completed_date')) {
@@ -1240,11 +1293,7 @@ function applyTodoUpdates(
     if (updates.last_answer !== undefined) {
         // A multi-line answer as a block literal, so the todo file stays readable.
         const answer = updates.last_answer || undefined;
-        if (answer === undefined) { item.delete('last_answer'); } else {
-            const node = doc.createNode(answer) as Scalar;
-            if (answer.includes('\n')) { node.type = Scalar.BLOCK_LITERAL; }
-            item.set('last_answer', node);
-        }
+        if (answer === undefined) { item.delete('last_answer'); } else { item.set('last_answer', answer); }
         applied.last_answer = answer;
     }
     for (const field of TODO_ORCHESTRATION_FIELDS as readonly TodoOrchestrationField[]) {
@@ -1271,7 +1320,7 @@ function applyTodoUpdates(
             if (updates.scope.module) { scopeObj.module = updates.scope.module; }
             if (updates.scope.area) { scopeObj.area = updates.scope.area; }
             if (updates.scope.files?.length) { scopeObj.files = updates.scope.files; }
-            item.set('scope', doc.createNode(scopeObj));
+            item.set('scope', (scopeObj));
             applied.scope = scopeObj;
         } else {
             item.delete('scope');
@@ -1281,32 +1330,30 @@ function applyTodoUpdates(
     if (updates.references !== undefined) {
         applied.references = updates.references;
         if (updates.references?.length) {
-            item.set('references', doc.createNode(updates.references));
+            item.set('references', (updates.references));
         } else {
             item.delete('references');
         }
     }
     if (updates.repeat !== undefined) {
-        setOrDelete(item, 'repeat', updates.repeat ? doc.createNode(updates.repeat) : undefined);
+        setOrDelete(item, 'repeat', updates.repeat ? (updates.repeat) : undefined);
         applied.repeat = updates.repeat || undefined;
     }
     if (updates.next_repeat !== undefined) { setOrDelete(item, 'next_repeat', updates.next_repeat); applied.next_repeat = updates.next_repeat || undefined; }
     if (updates.repeat_count !== undefined) { setOrDelete(item, 'repeat_count', updates.repeat_count); applied.repeat_count = updates.repeat_count; }
-    if (updates.remind !== undefined) { applyRemindRule(doc, item, updates.remind || undefined, applied); }
+    if (updates.remind !== undefined) { applyRemindRule(item, updates.remind || undefined, applied); }
     if (updates.next_remind !== undefined) { setOrDelete(item, 'next_remind', updates.next_remind || undefined); applied.next_remind = updates.next_remind || undefined; }
     if (updates.remind_count !== undefined) { setOrDelete(item, 'remind_count', updates.remind_count); applied.remind_count = updates.remind_count; }
     if (updates.reminders !== undefined) {
         const list = updates.reminders && updates.reminders.length ? updates.reminders : undefined;
-        setOrDelete(item, 'reminders', list ? doc.createNode(list) : undefined);
+        setOrDelete(item, 'reminders', list ? (list) : undefined);
         applied.reminders = list;
     }
     if (updates.on_done !== undefined) {
         // Replaced as a whole, like every other field; null or {} removes it.
         const onDone = normaliseOnDone(updates.on_done);
         if (onDone) {
-            const node = doc.createNode(onDone);
-            forceBlockStyle(node);
-            item.set('on_done', node);
+            item.set('on_done', onDone);
         } else {
             item.delete('on_done');
         }
@@ -1315,7 +1362,7 @@ function applyTodoUpdates(
     if (updates.guidelines !== undefined) {
         // Replaced as a whole; null or {} removes it (gsel4).
         const choices = normalizeAspectChoices(updates.guidelines);
-        setOrDelete(item, 'guidelines', choices ? doc.createNode(choices) : undefined);
+        setOrDelete(item, 'guidelines', choices ? (choices) : undefined);
         applied.guidelines = choices;
     }
     for (const key of TODO_RELEASE_MODEL_KEYS) {
@@ -1327,22 +1374,20 @@ function applyTodoUpdates(
             item.delete(key);
             applied[key] = undefined;
         } else {
-            const node = doc.createNode(value);
-            if (typeof value === 'string' && value.includes('\n')) { (node as unknown as Scalar).type = Scalar.BLOCK_LITERAL; }
-            item.set(key, node);
+            item.set(key, value);
             applied[key] = value;
         }
     }
     if (updates.chat_variables !== undefined) {
         // Replaced as a whole; null or {} removes them (vscimpb174).
         const vars = normalizeTodoChatVariables(updates.chat_variables);
-        setOrDelete(item, 'chat_variables', vars ? doc.createNode(vars) : undefined);
+        setOrDelete(item, 'chat_variables', vars ? (vars) : undefined);
         applied.chat_variables = vars;
     }
     // A repeated todo set to `completed` is not completed: it waits for its
     // next repetition (utils/todoRepeat.ts). One place for every writer — the
     // todo panel, the tools, a queue walk completing its todo.
-    if (updates.status === 'completed') { applyRepeatOnDone(doc, item, applied); }
+    if (updates.status === 'completed') { applyRepeatOnDone(item, applied); }
     // Brought back by `repeat` (the controller, Repeat now, a writer reopening
     // it): the reminder schedule starts again from now (utils/todoRemind.ts).
     const reopenedFromRepeat = updates.status !== undefined && wasWaitingForRepeat && ringsAtAll(String(item.get('status')));
@@ -1353,7 +1398,7 @@ function applyTodoUpdates(
     // when it is repeated by hand, to that day (a timed rule moved them when
     // it was done).
     if (reopenedFromRepeat && repeatRuleOf(item)?.rule === 'manual' && updates.due === undefined && updates.reminders === undefined) {
-        applyRepeatMove(doc, item, moveOnManualRepeat(repeatMovedTodoOf(item), new Date()), applied);
+        applyRepeatMove(item, moveOnManualRepeat(repeatMovedTodoOf(item), new Date()), applied);
     }
     // A date already on the item that an earlier writer stored as a timestamp
     // is written as a date while the item is being rewritten anyway.
@@ -1372,7 +1417,7 @@ function applyTodoUpdates(
  * ended (`count`, `until`), when it stays completed. The completion facts a
  * caller wrote are taken back: the todo is not done for good.
  */
-function applyRepeatOnDone(doc: Document, item: YAMLMap, applied: Record<string, unknown>): void {
+function applyRepeatOnDone(item: TodoEdit, applied: Record<string, unknown>): void {
     const repeat = repeatRuleOf(item);
     if (!repeat) { return; }
     const count = item.get('repeat_count');
@@ -1384,7 +1429,7 @@ function applyRepeatOnDone(doc: Document, item: YAMLMap, applied: Record<string,
         ...repeatMovedTodoOf(item),
     }, new Date());
     if (!outcome) { return; }
-    if (outcome.move) { applyRepeatMove(doc, item, outcome.move, applied); }
+    if (outcome.move) { applyRepeatMove(item, outcome.move, applied); }
     item.set('status', outcome.status);
     applied.status = outcome.status;
     setOrDelete(item, 'next_repeat', outcome.next_repeat);
@@ -1402,32 +1447,32 @@ function applyRepeatOnDone(doc: Document, item: YAMLMap, applied: Record<string,
 }
 
 /** A todo's `repeat` rule, or undefined. */
-function repeatRuleOf(item: YAMLMap): TodoRepeat | undefined {
-    const node = item.get('repeat', true);
-    return isMap(node) ? (node as YAMLMap).toJSON() as TodoRepeat : undefined;
+function repeatRuleOf(item: TodoEdit): TodoRepeat | undefined {
+    const node = item.get('repeat');
+    return isPlainMap(node) ? node as unknown as TodoRepeat : undefined;
 }
 
 /** What a repetition moves of a todo: its `due`, `due_reminded` and `reminders`. */
-function repeatMovedTodoOf(item: YAMLMap): RepeatMovedTodo {
+function repeatMovedTodoOf(item: TodoEdit): RepeatMovedTodo {
     const str = (key: string): string | undefined => {
         const v = item.get(key);
         return v === undefined || v === null ? undefined : String(v);
     };
-    const list = item.get('reminders', true);
+    const list = item.get('reminders');
     return {
         due: str('due'),
         // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
         due_reminded: str('due_reminded'),
-        reminders: isSeq(list) ? (list.toJSON() as TodoReminderEntry[]) : undefined,
+        reminders: Array.isArray(list) ? (list as TodoReminderEntry[]) : undefined,
     };
 }
 
 /** Write a repetition's move (utils/todoRemind.ts `moveWithRepeat`): the new `due`, `due_reminded` gone, the reminders. */
-function applyRepeatMove(doc: Document, item: YAMLMap, move: RepeatMove, applied: Record<string, unknown>): void {
+function applyRepeatMove(item: TodoEdit, move: RepeatMove, applied: Record<string, unknown>): void {
     if (move.due !== undefined) { item.set('due', move.due); applied.due = move.due; }
     if (move.clearDueReminded && item.has('due_reminded')) { item.delete('due_reminded'); applied.due_reminded = undefined; }
     if (move.reminders) {
-        setOrDelete(item, 'reminders', move.reminders.length ? doc.createNode(move.reminders) : undefined);
+        setOrDelete(item, 'reminders', move.reminders.length ? (move.reminders) : undefined);
         applied.reminders = move.reminders.length ? move.reminders : undefined;
     }
 }
@@ -1438,7 +1483,7 @@ function applyRepeatMove(doc: Document, item: YAMLMap, move: RepeatMove, applied
  * `remind_count` gone; an unchanged rule is left as it runs. Removing it
  * removes its moment and count.
  */
-function applyRemindRule(doc: Document, item: YAMLMap, rule: TodoRepeat | undefined, applied: Record<string, unknown>): void {
+function applyRemindRule(item: TodoEdit, rule: TodoRepeat | undefined, applied: Record<string, unknown>): void {
     if (!rule) {
         for (const key of ['remind', 'next_remind', 'remind_count'] as const) {
             if (item.has(key)) { item.delete(key); }
@@ -1446,9 +1491,9 @@ function applyRemindRule(doc: Document, item: YAMLMap, rule: TodoRepeat | undefi
         }
         return;
     }
-    const current = item.get('remind', true);
-    const same = isMap(current) && canonicalJson((current as YAMLMap).toJSON()) === canonicalJson(rule);
-    item.set('remind', doc.createNode(rule));
+    const current = item.get('remind');
+    const same = isPlainMap(current) && canonicalJson(current) === canonicalJson(rule);
+    item.set('remind', (rule));
     applied.remind = rule;
     if (same && item.has('next_remind')) { return; }
     if (item.has('remind_count')) { item.delete('remind_count'); }
@@ -1457,23 +1502,23 @@ function applyRemindRule(doc: Document, item: YAMLMap, rule: TodoRepeat | undefi
 }
 
 /** The schedule starts again at now: `next_remind` its first moment after now (none once `count` is reached). */
-function restartRemind(item: YAMLMap, applied: Record<string, unknown>): void {
-    const node = item.get('remind', true);
-    if (!isMap(node)) { return; }
+function restartRemind(item: TodoEdit, applied: Record<string, unknown>): void {
+    const node = item.get('remind');
+    if (!isPlainMap(node)) { return; }
     const count = item.get('remind_count');
-    const next = firstRemind((node as YAMLMap).toJSON() as TodoRepeat, new Date(), typeof count === 'number' ? count : 0);
+    const next = firstRemind(node as unknown as TodoRepeat, new Date(), typeof count === 'number' ? count : 0);
     setOrDelete(item, 'next_remind', next);
     applied.next_remind = next;
 }
 
 /** `due` changed: the `before` reminders lose their acknowledgement and snooze, so each rings for the new date. */
-function reopenRelativeReminders(item: YAMLMap): void {
-    const list = item.get('reminders', true);
-    if (!isSeq(list)) { return; }
-    for (const entry of list.items) {
-        if (!isMap(entry) || entry.get('before') === undefined) { continue; }
-        entry.delete('acknowledged');
-        entry.delete('snoozed_until');
+function reopenRelativeReminders(item: TodoEdit): void {
+    const list = item.get('reminders');
+    if (!Array.isArray(list)) { return; }
+    for (const entry of list) {
+        if (!isPlainMap(entry) || entry.before === undefined) { continue; }
+        delete entry.acknowledged;
+        delete entry.snoozed_until;
     }
 }
 
@@ -1485,7 +1530,7 @@ function reopenRelativeReminders(item: YAMLMap): void {
  * an array, so a null fails validation (`None is not of type 'string'`) and the
  * pre-commit hook then refuses the whole file. An absent field must be absent.
  */
-function setOrDelete(item: YAMLMap, key: string, value: unknown): void {
+function setOrDelete(item: TodoEdit, key: string, value: unknown): void {
     if (value === undefined || value === null || value === '') {
         item.delete(key);
     } else {
@@ -1502,33 +1547,25 @@ export function updateTodoInFile(
     updates: Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>>,
 ): QuestTodoItem | undefined {
     if (!fs.existsSync(filePath)) { return undefined; }
-    const doc = loadDocument(filePath);
-    const todosNode = doc.get('todos', true);
-    if (!isSeq(todosNode)) { return undefined; }
-
-    for (const item of todosNode.items) {
-        if (!isMap(item)) { continue; }
-        if (String(item.get('id')) !== todoId) { continue; }
-
-        const before = nodeToTodo(item as YAMLMap, path.basename(filePath));
-        // Collected as it is applied, so the read-back below compares the set
-        // the writer touched. SCD202 covers this function for the same reason
-        // it covers `updateTodo`: a lost update leaves the todo present with
-        // its old content, which no presence check can see.
-        const applied = applyTodoUpdates(doc, item as YAMLMap, withDecisionStatus(before, updates));
-
-        item.set('updated', todayLocalDate());
-        doc.set('updated', todayLocalDate());
-        saveDocument(filePath, doc);
-        assertTodoPersisted(filePath, todoId, 'present', 'updateTodoInFile');
-        assertTodoFieldsPersisted(filePath, todoId, applied, 'updateTodoInFile');
-        const after = nodeToTodo(item as YAMLMap, path.basename(filePath));
-        const quest = questOfTodoFile(filePath);
-        if (quest) { notifyTodoUpdated(quest, before, after); }
-        return after;
-    }
-
-    return undefined;
+    const file = readTodoFileText(filePath);
+    const entry = file.parsed.entryFor(todoId);
+    if (!entry) { return undefined; }
+    const fileName = path.basename(filePath);
+    const before = mapToTodo(entry.raw, fileName);
+    // Collected as it is applied, so the read-back below compares the set
+    // the writer touched. SCD202 covers this function for the same reason
+    // it covers `updateTodo`: a lost update leaves the todo present with
+    // its old content, which no presence check can see.
+    let applied: Record<string, unknown> = {};
+    const edit = editedTodoText(file, todoId, (item) => { applied = applyTodoUpdates(item, withDecisionStatus(before, updates)); });
+    if (!edit) { return undefined; }
+    commitTodoFile(filePath, file.text, edit.text, (t) => t.entryFor(todoId) !== null);
+    assertTodoPersisted(filePath, todoId, 'present', 'updateTodoInFile');
+    assertTodoFieldsPersisted(filePath, todoId, applied, 'updateTodoInFile');
+    const after = mapToTodo(edit.after, fileName);
+    const quest = questOfTodoFile(filePath);
+    if (quest) { notifyTodoUpdated(quest, before, after); }
+    return after;
 }
 
 /**
@@ -1734,35 +1771,16 @@ export function createTodo(
     }
     const filePath = path.join(folder, fileName);
 
-    let doc: Document;
-    let isNewFile = false;
-    if (fs.existsSync(filePath)) {
-        doc = loadDocument(filePath);
-    } else {
-        // Create minimal file
-        isNewFile = true;
-        doc = parseDocument(`quest: "${questId}"\ncreated: "${todayLocalDate()}"\ntodos: []\n`);
-    }
-
-    let todosNode = doc.get('todos', true);
-    if (!isSeq(todosNode)) {
-        doc.set('todos', doc.createNode([]));
-        todosNode = doc.get('todos', true) as YAMLSeq;
-    }
-
+    // A new file: the schema comment, the quest, the creation date and an empty `todos` list.
+    const file: TodoFileText = fs.existsSync(filePath)
+        ? readTodoFileText(filePath)
+        : (() => {
+            const text = schemaComment(filePath) + yamlEntry('quest', questId, 0, '\n') + yamlEntry('created', todayLocalDate(), 0, '\n') + 'todos: []\n';
+            return { text, parsed: TodoText.parse(text) };
+        })();
+    const isNewFile = !fs.existsSync(filePath);
     const plain = buildTodoPlain(withFiledStatus(todo));
-
-    const newNode = doc.createNode(plain);
-    forceBlockStyle(newNode);
-    (todosNode as YAMLSeq).add(newNode);
-    forceBlockStyle(todosNode);
-    // Update file-level `updated` date
-    doc.set('updated', todayLocalDate());
-    if (isNewFile) {
-        saveDocumentWithSchema(filePath, doc);
-    } else {
-        saveDocument(filePath, doc);
-    }
+    commitTodoFile(filePath, isNewFile ? null : file.text, withFileUpdated(file.parsed.withInserted(plain)), (t) => t.entryFor(todo.id) !== null);
     assertTodoPersisted(filePath, todo.id, 'present', 'createTodo');
     assertTodoFieldsPersisted(filePath, todo.id, plain, 'createTodo');
 
@@ -1776,12 +1794,8 @@ export function createTodo(
  * throws for a record it cannot write.
  */
 export function todoAsWrittenAndRead(todo: Omit<QuestTodoItem, '_sourceFile'>): QuestTodoItem {
-    const doc = new Document({ todos: [] });
-    const node = doc.createNode(buildTodoPlain(withFiledStatus(todo)));
-    forceBlockStyle(node);
-    (doc.get('todos', true) as YAMLSeq).add(node);
-    const read = parseDocument(doc.toString()).get('todos', true);
-    return nodeToTodo((read as YAMLSeq).items[0] as YAMLMap);
+    const written = TodoText.parse('todos: []\n').withInserted(buildTodoPlain(withFiledStatus(todo)));
+    return mapToTodo(TodoText.parse(written).entries[0].raw);
 }
 
 function withFiledStatus<T extends { status?: unknown; decisions?: unknown }>(todo: T): T {
@@ -1842,8 +1856,6 @@ function todoCompleted(questId: string, todo: QuestTodoItem): void {
  * `<quest>/<id>`. Derived on every read, never stored (vscimpb125).
  */
 export function todoPartOf(questId: string, todoId: string): string[] {
-    // The quests folder is configured by the first write: a read before any write (a fresh window) configures it too.
-    configureBlockingSync();
     const root = todoQuestsRoot();
     return root ? todoPartOfIn(root, questId, todoId) : [];
 }
@@ -1865,7 +1877,6 @@ setGroupCompletedHook((questId, todoId) => {
  * before. Answers nothing; the groups' `on_done` follows as on any completion.
  */
 export function settleGroupsOf(questId: string, todoIds: readonly string[]): void {
-    configureBlockingSync();
     const root = todoQuestsRoot();
     if (!root || !todoIds.length) { return; }
     const crossings = todoIds.flatMap((id) => {
@@ -1962,36 +1973,31 @@ export function updateTodo(
     const folder = questFolder(questId);
     for (const fileName of listTodoFiles(questId, ALL_TODO_FILES)) {
         const filePath = path.join(folder, fileName);
-        const doc = loadDocument(filePath);
-        const todosNode = doc.get('todos', true);
-        if (!isSeq(todosNode)) { continue; }
-
-        for (const item of todosNode.items) {
-            if (!isMap(item)) { continue; }
-            if (String(item.get('id')) === todoId) {
-                const before = nodeToTodo(item, fileName);
-                // What was actually asked for, collected as it is applied, so
-                // the read-back compares against the same set the writer
-                // touched rather than against every field the caller's object
-                // happens to carry.
-                const applied = applyTodoUpdates(doc, item, withDecisionStatus(before, updates));
-                item.set('updated', todayLocalDate());
-                doc.set('updated', todayLocalDate());
-                saveDocument(filePath, doc);
-                // SCD202. The presence check the other mutators use says
-                // nothing here: a lost update leaves the todo present with its
-                // OLD content, so the only evidence is the content itself.
-                assertTodoPersisted(filePath, todoId, 'present', 'updateTodo');
-                assertTodoFieldsPersisted(filePath, todoId, applied, 'updateTodo');
-                const after = nodeToTodo(item, fileName);
-                notifyTodoUpdated(questId, before, after);
-                // Completed (a repeated todo on every completion): its follow-up (ww_a_collab-5).
-                if (isCompletion(before, updates.status)) {
-                    todoCompleted(questId, after);
-                }
-                return after;
-            }
+        if (!cachedTodoFile(filePath)?.index.has(todoId)) { continue; }
+        const file = readTodoFileText(filePath);
+        const entry = file.parsed.entryFor(todoId);
+        if (!entry) { continue; }
+        const before = mapToTodo(entry.raw, fileName);
+        // What was actually asked for, collected as it is applied, so
+        // the read-back compares against the same set the writer
+        // touched rather than against every field the caller's object
+        // happens to carry.
+        let applied: Record<string, unknown> = {};
+        const edit = editedTodoText(file, todoId, (item) => { applied = applyTodoUpdates(item, withDecisionStatus(before, updates)); });
+        if (!edit) { continue; }
+        commitTodoFile(filePath, file.text, edit.text, (t) => t.entryFor(todoId) !== null);
+        // SCD202. The presence check the other mutators use says
+        // nothing here: a lost update leaves the todo present with its
+        // OLD content, so the only evidence is the content itself.
+        assertTodoPersisted(filePath, todoId, 'present', 'updateTodo');
+        assertTodoFieldsPersisted(filePath, todoId, applied, 'updateTodo');
+        const after = mapToTodo(edit.after, fileName);
+        notifyTodoUpdated(questId, before, after);
+        // Completed (a repeated todo on every completion): its follow-up (ww_a_collab-5).
+        if (isCompletion(before, updates.status)) {
+            todoCompleted(questId, after);
         }
+        return after;
     }
     return undefined;
 }
@@ -2028,21 +2034,11 @@ export function deleteTodo(
     if (!wsRoot) return false;
 
     const deleteFromFile = (filePath: string): boolean => {
-        if (!fs.existsSync(filePath)) return false;
-        const doc = loadDocument(filePath);
-        const todosNode = doc.get('todos', true);
-        if (!isSeq(todosNode)) return false;
-        const idx = todosNode.items.findIndex((item: unknown) =>
-            isMap(item) && String((item as YAMLMap).get('id')) === todoId,
-        );
-        if (idx < 0) return false;
-        const erased = (todosNode.items[idx] as YAMLMap).toJSON() as Record<string, unknown>;
-        todosNode.items.splice(idx, 1);
-        doc.set('updated', todayLocalDate());
-        saveDocument(filePath, doc);
+        const erased = removeTodoEntry(filePath, todoId);
+        if (!erased) { return false; }
         assertTodoPersisted(filePath, todoId, 'absent', 'deleteTodo');
         // A process in progress on it is ended (02b_rcy1d): its queue items go, the journal says so.
-        notifyTodosRetired([{ quest: questOfTodoFile(filePath) ?? questFolderNameOf(filePath), id: todoId, processes: Array.isArray(erased.processes) ? erased.processes : [], kind: 'erased', ...(typeof erased.ref === 'string' ? { ref: erased.ref } : {}) }]);
+        notifyTodosRetired([{ quest: questOfTodoFile(filePath) ?? path.basename(path.dirname(filePath)), id: todoId, processes: Array.isArray(erased.processes) ? erased.processes : [], kind: 'erased', ...(typeof erased.ref === 'string' ? { ref: erased.ref } : {}) }]);
         return true;
     };
 
@@ -2110,22 +2106,10 @@ export function moveTodo(
     //    todo OUT of the archive (un-archiving) works.
     for (const fileName of listTodoFiles(questId, ALL_TODO_FILES)) {
         const filePath = path.join(folder, fileName);
-        const doc = loadDocument(filePath);
-        const todosNode = doc.get('todos', true);
-        if (!isSeq(todosNode)) { continue; }
-
-        const idx = todosNode.items.findIndex((item: unknown) =>
-            isMap(item) && String((item as YAMLMap).get('id')) === todoId,
-        );
-        if (idx === -1) { continue; }
-
-        const todoNode = todosNode.items[idx] as YAMLMap;
-        const todoPlain = nodeToTodo(todoNode);
-
-        // Remove from source
-        todosNode.items.splice(idx, 1);
-        doc.set('updated', todayLocalDate());
-        saveDocument(filePath, doc);
+        if (!cachedTodoFile(filePath)?.index.has(todoId)) { continue; }
+        const removed = removeTodoEntry(filePath, todoId);
+        if (!removed) { continue; }
+        const todoPlain = mapToTodo(removed);
         // SCD202. The target half verifies itself — `createTodo` below checks
         // both presence and fields. The SOURCE half had nothing, and a lost
         // removal here leaves the todo in BOTH files: a duplicate id, which
@@ -2204,12 +2188,8 @@ export function moveTodoToDestination(
         return { ok: false, reason: `${todoId} is already in ${path.basename(targetPath)}.` };
     }
     if (!fs.existsSync(sourcePath)) { return { ok: false, reason: `No todo file at ${sourcePath}.` }; }
-    const doc = loadDocument(sourcePath);
-    const todosNode = doc.get('todos', true);
-    const idx = isSeq(todosNode)
-        ? todosNode.items.findIndex((item: unknown) => isMap(item) && String((item as YAMLMap).get('id')) === todoId)
-        : -1;
-    if (!isSeq(todosNode) || idx === -1) {
+    const sourceEntry = readTodoFileText(sourcePath).parsed.entryFor(todoId);
+    if (!sourceEntry) {
         return { ok: false, reason: `${todoId} is not in ${path.basename(sourcePath)}.` };
     }
     const newId = renames?.get(todoId) ?? todoId;
@@ -2219,7 +2199,7 @@ export function moveTodoToDestination(
         return { ok: false, reason: `${path.basename(targetPath)} already holds a todo ${newId}.` };
     }
 
-    const todo = nodeToTodo(todosNode.items[idx] as YAMLMap);
+    const todo = mapToTodo(sourceEntry.raw);
     const destLabel = dest.kind === 'quest' ? `quest: ${dest.questId}` : 'workspace';
     if (origin && origin !== destLabel) {
         todo.notes = `${todo.notes ?? ''}\n[moved from ${origin}${newId !== todoId ? ` as ${todoId}` : ''}]`.trim();
@@ -2245,9 +2225,7 @@ export function moveTodoToDestination(
     }
 
     // 2. The source.
-    todosNode.items.splice(idx, 1);
-    doc.set('updated', todayLocalDate());
-    saveDocument(sourcePath, doc);
+    removeTodoEntry(sourcePath, todoId);
     assertTodoPersisted(sourcePath, todoId, 'absent', 'moveTodoToDestination');
 
     // 3. The reference entries to it in every quest follow it to its new quest (the same id).
@@ -2260,8 +2238,8 @@ export function moveTodoToDestination(
 }
 
 /** The ids of a todo file's todos, in file order. */
-function idsOf(seq: YAMLSeq): string[] {
-    return seq.items.map((item) => (isMap(item) ? String((item as YAMLMap).get('id')) : ''));
+function idsOf(parsed: TodoText): string[] {
+    return parsed.entries.map((e) => String(e.raw.id ?? ''));
 }
 
 /**
@@ -2271,16 +2249,14 @@ function idsOf(seq: YAMLSeq): string[] {
  * (todoDestinationPicker.groupInsertIndex).
  */
 export function placeTodoInGroup(filePath: string, todoId: string, prefix: string): void {
-    const doc = loadDocument(filePath);
-    const seq = doc.get('todos', true);
-    if (!isSeq(seq)) { return; }
-    const from = idsOf(seq).indexOf(todoId);
+    const file = readTodoFileText(filePath);
+    const ids = idsOf(file.parsed);
+    const from = ids.indexOf(todoId);
     if (from === -1) { return; }
-    const [node] = seq.items.splice(from, 1);
-    const at = groupInsertIndex(idsOf(seq), prefix);
-    if (at === from) { seq.items.splice(from, 0, node); return; }
-    seq.items.splice(at, 0, node);
-    saveDocument(filePath, doc);
+    ids.splice(from, 1);
+    const at = groupInsertIndex(ids, prefix);
+    if (at === from) { return; }
+    commitTodoFile(filePath, file.text, file.parsed.withMoved(from, at), (t) => t.entryFor(todoId) !== null);
     assertTodoPersisted(filePath, todoId, 'present', 'placeTodoInGroup');
 }
 
@@ -2362,28 +2338,28 @@ export function renameQuestTodo(
     }
 
     // 1. The todo itself: renamed, and moved into the target file when that is another.
-    const doc = loadDocument(source);
-    const seq = doc.get('todos', true) as YAMLSeq;
-    const at = idsOf(seq).indexOf(oldId);
-    const node = seq.items[at] as YAMLMap;
+    const sourceFile = readTodoFileText(source);
+    const at = idsOf(sourceFile.parsed).indexOf(oldId);
+    const entry = sourceFile.parsed.entries[at];
+    const node = new TodoEdit(structuredClone(entry.raw) as Record<string, unknown>);
     if (id !== oldId) {
         node.set('id', id);
         const notes = node.get('notes');
         node.set('notes', `${typeof notes === 'string' && notes.trim() ? `${notes.trimEnd()}\n` : ''}[renamed from ${oldId}]`);
         node.set('updated', todayLocalDate());
     }
+    const renamedText = sourceFile.parsed.withItem(at, node.map);
     if (target === source) {
-        saveDocument(source, doc);
+        commitTodoFile(source, sourceFile.text, renamedText, (t) => t.entryFor(id) !== null);
         assertTodoPersisted(source, id, 'present', 'renameQuestTodo');
     } else {
-        seq.items.splice(at, 1);
-        const targetDoc = loadDocument(target);
-        const targetSeq = targetDoc.get('todos', true);
-        if (!isSeq(targetSeq)) { return { ok: false, reason: `${path.basename(target)} has no todos list.` }; }
-        targetSeq.items.push(node);
-        saveDocument(target, targetDoc);
+        // The todo's own text moves (comments inside it kept), renamed.
+        const renamedSource = TodoText.parse(renamedText);
+        const block = renamedSource.blockOf(at);
+        const targetFile = readTodoFileText(target);
+        commitTodoFile(target, targetFile.text, targetFile.parsed.withInsertedBlock(block), (t) => t.entryFor(id) !== null);
         assertTodoPersisted(target, id, 'present', 'renameQuestTodo');
-        saveDocument(source, doc);
+        commitTodoFile(source, sourceFile.text, renamedSource.withoutTodo(at), (t) => t.entryFor(oldId) === null);
         assertTodoPersisted(source, oldId, 'absent', 'renameQuestTodo');
     }
     if (opts.group) { placeTodoInGroup(target, id, opts.group); }
@@ -2416,65 +2392,48 @@ function rewriteTodoReferences(
 ): number {
     let references = 0;
     for (const file of files) {
-        const refDoc = loadDocument(file);
-        const refSeq = refDoc.get('todos', true);
-        if (!isSeq(refSeq)) { continue; }
         let changed = 0;
         const written = new Map<string, Record<string, unknown>>();
-        for (const item of refSeq.items) {
-            if (!isMap(item)) { continue; }
+        editTodosInFile(file, (item, id) => {
             const before = changed;
             for (const field of TODO_REFERENCE_FIELDS) {
-                const list = (item as YAMLMap).get(field, true);
-                if (!isSeq(list)) { continue; }
-                list.items.forEach((entry, k) => {
-                    const value = entry instanceof Scalar ? entry.value : entry;
-                    const next = typeof value === 'string' ? named.get(value) : undefined;
-                    if (next === undefined) { return; }
-                    if (entry instanceof Scalar) { entry.value = next; } else { list.items[k] = next; }
-                    changed++;
-                });
+                const mapped = mapStringList(item.get(field), (v) => named.get(v));
+                if (mapped?.changed) { item.set(field, mapped.list); changed += mapped.changed; }
             }
             // A group's phases name its members as comprised_of does (tom_todo_model 7).
-            const phases = (item as YAMLMap).get('phases', true);
-            if (isSeq(phases)) {
-                for (const phase of phases.items) {
-                    if (!isSeq(phase)) { continue; }
-                    phase.items.forEach((entry, k) => {
-                        const value = entry instanceof Scalar ? entry.value : entry;
-                        const next = typeof value === 'string' ? named.get(value) : undefined;
-                        if (next === undefined) { return; }
-                        if (entry instanceof Scalar) { entry.value = next; } else { phase.items[k] = next; }
-                        changed++;
-                    });
-                }
+            const phases = item.get('phases');
+            if (Array.isArray(phases)) {
+                item.set('phases', phases.map((phase: unknown) => {
+                    const mapped = mapStringList(phase, (v) => named.get(v));
+                    if (!mapped) { return phase; }
+                    changed += mapped.changed;
+                    return mapped.list;
+                }));
             }
             // A reference entry to the renamed todo follows it: its ref and its id (a pointer's id is its record's).
-            if (renamed && (item as YAMLMap).get('ref') === `${renamed.quest}/${renamed.from}`) {
-                (item as YAMLMap).set('ref', `${renamed.quest}/${renamed.to}`);
-                (item as YAMLMap).set('id', renamed.to);
+            if (renamed && item.get('ref') === `${renamed.quest}/${renamed.from}`) {
+                item.set('ref', `${renamed.quest}/${renamed.to}`);
+                item.set('id', renamed.to);
                 changed++;
                 if (pointerHolders && !pointerHolders.includes(file)) { pointerHolders.push(file); }
                 written.set(renamed.to, { ref: `${renamed.quest}/${renamed.to}` });
-                continue;
+                return true;
             }
-            if (renamed) { changed += rewriteFollowUpIds(item as YAMLMap, path.basename(path.dirname(file)), renamed); }
-            if (changed > before) {
-                const fields: Record<string, unknown> = {};
-                for (const field of TODO_REFERENCE_FIELDS) {
-                    const list = (item as YAMLMap).get(field, true);
-                    if (isSeq(list)) { fields[field] = list.toJSON(); }
-                }
-                if (isSeq(phases)) { fields.phases = phases.toJSON(); }
-                const read = nodeToTodo(item as YAMLMap);
-                if (read.on_done) { fields.on_done = read.on_done; }
-                if (read.filed_by) { fields.filed_by = read.filed_by; }
-                written.set(String((item as YAMLMap).get('id')), fields);
+            if (renamed) { changed += rewriteFollowUpIds(item, path.basename(path.dirname(file)), renamed); }
+            if (changed === before) { return false; }
+            const fields: Record<string, unknown> = {};
+            for (const field of TODO_REFERENCE_FIELDS) {
+                if (Array.isArray(item.get(field))) { fields[field] = item.get(field); }
             }
-        }
+            if (Array.isArray(item.get('phases'))) { fields.phases = item.get('phases'); }
+            const read = mapToTodo(item.map);
+            if (read.on_done) { fields.on_done = read.on_done; }
+            if (read.filed_by) { fields.filed_by = read.filed_by; }
+            written.set(id, fields);
+            return true;
+        }, write);
         if (changed && !write) { references += changed; continue; }
         if (changed) {
-            saveDocument(file, refDoc);
             for (const [todoId, fields] of written) { assertTodoFieldsPersisted(file, todoId, fields, 'rewriteTodoReferences'); }
             references += changed;
         }
@@ -2509,18 +2468,15 @@ export function retargetPointers(fromQuest: string, toQuest: string, todoId: str
     for (const quest of listQuestIds()) {
         for (const f of listTodoFiles(quest)) {
             const file = path.join(questFolder(quest), f);
-            const doc = loadDocument(file);
-            const seq = doc.get('todos', true);
-            if (!isSeq(seq)) { continue; }
+            if (!readTodoFileShared(file).some((t) => t.ref === `${fromQuest}/${todoId}`)) { continue; }
             let changed = 0;
-            for (const item of seq.items) {
-                if (isMap(item) && (item as YAMLMap).get('ref') === `${fromQuest}/${todoId}`) {
-                    (item as YAMLMap).set('ref', `${toQuest}/${todoId}`);
-                    changed++;
-                }
-            }
+            editTodosInFile(file, (item) => {
+                if (item.get('ref') !== `${fromQuest}/${todoId}`) { return false; }
+                item.set('ref', `${toQuest}/${todoId}`);
+                changed++;
+                return true;
+            });
             if (changed) {
-                saveDocument(file, doc);
                 assertTodoFieldsPersisted(file, todoId, { ref: `${toQuest}/${todoId}` }, 'retargetPointers');
                 count += changed;
             }
@@ -2557,36 +2513,25 @@ const TODO_LINK_KEYS = ['blocked_by', 'dependencies', 'comprised_of'] as const;
 
 /** Rewrite the link entries of every todo of `file` that `pick` selects with `map` (undefined: unchanged); answers the count. */
 function rewriteLinkEntries(file: string, pick: (id: string) => boolean, map: (entry: string) => string | undefined): number {
-    const doc = loadDocument(file);
-    const seq = doc.get('todos', true);
-    if (!isSeq(seq)) { return 0; }
     let changed = 0;
     // What each changed todo's link lists are now, to read them back after the write.
     const written = new Map<string, Record<string, string[]>>();
-    for (const item of seq.items) {
-        const id = isMap(item) ? String((item as YAMLMap).get('id') ?? '') : '';
-        if (!isMap(item) || !pick(id)) { continue; }
+    editTodosInFile(file, (item, id) => {
+        if (!pick(id)) { return false; }
+        let here = 0;
         for (const key of TODO_LINK_KEYS) {
-            const entries = (item as YAMLMap).get(key, true);
-            if (!isSeq(entries)) { continue; }
-            let here = 0;
-            entries.items.forEach((entry, k) => {
-                const value = entry instanceof Scalar ? entry.value : entry;
-                if (typeof value !== 'string') { return; }
-                const next = map(value);
-                if (next === undefined || next === value) { return; }
-                if (entry instanceof Scalar) { entry.value = next; } else { entries.items[k] = next; }
-                here++;
-            });
-            if (!here) { continue; }
-            changed += here;
+            const mapped = mapStringList(item.get(key), map);
+            if (!mapped?.changed) { continue; }
+            item.set(key, mapped.list);
+            here += mapped.changed;
             const fields = written.get(id) ?? {};
-            fields[key] = entries.items.map((e) => String(e instanceof Scalar ? e.value : e));
+            fields[key] = mapped.list.map((e) => String(e));
             written.set(id, fields);
         }
-    }
+        changed += here;
+        return here > 0;
+    });
     if (!changed) { return 0; }
-    saveDocument(file, doc);
     for (const [id, fields] of written) { assertTodoFieldsPersisted(file, id, fields, 'fixCrossQuestReferences'); }
     return changed;
 }
@@ -2634,30 +2579,23 @@ export function fixCrossQuestReferences(fromQuest: string, toQuest: string, move
  * Rewrite the `on_done.todos` entries and the `filed_by.todo` of `item` (a
  * todo of `fileQuest`) that name the renamed todo; answers how many changed.
  */
-function rewriteFollowUpIds(item: YAMLMap, fileQuest: string, renamed: { quest: string; from: string; to: string }): number {
+function rewriteFollowUpIds(item: TodoEdit, fileQuest: string, renamed: { quest: string; from: string; to: string }): number {
     let changed = 0;
-    const onDone = item.get('on_done', true);
-    if (isMap(onDone)) {
+    const onDone = item.get('on_done');
+    if (isPlainMap(onDone)) {
         // Each target names its quest: a bare id is in the todo's own quest, `<quest>/<id>` in another.
-        const todos = (onDone as YAMLMap).get('todos', true);
-        if (isSeq(todos)) {
-            todos.items.forEach((entry, k) => {
-                const value = entry instanceof Scalar ? entry.value : entry;
-                if (typeof value !== 'string') { return; }
-                const ref = onDoneTargetRef(value, fileQuest);
-                if (ref.quest !== renamed.quest || ref.id !== renamed.from) { return; }
-                const next = onDoneTargetEntry({ quest: ref.quest, id: renamed.to }, fileQuest);
-                if (entry instanceof Scalar) { entry.value = next; } else { todos.items[k] = next; }
-                changed++;
-            });
-        }
+        const mapped = mapStringList(onDone.todos, (value) => {
+            const ref = onDoneTargetRef(value, fileQuest);
+            if (ref.quest !== renamed.quest || ref.id !== renamed.from) { return undefined; }
+            return onDoneTargetEntry({ quest: ref.quest, id: renamed.to }, fileQuest);
+        });
+        if (mapped?.changed) { item.set('on_done', { ...onDone, todos: mapped.list }); changed += mapped.changed; }
     }
-    const filedBy = item.get('filed_by', true);
-    if (isMap(filedBy)) {
-        const map = filedBy as YAMLMap;
-        const quest = String(map.get('quest') ?? '').trim() || fileQuest;
-        if (quest === renamed.quest && String(map.get('todo') ?? '') === renamed.from) {
-            map.set('todo', renamed.to);
+    const filedBy = item.get('filed_by');
+    if (isPlainMap(filedBy)) {
+        const quest = String(filedBy.quest ?? '').trim() || fileQuest;
+        if (quest === renamed.quest && String(filedBy.todo ?? '') === renamed.from) {
+            item.set('filed_by', { ...filedBy, todo: renamed.to });
             changed++;
         }
     }
@@ -2894,12 +2832,12 @@ export function markDueReminded(questId: string, todoId: string, due: string, st
  */
 export function markRemindSent(questId: string, todoId: string, expected: string, now: Date): boolean {
     return checkAndSetTodo(questId, todoId, 'markRemindSent', (item) => {
-        const remind = item.get('remind', true);
+        const remind = item.get('remind');
         const next = item.get('next_remind');
         const count = item.get('remind_count');
         const todo = {
             status: String(item.get('status') ?? 'not-started'),
-            remind: isMap(remind) ? (remind as YAMLMap).toJSON() as TodoRepeat : undefined,
+            remind: isPlainMap(remind) ? remind as unknown as TodoRepeat : undefined,
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML keys
             next_remind: next === undefined || next === null ? undefined : String(next),
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
@@ -2921,15 +2859,16 @@ export function markRemindSent(questId: string, todoId: string, expected: string
  */
 export function markReminderEntrySent(questId: string, todoId: string, index: number, entry: TodoReminderEntry, now: Date): boolean {
     return checkAndSetTodo(questId, todoId, 'markReminderEntrySent', (item) => {
-        const list = item.get('reminders', true);
-        if (!isSeq(list)) { return undefined; }
-        const node = list.items[index];
-        if (!isMap(node)) { return undefined; }
-        const current = Object.fromEntries(Object.entries((node as YAMLMap).toJSON() as Record<string, unknown>).map(([k, v]) => [k, String(v)])) as TodoReminderEntry;
+        const list = item.get('reminders');
+        if (!Array.isArray(list)) { return undefined; }
+        const node: unknown = list[index];
+        if (!isPlainMap(node)) { return undefined; }
+        const current = Object.fromEntries(Object.entries(node).map(([k, v]) => [k, String(v)])) as TodoReminderEntry;
         const due = item.get('due');
         if (!sameReminderEntry(current, entry) || !isReminderEntryDue(current, String(item.get('status') ?? 'not-started'), due === undefined || due === null ? undefined : String(due), now)) { return undefined; }
-        node.set('acknowledged', acknowledgedStamp(now));
-        return { reminders: (list.toJSON() as unknown[]) };
+        node.acknowledged = acknowledgedStamp(now);
+        item.set('reminders', list);
+        return { reminders: list };
     });
 }
 
@@ -2947,27 +2886,25 @@ export function snoozeTodoReminders(questId: string, todoId: string, target: Sno
             const v = item.get(key);
             return v === undefined || v === null ? undefined : String(v);
         };
-        const list = item.get('reminders', true);
+        const found = item.get('reminders');
+        const list: unknown[] | undefined = Array.isArray(found) ? found : undefined;
         const written = applySnooze({
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML keys
             due_reminded: text('due_reminded'), next_remind: text('next_remind'),
-            reminders: isSeq(list) ? (list.toJSON() as TodoReminderEntry[]) : undefined,
+            reminders: list ? structuredClone(list) as TodoReminderEntry[] : undefined,
         }, target, until);
         if (!written) { return undefined; }
         if (target.kinds.includes('remind')) { setOrDelete(item, 'next_remind', written.next_remind); }
         // Edited in place, so the list keeps the form the file writes it in.
         const moment = formatRepeatMoment(until);
         for (const index of target.entries) {
-            const node = isSeq(list) ? list.items[index] : undefined;
-            if (isMap(node)) { node.delete('acknowledged'); node.set('snoozed_until', moment); }
+            const node: unknown = list?.[index];
+            if (isPlainMap(node)) { delete node.acknowledged; node.snoozed_until = moment; }
         }
         if (target.kinds.includes('due')) {
-            if (isSeq(list)) {
-                list.add(new Document().createNode({ at: moment }));
-            } else {
-                const seq = new Document().createNode([{ at: moment }]);
-                item.set('reminders', seq);
-            }
+            item.set('reminders', [...(list ?? []), { at: moment }]);
+        } else if (list) {
+            item.set('reminders', list);
         }
         return {
             ...(target.kinds.includes('remind') ? { next_remind: written.next_remind } : {}), // eslint-disable-line @typescript-eslint/naming-convention -- the todo schema's YAML key
@@ -2983,13 +2920,11 @@ export function snoozeTodoReminders(questId: string, todoId: string, target: Sno
  * and answers what it wrote, or answers undefined to refuse (nothing written).
  * True when it wrote.
  */
-function checkAndSetTodo(questId: string, todoId: string, operation: string, apply: (item: YAMLMap) => Record<string, unknown> | undefined): boolean {
+function checkAndSetTodo(questId: string, todoId: string, operation: string, apply: (item: TodoEdit) => Record<string, unknown> | undefined): boolean {
     const folder = questFolder(questId);
     for (const fileName of listTodoFiles(questId)) {
         const filePath = path.join(folder, fileName);
-        const doc = loadDocument(filePath);
-        const todosNode = doc.get('todos', true);
-        if (!isSeq(todosNode) || !todosNode.items.some((i) => isMap(i) && String(i.get('id')) === todoId)) { continue; }
+        if (!cachedTodoFile(filePath)?.index.has(todoId)) { continue; }
         const lock = `${filePath}.due-reminder.lock`;
         try {
             fs.mkdirSync(lock);
@@ -3004,20 +2939,17 @@ function checkAndSetTodo(questId: string, todoId: string, operation: string, app
         }
         try {
             // Read again inside the lock: what another writer stored before is what counts.
-            const fresh = loadDocument(filePath);
-            const seq = fresh.get('todos', true);
-            if (!isSeq(seq)) { return false; }
-            for (const item of seq.items) {
-                if (!isMap(item) || String(item.get('id')) !== todoId) { continue; }
-                const before = nodeToTodo(item as YAMLMap, fileName);
-                const written = apply(item as YAMLMap);
-                if (!written) { return false; }
-                saveDocument(filePath, fresh);
-                assertTodoFieldsPersisted(filePath, todoId, written, operation);
-                notifyTodoUpdated(questId, before, nodeToTodo(item as YAMLMap, fileName));
-                return true;
-            }
-            return false;
+            const fresh = readTodoFileText(filePath);
+            const entry = fresh.parsed.entryFor(todoId);
+            if (!entry) { return false; }
+            const before = mapToTodo(entry.raw, fileName);
+            const item = new TodoEdit(structuredClone(entry.raw) as Record<string, unknown>);
+            const written = apply(item);
+            if (!written) { return false; }
+            commitTodoFile(filePath, fresh.text, fresh.parsed.withItem(entry.index, item.map), (t) => t.entryFor(todoId) !== null);
+            assertTodoFieldsPersisted(filePath, todoId, written, operation);
+            notifyTodoUpdated(questId, before, mapToTodo(item.map, fileName));
+            return true;
         } finally {
             try { fs.rmdirSync(lock); } catch { /* already gone */ }
         }

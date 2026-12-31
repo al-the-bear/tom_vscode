@@ -64,7 +64,7 @@ import {
 } from './compacted-history';
 import { formatHistoryAsMarkdown } from './historySnapshotFormat';
 import { historyWatermarkFile, readHostTrails, type HostTrailTurn } from './hostTrail';
-import { normaliseTodoDecisions } from '../utils/todoDecisions';
+import { normaliseTodoDecisions } from 'tom_aiom_ts_api';
 import type { ConversationMessage } from './history-compaction';
 
 // ---------------------------------------------------------------------------

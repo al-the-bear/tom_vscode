@@ -52,7 +52,7 @@ import { isTodoOverdue, localDate } from '../utils/todoDue';
 import { blockedUntilVerdicts, groupListInfo, questStatusIndex } from '../utils/todoBlockingCascade';
 import { blockersNotAhead, outsideBlockers, outsideBlockersQuestion, type OutsideBlocker } from '../utils/todoBlockState';
 import { collectPrefixTodos } from '../utils/queueStep3Utils';
-import { todoQuestsRoot } from '../utils/todoBlockingSync';
+import { todoQuestsRoot } from '../utils/todoFileWrites';
 import { runDependencyCleanup, type CleanupScope } from '../services/todoDependencyCleanup';
 import { cleanupSummaryText } from '../utils/todoDependencyCleanup';
 import { collectAllTags, readAllQuestsTodos, readWorkspaceTodos, listQuestIds, listWorkspaceTodoFiles, scanWorkspaceProjects, collectScopeValues } from '../managers/questTodoManager.js';
@@ -78,7 +78,7 @@ import { planSessionSwitch, type SessionSwitchPlan } from '../utils/sessionSwitc
 import { sessionTodoSourceFile } from '../services/sessionTodoFiles';
 import { questHistoryRoot } from '../services/trailService';
 import { computeMoveTargetFiles } from '../utils/questTodoMoveTargets';
-import { restoreTodos } from '../utils/todoArchive';
+import { restoreTodos } from '../utils/todoFileWrites';
 import { defaultTodoPanelScope, inTodoSet, isPlainScope, normalizeTodoPanelScope, productChoiceLabel, questPrefixShown, resolveScopeQuests, retiredKindOf, scopeButtonText, scopeFileScope, scopeProductChoice, todoInProductChoice, todoPanelScopeKey, withProductChoice, scopeToReveal, type TodoPanelScope, type TodoPanelScopeKind } from '../utils/todoPanelScope';
 import { todoIdInputError, todoIdPrefix, todoMoveNeedsIdChoice, todoMoveOptions, todoMovePickerTitle, todoOriginOfRelativePath, todoPrefixChoices, todoPrefixPreview, todoRenames, validateTodoPrefix, type TodoMoveOrigin } from '../utils/todoDestinationPicker';
 import { getExternalApplicationForFile, openInExternalApplication, resolvePathVariables } from './handler_shared';

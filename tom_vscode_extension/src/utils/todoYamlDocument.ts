@@ -26,7 +26,7 @@
  */
 
 import * as fs from 'fs';
-import { Document, parseDocument, Scalar, visit } from 'yaml';
+import { Document, isMap, isScalar, isSeq, parseDocument, Scalar, visit, YAMLMap, YAMLSeq } from 'yaml';
 
 /** One thing the YAML parser objected to, located in the source. */
 export interface TodoYamlProblem {
@@ -130,3 +130,35 @@ export function assertTodoYamlText(filePath: string, text: string): void {
     parseTodoYaml(filePath, text);
 }
 
+
+/**
+ * Ensure a YAML node tree uses block style (not flow/JSON style): recursively sets `flow = false` on all maps and
+ * sequences. For the writers that still edit a todo file through its YAML document (the format migrations, the
+ * prompt todos).
+ */
+export function forceBlockStyle(node: unknown): void {
+    if (isSeq(node)) {
+        (node as YAMLSeq).flow = false;
+        for (const item of (node as YAMLSeq).items) { forceBlockStyle(item); }
+    } else if (isMap(node)) {
+        (node as YAMLMap).flow = false;
+        for (const pair of (node as YAMLMap).items) {
+            forceBlockStyle((pair as { value?: unknown }).value);
+        }
+    }
+}
+
+/**
+ * Write `blocking` onto a todo node of a YAML document (empty: remove it). A new key goes right after `blocked_by`
+ * (else `blocked_until`), so the two ends of the relation sit together; without either it goes last — where
+ * tom_aiom_ts_api's `blocking` sync puts it too.
+ */
+export function setBlocking(doc: Document, node: YAMLMap, blocking: string[]): void {
+    if (!blocking.length) { node.delete('blocking'); return; }
+    if (node.has('blocking')) { node.set('blocking', doc.createNode(blocking)); return; }
+    const pair = doc.createPair('blocking', blocking);
+    const keyOf = (p: { key: unknown }) => (isScalar(p.key) ? p.key.value : p.key);
+    let at = node.items.findIndex((p) => keyOf(p) === 'blocked_by');
+    if (at < 0) { at = node.items.findIndex((p) => keyOf(p) === 'blocked_until'); }
+    if (at < 0) { node.items.push(pair); } else { node.items.splice(at + 1, 0, pair); }
+}

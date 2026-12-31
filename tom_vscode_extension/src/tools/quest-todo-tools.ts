@@ -57,7 +57,7 @@ import { SharedToolDefinition } from './shared-tool-registry';
 // Type-only imports — erased at compile time, so this module stays free of the
 // `vscode` runtime import that `questTodoManager` carries.
 import type { QuestTodoStatus } from '../managers/questTodoManager';
-import { decisionActionsError, type TodoDecision } from '../utils/todoDecisions';
+import { decisionActionsError, type TodoDecisionEntry as TodoDecision } from 'tom_aiom_ts_api';
 import { ENTRY_ACTIONS_SCHEMA } from '../utils/entryActions';
 import { repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
 import { roleRefusal } from '../utils/roleNames';
@@ -355,7 +355,7 @@ const BLOCKED_UNTIL_SCHEMA = {
  */
 /**
  * `blocking` is derived: every write recomputes it from the `blocked_by` of the
- * live todos (utils/todoBlockingSync.ts). A caller that sends it would see its
+ * live todos (tom_aiom_ts_api's blocking sync). A caller that sends it would see its
  * value replaced at once, so it is refused with the field to set instead.
  */
 export function validateNoBlocking(record: unknown): string | undefined {
@@ -1370,7 +1370,7 @@ export const DELETE_QUEST_TODO_TOOL: SharedToolDefinition<DeleteQuestTodoInput> 
 
 /**
  * Result summary of a TRA01 move operation, as surfaced by the archive/
- * delete tools. Mirrors `TodoMoveResult` from `utils/todoArchive.ts`.
+ * delete tools. Mirrors `TodoMoveResult` from `utils/todoFileWrites.ts`.
  */
 export interface TodoFileMoveSummary {
     moved: string[];

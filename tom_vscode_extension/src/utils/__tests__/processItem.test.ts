@@ -39,7 +39,7 @@ import type { TodoProcessEntry } from '../todoReleaseModel.js';
 import { runActivityEntries } from '../runActivity.js';
 import { planWrapper, pseudoVariables, wrapperEnd, wrapperId } from '../pseudoWrappers.js';
 import { resolveTodoFieldKey } from '../todoFieldPlaceholders.js';
-import { completedWrappersOf } from '../todoArchive.js';
+import { completedWrappersOf } from 'tom_aiom_ts_api';
 import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
 import { getTodoProcessState, resetTodoProcess, resolveTodoProcess, setTodoProcessState, type TodoProcessModeDeps } from '../../tools/todoProcessMode.js';
@@ -316,9 +316,9 @@ describe('the process item', () => {
                 '  - { id: auto_akbc-t1-2, status: group, generated: true, comprised_of: [t1] }',
                 '  - { id: t2, status: in-progress }',
             ].join('\n'));
-            assert.deepEqual(completedWrappersOf(file, ['t1'], false), ['auto_akbc-t1'], 'a completed wrapper of the member; an open one stays');
-            assert.deepEqual(completedWrappersOf(file, ['t2'], false), [], 'the member is not completed');
-            assert.deepEqual(completedWrappersOf(file, ['t2'], true), ['auto_akbc-t2']);
+            assert.deepEqual(completedWrappersOf(fs.readFileSync(file, 'utf8'), ['t1'], false), ['auto_akbc-t1'], 'a completed wrapper of the member; an open one stays');
+            assert.deepEqual(completedWrappersOf(fs.readFileSync(file, 'utf8'), ['t2'], false), [], 'the member is not completed');
+            assert.deepEqual(completedWrappersOf(fs.readFileSync(file, 'utf8'), ['t2'], true), ['auto_akbc-t2']);
         } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     });
 
