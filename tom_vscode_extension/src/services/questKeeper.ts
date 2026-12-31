@@ -226,6 +226,8 @@ export function keeperView(state: KeeperState, items: readonly KeeperQueueItem[]
 /** The quest keeper of one window. */
 export class QuestKeeper {
     private queuing = false;
+    /** Compaction items whose unrecorded finish is being carried on (reconciledCompaction), so it runs once. */
+    private readonly carrying = new Set<string>();
 
     constructor(private readonly port: KeeperPort) {}
 
@@ -245,18 +247,32 @@ export class QuestKeeper {
     }
 
     /**
-     * The state, its read-in checked against the queue first. A read-in recorded `queued` whose item was sent is done:
-     * its finish was not recorded (the window reloaded while it ran, the keeper's listener was not up yet, the item
-     * was sent by another window of the quest), so items based on the informed session would wait for it forever.
-     * One whose item is in error is failed; one whose item is gone from the queue (removed before it was sent, or
-     * cleared) is forgotten, so the next need queues a new read-in. Written back when it changed.
+     * The state, its read-in and its compaction checked against the queue first; written back when it changed.
+     *
+     * - **The read-in:** one recorded `queued` whose item was sent is done: its finish was not recorded (the window
+     *   reloaded while it ran, the keeper's listener was not up yet, the item was sent by another window of the
+     *   quest), so items based on the informed session would wait for it forever. One whose item is in error is
+     *   failed; one whose item is gone from the queue (removed before it was sent, or cleared) is forgotten, so the
+     *   next need queues a new read-in.
+     * - **The compaction** (keepercompact1), likewise: its item still open, or in error (the retry hint stays), leaves
+     *   it; its item sent without its finish recorded carries it on as {@link itemFinished} would (a summary item:
+     *   its summary added, the conversation cleared, the re-seed queued; a re-seed: the compaction ends); its item
+     *   gone from the queue drops it, so the next what-changed prompt or heartbeat starts a new one.
      */
     private reconciledState(): KeeperState {
         const state = this.port.readState();
+        const readInChanged = this.reconcileReadIn(state);
+        const compactionChanged = this.reconcileCompaction(state);
+        if (readInChanged || compactionChanged) { this.port.writeState(state); }
+        return state;
+    }
+
+    /** The read-in of `state` against the queue (reconciledState); answers whether it changed. */
+    private reconcileReadIn(state: KeeperState): boolean {
         const readIn = state.readIn;
-        if (!readIn || readIn.status !== 'queued') { return state; }
+        if (!readIn || readIn.status !== 'queued') { return false; }
         const item = this.port.items().find((i) => i.id === readIn.itemId);
-        if (item && OPEN(item.status)) { return state; }
+        if (item && OPEN(item.status)) { return false; }
         const now = this.port.now().toISOString();
         if (item?.status === 'sent') {
             state.readIn = { ...readIn, status: 'done', doneAt: now };
@@ -270,8 +286,38 @@ export class QuestKeeper {
             delete state.readIn;
             this.port.log(`Quest keeper: read-in ${readIn.itemId} is no longer in the queue — forgotten; the next need queues a new one`);
         }
-        this.port.writeState(state);
-        return state;
+        return true;
+    }
+
+    /**
+     * The compaction of `state` against the queue (reconciledState); answers whether `state` changed. A summary item
+     * sent unrecorded is carried on by {@link itemFinished} (it queues the re-seed), once; until then it still waits.
+     */
+    private reconcileCompaction(state: KeeperState): boolean {
+        const compaction = state.compaction;
+        if (!compaction) { return false; }
+        const item = this.port.items().find((i) => i.id === compaction.itemId);
+        if (item && (OPEN(item.status) || item.status === 'error')) { return false; }
+        const step = compaction.stage === 'reseed' ? 're-seed' : 'summary';
+        if (!item) {
+            delete state.compaction;
+            this.port.log(`Quest keeper: compaction ${step} item ${compaction.itemId} is no longer in the queue — dropped; the next what-changed prompt or heartbeat starts a new one`);
+            return true;
+        }
+        if (item.status !== 'sent') { return false; }
+        if (compaction.stage === 'reseed') {
+            delete state.compaction;
+            this.port.log(`Quest keeper: compaction re-seed ${item.id} was sent; its finish had not been recorded — the compaction ended`);
+            return true;
+        }
+        if (!this.carrying.has(item.id)) {
+            this.carrying.add(item.id);
+            this.port.log(`Quest keeper: compaction ${item.id} was sent; its finish had not been recorded — carried on`);
+            void this.itemFinished({ ...item, keeperKind: 'compaction' }, { kind: 'done' })
+                .catch((err) => this.port.log(`Quest keeper: the compaction ${item.id} could not be carried on: ${String(err)}`))
+                .finally(() => this.carrying.delete(item.id));
+        }
+        return false;
     }
 
     /**
@@ -359,7 +405,8 @@ export class QuestKeeper {
             }
             case 'what-changed':
             case 'heartbeat': {
-                if (outcome.kind !== 'done' || state.compaction) { break; }
+                // A recorded compaction whose item is gone no longer stops a new one (reconciledState drops it).
+                if (outcome.kind !== 'done' || this.reconciledState().compaction) { break; }
                 const summarise = await this.port.enqueueKeeperItem(compactionPrompt(`a ${item.keeperKind === 'heartbeat' ? 'heartbeat' : 'what-changed prompt'}`), 'compaction');
                 const fresh = this.port.readState();
                 fresh.compaction = { itemId: summarise.id, stage: 'summarise', after: item.id };
@@ -369,7 +416,8 @@ export class QuestKeeper {
             }
             case 'compaction': {
                 if (state.compaction?.itemId !== item.id || outcome.kind !== 'done') { break; }
-                state.summaries = [...state.summaries, { at: now, kind: 'compaction' as const, text: extractSummary(item.answerText) }].slice(-KEPT_SUMMARIES);
+                const summary = extractSummary(item.answerText);
+                if (summary) { state.summaries = [...state.summaries, { at: now, kind: 'compaction' as const, text: summary }].slice(-KEPT_SUMMARIES); }
                 this.port.clearKeeperConversation();
                 const reseed = await this.port.enqueueKeeperItem(reseedPrompt(this.port.quest(), state), 'reseed');
                 state.compaction = { ...state.compaction, itemId: reseed.id, stage: 'reseed' };
