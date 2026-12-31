@@ -60,7 +60,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
-import { findTodoRecordById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
@@ -132,7 +132,7 @@ describe('walks over the release model', () => {
         script = (opts) => {
             const id = walkedIn(opts);
             if (id === 'wk2_x') { claimedInQ2 = String(recordInQ2().status); }
-            if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+            if (id) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); }
             return `did ${id}`;
         };
         const item = await run('wk*');
@@ -142,7 +142,7 @@ describe('walks over the release model', () => {
         assert.equal(recordInQ2().status, 'completed', 'the agent\'s write through the pointer reached the record');
         assert.deepEqual((YAML.parse(fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8')) as Json).todos.find((t: Json) => t.id === 'wk2_x'), { id: 'wk2_x', ref: 'q2/wk2_x' }, 'the pointer stays id and ref');
         assert.equal((queue().getById(item.id) as QueuedPrompt).status, 'decision-needed', 'held at the failed todo');
-        assert.equal(findTodoRecordById(QUEST, 'wk4_x')?.status, 'not-started');
+        assert.equal(findTodoById(QUEST, 'wk4_x')?.status, 'not-started');
     });
 
     test('TPW-2: a GROUP walk in a release sets release and releaseTodoId', async () => {
@@ -153,7 +153,7 @@ describe('walks over the release model', () => {
             const id = walkedIn(opts);
             // The members' turns (the group's own start stage, 04_cex1, claims no todo and sets none).
             if (id) { seen.push(`${store.withRun('default', () => store.getRaw('release'))} ${store.withRun('default', () => store.getRaw('releaseTodoId'))}`); }
-            if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+            if (id) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); }
             return 'ok';
         };
         await run(todoWalkValue('group', QUEST, 'grp'));

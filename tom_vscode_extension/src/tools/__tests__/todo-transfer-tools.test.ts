@@ -59,7 +59,7 @@ type Json = any;
 const call = async (input: Partial<TransferTodosInput>): Promise<Json> => JSON.parse(await transferTodosImpl(deps, input as TransferTodosInput));
 const file = (q: string, f: string): string => path.join(ws, '_ai', 'quests', q, f);
 const seed = (q: string, f: string, ids: string[]): void => {
-    for (const id of ids) { questTodo.createTodoInFile(file(q, f), { id, description: `do ${id}`, status: 'not-started' } as never); }
+    for (const id of ids) { questTodo.createTodoFromJsonInFile(file(q, f), { id, description: `do ${id}`, status: 'not-started' } as never); }
 };
 
 describe('tomAi_transferTodos', () => {
@@ -86,7 +86,7 @@ describe('tomAi_transferTodos', () => {
     });
 
     test('TT-6: a group todo takes its members along; links follow', async () => {
-        const put = (q: string, f: string, todo: Record<string, unknown>): void => { questTodo.createTodoInFile(file(q, f), { description: `do ${todo.id}`, status: 'not-started', ...todo } as never); };
+        const put = (q: string, f: string, todo: Record<string, unknown>): void => { questTodo.createTodoFromJsonInFile(file(q, f), { description: `do ${todo.id}`, status: 'not-started', ...todo } as never); };
         put('ga', 'todos.ga.todo.yaml', { id: 'stay1', blocked_by: ['m2'] });
         put('ga', 'todos.ga.todo.yaml', { id: 'grp', status: 'group', comprised_of: ['m1', 'sub', 'done1', 'gc/far1'] });
         put('ga', 'todos.ga.todo.yaml', { id: 'm1' });
@@ -98,10 +98,10 @@ describe('tomAi_transferTodos', () => {
         const r = await call({ sourceQuestId: 'ga', todoIds: ['grp'], targetQuestId: 'gb' });
         assert.deepEqual(r.moved, ['grp', 'm1', 'sub', 'm2']);
         assert.deepEqual(r.withMembers, ['m1', 'sub', 'm2']);
-        const gb = (id: string): Json => questTodo.findTodoByIdInFile(file('gb', 'todos.gb.todo.yaml'), id);
+        const gb = (id: string): Json => questTodo.todoFileFormOf(questTodo.findTodoByIdInFile(file('gb', 'todos.gb.todo.yaml'), id));
         assert.deepEqual(gb('grp').comprised_of, ['m1', 'sub', 'ga/done1', 'gc/far1'], 'the archived member named by its quest');
         assert.deepEqual(gb('m2').blocked_by, ['ga/stay1', 'm1'], 'a blocker that stayed gets its quest; a moved one stays bare');
-        assert.deepEqual(questTodo.findTodoByIdInFile(file('ga', 'todos.ga.todo.yaml'), 'stay1')!.blocked_by, ['gb/m2']);
+        assert.deepEqual(questTodo.findTodoByIdInFile(file('ga', 'todos.ga.todo.yaml'), 'stay1')!.blockedBy, ['gb/m2']);
         assert.deepEqual(questTodo.findTodoByIdInFile(file('gc', 'todos.gc.todo.yaml'), 'far1')!.dependencies, ['gb/m1']);
         assert.equal(r.relinked, 4);
         assert.equal(questTodo.findTodoByIdInFile(file('ga', 'todos.ga.todo.yaml'), 'm1'), undefined, 'gone from its old quest');
@@ -202,8 +202,9 @@ describe('tomAi_renameQuestTodo', () => {
 
     test('RQ-1: a dry run, then the rename with its references and stub', async () => {
         seed('n1', 'todos.n1.todo.yaml', ['old1_a-x']);
-        questTodo.createTodoInFile(file('n1', 'todos.n1.todo.yaml'), { id: 'after1_a-y', description: 'waits', status: 'blocked', blocked_by: ['old1_a-x'] } as never);
-        questTodo.createTodoInFile(file('n2', 'todos.n2.todo.yaml'), { id: 'elsewhere1_a-z', description: 'other quest', status: 'not-started', dependencies: ['n1/old1_a-x'] } as never);
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo file's keys
+        questTodo.createTodoFromJsonInFile(file('n1', 'todos.n1.todo.yaml'), { id: 'after1_a-y', description: 'waits', status: 'blocked', blocked_by: ['old1_a-x'] } as never);
+        questTodo.createTodoFromJsonInFile(file('n2', 'todos.n2.todo.yaml'), { id: 'elsewhere1_a-z', description: 'other quest', status: 'not-started', dependencies: ['n1/old1_a-x'] } as never);
         const before = [fs.readFileSync(file('n1', 'todos.n1.todo.yaml'), 'utf8'), fs.readFileSync(file('n2', 'todos.n2.todo.yaml'), 'utf8')];
         const dry = await qcall({ questId: 'n1', todoId: 'old1_a-x', newId: 'new1_a-x', dryRun: true });
         assert.deepEqual(dry, { ok: true, dryRun: true, file: 'todos.n1.todo.yaml', references: 2, stubFile: 'todos-deleted.n1.todo.yaml', from: 'old1_a-x', to: 'new1_a-x' });
@@ -213,12 +214,12 @@ describe('tomAi_renameQuestTodo', () => {
         const r = JSON.parse(await withTiming('tomAi_renameQuestTodo:typical', () =>
             renameQuestTodoImpl(qdeps, { questId: 'n1', todoId: 'old1_a-x', newId: 'new1_a-x' })));
         assert.deepEqual(r, { ok: true, dryRun: false, file: 'todos.n1.todo.yaml', references: 2, stubFile: 'todos-deleted.n1.todo.yaml', from: 'old1_a-x', to: 'new1_a-x' });
-        const renamedTodo = questTodo.findTodoByIdInFile(file('n1', 'todos.n1.todo.yaml'), 'new1_a-x') as Json;
+        const renamedTodo = questTodo.todoFileFormOf(questTodo.findTodoByIdInFile(file('n1', 'todos.n1.todo.yaml'), 'new1_a-x')) as Json;
         assert.ok(renamedTodo);
         assert.match(renamedTodo.notes, /\[renamed from old1_a-x\]/);
-        assert.deepEqual((questTodo.findTodoByIdInFile(file('n1', 'todos.n1.todo.yaml'), 'after1_a-y') as Json).blocked_by, ['new1_a-x']);
-        assert.deepEqual((questTodo.findTodoByIdInFile(file('n2', 'todos.n2.todo.yaml'), 'elsewhere1_a-z') as Json).dependencies, ['n1/new1_a-x']);
-        const stub = questTodo.findTodoByIdInFile(file('n1', 'todos-deleted.n1.todo.yaml'), 'old1_a-x') as Json;
+        assert.deepEqual((questTodo.todoFileFormOf(questTodo.findTodoByIdInFile(file('n1', 'todos.n1.todo.yaml'), 'after1_a-y')) as Json).blocked_by, ['new1_a-x']);
+        assert.deepEqual((questTodo.todoFileFormOf(questTodo.findTodoByIdInFile(file('n2', 'todos.n2.todo.yaml'), 'elsewhere1_a-z')) as Json).dependencies, ['n1/new1_a-x']);
+        const stub = questTodo.todoFileFormOf(questTodo.findTodoByIdInFile(file('n1', 'todos-deleted.n1.todo.yaml'), 'old1_a-x')) as Json;
         assert.equal(stub?.status, 'cancelled', 'the stub');
         assert.match(JSON.stringify(stub), /new1_a-x/);
         assert.equal(refreshed, 1);

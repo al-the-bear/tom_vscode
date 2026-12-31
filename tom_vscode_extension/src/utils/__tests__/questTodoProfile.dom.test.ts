@@ -147,7 +147,7 @@ describe('the todo panel: profile and chat variables', () => {
         assert.match(host, /const missingProfile = todoProfileMissing\(todo\);\s*if \(missingProfile\) \{\s*vscode\.window\.showErrorMessage\(missingProfile\);/, 'refused naming the todo');
         assert.match(host, /\.\.\.\(todo\.profile \? \{ profileId: todo\.profile \} : \{\}\),/, 'Send and Guide me with it');
         assert.match(host, /todoIdPattern: todo\.id,\s*\.\.\.\(todo\.profile \? \{ anthropicProfileId: todo\.profile \} : \{\}\),/, 'Queue with it');
-        assert.match(host, /case 'qtSetStackProfile':[\s\S]{0,1500}\(run default\)[\s\S]{0,1500}updateTodoRecordInFile\(fp, todoId, \{ profile: pick\.value \|\| null \}\)/);
+        assert.match(host, /case 'qtSetStackProfile':[\s\S]{0,1500}\(run default\)[\s\S]{0,1500}updateTodoInFile\(fp, todoId, \{ profile: pick\.value \|\| null \}\)/);
         assert.match(host, /Todo \$\{todo\.id\} names the profile "\$\{todo\.profile\}", which this window's configuration does not have/);
         assert.equal(todoListItem({ id: 'x', profile: 'strong' }, 'f').profile, 'strong', 'the list rows carry it');
         assert.equal('profile' in todoListItem({ id: 'x' }, 'f'), false);

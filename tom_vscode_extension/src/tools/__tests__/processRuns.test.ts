@@ -111,7 +111,7 @@ import { EMPTY_PROCESS_STATE } from '../../utils/processDefinition.js';
 import { DEFAULT_RUN, isStandardRun, runNameError } from '../../utils/processRuns.js';
 import { processStateFile, runOfStateFile, runStateFileName } from '../../utils/legacyProcessStateFiles.js';
 import { createProcessTodo, lanesOfTodoProcesses, listTodoProcesses } from '../../managers/todoProcessPositions.js';
-import { createTodo } from '../../managers/questTodoManager.js';
+import { createTodoFromJson } from '../../managers/questTodoManager.js';
 import { START_PROCESS_TOOL } from '../process-start-tools.js';
 import {
     CREATE_PROCESS_RUN_TOOL, DELETE_PROCESS_RUNS_TOOL, GET_PROCESS_STATE_TOOL, LIST_PROCESS_RUNS_TOOL,
@@ -160,7 +160,7 @@ const todosIn = (run: string) => listTodoProcesses(QUEST).filter((t) => t.run ==
 /** Clear lane `run`'s shown process (its todo carries it no more): the lane may be deleted then. */
 /** A todo `id` of the quest, with process `process` started on it in lane `run` (tomAi_startProcess). */
 async function startOn(id: string, process: string, run: string): Promise<Json> {
-    createTodo(QUEST, { id, title: id, description: id, status: 'in-progress', priority: 'medium' } as never);
+    createTodoFromJson(QUEST, { id, title: id, description: id, status: 'in-progress', priority: 'medium' } as never);
     const r = await call(START_PROCESS_TOOL, { todoId: id, process, run });
     assert.equal(r.ok, true, JSON.stringify(r));
     return r;

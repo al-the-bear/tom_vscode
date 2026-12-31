@@ -756,7 +756,7 @@ describe('every tool over MCP, in a sandbox', () => {
         const run = ProcessStateStore.instance!.createRun('mcpRun', undefined, 'user', true);
         assert.equal(run.ok, true, JSON.stringify(run));
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        (require('../../managers/questTodoManager.js') as typeof import('../../managers/questTodoManager')).createTodo(QUEST, { id: MCP_PROCESS_TODO, title: 'The process todo', description: 'flow runs on it', status: 'in-progress', priority: 'medium' } as never);
+        (require('../../managers/questTodoManager.js') as typeof import('../../managers/questTodoManager')).createTodoFromJson(QUEST, { id: MCP_PROCESS_TODO, title: 'The process todo', description: 'flow runs on it', status: 'in-progress', priority: 'medium' } as never);
         const given = inputs();
         const unknown = Object.keys(given).filter((n) => !listed.some((t) => t.name === n));
         assert.deepEqual(unknown, [], 'inputs for tools that are not registered');

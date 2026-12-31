@@ -241,7 +241,7 @@ export function tabEntries(entries: readonly QaQuestionEntry[], tab: 'questions'
     return [...shown.filter(first), ...shown.filter((e) => !first(e))];
 }
 
-/** A todo as the Decisions tab reads it (a QuestTodoItem, or a raw record of a todo file). */
+/** A todo as the Decisions tab reads it (a todo in its file form, as a todo file holds it). */
 export interface QaTodoInput {
     id: string;
     title?: string;

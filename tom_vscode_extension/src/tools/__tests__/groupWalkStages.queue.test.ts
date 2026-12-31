@@ -108,7 +108,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
-import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, updateTodoFromJson, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
@@ -171,7 +171,7 @@ handler.sendMessage = async (opts: Json) => {
     if (head && head === hangOn) { hangOn = undefined; return new Promise(() => { /* the turn a reload cuts short */ }); }
     if (head && head === failOn) { failOn = undefined; throw new Error('400 invalid_request_error: the transport broke'); }
     // The agent completes the todo it was sent.
-    if (walked) { updateTodo(QUEST, walked, { status: 'completed' } as never); }
+    if (walked) { updateTodoFromJson(QUEST, walked, { status: 'completed' } as never); }
     return { text: head === 'Group start' ? 'Started: one file per step.' : 'done', turnsUsed: 1, toolCallCount: 0 };
 };
 
@@ -214,7 +214,7 @@ describe('the group walk\'s stages', () => {
         assert.deepEqual(sends.map((s) => `${s.what}:${s.stage}`), [
             'Group start:group-start', 'gm1_x:group-member', 'Todo finished:todo', 'gm2_x:group-member', 'Group end:group-end',
         ], 'each once, in order');
-        assert.equal((findTodoById(QUEST, 'gs1_x') as Json).last_answer, 'Started: one file per step.', 'the start\'s answer');
+        assert.equal((todoFileFormOf(findTodoById(QUEST, 'gs1_x')) as Json).last_answer, 'Started: one file per step.', 'the start\'s answer');
         assert.deepEqual(queue().items.map((i) => i.id), [walk.id], 'no stage item is queued');
         const item = queue().getById(walk.id)!;
         assert.equal(item.status, 'sent');
@@ -287,7 +287,7 @@ describe('the group walk\'s stages', () => {
         await queue().sendNext();
         await until('the group end in flight', () => sends.filter((x) => x.what === 'Group end').length === 1 && queue().getById(walk.id)?.awaitingAnswer === true);
         assert.deepEqual(sends.map((x) => x.what), ['Group start', ...GROUP_ORDER], 'the group start again, then the walk');
-        assert.equal((findTodoById(QUEST, 'gs1_x') as Json).last_answer, 'Started: one file per step.', 'the resent start\'s answer');
+        assert.equal((todoFileFormOf(findTodoById(QUEST, 'gs1_x')) as Json).last_answer, 'Started: one file per step.', 'the resent start\'s answer');
         queue().autoSendEnabled = false;
         restart();
         sends.length = 0;

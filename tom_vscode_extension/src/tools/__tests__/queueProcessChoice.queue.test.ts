@@ -59,7 +59,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
-import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, updateTodoFromJson, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { addQueueItemImpl, updateQueueItemImpl } from '../prompt-queue-tools.js';
 import { livePromptQueueAccess } from '../chat-enhancement-tools.js';
 import { positionFromYaml } from '../../utils/processStateYaml.js';
@@ -125,7 +125,7 @@ function reset(): void {
 }
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
     queue().enqueue({ run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
-const entryOf = (todo: string, process: string): Json => (findTodoById(QUEST, todo)?.processes ?? []).find((e: Json) => e.process === process);
+const entryOf = (todo: string, process: string): Json => (todoFileFormOf(findTodoById(QUEST, todo))?.processes ?? []).find((e: Json) => e.process === process);
 const doneAt = (todo: string, process: string): string => {
     const s = entryOf(todo, process) ? positionFromYaml(entryOf(todo, process).position) : undefined;
     return s ? s.levels.map((l) => `${l.process}:${l.step}${l.completed ? ' (completed)' : ''}`).join(' > ') : 'none';
@@ -146,7 +146,7 @@ describe('the process of a queued todo, group or walk', () => {
         const explicit = await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'todo:q1/t1', processChoice: 'explicit', workType: 'todo_alt' });
         const none = await enqueue({ originalText: 'Plain ${repeatTodoId}', repeatCount: 'todo:q1/t2', processChoice: 'none', workType: 'none' });
         // The agent of the plain prompt completes its todo, as a walk iteration expects.
-        script = (text) => { if (/Plain t2/.test(text)) { updateTodo(QUEST, 't2', { status: 'completed' }); } return 'ok'; };
+        script = (text) => { if (/Plain t2/.test(text)) { updateTodoFromJson(QUEST, 't2', { status: 'completed' }); } return 'ok'; };
         const byType = await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'todo:q1/t3', processChoice: 'workType' });
         await runLane();
         assert.ok(turns.some((t) => /Alt for t1\./.test(t)), JSON.stringify(turns));
@@ -185,7 +185,7 @@ describe('the process of a queued todo, group or walk', () => {
         reset();
         queue().setRunQueueSettings('r1', { workType: undefined });
         writeTodos([{ id: 'w1', status: 'not-started', work_type: 'todo_alt' }, { id: 'w2', status: 'not-started' }]);
-        script = (text) => { if (/Walk w2/.test(text)) { updateTodo(QUEST, 'w2', { status: 'completed' }); } return 'ok'; };
+        script = (text) => { if (/Walk w2/.test(text)) { updateTodoFromJson(QUEST, 'w2', { status: 'completed' }); } return 'ok'; };
         await enqueue({ originalText: 'Walk ${repeatTodoId}', repeatCount: 'w*', todoIdPattern: 'w*', processChoice: 'workType' });
         await runLane();
         queue().setRunQueueSettings('r1', { workType: { todo: 'todo_main' } });
@@ -271,7 +271,7 @@ describe('the process of a queued todo, group or walk', () => {
         const remembered = await answer;
         assert.equal(remembered?.remember, true);
         assert.equal(rememberWorkType({ kind: 'todo', quest: QUEST, id: 't1' }, remembered!), 'todo_alt');
-        assert.equal((findTodoById(QUEST, 't1') as Json).work_type, 'todo_alt', 'written as the todo\'s work type');
+        assert.equal((todoFileFormOf(findTodoById(QUEST, 't1')) as Json).work_type, 'todo_alt', 'written as the todo\'s work type');
         assert.equal(liveProcessPickerModel(QUEST, { kind: 'todo', quest: QUEST, id: 't1' }, 'r1').workType.value, 'todo_alt', 'and preselected from then on');
         answer = showProcessPicker(model, 'Queue todo t1');
         shown().hide();

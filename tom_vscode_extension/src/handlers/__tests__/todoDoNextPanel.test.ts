@@ -41,17 +41,17 @@ after(() => {
 const media = (...p: string[]): string => readFileSync(path.join(ROOT, 'media', ...p), 'utf-8');
 const main = path.join(WS, '_ai', 'quests', QUEST, `todos.${QUEST}.todo.yaml`);
 fs.mkdirSync(path.join(WS, '_ai', 'quests', 'other'), { recursive: true });
-questTodo.createTodoInFile(path.join(WS, '_ai', 'quests', 'other', 'todos.other.todo.yaml'), { id: 'ox1_x', title: 'Other', description: 'd', status: 'not-started' } as never);
+questTodo.createTodoFromJsonInFile(path.join(WS, '_ai', 'quests', 'other', 'todos.other.todo.yaml'), { id: 'ox1_x', title: 'Other', description: 'd', status: 'not-started' } as never);
 
 const seed: Array<[string, string]> = [
     ['dn1_aa-done', 'completed'], ['dn2_ab-running', 'in-progress'], ['dn3_ac-next', 'not-started'], ['dn4_ad-later', 'not-started'],
     ['mb1_a', 'in-progress'], ['mb2_b', 'not-started'], ['mb3_c', 'not-started'],
 ];
 for (const [id, status] of seed) {
-    questTodo.createTodoInFile(main, { id, title: `T ${id}`, description: `do ${id}`, status } as never);
+    questTodo.createTodoFromJsonInFile(main, { id, title: `T ${id}`, description: `do ${id}`, status } as never);
 }
-questTodo.createTodoInFile(main, { id: 'grp1_g', title: 'The group', description: 'g', status: 'group', comprised_of: ['mb1_a', 'mb2_b', 'mb3_c', 'other/ox1_x'] } as never);
-questTodo.updateTodoInFile(main, 'mb3_c', { blocked_by: ['dn4_ad-later'] } as never);
+questTodo.createTodoFromJsonInFile(main, { id: 'grp1_g', title: 'The group', description: 'g', status: 'group', comprised_of: ['mb1_a', 'mb2_b', 'mb3_c', 'other/ox1_x'] } as never);
+questTodo.updateTodoFromJsonInFile(main, 'mb3_c', { blocked_by: ['dn4_ad-later'] } as never);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
@@ -66,7 +66,7 @@ async function listRows(): Promise<Json[]> {
     return posted.filter((m) => m.type === 'qtTodos').at(-1)!.todos;
 }
 
-const walkSources = (): Json[] => questTodo.readAllTodos(QUEST).map((t) => ({ id: t.id, status: t.status, comprisedOf: t.comprised_of }));
+const walkSources = (): Json[] => questTodo.readAllTodos(QUEST).map((t) => ({ id: t.id, status: t.status, comprisedOf: t.comprisedOf }));
 
 describe('todo panel: Do next', () => {
     test('DP-1, DP-2: the flags and the button', async (t) => {
@@ -117,7 +117,7 @@ describe('todo panel: Do next', () => {
         await handleQuestTodoMessage({ type: 'qtDoNext', kind: 'prefix', questId: QUEST, todoId: 'dn4_ad-later' }, webview);
         assert.ok(questTodo.findTodoByIdInFile(main, 'dn2a_ad-later'), 'renamed');
         assert.equal(questTodo.findTodoByIdInFile(main, 'dn4_ad-later'), undefined);
-        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'mb3_c')!.blocked_by, ['dn2a_ad-later'], 'the reference follows');
+        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'mb3_c')!.blockedBy, ['dn2a_ad-later'], 'the reference follows');
         assert.deepEqual(posted.find((m) => m.type === 'qtRenamed'), { type: 'qtRenamed', oldId: 'dn4_ad-later', todoId: 'dn2a_ad-later', questId: QUEST });
         assert.equal(pickNextTodoForIteration('dn*', walkSources())?.id, 'dn2a_ad-later', 'the walk takes it next');
     });
@@ -126,13 +126,13 @@ describe('todo panel: Do next', () => {
         stubWindow.showInformationMessage = async () => undefined;
         const { webview } = fakeWebview();
         await handleQuestTodoMessage({ type: 'qtDoNext', kind: 'group', questId: QUEST, groupId: 'grp1_g', ref: 'mb3_c' }, webview);
-        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grp1_g')!.comprised_of, ['mb1_a', 'mb3_c', 'mb2_b', 'other/ox1_x']);
+        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grp1_g')!.comprisedOf, ['mb1_a', 'mb3_c', 'mb2_b', 'other/ox1_x']);
         assert.ok(questTodo.findTodoByIdInFile(main, 'mb3_c'), 'no rename');
         // mb3_c is blocked by dn2a_ad-later (open): the walk passes it; unblocked, it is next.
-        questTodo.updateTodoInFile(main, 'mb3_c', { blocked_by: [] } as never);
+        questTodo.updateTodoFromJsonInFile(main, 'mb3_c', { blocked_by: [] } as never);
         assert.equal(pickNextTodoForIteration(`group:${QUEST}/grp1_g`, walkSources())?.id, 'mb3_c', 'the GROUP walk takes it next');
         await handleQuestTodoMessage({ type: 'qtDoNext', kind: 'group', questId: QUEST, groupId: 'grp1_g', ref: 'other/ox1_x' }, webview);
-        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grp1_g')!.comprised_of, ['mb1_a', 'other/ox1_x', 'mb3_c', 'mb2_b'], 'another quest\'s member the same way');
+        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grp1_g')!.comprisedOf, ['mb1_a', 'other/ox1_x', 'mb3_c', 'mb2_b'], 'another quest\'s member the same way');
     });
 });
 

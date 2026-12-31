@@ -54,9 +54,6 @@
 import { retiredScopeProjectError, scopeProjectNames, scopeProjectsWarning, type TodoScopeProjects } from '../utils/todoScopeProjects';
 import type { WorkspaceProject } from '../services/workspaceProjects';
 import { SharedToolDefinition } from './shared-tool-registry';
-// Type-only imports — erased at compile time, so this module stays free of the
-// `vscode` runtime import that `questTodoManager` carries.
-import type { QuestTodoStatus } from '../managers/questTodoManager';
 import { decisionActionsError, type TodoDecisionEntry as TodoDecision } from 'tom_aiom_ts_api';
 import { ENTRY_ACTIONS_SCHEMA } from '../utils/entryActions';
 import { repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
@@ -73,11 +70,23 @@ import {
     TODO_EVENT_ACTIONS, TODO_EVENT_WHEN, TODO_REVIEW_SETTINGS, TODO_REVISIONING_MODES, TODO_SPEC_FORMS, type TodoReleaseModelFields,
 } from '../utils/todoReleaseModel';
 
-export type { QuestTodoStatus, TodoDecision };
+export type { TodoDecision };
 
 // ===========================================================================
 // Shape — what tools surface to the model
 // ===========================================================================
+
+/** A todo status as the tools take and answer it: the values of the todo schema's `status` enum. */
+export type QuestTodoStatus =
+    | 'not-started'
+    | 'in-progress'
+    | 'blocked'
+    | 'decision-needed'
+    | 'failed'
+    | 'waiting-for-repeat'
+    | 'group'
+    | 'completed'
+    | 'cancelled';
 
 export type QuestTodoPriority = 'low' | 'medium' | 'high' | 'critical';
 

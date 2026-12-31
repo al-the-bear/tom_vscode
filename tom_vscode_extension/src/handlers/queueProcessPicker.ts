@@ -111,6 +111,6 @@ export async function showProcessPicker(model: ProcessPickerModel, title: string
 export function rememberWorkType(unit: QueuedUnit, pick: QueueProcessPick): string | undefined {
     if (!pick.remember || unit.kind === 'walk' || !pick.pin) { return undefined; }
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's key
-    questTodo.updateTodoRecord(unit.quest, unit.id, { workType: pick.pin });
+    questTodo.updateTodo(unit.quest, unit.id, { workType: pick.pin });
     return pick.pin;
 }

@@ -78,19 +78,19 @@ describe('a todo\'s profile and chat variables', () => {
 
     test('TRS-4: the todo file', () => {
         const file = path.join(SANDBOX, 'todos.q1.todo.yaml');
-        questTodo.createTodoInFile(file, { id: 'p1_a', title: 'P', description: 'd', status: 'not-started', guidelines: { night: 'on' }, profile: 'strong', chat_variables: { values: { reviewer: 'alice' }, restore: false } } as never);
+        questTodo.createTodoFromJsonInFile(file, { id: 'p1_a', title: 'P', description: 'd', status: 'not-started', guidelines: { night: 'on' }, profile: 'strong', chat_variables: { values: { reviewer: 'alice' }, restore: false } } as never);
         const text = fs.readFileSync(file, 'utf8');
         assert.match(text, /profile: strong\n/);
         assert.match(text, /chat_variables:\n\s+values:\n\s+reviewer: alice\n\s+restore: false/);
         let read = questTodo.findTodoByIdInFile(file, 'p1_a')!;
         assert.equal(read.profile, 'strong');
-        assert.deepEqual(read.chat_variables, { values: { reviewer: 'alice' }, restore: false });
-        questTodo.updateTodoInFile(file, 'p1_a', { profile: 'other', chat_variables: { values: { a: '1' } } } as never);
+        assert.deepEqual(read.chatVariables?.toJson(), { values: { reviewer: 'alice' }, restore: false });
+        questTodo.updateTodoFromJsonInFile(file, 'p1_a', { profile: 'other', chat_variables: { values: { a: '1' } } } as never);
         read = questTodo.findTodoByIdInFile(file, 'p1_a')!;
-        assert.deepEqual([read.profile, read.chat_variables], ['other', { values: { a: '1' } }]);
-        questTodo.updateTodoInFile(file, 'p1_a', { profile: '', chat_variables: {} } as never);
+        assert.deepEqual([read.profile, read.chatVariables?.toJson()], ['other', { values: { a: '1' } }]);
+        questTodo.updateTodoFromJsonInFile(file, 'p1_a', { profile: '', chat_variables: {} } as never);
         read = questTodo.findTodoByIdInFile(file, 'p1_a')!;
-        assert.deepEqual([read.profile, read.chat_variables], [undefined, undefined], 'removed');
+        assert.deepEqual([read.profile, read.chatVariables], [undefined, undefined], 'removed');
         assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /profile:|chat_variables:/);
     });
 

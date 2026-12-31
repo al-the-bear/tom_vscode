@@ -4,7 +4,7 @@
  *   NH-1 fileTodo: one `todoCreated`, with the todo's title and status
  *   NH-2 updateTodo: a status change is one `todoChanged` with old → new and the other fields of the call; an edit is
  *        one `todoUpdated`; an update that changes nothing emits nothing
- *   NH-3 updateTodoInFile (the todo panel's path) on a quest todo file emits too, with the quest from the path
+ *   NH-3 updateTodoFromJsonInFile (the todo panel's path) on a quest todo file emits too, with the quest from the path
  *   NH-4 the blocking cascade's status changes are the extension's (`blocked todos follow their blockers`)
  */
 
@@ -20,7 +20,7 @@ const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(EXT_ROOT, '..', '..', '..', 'ztmp', 'vscode_extension_261116_vscimpb124_hooks-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { fileTodo, questTodoFilePath, updateTodo, updateTodoInFile } from '../questTodoManager.js';
+import { fileTodoFromJson, questTodoFilePath, updateTodoFromJson, updateTodoFromJsonInFile } from '../questTodoManager.js';
 import { configureNotificationLog, readNotificationEvents } from '../../services/notificationLog.js';
 
 const LOG = path.join(tmpRoot, 'notifications', 'events.jsonl');
@@ -34,7 +34,7 @@ const count = () => readNotificationEvents(LOG).length;
 describe('todo writers emit events', () => {
     test('NH-1: fileTodo', () => {
         const n = count();
-        fileTodo('qa', { id: 'a1', title: 'First', description: 'd', status: 'not-started' });
+        fileTodoFromJson('qa', { id: 'a1', title: 'First', description: 'd', status: 'not-started' });
         const [e, ...rest] = since(n);
         assert.equal(rest.length, 0);
         assert.equal(e.type, 'todoCreated');
@@ -44,25 +44,25 @@ describe('todo writers emit events', () => {
 
     test('NH-2: updateTodo', () => {
         let n = count();
-        updateTodo('qa', 'a1', { status: 'in-progress', priority: 'high' });
+        updateTodoFromJson('qa', 'a1', { status: 'in-progress', priority: 'high' });
         let [e, ...rest] = since(n);
         assert.equal(rest.length, 0, 'one event per call');
         assert.equal(e.type, 'todoChanged');
         assert.deepEqual(e.todo!.fields, [{ field: 'priority', new: 'high' }, { field: 'status', old: 'not-started', new: 'in-progress' }]);
         n = count();
-        updateTodo('qa', 'a1', { notes: 'a note' });
+        updateTodoFromJson('qa', 'a1', { notes: 'a note' });
         [e, ...rest] = since(n);
         assert.equal(e.type, 'todoUpdated');
         assert.deepEqual(e.todo!.fields, [{ field: 'notes', new: 'a note' }]);
         n = count();
-        updateTodo('qa', 'a1', { notes: 'a note' });
+        updateTodoFromJson('qa', 'a1', { notes: 'a note' });
         assert.equal(since(n).length, 0, 'nothing changed: no event');
     });
 
     test('NH-3: updateTodoInFile on a quest todo file', () => {
-        fileTodo('qb', { id: 'b1', description: 'second', status: 'not-started' });
+        fileTodoFromJson('qb', { id: 'b1', description: 'second', status: 'not-started' });
         const n = count();
-        updateTodoInFile(questTodoFilePath('qb', 'todos.qb.todo.yaml'), 'b1', { status: 'cancelled' });
+        updateTodoFromJsonInFile(questTodoFilePath('qb', 'todos.qb.todo.yaml'), 'b1', { status: 'cancelled' });
         const [e] = since(n);
         assert.equal(e.type, 'todoChanged');
         assert.equal(e.todo!.quest, 'qb');
@@ -70,10 +70,10 @@ describe('todo writers emit events', () => {
     });
 
     test('NH-4: the cascade is the extension', () => {
-        fileTodo('qa', { id: 'gate', description: 'g', status: 'in-progress' });
-        fileTodo('qb', { id: 'waits', description: 'w', status: 'blocked', blocked_by: ['qa/gate'] });
+        fileTodoFromJson('qa', { id: 'gate', description: 'g', status: 'in-progress' });
+        fileTodoFromJson('qb', { id: 'waits', description: 'w', status: 'blocked', blocked_by: ['qa/gate'] });
         const n = count();
-        updateTodo('qa', 'gate', { status: 'completed' });
+        updateTodoFromJson('qa', 'gate', { status: 'completed' });
         const events = since(n);
         const cascade = events.find((e) => e.todo?.id === 'waits');
         assert.ok(cascade, JSON.stringify(events));

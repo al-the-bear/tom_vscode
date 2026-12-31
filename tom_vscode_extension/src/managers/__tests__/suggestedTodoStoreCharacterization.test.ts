@@ -45,7 +45,7 @@ import type { EntryAction } from '../../utils/entryActions.js';
 after(() => fixture.cleanup());
 
 for (const q of [A, B]) {
-    questTodo.createTodoInFile(path.join(WS, '_ai', 'quests', q, `todos.${q}.todo.yaml`), { id: `${q}1`, title: `T ${q}1`, description: 'x', status: 'not-started' } as never);
+    questTodo.createTodoFromJsonInFile(path.join(WS, '_ai', 'quests', q, `todos.${q}.todo.yaml`), { id: `${q}1`, title: `T ${q}1`, description: 'x', status: 'not-started' } as never);
 }
 
 const ORIGIN = { quest: B, run: 'r1', session: 'default@r1', todo: `${B}1` };

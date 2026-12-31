@@ -72,7 +72,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
-import { findTodoById } from '../../managers/questTodoManager.js';
+import { findTodoById, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { machineConfigPath } from '../../managers/extensionConfigStore.js';
 import { ADD_TO_PROMPT_QUEUE_TOOL } from '../chat-enhancement-tools.js';
 import {
@@ -154,7 +154,8 @@ function entryGuidelines(item: QueuedPrompt): unknown[] {
 
 const roleChoices = (): unknown => parseYaml(readWs('_ai/roles/writer/role-config.yaml')).guidelines;
 const typeChoices = (): unknown => parseYaml(readWs('_ai/role-types/author/role-type.yaml')).guidelines;
-const todoChoices = (): unknown => (findTodoById(QUEST, 't1_aktl-chosen') as { guidelines?: unknown } | undefined)?.guidelines;
+// The choices as the todo file holds them.
+const todoChoices = (): unknown => todoFileFormOf(findTodoById(QUEST, 't1_aktl-chosen'))?.guidelines;
 
 describe('guideline choices carried over a rename (gsel7b)', () => {
     let plain: QueuedPrompt;

@@ -9,7 +9,7 @@
  */
 
 import { SharedToolDefinition } from './shared-tool-registry';
-import { findTodoByIdRaw, resolveTodoPointer, updateTodo } from '../managers/questTodoManager';
+import { findTodoByIdRaw, resolveTodoPointer, todoJsonOf, todoProcessEntriesOf, updateTodoFromJson } from '../managers/questTodoManager';
 import { ProcessRepository } from '../utils/processRepository';
 import { WsPaths } from '../utils/workspacePaths';
 import { localMomentSeconds } from '../utils/todoDue';
@@ -44,9 +44,11 @@ export function liveTodoFlowPorts(): TodoFlowPorts {
                 const record = resolveTodoPointer(quest, id);
                 if (!record) { return undefined; }
                 q = record.quest;
-                item = record.item;
+                item = record.todo;
             }
-            const processes = (Array.isArray(item.processes) ? item.processes : []).map(parseProcessEntry).filter((e): e is TodoProcessEntry => !!e);
+            const processes = todoProcessEntriesOf(item).map(parseProcessEntry).filter((e): e is TodoProcessEntry => !!e);
+            // The flow service reads the todo's file form (services/todoFlowService.ts).
+            const json = todoJsonOf(item);
             /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys */
             return {
                 todo: {
@@ -55,20 +57,21 @@ export function liveTodoFlowPorts(): TodoFlowPorts {
                     ...(item.title ? { title: item.title } : {}),
                     status: item.status,
                     processes,
-                    ...(Array.isArray(item.comprised_of) ? { comprised_of: [...item.comprised_of] } : {}),
-                    ...(item.on_event ? { on_event: item.on_event } : {}),
-                    ...(item.on_done ? { on_done: item.on_done } : {}),
-                    ...(item.filed_by ? { filed_by: item.filed_by } : {}),
-                    ...(item.source ? { source: item.source } : {}),
+                    ...(item.comprisedOf ? { comprised_of: [...item.comprisedOf] } : {}),
+                    ...(json.on_event ? { on_event: json.on_event } : {}),
+                    ...(json.on_done ? { on_done: json.on_done } : {}),
+                    ...(json.filed_by ? { filed_by: json.filed_by } : {}),
+                    ...(json.source ? { source: json.source } : {}),
                     ...(item.notes ? { notes: item.notes } : {}),
-                    ...(Array.isArray((item as { item_types?: unknown }).item_types) ? { item_types: [...(item as { item_types: string[] }).item_types] } : {}),
+                    ...(Array.isArray(json.item_types) ? { item_types: [...json.item_types as string[]] } : {}),
                 } as never,
                 ...(raw.ref ? { via: { quest, id } } : {}),
             };
             /* eslint-enable @typescript-eslint/naming-convention */
         },
         // The record's own quest and id: a pointer is resolved by readTodo, so the write lands on the record.
-        writeTodo: (quest, id, updates) => { updateTodo(quest, id, updates as never); },
+        // The service's updates are the file form.
+        writeTodo: (quest, id, updates) => { updateTodoFromJson(quest, id, updates); },
         now: () => flowMoment(new Date()),
     };
 }

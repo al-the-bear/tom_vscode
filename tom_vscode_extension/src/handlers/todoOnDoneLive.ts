@@ -44,7 +44,7 @@ export function installTodoOnDone(): void {
             if (!questTodo.questExists(quest)) { return undefined; }
             // A live todo wins over a stub of the same id in a sibling.
             // Read only: the shared list, no clone of the archives (todolookup1); the decisions handed on are copied.
-            const all = questTodo.readAllTodoRecords(quest, questTodo.ALL_TODO_FILES).filter((t) => t.id === id);
+            const all = questTodo.readAllTodos(quest, questTodo.ALL_TODO_FILES).filter((t) => t.id === id);
             const t = all.find((x) => where(x.sourceFile) === 'live') ?? all[0];
             if (!t) { return undefined; }
             return {
@@ -54,12 +54,12 @@ export function installTodoOnDone(): void {
         },
         notifyTemplate: () => loadSendToChatConfig()?.todoPanel?.doneNotificationTemplate?.trim() || undefined,
         writeTarget: (quest, id, status) => {
-            questTodo.updateTodoRecord(quest, id, { status });
+            questTodo.updateTodo(quest, id, { status });
         },
         appendNotes: (quest, id, lines) => {
-            const t = questTodo.findTodoRecordById(quest, id);
+            const t = questTodo.findTodoById(quest, id);
             const old = (t?.notes ?? '').replace(/\s+$/, '');
-            questTodo.updateTodoRecord(quest, id, { notes: old ? `${old}\n${lines.join('\n')}` : lines.join('\n') });
+            questTodo.updateTodo(quest, id, { notes: old ? `${old}\n${lines.join('\n')}` : lines.join('\n') });
         },
         enqueueLocal: async (send) => {
             // Next in its run, between the iterations of a loop that is sending.
@@ -98,7 +98,8 @@ export function installTodoOnDone(): void {
         // The queue item or chat send whose turn completed it: who queued it gets the done notification (vscimpb146).
         const itemId = currentQueueItemId();
         const queuedBy = itemId ? queue?.queuedByOf(itemId) : undefined;
-        void runTodoOnDone(questId, { ...todo, sourceFile: todo._sourceFile }, run, queuedBy ? { queuedBy } : {});
+        // The on_done runner reads the file form (utils/todoOnDoneRun.ts).
+        void runTodoOnDone(questId, { ...questTodo.todoJsonOf(todo), id: todo.id, sourceFile: todo.sourceFile }, run, queuedBy ? { queuedBy } : {});
     });
 }
 
@@ -111,10 +112,10 @@ function installTodoEvents(): void {
     setTodoEventPorts({
         currentRun: () => currentProcessRun()?.run ?? ProcessStateStore.instance?.currentRun ?? 'default',
         unblock: (quest, id) => {
-            const t = questTodo.findTodoRecordById(quest, id);
+            const t = questTodo.findTodoById(quest, id);
             if (!t || !['blocked', 'not-started', 'decision-needed', 'group'].includes(t.status)) { return; }
             const next = unblockedStatus({ status: t.status, decisions: t.decisions, where: 'live', group: t.status === 'group' || (t.comprisedOf ?? []).length > 0 });
-            if (next !== t.status) { questTodo.updateTodoRecord(quest, id, { status: next }); }
+            if (next !== t.status) { questTodo.updateTodo(quest, id, { status: next }); }
         },
         send: async (quest, run, text) => {
             if (quest === windowQuest()) {
@@ -137,7 +138,8 @@ function installTodoEvents(): void {
         },
         log: (line) => logQueue(line),
     });
-    questTodo.setTodoEventHook((quest, before, after) => { raiseTodoEvents(quest, before, after); });
+    // The events read the file form (utils/todoEvents.ts).
+    questTodo.setTodoEventHook((quest, before, after) => { raiseTodoEvents(quest, questTodo.todoFileFormOf(before), questTodo.todoFileFormOf(after)); });
     // A todo archived or deleted with a process in progress: the process is ended (02b_rcy1d).
     installTodoProcessRetire();
 }

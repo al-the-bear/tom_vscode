@@ -217,7 +217,7 @@ export function liveTodoProcessModeDeps(): TodoProcessModeDeps | undefined {
     try {
         /* eslint-disable @typescript-eslint/no-require-imports */
         const queueModule = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager');
-        const { findTodoById, resolveTodoPointer } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        const { findTodoById, resolveTodoPointer, todoProcessEntriesOf } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
         const { listTodoProcesses } = require('../managers/todoProcessPositions') as typeof import('../managers/todoProcessPositions');
         const { currentProcessRun } = require('../services/processRunContext') as typeof import('../services/processRunContext');
         const { positionText } = require('../utils/processActionPrompt') as typeof import('../utils/processActionPrompt');
@@ -261,8 +261,8 @@ export function liveTodoProcessModeDeps(): TodoProcessModeDeps | undefined {
                 const [quest, id] = slash > 0 ? [ref.slice(0, slash), ref.slice(slash + 1)] : [inQuest || windowQuest(), ref];
                 const raw = findTodoById(quest, id);
                 if (!raw) { return undefined; }
-                const record = raw.ref ? resolveTodoPointer(quest, id) : { quest, item: raw };
-                return record ? { quest: record.quest, id: record.item.id, entries: [...(record.item.processes ?? [])] } : undefined;
+                const record = raw.ref ? resolveTodoPointer(quest, id) : { quest, todo: raw };
+                return record ? { quest: record.quest, id: record.todo.id, entries: todoProcessEntriesOf(record.todo) } : undefined;
             },
             item: (id) => {
                 const i = queue?.getById(id);

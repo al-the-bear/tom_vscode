@@ -60,7 +60,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
-import { updateTodo } from '../../managers/questTodoManager.js';
+import { updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
@@ -112,7 +112,7 @@ const queue = (): PromptQueueManager => PromptQueueManager.instance;
 /** The stub agent finishes its todo when its turn ends normally (vscimpb58: the queue reads it after the turn). */
 function completeTodoIn(text: string): void {
     const id = /(\w+\d_x)/.exec(text)?.[1];
-    if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+    if (id) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); }
 }
 
 const registry = (): AskUserRegistry => AskUserRegistry.instance;

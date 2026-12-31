@@ -77,7 +77,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { writeQuestRevisioningMode } from '../../managers/extensionConfigStore.js';
 import { registerRevisioningModeVariables } from '../revisioning-mode-tools.js';
-import { updateTodo } from '../../managers/questTodoManager.js';
+import { updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { setQueueBranchCreator } from '../../services/queueBranches.js';
 import { processSettingsRuntime } from '../../services/processSettingsRuntime.js';
 import { setQueueLeasePorts } from '../../services/queueLeases.js';
@@ -201,7 +201,7 @@ const seen: string[][] = [];
 function completeNamed(text: string): void {
     seen.push(held());
     const id = /^id: (\S+)$/m.exec(text)?.[1] ?? /^(?:Any for|Unleased) (\S+?)[ .]/.exec(text)?.[1];
-    if (id) { try { updateTodo(QUEST, id, { status: 'completed' }); } catch { /* not a todo of the quest */ } }
+    if (id) { try { updateTodoFromJson(QUEST, id, { status: 'completed' }); } catch { /* not a todo of the quest */ } }
 }
 const agent = (text: string): string => { completeNamed(text); return 'done'; };
 function fresh(): void {
@@ -337,7 +337,7 @@ describe('leases in the queue', () => {
         need('p3', [`${R}#p3/`]);
         script = (text) => {
             // While p1 runs, the agent adds p3 to the group.
-            if (text.startsWith('Any for p1')) { updateTodo(QUEST, 'pg', { comprised_of: ['p1', 'p2', 'p3'] } as never); }
+            if (text.startsWith('Any for p1')) { updateTodoFromJson(QUEST, 'pg', { comprised_of: ['p1', 'p2', 'p3'] } as never); }
             return agent(text);
         };
         await enqueue({ originalText: 'Group', repeatCount: 'group:q1/pg', processChoice: 'explicit', workType: 'group_any' });
@@ -499,7 +499,7 @@ describe('leases in the queue: a waiting walk', () => {
         assert.equal(live(other).leaseWork?.wait, undefined, 'it did not wait');
         // The blocker is completed: the walk resumes, claims the group's lease again and finishes h2.
         const claimsBefore = calls.filter((c) => c.startsWith('claim group hg')).length;
-        updateTodo(QUEST, 'hx', { status: 'completed' });
+        updateTodoFromJson(QUEST, 'hx', { status: 'completed' });
         queue().recheckHeldItems();
         await runLane();
         assert.ok(calls.filter((c) => c.startsWith('claim group hg')).length > claimsBefore, `claimed again: ${calls.join(' | ')}`);

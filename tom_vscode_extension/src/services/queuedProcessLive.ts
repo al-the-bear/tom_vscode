@@ -8,7 +8,7 @@ import { livePartnerOf } from './partnerPlacementsLive';
 import { ProcessRepository } from '../utils/processRepository';
 import * as fs from 'fs';
 import { WsPaths } from '../utils/workspacePaths';
-import { createTodo, deleteTodos, findTodoRecordById, questTodoSourcePath, readAllTodoRecords, resolveTodoPointer, todoJsonOf, todoPartOf, todoRecordOf, updateTodo, updateTodoRecord, type QuestTodoRecord } from '../managers/questTodoManager';
+import { createTodoFromJson, deleteTodos, findTodoById, questTodoSourcePath, readAllTodos, resolveTodoPointer, todoJsonOf, todoPartOf, todoProcessEntriesOf, updateTodo, updateTodoFromJson, type QuestTodoRecord } from '../managers/questTodoManager';
 import { buildIdPrefix } from '../utils/idPrefix';
 import { groupWalkOrder, type WalkMember } from '../utils/todoWalkOrder';
 import { walkRecordOf, type TodoIterationSource } from '../utils/queueStep3Utils';
@@ -25,6 +25,7 @@ import { questHistoryRoot } from './trailService';
 import { processTodoOf } from '../utils/processItem';
 import { liveProcessTodoMode } from './revisioningModeLookup';
 import { REVISIONING_MODE_SOURCE_VARIABLE, REVISIONING_MODE_VARIABLE } from '../utils/revisioningMode';
+import type { TodoJson } from '../managers/questTodoManager';
 
 /**
  * The review state of a review or rework todo for the process tree (07_cex10): a review todo `in review` until its
@@ -98,16 +99,16 @@ function recordOf(quest: string, id: string): ProcessTodoRecord | undefined {
 
 /** Todo `id` of `quest` as its record, a pointer entry resolved to its record (in the record's quest). */
 function resolvedRecord(quest: string, id: string): { quest: string; todo: QuestTodoRecord; pointer?: QuestTodoRecord } | undefined {
-    const raw = findTodoRecordById(quest, id);
+    const raw = findTodoById(quest, id);
     if (!raw) { return undefined; }
     if (!raw.ref) { return { quest, todo: raw }; }
     const r = resolveTodoPointer(quest, id);
-    return r ? { quest: r.quest, todo: todoRecordOf(r.item), pointer: raw } : undefined;
+    return r ? { quest: r.quest, todo: r.todo, pointer: raw } : undefined;
 }
 
 /** A todo's process entries in their file form, as the process service reads and writes them. */
 function entriesOf(t: QuestTodoRecord): TodoProcessEntry[] {
-    return (t.processes ?? []).map((e) => e.toJson() as unknown as TodoProcessEntry);
+    return todoProcessEntriesOf(t);
 }
 
 /** A todo as a walk source (its members and phases). */
@@ -161,7 +162,8 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
                 writePromptTodoEntries(found.file, id, entries);
                 return;
             }
-            updateTodo(quest, id, { processes: entries });
+            // The service's entries are the file form.
+            updateTodoFromJson(quest, id, { processes: entries });
         },
         walkOrder: (ref) => {
             const slash = ref.indexOf('/');
@@ -173,20 +175,20 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
             const members = m.record?.comprisedOf ?? [];
             return !members.some((ref) => {
                 const [q, id] = ref.includes('/') ? [ref.slice(0, ref.indexOf('/')), ref.slice(ref.indexOf('/') + 1)] : [m.quest, ref];
-                return OPEN(findTodoRecordById(q, id)?.status);
+                return OPEN(findTodoById(q, id)?.status);
             });
         },
-        todosWithEntries: (quest) => readAllTodoRecords(quest).filter((t) => t.processes?.length).map((t) => ({ id: t.id, entries: entriesOf(t) })),
+        todosWithEntries: (quest) => readAllTodos(quest).filter((t) => t.processes?.length).map((t) => ({ id: t.id, entries: entriesOf(t) })),
         // A wrapper (04_cex6): filed in its member's own todo file, so it is archived with it.
         createTodo: (quest, record, nearId) => {
-            const near = findTodoRecordById(quest, nearId);
+            const near = findTodoById(quest, nearId);
             // The service's record is the file form: the file-form writer takes it.
-            createTodo(quest, { ...record, priority: 'medium' } as never, near?.sourceFile);
+            createTodoFromJson(quest, { ...record, priority: 'medium' } as TodoJson, near?.sourceFile);
         },
         // A prompt todo's status stays: it is erased once the item has finished (promptQueueManager).
-        setTodoStatus: (quest, id, status) => { if (!isPromptTodoId(id)) { updateTodoRecord(quest, id, { status }); } },
+        setTodoStatus: (quest, id, status) => { if (!isPromptTodoId(id)) { updateTodo(quest, id, { status }); } },
         deleteTodo: (quest, id) => {
-            updateTodoRecord(quest, id, { comprisedOf: null });
+            updateTodo(quest, id, { comprisedOf: null });
             const file = questTodoSourcePath(quest, id);
             if (file) { deleteTodos(file, [id], { anyStatus: true }); }
         },
@@ -236,7 +238,7 @@ function liveParentOf(ref: string): string | undefined {
     const quest = ref.slice(0, slash);
     const id = ref.slice(slash + 1);
     const names = (members: unknown[], q: string): boolean => members.some((m) => String(m) === id && q === quest || String(m) === ref);
-    for (const t of readAllTodoRecords(quest)) {
+    for (const t of readAllTodos(quest)) {
         const members = [...(t.comprisedOf ?? []), ...(t.phases ?? []).flatMap((p) => p.value)];
         if (t.id !== id && names(members, quest)) { return `${quest}/${t.id}`; }
     }
@@ -257,7 +259,7 @@ export function liveProcessTree(item: QueuedPrompt, items: readonly QueuedPrompt
         if (slash <= 0) { return undefined; }
         const r = recordOf(ref.slice(0, slash), ref.slice(slash + 1));
         if (!r) { return undefined; }
-        const raw = findTodoRecordById(r.quest, r.id);
+        const raw = findTodoById(r.quest, r.id);
         const review = reviewStateOfTodo(r.quest, r.id, raw ? todoJsonOf(raw) : undefined);
         return { quest: r.quest, id: r.id, status: r.status, ...(raw?.title ? { title: raw.title } : {}), ...(r.groupKind ? { groupKind: r.groupKind } : {}), ...(review ? { review } : {}) };
     };
@@ -273,7 +275,7 @@ export function liveProcessTree(item: QueuedPrompt, items: readonly QueuedPrompt
         items: items.map((i) => ({ id: i.id, status: i.status, originalText: i.originalText, answerText: i.answerText })),
         filed: (ref) => {
             const slash = ref.indexOf('/');
-            return readAllTodoRecords(ref.slice(0, slash)).filter((t) => {
+            return readAllTodos(ref.slice(0, slash)).filter((t) => {
                 const by = t.filedBy;
                 return (by?.todo === ref || by?.todo === ref.slice(slash + 1)) && (t.status === 'group' || t.groupKind === 'candidates') && (!started || !by.at || !(Date.parse(by.at) < Date.parse(started) - 60000));
             }).map((t) => ({ quest: ref.slice(0, slash), id: t.id, status: t.status, ...(t.title ? { title: t.title } : {}), ...(t.groupKind ? { groupKind: t.groupKind } : {}) }));

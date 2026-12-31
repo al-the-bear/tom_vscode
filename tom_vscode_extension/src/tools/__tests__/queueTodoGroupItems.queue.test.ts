@@ -95,7 +95,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
-import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, updateTodoFromJson, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
@@ -143,8 +143,8 @@ handler.sendMessage = async (opts: Json) => {
     turns.push(opts);
     return { text: script(opts, turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
-const todoOf = (id: string): Json => findTodoById(QUEST, id);
-const setStatus = (id: string, status: string): void => { updateTodo(QUEST, id, { status } as never); };
+const todoOf = (id: string): Json => todoFileFormOf(findTodoById(QUEST, id));
+const setStatus = (id: string, status: string): void => { updateTodoFromJson(QUEST, id, { status } as never); };
 const promptOf = (opts: Json): string => String(opts.userText ?? opts.prompt ?? opts.userMessage ?? opts.text ?? JSON.stringify(opts));
 const walkedIn = (opts: Json): string | undefined => /walk (\w+_x)/.exec(promptOf(opts))?.[1];
 
@@ -210,7 +210,7 @@ describe('TODO and GROUP items', () => {
         assert.equal(live(item).itemKind, 'group');
         assert.equal(todoOf('grp1_x').status, 'group', 'still a group: the user\'s todo is open and other/x9 is not found');
         setStatus('mine1_x', 'completed');
-        updateTodo(QUEST, 'grp1_x', { comprised_of: ['mem3_x', 'mem1_x', 'mine1_x', 'done1_x', 'wait1_x', 'q1/mem2_x'] } as never);
+        updateTodoFromJson(QUEST, 'grp1_x', { comprised_of: ['mem3_x', 'mem1_x', 'mine1_x', 'done1_x', 'wait1_x', 'q1/mem2_x'] } as never);
         setStatus('mem1_x', 'in-progress');
         setStatus('mem1_x', 'completed');
         assert.equal(todoOf('grp1_x').status, 'completed', 'every member done now: the group completes (vscimpb125)');

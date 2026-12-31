@@ -66,7 +66,7 @@ registerLiveHostPorts();
 
 const QFILE = path.join(WS, '_ai', 'quests', Q, `todos.${Q}.todo.yaml`);
 const seed = (file: string, id: string, extra: Record<string, unknown> = {}): void => {
-    questTodo.createTodoInFile(file, { id, title: `T ${id}`, description: 'x', status: 'not-started', ...extra } as never);
+    questTodo.createTodoFromJsonInFile(file, { id, title: `T ${id}`, description: 'x', status: 'not-started', ...extra } as never);
 };
 seed(QFILE, 'grp1_alaa-one');
 seed(QFILE, 'grp2_alaa-two');
@@ -130,10 +130,10 @@ describe('Add todo of a suggested todo', () => {
         const r = await add(record('sug2_alaa-x'), 'sug2_alnv-x');
         assert.equal(r.ok, true, JSON.stringify(r));
         const t = questTodo.findTodoById(Q, 'sug2_alnv-x')!;
-        assert.equal(t._sourceFile, `todos.${Q}.todo.yaml`);
-        assert.deepEqual(t.filed_by, ORIGIN);
+        assert.equal(t.sourceFile, `todos.${Q}.todo.yaml`);
+        assert.deepEqual(questTodo.todoFileFormOf(t).filed_by, ORIGIN);
         assert.equal(t.notes, 'from a walk\n[suggested by qb/qb1_alaa-origin]');
-        assert.match(String(questTodo.findTodoRecordById(O, 'qb1_alaa-origin')!.notes), /\[suggested todo added to qa as sug2_alnv-x\]/);
+        assert.match(String(questTodo.findTodoById(O, 'qb1_alaa-origin')!.notes), /\[suggested todo added to qa as sug2_alnv-x\]/);
     });
 
     test('SGA-3: into an id group', async () => {
@@ -149,7 +149,7 @@ describe('Add todo of a suggested todo', () => {
         picks('groupTodo', (items) => items.find((i) => i.groupId === 'gtodo_alaa'));
         const r = await add(record('sug4_alaa-member'));
         assert.equal(r.ok, true, JSON.stringify(r));
-        assert.deepEqual(questTodo.findTodoRecordById(Q, 'gtodo_alaa')!.comprisedOf, ['grp1_alaa-one', 'sug4_alaa-member']);
+        assert.deepEqual(questTodo.findTodoById(Q, 'gtodo_alaa')!.comprisedOf, ['grp1_alaa-one', 'sug4_alaa-member']);
     });
 
     test('SGA-5: into a new group todo', async () => {
@@ -160,7 +160,7 @@ describe('Add todo of a suggested todo', () => {
         const group = questTodo.readAllTodos(Q).find((t) => t.id.startsWith('newgrp_'))!;
         assert.equal(group.id, `newgrp_${buildIdPrefix(new Date())}`);
         assert.equal(group.title, 'The new group');
-        assert.deepEqual(group.comprised_of, ['sug5_alaa-first']);
+        assert.deepEqual(group.comprisedOf, ['sug5_alaa-first']);
     });
 
     test('SGA-6: under a new prefix', async () => {
@@ -223,7 +223,7 @@ describe('Add todo of a suggested todo', () => {
         lastBox().__accept();
         const r = await adding;
         assert.equal(r?.ok, true, JSON.stringify(r));
-        assert.deepEqual(questTodo.findTodoById(Q, qtnewform1.id)!.references, [{ type: undefined, path: qtnewform1.references[0].path, url: undefined, description: undefined, lines: undefined }]);
+        assert.deepEqual(questTodo.todoFileFormOf(questTodo.findTodoById(Q, qtnewform1.id))!.references, [{ path: qtnewform1.references[0].path }], 'as the file holds it: the path, no key without a value');
         // Stored with every field the store and the reader own (as a suggestion stored, dismissed and restored would be).
         storeRaw({
             id: 'sug10_alaa-owned', description: 'Owned fields.', status: 'not-started', due: '2026-12-20T09:00:00+01:00',
@@ -238,7 +238,7 @@ describe('Add todo of a suggested todo', () => {
         await tick();
         lastBox().__accept();
         assert.equal((await owned)?.ok, true);
-        const t = questTodo.findTodoById(Q, 'sug10_alaa-owned') as unknown as Record<string, unknown>;
+        const t = questTodo.todoFileFormOf(questTodo.findTodoById(Q, 'sug10_alaa-owned')) as Record<string, unknown>;
         assert.equal(t.due, '2026-12-20');
         assert.equal(t.notes, 'Kept.\n[suggested by qb/qb1_alaa-origin]');
         assert.notEqual(t.created, '2026-12-01', 'its own creation date');

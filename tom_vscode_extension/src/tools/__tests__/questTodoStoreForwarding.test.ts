@@ -6,7 +6,7 @@
  * `liveQuestTodoStore` in `chat-enhancement-tools.ts`, which used to rebuild
  * the todo field by field:
  *
- *     questTodo.createTodo(questId, { id: todo.id, title: todo.title, ... })
+ *     questTodo.createTodoFromJson(questId, { id: todo.id, title: todo.title, ... })
  *
  * `decisions` was not in that list, so every decision the model recorded was
  * accepted by the tool, reported back in its `ok` response, and silently
@@ -61,7 +61,8 @@ describe('the live quest-todo store forwards what it was handed', () => {
         const body = methodBody('create');
         assert.match(
             body,
-            /questTodo\.(?:createTodo|fileTodo)\(\s*questId,\s*todo\b/,
+            // The tool's input is the file form: the file-form writers take it whole (04c_agkit7).
+            /questTodo\.(?:createTodo|fileTodo)(?:FromJson)?\(\s*questId,\s*todo\b/,
             'create() must hand the todo to the manager as one object. Rebuilding it from a '
             + 'field list means every field added later — `decisions` was the first — is dropped '
             + 'silently, with the tool still reporting success.',
@@ -78,7 +79,7 @@ describe('the live quest-todo store forwards what it was handed', () => {
         const body = methodBody('update');
         assert.match(
             body,
-            /questTodo\.updateTodo\(\s*questId,\s*todoId,\s*updates\b/,
+            /questTodo\.updateTodo(?:FromJson)?\(\s*questId,\s*todoId,\s*updates\b/,
             'update() must forward the patch as one object — answering a decision goes through '
             + 'this path, so a whitelist here makes the answers unsaveable too.',
         );

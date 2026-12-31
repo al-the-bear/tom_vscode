@@ -197,31 +197,31 @@ export class TomScriptingBridgeHandler {
 
     private async todoListQuest(questId: string, file?: string): Promise<any> {
         if (file) {
-            const todos = questTodo.readTodoFile(questTodo.questTodoFilePath(questId, file));
+            const todos = questTodo.readTodoFile(questTodo.questTodoFilePath(questId, file)).map(questTodo.todoFileFormOf);
             return { todos, questId, file };
         }
-        const todos = questTodo.readAllTodos(questId);
+        const todos = questTodo.readAllTodos(questId).map(questTodo.todoFileFormOf);
         return { todos, questId };
     }
 
     /** The todo, or `null` when there is none (see the wire contract in the class doc). */
     private async todoGetQuest(questId: string, todoId: string, file?: string): Promise<any> {
         const todos = file
-            ? questTodo.readTodoFile(questTodo.questTodoFilePath(questId, file))
-            : questTodo.readAllTodos(questId);
+            ? questTodo.readTodoFile(questTodo.questTodoFilePath(questId, file)).map(questTodo.todoFileFormOf)
+            : questTodo.readAllTodos(questId).map(questTodo.todoFileFormOf);
         return todos.find((t: any) => t.id === todoId) ?? null;
     }
 
     private async todoCreateQuest(questId: string, todo: any, file?: string): Promise<any> {
-        return questTodo.createTodoInFile(questTodo.questTodoFilePath(questId, file), todo, { quest: questId });
+        return questTodo.todoFileFormOf(questTodo.createTodoFromJsonInFile(questTodo.questTodoFilePath(questId, file), todo, { quest: questId }));
     }
 
     private async todoUpdateQuest(questId: string, todo: any, file?: string): Promise<any> {
-        const updated = questTodo.updateTodoInFile(questTodo.questTodoFilePath(questId, file), todo.id, todo);
+        const updated = questTodo.updateTodoFromJsonInFile(questTodo.questTodoFilePath(questId, file), todo.id, todo);
         if (!updated) {
             throw new Error(`Todo not found: ${todo.id}`);
         }
-        return updated;
+        return questTodo.todoFileFormOf(updated);
     }
 
     /**
@@ -247,29 +247,29 @@ export class TomScriptingBridgeHandler {
     /** One file when `file` is given (nothing else is read), else every workspace todo file. */
     private async todoListWorkspace(file?: string): Promise<any> {
         if (file) {
-            return { todos: questTodo.readTodoFile(questTodo.workspaceTodoFilePath(file)), file };
+            return { todos: questTodo.readTodoFile(questTodo.workspaceTodoFilePath(file)).map(questTodo.todoFileFormOf), file };
         }
-        return { todos: questTodo.readWorkspaceTodos() };
+        return { todos: questTodo.readWorkspaceTodos().map(questTodo.todoFileFormOf) };
     }
 
     /** The todo (in `file` when given), or `null` when there is none. */
     private async todoGetWorkspace(todoId: string, file?: string): Promise<any> {
         const todos = file
-            ? questTodo.readTodoFile(questTodo.workspaceTodoFilePath(file))
-            : questTodo.readWorkspaceTodos();
+            ? questTodo.readTodoFile(questTodo.workspaceTodoFilePath(file)).map(questTodo.todoFileFormOf)
+            : questTodo.readWorkspaceTodos().map(questTodo.todoFileFormOf);
         return todos.find((t: any) => t.id === todoId) ?? null;
     }
 
     private async todoCreateWorkspace(todo: any, file?: string): Promise<any> {
-        return questTodo.createTodoInFile(questTodo.workspaceTodoFilePath(file), todo, {});
+        return questTodo.todoFileFormOf(questTodo.createTodoFromJsonInFile(questTodo.workspaceTodoFilePath(file), todo, {}));
     }
 
     private async todoUpdateWorkspace(todo: any, file?: string): Promise<any> {
-        const updated = questTodo.updateTodoInFile(questTodo.workspaceTodoFilePath(file), todo.id, todo);
+        const updated = questTodo.updateTodoFromJsonInFile(questTodo.workspaceTodoFilePath(file), todo.id, todo);
         if (!updated) {
             throw new Error(`Todo not found: ${todo.id}`);
         }
-        return updated;
+        return questTodo.todoFileFormOf(updated);
     }
 
     /** Recoverable, as {@link todoDeleteQuest}: the todo moves to its file's `-deleted` (or `-archived`) sibling. */
@@ -324,13 +324,13 @@ export class TomScriptingBridgeHandler {
         if (params.includeQuest) {
             const questId = params.questId || WsPaths.getWorkspaceQuestId();
             if (questId && questId !== 'default') {
-                const questTodos = questTodo.readAllTodos(questId);
+                const questTodos = questTodo.readAllTodos(questId).map(questTodo.todoFileFormOf);
                 todos.push(...questTodos.map((t: any) => ({ ...t, _scope: 'quest' })));
             }
         }
 
         if (params.includeWorkspace) {
-            const wsTodos = questTodo.readWorkspaceTodos();
+            const wsTodos = questTodo.readWorkspaceTodos().map(questTodo.todoFileFormOf);
             todos.push(...wsTodos.map((t: any) => ({ ...t, _scope: 'workspace' })));
         }
 
@@ -1014,7 +1014,7 @@ export class TomScriptingBridgeHandler {
 
             if (includeTodoCounts && hasTodos) {
                 try {
-                    const todos = questTodo.readAllTodoRecords(questId);
+                    const todos = questTodo.readAllTodos(questId);
                     todoCount = todos.length;
                     completedTodoCount = todos.filter((t) => t.status === 'completed').length;
                 } catch { /* ignore */ }
@@ -1052,7 +1052,7 @@ export class TomScriptingBridgeHandler {
 
         if (hasTodos) {
             try {
-                const todos = questTodo.readAllTodoRecords(questId);
+                const todos = questTodo.readAllTodos(questId);
                 todoCount = todos.length;
                 completedTodoCount = todos.filter((t) => t.status === 'completed').length;
             } catch { /* ignore */ }

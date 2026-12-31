@@ -6,7 +6,7 @@
  * same helpers (utils/processItem.ts).
  *
  * - **Reading** goes to the todo files every time (nothing is cached): a move re-reads the todo first.
- * - **Writing** goes through the todo writers (`updateTodoRecord`), which keep the todo's other entries and fields, write
+ * - **Writing** goes through the todo writers (`updateTodo`), which keep the todo's other entries and fields, write
  *   a pointer entry's record, and raise the todo's events.
  * - **A todo for a process** started where no todo carries it (a process set on a lane by hand, a run created with a
  *   process): `proc<n>_<date code>-<lane>`, titled by its subject, else `<process> (run <lane>)` — the form the
@@ -15,7 +15,7 @@
  * No `vscode`.
  */
 
-import { createTodoRecord, findTodoRecordById, readAllTodoRecords, updateTodoRecord, type QuestTodoRecord } from './questTodoManager';
+import { createTodo, findTodoById, readAllTodos, updateTodo, type QuestTodoRecord } from './questTodoManager';
 import { TodoProcessEntry as TodoProcessEntryRecord } from 'tom_aiom_ts';
 
 import { ALL_TODO_FILES } from '../utils/todoArchiveNames';
@@ -102,7 +102,7 @@ function recordOf(quest: string, t: QuestTodoRecord, e: TodoProcessEntry): TodoP
 
 /** Todo `todoId` of `quest` read now (a pointer resolved to its record, keeping the pointer's id). */
 function readTodo(quest: string, todoId: string): QuestTodoRecord | undefined {
-    return findTodoRecordById(quest, todoId);
+    return findTodoById(quest, todoId);
 }
 
 /**
@@ -113,7 +113,7 @@ export function listTodoProcesses(quest: string): TodoProcessRecord[] {
     if (!quest) { return []; }
     const out: TodoProcessRecord[] = [];
     // Read only (recordOf copies what it keeps): the shared list, no clone of the files (todolookup1).
-    for (const raw of readAllTodoRecords(quest)) {
+    for (const raw of readAllTodos(quest)) {
         const t = raw.ref ? readTodo(quest, raw.id) : raw;
         if (!t) { continue; }
         for (const e of entriesOf(t)) {
@@ -129,7 +129,7 @@ export function listTodoProcessEntries(quest: string): Array<{ todoId: string; e
     if (!quest) { return []; }
     const out: Array<{ todoId: string; entry: TodoProcessEntry }> = [];
     // Read only (recordOf copies what it keeps): the shared list, no clone of the files (todolookup1).
-    for (const raw of readAllTodoRecords(quest)) {
+    for (const raw of readAllTodos(quest)) {
         const t = raw.ref ? readTodo(quest, raw.id) : raw;
         if (!t) { continue; }
         for (const entry of entriesOf(t)) { out.push({ todoId: t.id, entry }); }
@@ -167,7 +167,7 @@ export function writeTodoProcess(key: TodoProcessKey, levels: readonly ProcessSt
     const rest = withoutEntry(entries, key.process, key.owner);
     const process = levels[0]?.process ?? '';
     if (!process) {
-        updateTodoRecord(key.quest, key.todoId, { processes: processesOf(rest) });
+        updateTodo(key.quest, key.todoId, { processes: processesOf(rest) });
         return undefined;
     }
     const queuedBy = old ? entryStack(old)?.queuedBy : undefined;
@@ -186,7 +186,7 @@ export function writeTodoProcess(key: TodoProcessKey, levels: readonly ProcessSt
     // new process (and owner) that was there already gives way to it.
     const clash = (e: TodoProcessEntry): boolean => e !== old && e.process === process && (e.owner || undefined) === (key.owner || undefined);
     const list = old ? entries.filter((e) => !clash(e)).map((e) => (e === old ? next : e)) : [...rest.filter((e) => !clash(e)), next];
-    updateTodoRecord(key.quest, key.todoId, { processes: processesOf(list) });
+    updateTodo(key.quest, key.todoId, { processes: processesOf(list) });
     return { quest: key.quest, todoId: key.todoId, process, ...(key.owner ? { owner: key.owner } : {}) };
 }
 
@@ -203,7 +203,7 @@ export function writeTodoProcessVariables(key: TodoProcessKey, values: Record<st
     }
     const next: TodoProcessEntry = { ...old };
     if (Object.keys(variables).length) { next.variables = variables; } else { delete next.variables; }
-    updateTodoRecord(key.quest, key.todoId, { processes: processesOf(withEntry(entries, next)) });
+    updateTodo(key.quest, key.todoId, { processes: processesOf(withEntry(entries, next)) });
 }
 
 /** The lanes the quest's todo processes in progress name (`default` for an entry without one), each once. */
@@ -213,7 +213,7 @@ export function lanesOfTodoProcesses(quest: string): string[] {
 
 /** The id of a todo created for a process: `proc<n>_<date code>-<lane>`, `<n>` the next free number of `proc`. */
 export function processTodoId(quest: string, lane: string, now: Date): string {
-    return nextProcessTodoId(readAllTodoRecords(quest, ALL_TODO_FILES).map((t) => t.id), normalizeRun(lane), now);
+    return nextProcessTodoId(readAllTodos(quest, ALL_TODO_FILES).map((t) => t.id), normalizeRun(lane), now);
 }
 
 /**
@@ -231,7 +231,7 @@ export function createProcessTodo(quest: string, o: { process: string; lane: str
         ...(o.variables && Object.keys(o.variables).length ? { variables: { ...o.variables } } : {}),
         history: [{ position, at: o.at, ...(o.by ? { by: o.by } : {}) }],
     };
-    createTodoRecord(quest, {
+    createTodo(quest, {
         id,
         title: o.subject?.trim() || `${o.process} (run ${lane})`,
         description: `The process ${o.process} in the lane ${lane}: its position lives in this todo's \`processes\` entry.`,

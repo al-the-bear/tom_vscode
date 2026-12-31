@@ -53,7 +53,7 @@ stub.workspace.workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`
 
 import { configureNotificationLog, emitNotifications, notificationLogFile } from '../../services/notificationLog.js';
 import { configureWindowRequests, publishInteractions, takeWindowRequests } from '../../services/windowRequests.js';
-import { createTodoInFile, findTodoById, findTodoRecordById } from '../../managers/questTodoManager.js';
+import { createTodoFromJsonInFile, findTodoById } from '../../managers/questTodoManager.js';
 import { UserNotificationsSession, DESK_USER_NOTIFICATIONS_ENV, REMOTE_USER_NOTIFICATIONS_ENV, currentUnreadCount, registerUserNotificationsRemote, userDismissedFile, userSeenFile } from '../userNotifications-handler.js';
 import { remotePageRegistration } from '../remoteBridge-handler.js';
 import { USER_NOTIFICATIONS_REMOTE_MESSAGES, readDismissed, readSeen } from '../../utils/userNotifications.js';
@@ -198,14 +198,14 @@ describe('the USER NOTIFICATIONS page session', () => {
         // A todo waiting for decisions: answerDecisions, decisionsDone; another for skip and delete.
         const file = path.join(WS, '_ai', 'quests', QUEST, `todos.${QUEST}.todo.yaml`);
         for (const id of ['d1_alrn-one', 'd2_alrn-two', 'd3_alrn-three']) {
-            createTodoInFile(file, { id, title: id, description: 'x', status: 'decision-needed', decisions: [{ summary: 'Which', decision_needed: 'Which? (a) a (b) b' }] } as Json);
+            createTodoFromJsonInFile(file, { id, title: id, description: 'x', status: 'decision-needed', decisions: [{ summary: 'Which', decision_needed: 'Which? (a) a (b) b' }] } as Json);
             emitNotifications([{ type: 'userTodo', user: { kind: 'decision-needed', title: `Decide ${id}` }, todo: { quest: QUEST, id, fields: [] } }]);
         }
         s.post();
         await s.onMessage({ type: 'answerDecisions', id: rowOf('Decide d1_alrn-one').id, answers: { 0: '(a)' } });
         assert.equal(findTodoById(QUEST, 'd1_alrn-one')!.decisions![0].decision, '(a)');
         await s.onMessage({ type: 'decisionsDone', id: rowOf('Decide d1_alrn-one').id, answers: {} });
-        assert.equal(findTodoRecordById(QUEST, 'd1_alrn-one')!.status, 'not-started');
+        assert.equal(findTodoById(QUEST, 'd1_alrn-one')!.status, 'not-started');
         assert.deepEqual(f.notes.at(-1), ['status', 'd1_alrn-one is not-started now.']);
         await s.onMessage({ type: 'skipDecisions', id: rowOf('Decide d2_alrn-two').id });
         assert.equal(rowOf('Decide d2_alrn-two'), undefined, 'skipped: its row dismissed');
@@ -213,10 +213,10 @@ describe('the USER NOTIFICATIONS page session', () => {
         await s.onMessage({ type: 'deleteDecisionTodo', id: rowOf('Decide d3_alrn-three').id });
         assert.equal(f.confirms[0].title, 'Delete todo d3_alrn-three?');
         assert.equal(f.confirms[0].text, 'It moves to the -deleted file of quest q1, from where it can be restored.');
-        assert.equal(findTodoById(QUEST, 'd3_alrn-three')?._sourceFile, 'todos.q1.todo.yaml', 'cancelled: kept');
+        assert.equal(findTodoById(QUEST, 'd3_alrn-three')?.sourceFile, 'todos.q1.todo.yaml', 'cancelled: kept');
         f.confirmAnswers.push(true);
         await s.onMessage({ type: 'deleteDecisionTodo', id: rowOf('Decide d3_alrn-three').id });
-        assert.equal(findTodoById(QUEST, 'd3_alrn-three')?._sourceFile, 'todos-deleted.q1.todo.yaml', 'deleted: moved to the -deleted file');
+        assert.equal(findTodoById(QUEST, 'd3_alrn-three')?.sourceFile, 'todos-deleted.q1.todo.yaml', 'deleted: moved to the -deleted file');
         // continueQueue and continueCheckpoint of another window: their requests.
         emitAs('w2', [
             { type: 'queueHolding', user: { kind: 'checkpoint', title: 'Checkpoint', queueItemId: 'cp-1' } },

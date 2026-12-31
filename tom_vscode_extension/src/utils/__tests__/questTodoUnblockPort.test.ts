@@ -27,7 +27,7 @@ const write = (quest: string, file: string, yamlText: string): string => {
     fs.writeFileSync(fp, yamlText);
     return fp;
 };
-const port = questTodoUnblockPort((q, id, status) => questTodo.updateTodo(q, id, { status } as never) !== undefined);
+const port = questTodoUnblockPort((q, id, status) => questTodo.updateTodoFromJson(q, id, { status } as never) !== undefined);
 
 describe('questTodoUnblockPort', () => {
     test('QTUP-1: block conditions and live scope', () => {
@@ -65,10 +65,10 @@ describe('questTodoUnblockPort', () => {
             '',
         ].join('\n'));
         assert.deepEqual(releaseUnblockedTodos('dsa*', 'q2', port).released, [], 'dsa1 still running');
-        questTodo.updateTodo('q2', 'dsa1', { status: 'completed' } as never);
+        questTodo.updateTodoFromJson('q2', 'dsa1', { status: 'completed' } as never);
         assert.equal(questTodo.findTodoById('q2', 'dsa2')?.status, 'not-started', 'released by the completion itself');
         assert.deepEqual(releaseUnblockedTodos('dsa*', 'q2', port).released, [], 'nothing is released twice');
         assert.equal(questTodo.findTodoById('q2', 'dsa3')?.status, 'blocked', 'a prose-only block stays');
-        assert.equal(pickNextTodoForIteration('dsa*', questTodo.readAllTodos('q2'))?.id, 'dsa2');
+        assert.equal(pickNextTodoForIteration('dsa*', questTodo.readAllTodos('q2').map((t) => ({ id: t.id, title: t.title, status: t.status })))?.id, 'dsa2');
     });
 });

@@ -70,7 +70,7 @@ import { sendWindowRequest } from '../services/windowRequests';
 import { otherControlWindows, requestTargetOf } from './queueControlHost';
 import { qaNewCounts } from '../services/qaPageData';
 import { answerRowAsk, answerRowDecisions, revealRowMdAsk, rowAskView, rowDecisions, type RowAskView, type RowDecision, type TodoAccess } from '../services/inlineAnswers';
-import { findTodoRecordById, listQuestIds, updateTodo } from '../managers/questTodoManager';
+import { findTodoById, listQuestIds, updateTodoFromJson } from '../managers/questTodoManager';
 import { deleteDecisionTodo, deleteTodoConfirmation, promptTargetWhere, withPromptTarget, type PromptOrigin } from './qaPanel-handler';
 import { releaseTodoDecisions, skipTodoDecisions } from '../services/todoDecisionAnswers';
 import type { PageHost } from '../utils/pageHost';
@@ -131,7 +131,7 @@ function liveRowReleaseLookup(): RowReleaseLookup {
     const cache = new Map<string, string[]>();
     return {
         todo: (quest, id) => {
-            const release = findTodoRecordById(quest, id)?.release;
+            const release = findTodoById(quest, id)?.release;
             return release !== undefined ? { release } : undefined;
         },
         releases: (quest) => {
@@ -197,11 +197,12 @@ export async function answerRow(row: UserNotificationRow, me = thisWindowId()): 
 /** The live todo store, for a decision row's todo of any quest of this `_ai`. */
 const liveTodos: TodoAccess = {
     find: (quest, id) => {
-        const t = findTodoRecordById(quest, id);
+        const t = findTodoById(quest, id);
         // The service reads the decisions in their file form.
         return t ? { status: t.status, decisions: t.decisions?.map((d) => d.toJson()) } : undefined;
     },
-    update: (quest, id, fields) => updateTodo(quest, id, fields as Parameters<typeof updateTodo>[2]),
+    // The service decides the fields in their file form.
+    update: (quest, id, fields) => updateTodoFromJson(quest, id, fields),
 };
 
 /** A row as the view gets it: an open ask it can answer inline (`ask`), a todo's open decisions (`decisions`). */

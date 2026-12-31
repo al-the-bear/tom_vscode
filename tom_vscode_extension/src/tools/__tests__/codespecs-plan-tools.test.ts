@@ -60,8 +60,8 @@ const deps: SpecToolDeps = { wsRoot: ws, store, service };
 const todoStore: QuestTodoStoreAccess = {
     listFiles: (q) => questTodo.listTodoFiles(q),
     listTodos: (q) => questTodo.readAllTodos(q).map((t) => ({ id: t.id, description: t.description, status: t.status, tags: t.tags })) as never,
-    findById: (q, id) => questTodo.findTodoById(q, id) as unknown as QuestTodoFull | undefined,
-    create: (q, todo, file) => questTodo.createTodo(q, todo as never, file) as unknown as QuestTodoFull,
+    findById: (q, id) => questTodo.todoFileFormOf(questTodo.findTodoById(q, id)) as unknown as QuestTodoFull | undefined,
+    create: (q, todo, file) => questTodo.todoFileFormOf(questTodo.createTodoFromJson(q, todo as never, file)) as unknown as QuestTodoFull,
     update: () => undefined,
     move: () => undefined,
     delete: () => false,
@@ -76,6 +76,8 @@ const plan: PlanTodoDeps = {
 type Json = any;
 const call = async (input: object): Promise<Json> => JSON.parse(await codeSpecsPlanTodosImpl(deps, plan, input as never));
 const todosOf = (quest: string) => questTodo.readAllTodos(quest, questTodo.ALL_TODO_FILES);
+/** The todos as a walk reads them: id, title and status (the walk's own source is built by the queue). */
+const walkSources = (todos: readonly questTodo.QuestTodoRecord[]) => todos.map((t) => ({ id: t.id, title: t.title, status: t.status }));
 
 /** A spec root with the phase4 fixture's extracts and a record: these areas sufficient, the rest not applicable. */
 type VerdictProps = { verdict: CodeSpecsGateVerdict; resolution?: string; note?: string; gaps?: CodeSpecsGateGap[] };
@@ -133,8 +135,8 @@ describe('CodeSpecs plan todos', () => {
         assert.match(byStem('csgen23').description, /two passes/);
         assert.match(byStem('csgen1').description, /Every area of this step is out of this pass/);
 
-        assert.equal(pickNextTodoForIteration('csproj*', todos)?.id, proj.id);
-        assert.equal(pickNextTodoForIteration('csopen*', todos), undefined);
+        assert.equal(pickNextTodoForIteration('csproj*', walkSources(todos))?.id, proj.id);
+        assert.equal(pickNextTodoForIteration('csopen*', walkSources(todos)), undefined);
         // The dispatcher marks the picked todo in-progress; the walk is the step order.
         const walked: number[] = [];
         const live = todos.map((t) => ({ id: t.id, status: t.status as string }));
@@ -152,7 +154,7 @@ describe('CodeSpecs plan todos', () => {
         assert.equal(again.existing.length, 32);
 
         const g1 = todosOf('q2').find((t) => t.id.startsWith('csgen1_'))!;
-        questTodo.updateTodo('q2', g1.id, { status: 'completed' });
+        questTodo.updateTodoFromJson('q2', g1.id, { status: 'completed' });
         const file = path.join(ws, '_ai', 'quests', 'q2', 'todos.q2.todo.yaml');
         questTodo.archiveTodos(file, [g1.id]);
         const third = await call({ specRoot: 'p2', questId: 'q2', appName: 'phase4' });
@@ -167,7 +169,7 @@ describe('CodeSpecs plan todos', () => {
             ['CE-EN', { verdict: CodeSpecsGateVerdict.insufficient, resolution: 'descoped' }],
         ]);
         // Another run's csopen in the same quest: the numbering continues after it.
-        questTodo.createTodo('q4', { id: 'csopen1_ajmb-earlier', description: 'x', status: 'completed' } as never);
+        questTodo.createTodoFromJson('q4', { id: 'csopen1_ajmb-earlier', description: 'x', status: 'completed' } as never);
         const r = await call({ specRoot: 'p4', questId: 'q4', appName: 'phase4' });
         assert.equal(r.ok, true, JSON.stringify(r));
         assert.deepEqual(r.tree.csopen.map((t: Json) => [t.id, t.status]), [['csopen2_ajmp-ce-su-insufficient', 'decision-needed']]);
@@ -179,8 +181,8 @@ describe('CodeSpecs plan todos', () => {
         const proj = todosOf('q4').find((t) => t.id.startsWith('csproj1_'))!;
         assert.deepEqual(proj.dependencies, ['csopen2_ajmp-ce-su-insufficient']);
         assert.match(proj.description, /Out of this pass \(no folders\): .*CE-EN \(insufficient, descoped\)/);
-        assert.deepEqual(collectDecisionNeededTodos('csopen*', todosOf('q4')).map((t) => t.id), ['csopen2_ajmp-ce-su-insufficient']);
-        assert.equal(pickNextTodoForIteration('csopen*', todosOf('q4')), undefined, 'the queue pauses on it');
+        assert.deepEqual(collectDecisionNeededTodos('csopen*', walkSources(todosOf('q4'))).map((t) => t.id), ['csopen2_ajmp-ce-su-insufficient']);
+        assert.equal(pickNextTodoForIteration('csopen*', walkSources(todosOf('q4'))), undefined, 'the queue pauses on it');
         assert.match(r.next, /Answer the 1 csopen/);
     });
 

@@ -222,13 +222,17 @@ export function liveDueReminderPort(): DueReminderPort {
     const manager = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
     /* eslint-enable @typescript-eslint/no-require-imports */
     return {
-        readTodos: (questId) => manager.readAllTodos(questId),
+        // The reminders read the file form (utils/todoRemind.ts, utils/todoDue.ts).
+        readTodos: (questId) => manager.readAllTodos(questId).map((t) => ({ ...manager.todoJsonOf(t), id: t.id }) as ReminderTodo),
         markReminded: (questId, todoId, due, stamp) => manager.markDueReminded(questId, todoId, due, stamp),
         markRemindSent: (questId, todoId, expected, now) => manager.markRemindSent(questId, todoId, expected, now),
         markReminderEntrySent: (questId, todoId, index, entry, now) => manager.markReminderEntrySent(questId, todoId, index, entry, now),
         // The notification and its Snooze are the handlers': a host port (services/hostPorts.ts).
         notify: (message, title, snooze) => hostPort('notifyTodoReminder')(message, title, snooze),
-        readTodo: (questId, todoId) => manager.findTodoById(questId, todoId) as ReminderTodo | undefined,
+        readTodo: (questId, todoId) => {
+            const t = manager.findTodoById(questId, todoId);
+            return t ? { ...manager.todoJsonOf(t), id: t.id } as ReminderTodo : undefined;
+        },
         snooze: (questId, todoId, target, until) => manager.snoozeTodoReminders(questId, todoId, target, until),
         // What a due date sets off is the handlers': a host port (a reporter's confirmation todo, 11_cex2).
         dueRang: (questId, todo) => hostPort('todoDueRang')(questId, todo as unknown as Record<string, unknown> & { id: string }),

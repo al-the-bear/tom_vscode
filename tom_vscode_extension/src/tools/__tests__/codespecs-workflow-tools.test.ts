@@ -70,8 +70,8 @@ const deps: SpecToolDeps = { wsRoot: ws, store, service };
 const todoStore: QuestTodoStoreAccess = {
     listFiles: (q) => questTodo.listTodoFiles(q),
     listTodos: (q) => questTodo.readAllTodos(q).map((t) => ({ id: t.id, description: t.description, status: t.status, tags: t.tags })) as never,
-    findById: (q, id) => questTodo.findTodoById(q, id) as unknown as QuestTodoFull | undefined,
-    create: (q, todo, file) => questTodo.createTodo(q, todo as never, file) as unknown as QuestTodoFull,
+    findById: (q, id) => questTodo.todoFileFormOf(questTodo.findTodoById(q, id)) as unknown as QuestTodoFull | undefined,
+    create: (q, todo, file) => questTodo.todoFileFormOf(questTodo.createTodoFromJson(q, todo as never, file)) as unknown as QuestTodoFull,
     update: () => undefined,
     move: () => undefined,
     delete: () => false,
@@ -188,7 +188,7 @@ describe('CodeSpecs workflow', () => {
         // Meridian declares three generation units: one csproj each (codespecs_prompt.md §7).
         assert.equal(questTodo.readAllTodos('qw5').filter((x) => /^csproj\d+_/.test(x.id)).length, 3);
         for (const t of questTodo.readAllTodos('qw5').filter((x) => /^(csproj\d+|csgen1|csgen2)_/.test(x.id))) {
-            questTodo.updateTodo('qw5', t.id, { status: 'completed' } as never);
+            questTodo.updateTodoFromJson('qw5', t.id, { status: 'completed' } as never);
         }
         r = await statusOf({ file });
         const later = stage(r, 'authoring');

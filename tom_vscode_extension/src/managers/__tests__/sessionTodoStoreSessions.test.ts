@@ -24,7 +24,7 @@ installVscodeStub({ workspaceFolders: [tmpRoot] });
 
 import { WsPaths } from '../../utils/workspacePaths.js';
 import { sessionTodoFilename } from '../../utils/sessionTodoNames.js';
-import { createTodoInFile, ensureTodoFile, readTodoFile } from '../questTodoManager.js';
+import { createTodoFromJsonInFile, ensureTodoFile, readTodoFile } from '../questTodoManager.js';
 import { SessionTodoStore } from '../sessionTodoStore.js';
 import { sessionOfTodoSourceFile, sessionTodoCounts, sessionTodoSourceFile } from '../../services/sessionTodoFiles.js';
 import { removeSessionStorage } from '../../services/sessionStorage.js';
@@ -41,8 +41,8 @@ fs.mkdirSync(questDir, { recursive: true });
 const formerName = sessionTodoFilename(WsPaths.hostSlug(), QUEST);
 const former = path.join(questDir, formerName);
 ensureTodoFile(former, { quest: QUEST });
-createTodoInFile(former, { id: 'wt-1', title: 'carried over', description: 'carried over', status: 'not-started' }, { quest: QUEST });
-createTodoInFile(former, { id: 'wt-2', title: 'already done', description: 'already done', status: 'completed' }, { quest: QUEST });
+createTodoFromJsonInFile(former, { id: 'wt-1', title: 'carried over', description: 'carried over', status: 'not-started' }, { quest: QUEST });
+createTodoFromJsonInFile(former, { id: 'wt-2', title: 'already done', description: 'already done', status: 'completed' }, { quest: QUEST });
 const formerArchived = path.join(questDir, formerName.replace(/^session-todo\./, 'session-todo-archived.'));
 ensureTodoFile(formerArchived, { quest: QUEST });
 

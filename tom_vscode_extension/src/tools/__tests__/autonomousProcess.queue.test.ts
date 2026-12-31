@@ -75,7 +75,7 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { PromptQueueManager, type ProcessAskRunner, type QueuedPrompt } from '../../managers/promptQueueManager.js';
-import { findTodoById } from '../../managers/questTodoManager.js';
+import { findTodoById, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
 import type { ProcessAskInput } from '../../services/processAsk.js';
 import { CHOOSE_SUBPROCESS_TOOL, DECIDE_GATE_TOOL } from '../gate-judge-tools.js';
@@ -130,7 +130,7 @@ handler.sendMessage = async (opts: Json) => {
     return { text: await script(String(opts.userText), turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
 const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
-const entryOf = (todo: string, process: string): Json => (findTodoById(QUEST, todo)?.processes ?? []).find((e: Json) => e.process === process);
+const entryOf = (todo: string, process: string): Json => (todoFileFormOf(findTodoById(QUEST, todo))?.processes ?? []).find((e: Json) => e.process === process);
 
 
 /** The ask runner stub: each ask recorded with a way to answer it. */

@@ -50,9 +50,9 @@ export function livePartnerMemberPorts(): PartnerMemberPorts {
             return undefined;
         },
         // A pointer entry is `{id, ref}` alone, no complete record: the file-form writer writes it.
-        createPointer: (quest, id, ref) => { todos().createTodo(quest, { id, ref } as never); },
+        createPointer: (quest, id, ref) => { todos().createTodoFromJson(quest, { id, ref }); },
         deletePointer: (quest, id) => {
-            const t = todos().findTodoRecordById(quest, id);
+            const t = todos().findTodoById(quest, id);
             if (!t?.sourceFile) { return { ok: false, error: `${quest}/${id} was not found` }; }
             const result = todos().deleteTodos(path.join(questsRoot(), quest, t.sourceFile), [id]);
             if (result.error) { return { ok: false, error: result.error }; }
@@ -68,9 +68,9 @@ export function livePartnerMemberPorts(): PartnerMemberPorts {
             }
         },
         appendNote: (quest, id, line) => {
-            const t = todos().findTodoRecordById(quest, id);
+            const t = todos().findTodoById(quest, id);
             const old = (t?.notes ?? '').replace(/\s+$/, '');
-            todos().updateTodoRecord(quest, id, { notes: old ? `${old}\n${line}` : line });
+            todos().updateTodo(quest, id, { notes: old ? `${old}\n${line}` : line });
         },
         queueItem: async (_quest, run, id, kind, position) => {
             const { addQueueItemImpl } = require('./prompt-queue-tools') as typeof import('./prompt-queue-tools');

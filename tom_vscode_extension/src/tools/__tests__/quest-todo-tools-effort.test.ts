@@ -21,7 +21,7 @@ const EXT = path.resolve(__dirname, '..', '..', '..');
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(EXT, '..', '..', '..', 'ztmp', 'vscode_extension_261216_todotools1_effort-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { createTodo, findTodoById, updateTodo, type QuestTodoItem } from '../../managers/questTodoManager.js';
+import { createTodoFromJson, findTodoById, updateTodoFromJson, type TodoJson, todoFileFormOf } from '../../managers/questTodoManager.js';
 import {
     CREATE_QUEST_TODO_TOOL, UPDATE_QUEST_TODO_TOOL, createQuestTodoImpl, updateQuestTodoImpl,
     type QuestTodoFull, type QuestTodoToolsDeps,
@@ -31,16 +31,16 @@ const QUEST = 'effortq';
 const questDir = path.join(tmpRoot, '_ai', 'quests', QUEST);
 const todoFile = path.join(questDir, `todos.${QUEST}.todo.yaml`);
 const raw = (): string => (fs.existsSync(todoFile) ? fs.readFileSync(todoFile, 'utf8') : '');
-const read = (id: string): Record<string, unknown> | undefined => findTodoById(QUEST, id) as unknown as Record<string, unknown> | undefined;
+const read = (id: string): Record<string, unknown> | undefined => todoFileFormOf(findTodoById(QUEST, id)) as Record<string, unknown> | undefined;
 
 /** The tools over the real manager: what the live store forwards (chat-enhancement-tools.ts liveQuestTodoStore). */
 const deps: QuestTodoToolsDeps = {
     store: {
         listFiles: () => [],
         listTodos: () => [],
-        findById: (q, id) => findTodoById(q, id) as unknown as QuestTodoFull | undefined,
-        create: (q, todo, file) => createTodo(q, todo as unknown as Omit<QuestTodoItem, '_sourceFile'>, file) as unknown as QuestTodoFull,
-        update: (q, id, updates) => updateTodo(q, id, updates as Partial<QuestTodoItem>) as unknown as QuestTodoFull | undefined,
+        findById: (q, id) => todoFileFormOf(findTodoById(q, id)) as unknown as QuestTodoFull | undefined,
+        create: (q, todo, file) => todoFileFormOf(createTodoFromJson(q, todo as unknown as TodoJson, file)) as unknown as QuestTodoFull,
+        update: (q, id, updates) => todoFileFormOf(updateTodoFromJson(q, id, updates as Partial<TodoJson>)) as unknown as QuestTodoFull | undefined,
         move: () => undefined,
         delete: () => false,
     },

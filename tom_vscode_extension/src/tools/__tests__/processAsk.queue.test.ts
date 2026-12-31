@@ -61,7 +61,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type ProcessAskRunner, type QueuedPrompt } from '../../managers/promptQueueManager.js';
-import { findTodoById } from '../../managers/questTodoManager.js';
+import { findTodoById, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { liveTodoProcessModeDeps } from '../todoProcessMode.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
 import type { ProcessAskInput } from '../../services/processAsk.js';
@@ -114,7 +114,7 @@ handler.sendMessage = async (opts: Json) => {
     return { text: await script(String(opts.userText), turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
 const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
-const entryOf = (todo: string, process: string): Json => (findTodoById(QUEST, todo)?.processes ?? []).find((e: Json) => e.process === process);
+const entryOf = (todo: string, process: string): Json => (todoFileFormOf(findTodoById(QUEST, todo))?.processes ?? []).find((e: Json) => e.process === process);
 
 /** Write the quest's todo file. */
 function writeTodos(todos: Array<Record<string, unknown>>): void {

@@ -14,6 +14,7 @@
 
 import { MERGE_TODO_TAG } from '../utils/branchPlan';
 import { planReviewTodo, resolveReviewSetting, type ResolvedReview, type ReviewLevels, type ReviewTodoPlan, type ReviewTodoRecord, REVIEW_SWITCH } from '../utils/reviewSetting';
+import type { TodoJson } from '../managers/questTodoManager';
 
 /** A todo as found: the quest whose file holds it, its record. */
 export interface FoundTodo {
@@ -110,11 +111,11 @@ export function liveReviewPorts(): ReviewPorts {
         },
         dateCode: () => (require('../utils/idPrefix') as typeof import('../utils/idPrefix')).buildIdPrefix(new Date()),
         create: (quest, todo, nearId) => {
-            const near = todos.findTodoRecordById(quest, nearId);
+            const near = todos.findTodoById(quest, nearId);
             // The review service's record is the file form: the file-form writer takes it.
-            todos.createTodo(quest, todo as never, near?.sourceFile);
+            todos.createTodoFromJson(quest, todo as TodoJson, near?.sourceFile);
         },
-        setMembers: (quest, groupId, members) => { todos.updateTodoRecord(quest, groupId, { comprisedOf: [...members] }); },
+        setMembers: (quest, groupId, members) => { todos.updateTodo(quest, groupId, { comprisedOf: [...members] }); },
     };
 }
 /* eslint-enable @typescript-eslint/no-require-imports */

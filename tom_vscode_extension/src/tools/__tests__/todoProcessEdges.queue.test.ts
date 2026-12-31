@@ -68,7 +68,7 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager } from '../../managers/promptQueueManager.js';
-import { readAllTodos } from '../../managers/questTodoManager.js';
+import { readAllTodos, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { readTodoProcess } from '../../managers/todoProcessPositions.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
@@ -118,7 +118,7 @@ const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const call = async (tool: { execute: (input: never) => Promise<string> }, input: object): Promise<Json> => JSON.parse(await tool.execute(input as never));
 const key = (todoId: string, process = 'flow') => ({ quest: QUEST, todoId, process });
 const journal = (): string => decisionEntriesText(QDIR, QUEST);
-const allTodos = (): Json[] => readAllTodos(QUEST, ALL_TODO_FILES) as unknown as Json[];
+const allTodos = (): Json[] => readAllTodos(QUEST, ALL_TODO_FILES).map(todoFileFormOf) as unknown as Json[];
 
 describe('the edge cases of todo processes', () => {
     test('setup', async () => {

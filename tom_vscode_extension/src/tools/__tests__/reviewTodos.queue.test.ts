@@ -61,7 +61,7 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { registerRevisioningModeVariables } from '../revisioning-mode-tools.js';
-import { updateTodo } from '../../managers/questTodoManager.js';
+import { updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
@@ -136,7 +136,7 @@ const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
 /** The agent completes the todo a prompt names (its record's `id:`, or a process step's `Any for <id>`). */
 function completeNamed(text: string): void {
     const id = /^id: (\S+)$/m.exec(text)?.[1] ?? /^Any for (\S+?)[ .]/.exec(text)?.[1];
-    if (id) { try { updateTodo(QUEST, id, { status: 'completed' }); } catch { /* not a todo of the quest */ } }
+    if (id) { try { updateTodoFromJson(QUEST, id, { status: 'completed' }); } catch { /* not a todo of the quest */ } }
 }
 const agent = (text: string): string => { completeNamed(text); return 'done'; };
 

@@ -114,10 +114,10 @@ export function liveReleaseTodoQueuePorts(): ReleaseTodoQueuePorts {
             } catch (e) { return { ok: false, error: (e as Error).message }; }
         },
         setTodoStatus: (quest, todo, status) => {
-            (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).updateTodoRecord(quest, todo, { status });
+            (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).updateTodo(quest, todo, { status });
         },
         setInProgress: (quest, todo) => {
-            (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).updateTodoRecord(quest, todo, { status: 'in-progress' });
+            (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).updateTodo(quest, todo, { status: 'in-progress' });
         },
         readRunRecord: (quest, todo) => { try { return fs.readFileSync(runRecordPath(quest, todo), 'utf-8'); } catch { return undefined; } },
         writeRunRecord: (quest, todo, text) => {
@@ -144,8 +144,8 @@ export function liveManualLanePorts(lookup: PlanLookup): ManualLanePorts {
             const { effectiveGroupDefault } = require('../utils/groupPrompts') as typeof import('../utils/groupPrompts');
             const { groupPromptDirs } = require('../services/groupPromptDirs') as typeof import('../services/groupPromptDirs');
             const { readGroupPrompts } = require('../services/groupPromptStore') as typeof import('../services/groupPromptStore');
-            const { findTodoRecordById, todoForQueueItemOf } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-            const spec = todoQueueItemSpec(kind, quest, id, todoForQueueItemOf(findTodoRecordById(quest, id)));
+            const { findTodoById, todoForQueueItemOf } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            const spec = todoQueueItemSpec(kind, quest, id, todoForQueueItemOf(findTodoById(quest, id)));
             if (!spec.ok) { throw new Error(spec.error); }
             const dirs = groupPromptDirs(quest);
             const walkPrompt = effectiveGroupDefault(dirs ? readGroupPrompts(dirs) : []).text;

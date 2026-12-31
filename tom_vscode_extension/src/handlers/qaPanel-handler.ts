@@ -105,7 +105,7 @@ import {
     type AnswerPromptKind, type AnswerPromptSource,
 } from '../utils/answerPrompts';
 import { WsPaths } from '../utils/workspacePaths';
-import { deleteTodos, findTodoRecordById, listQuestIds } from '../managers/questTodoManager';
+import { deleteTodos, findTodoById, listQuestIds } from '../managers/questTodoManager';
 import {
     DEFAULT_QA_FILTER, entriesToDelete, isNewEntry, isOpenEntry, matchesDecisionSearch, newCount, normaliseQaFilter, normaliseQaTab, qaFilterLabel, tabEntries,
     type QaDecisionTodo, type QaFilter, type QaQuestionEntry, type QaTab,
@@ -1080,7 +1080,7 @@ import { releaseTodoDecisions, skipTodoDecisions, writeTodoDecision } from '../s
  * (recoverable, as tomAi_deleteQuestTodos does). A completed todo is refused: it is archived, not deleted.
  */
 export function deleteDecisionTodo(quest: string, todoId: string): { ok: true; file: string } | { ok: false; error: string } {
-    const todo = findTodoRecordById(quest, todoId);
+    const todo = findTodoById(quest, todoId);
     const file = todo?.sourceFile ? WsPaths.ai('quests', quest, todo.sourceFile) : undefined;
     if (!todo || !file) { return { ok: false, error: `Todo ${quest}/${todoId} was not found.` }; }
     const result = deleteTodos(file, [todoId]);

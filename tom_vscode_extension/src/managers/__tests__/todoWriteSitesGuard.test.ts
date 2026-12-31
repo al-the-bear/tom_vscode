@@ -31,7 +31,7 @@
  *   WS-4  Every exemption names a real site and gives a reason, so the list
  *         cannot outlive what it excuses.
  *   WS-5  Not vacuous: the walk must find the known site
- *         `updateTodo → commitTodoFile(filePath)` and at least as many sites as
+ *         `updateTodoJson → commitTodoFile(filePath)` and at least as many sites as
  *         the census holds. A scanner that finds nothing would otherwise
  *         report everything verified.
  */
@@ -66,11 +66,11 @@ function pathArgument(call: ts.CallExpression): ts.Expression | undefined {
  */
 const CENSUS = [
     'questTodoManager.ts: checkAndSetTodo → commitTodoFile(filePath)',
-    'questTodoManager.ts: createTodo → commitTodoFile(filePath)',
-    'questTodoManager.ts: createTodoInFile → commitTodoFile(filePath)',
-    'questTodoManager.ts: createTodoInFile → ensureTodoFile(filePath)',
+    'questTodoManager.ts: createTodoJson → commitTodoFile(filePath)',
+    'questTodoManager.ts: createTodoJsonInFile → commitTodoFile(filePath)',
+    'questTodoManager.ts: createTodoJsonInFile → ensureTodoFile(filePath)',
     'questTodoManager.ts: deleteTodo → removeTodoEntry(filePath)',
-    'questTodoManager.ts: moveTodo → removeTodoEntry(filePath)',
+    'questTodoManager.ts: moveTodoJson → removeTodoEntry(filePath)',
     'questTodoManager.ts: moveTodoToDestination → removeTodoEntry(sourcePath)',
     'questTodoManager.ts: placeTodoInGroup → commitTodoFile(filePath)',
     'questTodoManager.ts: renameQuestTodo → commitTodoFile(source)',
@@ -79,8 +79,8 @@ const CENSUS = [
     'questTodoManager.ts: retargetPointers → editTodosInFile(file)',
     'questTodoManager.ts: rewriteLinkEntries → editTodosInFile(file)',
     'questTodoManager.ts: rewriteTodoReferences → editTodosInFile(file)',
-    'questTodoManager.ts: updateTodo → commitTodoFile(filePath)',
-    'questTodoManager.ts: updateTodoInFile → commitTodoFile(filePath)',
+    'questTodoManager.ts: updateTodoJson → commitTodoFile(filePath)',
+    'questTodoManager.ts: updateTodoJsonInFile → commitTodoFile(filePath)',
 ];
 
 /**
@@ -231,8 +231,8 @@ describe('todo write sites are enumerated and verified (WS-*)', () => {
 
     test('WS-5: the walk is not vacuous', () => {
         assert.ok(
-            keys.includes('questTodoManager.ts: updateTodo → commitTodoFile(filePath)'),
-            'the known site updateTodo → commitTodoFile(filePath) was not found; the scanner is broken',
+            keys.includes('questTodoManager.ts: updateTodoJson → commitTodoFile(filePath)'),
+            'the known site updateTodoJson → commitTodoFile(filePath) was not found; the scanner is broken',
         );
         assert.ok(keys.length >= CENSUS.length, `found only ${keys.length} write sites`);
     });
@@ -276,7 +276,7 @@ describe('todo write sites are enumerated and verified (WS-*)', () => {
         const markerFields = "assertTodoFieldsPersisted(filePath, todoId, applied, 'updateTodo');";
         assert.ok(text.includes(marker) && text.includes(markerFields), 'updateTodo verification calls not found');
         sources.set('questTodoManager.ts', text.replace(marker, '').replace(markerFields, ''));
-        assert.deepEqual(unverified(scan(sources)), ['questTodoManager.ts: updateTodo → commitTodoFile(filePath)']);
+        assert.deepEqual(unverified(scan(sources)), ['questTodoManager.ts: updateTodoJson → commitTodoFile(filePath)']);
     });
 
     test('WS-7: a check of one file does not count for another', () => {

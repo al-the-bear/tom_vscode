@@ -23,12 +23,12 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-due-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { createTodo, findTodoById, markDueReminded, moveTodo, readAllTodos, updateTodo } from '../questTodoManager.js';
+import { createTodoFromJson, findTodoById, markDueReminded, moveTodo, readAllTodos, updateTodoFromJson, todoJsonOf, todoFileFormOf } from '../questTodoManager.js';
 import {
     createQuestTodoImpl, getQuestTodoImpl, listQuestTodosImpl, updateQuestTodoImpl,
     type QuestTodoFull, type QuestTodoToolsDeps,
 } from '../../tools/quest-todo-tools.js';
-import { sendDueReminders, type DueReminderPort } from '../../services/todoDueReminders.js';
+import { sendDueReminders, type DueReminderPort, type ReminderTodo } from '../../services/todoDueReminders.js';
 
 const QUEST = 'dueq';
 const questDir = path.join(tmpRoot, '_ai', 'quests', QUEST);
@@ -42,9 +42,9 @@ const deps: QuestTodoToolsDeps = {
     store: {
         listFiles: () => [],
         listTodos: (q) => readAllTodos(q).map((t) => ({ id: t.id, title: t.title, description: t.description, status: t.status as never, ...(t.due ? { due: t.due } : {}) })),
-        findById: (q, id) => { const t = findTodoById(q, id); return t ? toFull(t as never) : undefined; },
-        create: (q, todo, file) => toFull(createTodo(q, todo as never, file) as never),
-        update: (q, id, updates) => { const t = updateTodo(q, id, updates as never); return t ? toFull(t as never) : undefined; },
+        findById: (q, id) => { const t = findTodoById(q, id); return t ? toFull(todoFileFormOf(t) as never) : undefined; },
+        create: (q, todo, file) => toFull(todoFileFormOf(createTodoFromJson(q, todo as never, file)) as never),
+        update: (q, id, updates) => { const t = updateTodoFromJson(q, id, updates as never); return t ? toFull(todoFileFormOf(t) as never) : undefined; },
         move: () => undefined,
         delete: () => false,
     },
@@ -62,7 +62,8 @@ after(() => { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catc
 /** A port on the real manager, with the notifications collected. */
 function realPort(sent: string[]): DueReminderPort {
     return {
-        readTodos: (q) => readAllTodos(q),
+        // The reminders read the file form, as the live port gives it (services/todoDueReminders.ts).
+        readTodos: (q) => readAllTodos(q).map((t) => ({ ...todoJsonOf(t), id: t.id }) as ReminderTodo),
         markReminded: (q, id, due, stamp) => markDueReminded(q, id, due, stamp),
         notify: (message) => { sent.push(message); },
     };
@@ -99,9 +100,9 @@ describe('due: the overdue state and the one reminder', () => {
     });
 
     test('DU-2: the reminder is sent once, also by two controllers on the same file', async () => {
-        createTodo(QUEST, { id: 'r1', description: 'x', title: 'Remind me', status: 'not-started', due: '2026-12-01' } as never);
-        createTodo(QUEST, { id: 'r2', description: 'x', status: 'completed', due: '2026-12-01' } as never);
-        createTodo(QUEST, { id: 'r3', description: 'x', status: 'not-started', due: '2026-12-09' } as never);
+        createTodoFromJson(QUEST, { id: 'r1', description: 'x', title: 'Remind me', status: 'not-started', due: '2026-12-01' } as never);
+        createTodoFromJson(QUEST, { id: 'r2', description: 'x', status: 'completed', due: '2026-12-01' } as never);
+        createTodoFromJson(QUEST, { id: 'r3', description: 'x', status: 'not-started', due: '2026-12-09' } as never);
         const sent: string[] = [];
         const now = new Date(2026, 11, 1, 9, 30);
         const [a, b] = await Promise.all([
@@ -111,10 +112,10 @@ describe('due: the overdue state and the one reminder', () => {
         assert.equal(a.sent.length + b.sent.length, 1, 'one reminder between the two');
         assert.equal(sent.length, 1);
         assert.match(sent[0], /^Quest dueq: todo r1 — Remind me is due today \(2026-12-01\)\.$/);
-        const recorded = findTodoById(QUEST, 'r1')?.due_reminded;
+        const recorded = findTodoById(QUEST, 'r1')?.dueReminded;
         assert.match(recorded ?? '', /^2026-12-01T09:30[+-]\d{2}:\d{2}$/);
-        assert.equal(findTodoById(QUEST, 'r2')?.due_reminded, undefined, 'a completed todo gets none');
-        assert.equal(findTodoById(QUEST, 'r3')?.due_reminded, undefined, 'a later date not yet');
+        assert.equal(findTodoById(QUEST, 'r2')?.dueReminded, undefined, 'a completed todo gets none');
+        assert.equal(findTodoById(QUEST, 'r3')?.dueReminded, undefined, 'a later date not yet');
         const later = await sendDueReminders(realPort(sent), [QUEST], new Date(2026, 11, 3, 10, 0));
         assert.equal(later.sent.length, 0, 'once only');
         assert.equal(sent.length, 1);
@@ -124,7 +125,7 @@ describe('due: the overdue state and the one reminder', () => {
         const lock = `${todoFile}.due-reminder.lock`;
         fs.mkdirSync(lock);
         assert.equal(markDueReminded(QUEST, 'r3', '2026-12-09', '2026-12-09T09:00+01:00'), false, 'locked: not this one');
-        assert.equal(findTodoById(QUEST, 'r3')?.due_reminded, undefined);
+        assert.equal(findTodoById(QUEST, 'r3')?.dueReminded, undefined);
         // A lock left by a window that died is taken over.
         const old = new Date(Date.now() - 5 * 60_000);
         fs.utimesSync(lock, old, old);
@@ -133,24 +134,24 @@ describe('due: the overdue state and the one reminder', () => {
     });
 
     test('DU-3: a changed due re-arms the reminder; the same date keeps it; a move carries it', async () => {
-        createTodo(QUEST, { id: 'm', description: 'x', status: 'in-progress', due: '2026-12-01' } as never);
+        createTodoFromJson(QUEST, { id: 'm', description: 'x', status: 'in-progress', due: '2026-12-01' } as never);
         assert.equal(markDueReminded(QUEST, 'm', '2026-12-01', '2026-12-01T09:00+01:00'), true);
-        updateTodo(QUEST, 'm', { due: '2026-12-01', notes: 'touched' } as never);
-        assert.equal(findTodoById(QUEST, 'm')?.due_reminded, '2026-12-01T09:00+01:00', 'the same date keeps it');
+        updateTodoFromJson(QUEST, 'm', { due: '2026-12-01', notes: 'touched' } as never);
+        assert.equal(findTodoById(QUEST, 'm')?.dueReminded, '2026-12-01T09:00+01:00', 'the same date keeps it');
         const moved = moveTodo(QUEST, 'm', 'todos-other.dueq.todo.yaml');
         assert.ok(moved);
-        assert.equal(findTodoById(QUEST, 'm')?.due_reminded, '2026-12-01T09:00+01:00', 'a move carries it');
-        updateTodo(QUEST, 'm', { due: '2026-12-08' } as never);
-        assert.equal(findTodoById(QUEST, 'm')?.due_reminded, undefined, 'another date clears it');
+        assert.equal(findTodoById(QUEST, 'm')?.dueReminded, '2026-12-01T09:00+01:00', 'a move carries it');
+        updateTodoFromJson(QUEST, 'm', { due: '2026-12-08' } as never);
+        assert.equal(findTodoById(QUEST, 'm')?.dueReminded, undefined, 'another date clears it');
         const sent: string[] = [];
         await sendDueReminders(realPort(sent), [QUEST], new Date(2026, 11, 8, 9, 0));
         assert.equal(sent.length, 1, 're-armed: the new date gets its reminder');
-        assert.throws(() => updateTodo(QUEST, 'm', { due_reminded: 'soon' } as never), /due_reminded must read/);
+        assert.throws(() => updateTodoFromJson(QUEST, 'm', { due_reminded: 'soon' } as never), /due_reminded must read/);
     });
 
     test('DU-4: the todo panel\'s Created date is written', () => {
-        createTodo(QUEST, { id: 'c', description: 'x', status: 'not-started', created: '2026-11-01' } as never);
-        updateTodo(QUEST, 'c', { created: '2026-10-15' } as never);
+        createTodoFromJson(QUEST, { id: 'c', description: 'x', status: 'not-started', created: '2026-11-01' } as never);
+        updateTodoFromJson(QUEST, 'c', { created: '2026-10-15' } as never);
         assert.equal(findTodoById(QUEST, 'c')?.created, '2026-10-15');
     });
 });

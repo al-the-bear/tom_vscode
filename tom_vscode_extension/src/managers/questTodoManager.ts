@@ -19,11 +19,12 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { AiomFormatError, TodoRecord } from 'tom_aiom_ts';
 import type { TodoForQueueItem } from '../utils/todoQueueItems';
+import type { TodoProcessEntry } from '../utils/todoReleaseModel';
 import { commitTodoText, filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, TodoText, TodoTextFormatError, yamlEntry, type TodoDecisionEntry as TodoDecision } from 'tom_aiom_ts_api';
 import { WsPaths } from '../utils/workspacePaths';
 import { normalizeAspectChoices } from '../utils/aspectChoices';
-import { normalizeTodoChatVariables, type TodoChatVariables } from '../utils/todoRunSettings';
-import { TODO_RELEASE_MODEL_KEYS, type TodoReleaseModelFields } from '../utils/todoReleaseModel';
+import { normalizeTodoChatVariables } from '../utils/todoRunSettings';
+import { TODO_RELEASE_MODEL_KEYS } from '../utils/todoReleaseModel';
 import { TodoResolver } from '../utils/todoResolver';
 import { liveTodoSource } from '../services/todoResolverLive';
 import { TODO_ORCHESTRATION_FIELDS, toTodoDate, todayLocalDate, withTodoDates, type TodoOrchestrationField } from '../utils/todoDates';
@@ -83,194 +84,33 @@ export {
 // Types (mirrors todo.schema.json)
 // ============================================================================
 
-export interface QuestTodoScope {
-    projects?: string[];
-    module?: string;
-    area?: string;
-    files?: string[];
-}
-
-export interface QuestTodoReference {
-    type?: string;
-    path?: string;
-    url?: string;
-    description?: string;
-    lines?: string;
-}
-
-export type QuestTodoStatus =
-    | 'not-started'
-    | 'in-progress'
-    | 'blocked'
-    | 'decision-needed'
-    | 'failed'
-    | 'waiting-for-repeat'
-    | 'group'
-    | 'completed'
-    | 'cancelled';
-
 /**
- * A todo as the tools and the panel see it. The release model's keys (tom_todo_model 7: `processes`, `product`,
- * `release`, `release_phase`, `group_kind`, `phases`, `on_event`, `spec`, `ref`, the issue item, `body`, ...) are
- * {@link TodoReleaseModelFields}, read and written as plain values (utils/todoReleaseModel.ts).
+ * A todo in its file form: the keys of todo.schema.json as the file holds them. The private layer the record
+ * functions sit on (the reader normalises an entry into it, the builder and the updater write it), and what the
+ * `...FromJson` writers take: input that is itself the file form (a tool's arguments, the todo panel's form, a
+ * script's todo). Callers read and write todos as records ({@link QuestTodoRecord}).
  */
-export interface QuestTodoItem extends TodoReleaseModelFields {
+export type TodoJson = {
     id: string;
+    status?: string;
     title?: string;
-    description: string;
-    status: QuestTodoStatus;
-    priority?: 'low' | 'medium' | 'high' | 'critical';
-    tags?: string[];
-    scope?: QuestTodoScope;
-    references?: QuestTodoReference[];
-    dependencies?: string[];
-    blocked_by?: string[];
-    /**
-     * The live todos whose `blocked_by` names this one (bare ids in the same
-     * quest, `<quest>/<id>` from another): the reverse of `blocked_by`. Derived
-     * — every write keeps it in step (tom_aiom_ts_api's blocking sync) — so no update
-     * path takes it.
-     */
-    blocking?: string[];
-    /**
-     * On a group todo (status `group`, vscimpb125): its members, as ids in the
-     * same quest or `<quest>/<id>` from another (as `blocked_by` names
-     * blockers). The group completes once every member is done
-     * (utils/todoBlockingCascade.ts).
-     */
-    comprised_of?: string[];
-    /**
-     * The groups this todo is a member of: the live group todos whose
-     * `comprised_of` names it. Derived when it is read (`todoPartOf`), never
-     * stored; the tools refuse it as input, as they do `blocking`.
-     */
-    part_of?: string[];
-    /**
-     * Publish conditions that block the todo, each `<package> >= <x.y.z>` (or
-     * `>`): met when pub.dev's latest release satisfies it
-     * (_bin/check_todo_blocks.py, the queue's unblock).
-     */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    blocked_until?: string[];
-    /** Decisions the user has to make before this todo can be started. */
-    decisions?: TodoDecision[];
-    notes?: string;
-    created?: string;
-    updated?: string;
-    completed_date?: string;
-    completed_by?: string;
-    /** Worktracker orchestration: the role that carries the todo out. */
-    execution_role?: string;
-    /** Worktracker orchestration: the role that checks the result. */
-    qa_role?: string;
-    /** Worktracker orchestration: the role that orchestrates the bundle. */
-    orchestration_role?: string;
-    /** Worktracker orchestration: the execution bundle the todo is grouped into. */
-    bundle_id?: string;
-    /**
-     * The role the todo runs in (a folder of `_ai/roles/`): a queued prompt for
-     * it runs as this role, before its item's, the step's and the chat
-     * variable's (utils/promptRole.ts).
-     */
-    role?: string;
-    /**
-     * The todo's guideline choices (gsel4): aspect section → option short
-     * name or `remove`; the todo level, the lowest of all
-     * (utils/aspectGuidelines.ts). Absent or {}: none.
-     */
-    guidelines?: Record<string, string | string[]>;
-    /**
-     * The Anthropic profile the todo is done with (vscimpb174, utils/todoRunSettings.ts): a queue walk, a TODO or
-     * GROUP item and the todo panel's Send / Queue run it with this profile, before the item's and the run's default.
-     */
-    profile?: string;
-    /** Chat variables set in the todo's run while it runs, put back after it unless `restore: false` (vscimpb174). */
-    chat_variables?: TodoChatVariables;
-    /** Worktracker orchestration: the todo this one was derived from. */
-    derived_from?: string;
-    /** Worktracker orchestration: the feedback that raised this todo. */
-    feedback_source?: string;
-    /**
-     * The todo is the user's to do (reviewing, answering, a look at a screen):
-     * a `<prefix>*` queue walk passes it and the todo panel marks it. Written
-     * only as `true`; `false` removes the key.
-     */
+    description?: string;
+    product?: string;
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
     user_action?: boolean;
-    /** A repeated todo's rule (utils/todoRepeat.ts): done, it waits for its next repetition instead of completing. */
-    repeat?: TodoRepeat;
-    /** When a `waiting-for-repeat` todo is due again (local time with offset); absent for a manual rule. */
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    next_repeat?: string;
-    /** How many times the repeated todo has been done. */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    repeat_count?: number;
-    /** A reminder schedule (utils/todoRemind.ts): while the todo is open it rings at each moment the rule names. */
-    remind?: TodoRepeat;
-    /** When the `remind` schedule rings next (local time with offset); absent once it has ended. */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    next_remind?: string;
-    /** How many reminders the `remind` schedule has sent. */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    remind_count?: number;
-    /** One-shot reminders (utils/todoRemind.ts): `{at}` or `{before}` the due date, each ringing once. */
-    reminders?: TodoReminderEntry[];
-    /**
-     * The target completion date, `YYYY-MM-DD`. Past it, a todo not completed
-     * or cancelled is overdue (utils/todoDue.ts); on it, the user gets one
-     * reminder (services/todoDueReminders.ts).
-     */
-    due?: string;
-    /**
-     * When the one reminder for `due` was sent (local time with offset), so it
-     * is sent once across windows and hosts; a change of `due` removes it.
-     */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    due_reminded?: string;
-    /**
-     * The final answer (Markdown) of the queue run that executed and completed
-     * the todo; only the last run's is kept. Written by the prompt queue
-     * (todoLastAnswer.ts), stripped on archive, not edited by hand.
-     */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    last_answer?: string;
-    /** The effort estimate, an ISO-8601 duration (`PT2H30M`, `P1D`). */
-    estimate?: string;
-    /** Who created the todo (written when it is filed; read-only in the panel). */
-    author?: string;
-    /** The queue holds this todo's claims for its group across the following stages of the walk item (queueLeases.ts). */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    claim_hold?: boolean;
-    /** Completed, the queue releases everything its group holds. */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    claim_free?: boolean;
-    /**
-     * What happens when the todo is completed (utils/todoOnDone.ts): the
-     * targets, the actions, instructions, notify prompt, report_to. Its
-     * `unblock` targets carry this todo in their `blocked_by` while it is not
-     * done (completed or cancelled); every write through {@link updateTodo} / {@link fileTodo}
-     * keeps that in step.
-     */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    on_done?: TodoOnDone;
-    /** Who filed the todo (quest, run, session, todo, at): written by {@link fileTodo}, never by a caller. */
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    filed_by?: TodoFiledBy;
-    /** Runtime: which file this item was loaded from (not persisted). */
+    comprised_of?: string[];
+    /** Run time: the file it was read from (not in the file). */
     _sourceFile?: string;
-    /** Runtime: a reference entry read through its record — the quest the record lives in (not persisted). */
-    recordQuest?: string;
-}
+    /** Never a record: a record passed where the file form is expected is refused (`todoJsonOf` / `todoFileFormOf` give it). */
+    toJson?: never;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the other keys: checked by the builder and the updater
+    [key: string]: any;
+};
 
-export interface QuestTodoFile {
-    quest?: string;
-    scope?: QuestTodoScope;
-    references?: QuestTodoReference[];
-    created?: string;
-    updated?: string;
-    author?: string;
-    todos: QuestTodoItem[];
-}
+/** Changes to a todo in its file form: a key's value replaces it, `''` / `null` / `[]` removes it (the updater's rules). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- as TodoJson
+export type TodoJsonUpdates = { [key: string]: any };
 
 // ============================================================================
 // Helpers
@@ -394,7 +234,7 @@ export function workspaceTodoFilePath(file?: string): string {
  * reported in `skipped`.
  */
 export function moveTodoToSiblingByStatus(filePath: string, todoId: string): TodoFileMoveResult {
-    const todo = findTodoByIdInFile(filePath, todoId);
+    const todo = findTodoByIdInFileJson(filePath, todoId);
     return todo?.status === 'completed'
         ? archiveTodosInFile(filePath, [todoId])
         : deleteTodosInFile(filePath, [todoId]);
@@ -614,10 +454,10 @@ function assertTodoPersisted(
  * previous text. Nothing is absent, no grep comes up empty, and the only
  * symptom is that the change quietly is not there.
  *
- * IT IS NOT HYPOTHETICAL. `createTodo` accepted `scope`, `references`,
+ * IT IS NOT HYPOTHETICAL. `createTodoJson` accepted `scope`, `references`,
  * `blocked_by`, `completed_date` and `completed_by`, echoed all five back in a
  * `{ok: true}` response, and wrote NONE of them — its plain-object builder
- * simply had no branch for them, while `createTodoInFile` beside it did. Every
+ * simply had no branch for them, while `createTodoJsonInFile` beside it did. Every
  * todo created through `tomAi_createQuestTodo` lost its scope and references
  * that way, and the presence check passed on every one of them because the id
  * was there. This function is what turns that class of loss into an error.
@@ -659,7 +499,7 @@ function assertTodoFieldsPersisted(
     written: Record<string, unknown>,
     operation: string,
 ): void {
-    const onDisk = findTodoByIdInFile(filePath, todoId);
+    const onDisk = findTodoByIdInFileJson(filePath, todoId);
     if (!onDisk) {
         // `assertTodoPersisted` owns absence and says it better; do not report
         // the same fault twice in different words.
@@ -789,8 +629,8 @@ function isPlainMap(v: unknown): v is Record<string, unknown> {
     return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-/** Convert a todo's plain map (an entry of the API's `TodoText`) to a QuestTodoItem. */
-function mapToTodo(node: Readonly<Record<string, unknown>>, sourceFile?: string): QuestTodoItem {
+/** Convert a todo's plain map (an entry of the API's `TodoText`) to a TodoJson. */
+function mapToTodo(node: Readonly<Record<string, unknown>>, sourceFile?: string): TodoJson {
     const get = (key: string): unknown => node[key];
     const getStr = (key: string): string | undefined => {
         const v = get(key);
@@ -805,15 +645,15 @@ function mapToTodo(node: Readonly<Record<string, unknown>>, sourceFile?: string)
         return isPlainMap(v) ? v : undefined;
     };
 
-    const item: QuestTodoItem = {
+    const item: TodoJson = {
         id: getStr('id') ?? '',
         description: getStr('description') ?? '',
-        status: (getStr('status') as QuestTodoItem['status']) ?? 'not-started',
+        status: (getStr('status') as string) ?? 'not-started',
     };
     const title = getStr('title');
     if (title) { item.title = title; }
     const priority = getStr('priority');
-    if (priority) { item.priority = priority as QuestTodoItem['priority']; }
+    if (priority) { item.priority = priority as string; }
     const due = getStr('due');
     if (due) { item.due = due; }
     const dueReminded = getStr('due_reminded');
@@ -914,7 +754,7 @@ function mapToTodo(node: Readonly<Record<string, unknown>>, sourceFile?: string)
     const refs = get('references');
     if (Array.isArray(refs)) {
         item.references = refs
-            .map((entry: unknown): QuestTodoReference | undefined => {
+            .map((entry: unknown): Record<string, unknown> | undefined => {
                 if (isPlainMap(entry)) {
                     return {
                         type: entry.type as string | undefined,
@@ -926,7 +766,7 @@ function mapToTodo(node: Readonly<Record<string, unknown>>, sourceFile?: string)
                 }
                 return typeof entry === 'string' ? { path: entry } : undefined;
             })
-            .filter((r): r is QuestTodoReference => r !== undefined);
+            .filter((r): r is Record<string, unknown> => r !== undefined);
     }
 
     // decisions — normalised so every reader gets a labelled list or nothing.
@@ -936,7 +776,7 @@ function mapToTodo(node: Readonly<Record<string, unknown>>, sourceFile?: string)
     }
 
     // SCE5: anything this reader does not recognise, kept so a move carries it.
-    // `moveTodo` reads a todo here and writes it back through the builder, so a
+    // `moveTodoJson` reads a todo here and writes it back through the builder, so a
     // key nobody enumerated — a later schema addition, or a hand-written field —
     // would otherwise be dropped in transit and the move would look clean.
     const extra: Record<string, unknown> = {};
@@ -960,7 +800,7 @@ function mapToTodo(node: Readonly<Record<string, unknown>>, sourceFile?: string)
  * The todos of each file as last parsed, keyed by path and checked against the
  * file's stat (mtime, ctime, size, inode): a todo file of thousands of lines
  * takes hundreds of ms to parse, and the queue editor's state asks for the
- * same files many times per build (one `findTodoById` per item and stage).
+ * same files many times per build (one `findTodoByIdJson` per item and stage).
  */
 const todoFileCache = new Map<string, CachedTodoFile>();
 const TODO_FILE_CACHE_MAX = 200;
@@ -968,8 +808,8 @@ const TODO_FILE_CACHE_MAX = 200;
 /** One parsed version of a todo file: its items, and an index id → item (the first of an id) for single lookups. */
 interface CachedTodoFile {
     stamp: string;
-    items: QuestTodoItem[];
-    index: Map<string, QuestTodoItem>;
+    items: TodoJson[];
+    index: Map<string, TodoJson>;
 }
 
 /** What the lookups cost so far (tests): files parsed, items cloned for callers. */
@@ -989,7 +829,7 @@ export function clearTodoFileCache(): void { todoFileCache.clear(); }
  * Read all todos from a single file. Parsed once per version of the file; each
  * call gets its own copies, so a caller changing them changes nothing else.
  */
-export function readTodoFile(filePath: string): QuestTodoItem[] {
+function readTodoFileJson(filePath: string): TodoJson[] {
     const cached = cachedTodoFile(filePath);
     if (!cached) { return []; }
     lookupStats.clonedItems += cached.items.length;
@@ -998,9 +838,9 @@ export function readTodoFile(filePath: string): QuestTodoItem[] {
 
 /**
  * The todos of a file as cached, **shared and not to be changed** (todolookup1): for callers that only read — a
- * 15 MB archive cloned on every read froze the windows. A caller that changes items uses {@link readTodoFile}.
+ * 15 MB archive cloned on every read froze the windows. A caller that changes items uses {@link readTodoFileJson}.
  */
-export function readTodoFileShared(filePath: string): readonly QuestTodoItem[] {
+function readTodoFileSharedJson(filePath: string): readonly TodoJson[] {
     return cachedTodoFile(filePath)?.items ?? [];
 }
 
@@ -1031,7 +871,7 @@ function cachedTodoFile(filePath: string): CachedTodoFile | undefined {
     const parsed = parseTodoText(filePath, fs.readFileSync(filePath, 'utf8'));
     const basename = path.basename(filePath);
     const items = parsed ? parsed.entries.map((e) => mapToTodo(e.raw, basename)) : [];
-    const index = new Map<string, QuestTodoItem>();
+    const index = new Map<string, TodoJson>();
     for (const t of items) { if (typeof t.id === 'string' && !index.has(t.id)) { index.set(t.id, t); } }
     const entry: CachedTodoFile = { stamp, items, index };
     todoFileCache.delete(filePath);
@@ -1041,7 +881,7 @@ function cachedTodoFile(filePath: string): CachedTodoFile | undefined {
 }
 
 /** Todo `todoId` of the file, the caller's own copy; nothing else of the file is cloned. */
-function lookupInFile(filePath: string, todoId: string): QuestTodoItem | undefined {
+function lookupInFile(filePath: string, todoId: string): TodoJson | undefined {
     const hit = cachedTodoFile(filePath)?.index.get(todoId);
     if (!hit) { return undefined; }
     lookupStats.clonedItems++;
@@ -1073,18 +913,18 @@ export function ensureTodoFile(
 /**
  * Find a single todo by ID in one specific file.
  */
-export function findTodoByIdInFile(filePath: string, todoId: string): QuestTodoItem | undefined {
+function findTodoByIdInFileJson(filePath: string, todoId: string): TodoJson | undefined {
     return lookupInFile(filePath, todoId);
 }
 
 /**
  * Create a todo in an arbitrary todo YAML file.
  */
-export function createTodoInFile(
+function createTodoJsonInFile(
     filePath: string,
-    todo: Omit<QuestTodoItem, '_sourceFile'>,
+    todo: TodoJson,
     header?: Record<string, unknown>,
-): QuestTodoItem {
+): TodoJson {
     const refused = todoIdRefusal(String(todo.id ?? ''));
     if (refused) { throw new Error(refused); }
     ensureTodoFile(filePath, header);
@@ -1123,12 +963,12 @@ const BUILT_TODO_KEYS = new Set<string>([
  * paths use.
  *
  * SCE5. There were two of these, written as copies of one another, and they
- * drifted: `createTodoInFile` wrote `scope`, `references`, `blocked_by` and
- * the completion stamps while `createTodo` — the path the MCP tool uses —
- * wrote none of them. SCD202 repaired `createTodo` by adding the missing
+ * drifted: `createTodoJsonInFile` wrote `scope`, `references`, `blocked_by` and
+ * the completion stamps while `createTodoJson` — the path the MCP tool uses —
+ * wrote none of them. SCD202 repaired `createTodoJson` by adding the missing
  * branches, which fixed the behaviour and left the two copies standing; this
  * removes the second copy, because a pair that has drifted once will drift
- * again and the failure is silent by construction (`createTodo` returns
+ * again and the failure is silent by construction (`createTodoJson` returns
  * `{...todo}`, so a field it does not write still comes back in the response).
  *
  * KEY ORDER IS PART OF THE OUTPUT and is fixed here, which is the other thing
@@ -1141,7 +981,7 @@ const BUILT_TODO_KEYS = new Set<string>([
  * transit. `mapToTodo` collects them into `_extra` and they are written back
  * last.
  */
-function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string, unknown> {
+function buildTodoPlain(todo: TodoJson): Record<string, unknown> {
     // A reference entry (tom_todo_model 7) is exactly `id` and `ref`: its record holds everything else.
     if (todo.ref) { return { id: todo.id, ref: todo.ref }; }
     const plain: Record<string, unknown> = {
@@ -1163,7 +1003,7 @@ function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string
         // The tools reject bare strings (SCE243). An internal caller that
         // passes one anyway gets it stored as `{path}`, the shape
         // `mapToTodo` reads it back as, so nothing reaches disk unreadable.
-        plain.references = todo.references.map((ref) =>
+        plain.references = todo.references.map((ref: unknown) =>
             typeof ref === 'string' ? { path: ref } : ref,
         );
     }
@@ -1238,8 +1078,8 @@ function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string
 
 /**
  * Apply an update to a todo's plain map, returning what was written (for the
- * read-back). The ONE routine both update paths use (`updateTodo`,
- * `updateTodoInFile`): they were copies and had drifted — `updateTodo`
+ * read-back). The ONE routine both update paths use (`updateTodoJson`,
+ * `updateTodoJsonInFile`): they were copies and had drifted — `updateTodoJson`
  * cleared a field with `set(key, undefined)`, which the yaml package writes as
  * `key: null`, while the other used `setOrDelete`. Every value is checked
  * before anything is written, so a refused update changes nothing.
@@ -1249,7 +1089,7 @@ function buildTodoPlain(todo: Omit<QuestTodoItem, '_sourceFile'>): Record<string
  */
 function applyTodoUpdates(
     item: TodoEdit,
-    updates: Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>>,
+    updates: TodoJsonUpdates,
 ): Record<string, unknown> {
     const completedDate = toTodoDate('completed_date', updates.completed_date);
     const wasWaitingForRepeat = String(item.get('status') ?? '') === 'waiting-for-repeat';
@@ -1569,11 +1409,11 @@ function setOrDelete(item: TodoEdit, key: string, value: unknown): void {
 /**
  * Update a todo in an arbitrary todo YAML file.
  */
-export function updateTodoInFile(
+function updateTodoJsonInFile(
     filePath: string,
     todoId: string,
-    updates: Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>>,
-): QuestTodoItem | undefined {
+    updates: TodoJsonUpdates,
+): TodoJson | undefined {
     if (!fs.existsSync(filePath)) { return undefined; }
     const file = readTodoFileText(filePath);
     const entry = file.parsed.entryFor(todoId);
@@ -1582,7 +1422,7 @@ export function updateTodoInFile(
     const before = mapToTodo(entry.raw, fileName);
     // Collected as it is applied, so the read-back below compares the set
     // the writer touched. SCD202 covers this function for the same reason
-    // it covers `updateTodo`: a lost update leaves the todo present with
+    // it covers `updateTodoJson`: a lost update leaves the todo present with
     // its old content, which no presence check can see.
     let applied: Record<string, unknown> = {};
     const edit = editedTodoText(file, todoId, (item) => { applied = applyTodoUpdates(item, withDecisionStatus(before, updates)); });
@@ -1602,24 +1442,24 @@ export function updateTodoInFile(
  * Pass `ALL_TODO_FILES` to include archived/deleted todos — needed when
  * resolving a todo by id, not when counting or iterating "the todos".
  */
-export function readAllTodos(questId: string, scope?: TodoFileScope): QuestTodoItem[] {
+function readAllTodosJson(questId: string, scope?: TodoFileScope): TodoJson[] {
     const files = listTodoFiles(questId, scope);
     const folder = questFolder(questId);
-    const all: QuestTodoItem[] = [];
+    const all: TodoJson[] = [];
     for (const f of files) {
-        all.push(...readTodoFile(path.join(folder, f)));
+        all.push(...readTodoFileJson(path.join(folder, f)));
     }
     return all;
 }
 
 /**
- * The quest's todos as cached, **shared and not to be changed** (todolookup1): {@link readAllTodos} for a caller that
+ * The quest's todos as cached, **shared and not to be changed** (todolookup1): {@link readAllTodosJson} for a caller that
  * only reads, without a clone of each file (an archive can be 15 MB).
  */
-export function readAllTodosShared(questId: string, scope?: TodoFileScope): readonly QuestTodoItem[] {
+function readAllTodosSharedJson(questId: string, scope?: TodoFileScope): readonly TodoJson[] {
     const folder = questFolder(questId);
-    const all: QuestTodoItem[] = [];
-    for (const f of listTodoFiles(questId, scope)) { all.push(...readTodoFileShared(path.join(folder, f))); }
+    const all: TodoJson[] = [];
+    for (const f of listTodoFiles(questId, scope)) { all.push(...readTodoFileSharedJson(path.join(folder, f))); }
     return all;
 }
 
@@ -1628,7 +1468,7 @@ export function readAllTodosShared(questId: string, scope?: TodoFileScope): read
  * when it is not there; each file looked up through its id index (parsed once per version), nothing but the item
  * returned cloned (todolookup1).
  */
-function lookupInQuest(questId: string, todoId: string): QuestTodoItem | undefined {
+function lookupInQuest(questId: string, todoId: string): TodoJson | undefined {
     const folder = questFolder(questId);
     const files = listTodoFiles(questId, ALL_TODO_FILES);
     const ordered = [...files.filter((f) => !isArchivedOrDeletedTodoFile(f)), ...files.filter((f) => isArchivedOrDeletedTodoFile(f))];
@@ -1641,9 +1481,9 @@ function lookupInQuest(questId: string, todoId: string): QuestTodoItem | undefin
 
 /**
  * Todo `todoId` of the quest as written (a pointer entry not resolved), the caller's own copy: the live files first,
- * then the archived and deleted ones, through the files' id index (todolookup1). {@link findTodoById} resolves pointers.
+ * then the archived and deleted ones, through the files' id index (todolookup1). {@link findTodoByIdJson} resolves pointers.
  */
-export function findTodoByIdRaw(questId: string, todoId: string): QuestTodoItem | undefined {
+function findTodoByIdRawJson(questId: string, todoId: string): TodoJson | undefined {
     return lookupInQuest(questId, todoId);
 }
 
@@ -1651,17 +1491,17 @@ export function findTodoByIdRaw(questId: string, todoId: string): QuestTodoItem 
  * Read todos from ALL quest folders.
  * Each item's _sourceFile is prefixed with `questId/filename`.
  */
-export function readAllQuestsTodos(): QuestTodoItem[] {
+function readAllQuestsTodosJson(): TodoJson[] {
     const aiRoot = WsPaths.aiRoot;
     if (!aiRoot) return [];
     const questsDir = WsPaths.ai('quests') || path.join(aiRoot, 'quests');
     if (!fs.existsSync(questsDir)) return [];
-    const all: QuestTodoItem[] = [];
+    const all: TodoJson[] = [];
     const questDirs = fs.readdirSync(questsDir, { withFileTypes: true })
         .filter(d => d.isDirectory()).map(d => d.name).sort();
     for (const qid of questDirs) {
         try {
-            const todos = readAllTodos(qid);
+            const todos = readAllTodosJson(qid);
             for (const t of todos) {
                 t._sourceFile = qid + '/' + (t._sourceFile ?? '');
             }
@@ -1687,10 +1527,10 @@ export function listQuestIds(): string[] {
  * Find all *.todo.yaml files across the entire workspace.
  * Returns items with _sourceFile set to workspace-relative path.
  */
-export function readWorkspaceTodos(): QuestTodoItem[] {
+function readWorkspaceTodosJson(): TodoJson[] {
     const wsRoot = workspaceFolder();
     if (!wsRoot) return [];
-    const all: QuestTodoItem[] = [];
+    const all: TodoJson[] = [];
     function walk(dir: string): void {
         let entries: fs.Dirent[];
         try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -1700,7 +1540,7 @@ export function readWorkspaceTodos(): QuestTodoItem[] {
             if (e.isDirectory()) { walk(fp); }
             else if (e.name.endsWith('.todo.yaml') && !isSuggestedTodoFile(e.name)) {
                 try {
-                    const items = readTodoFile(fp);
+                    const items = readTodoFileJson(fp);
                     const rel = path.relative(wsRoot, fp);
                     for (const t of items) { t._sourceFile = rel; }
                     all.push(...items);
@@ -1739,13 +1579,13 @@ export function listWorkspaceTodoFiles(): string[] {
  * Find a single todo by ID across all files in a quest.
  * Returns the item with `_sourceFile` set, or undefined.
  */
-export function findTodoById(questId: string, todoId: string): QuestTodoItem | undefined {
+function findTodoByIdJson(questId: string, todoId: string): TodoJson | undefined {
     // Resolving an id must still reach a todo that was archived or deleted —
     // otherwise the caller cannot tell "no such todo" from "retired todo".
     const todo = lookupInQuest(questId, todoId);
     // A reference entry answers its record (marked with `ref` and the record's quest): what a walk reads.
     if (todo?.ref) {
-        const record = resolveTodoPointer(questId, todoId);
+        const record = resolveTodoPointerJson(questId, todoId);
         if (record) { return { ...record.item, id: todo.id, ref: todo.ref, recordQuest: record.quest }; }
     }
     return todo;
@@ -1766,11 +1606,11 @@ export function releaseOfTodo(questId: string, todoId: string): { release: strin
  * The record a reference entry `questId`/`todoId` stands for (utils/todoResolver.ts: rename stubs followed, a
  * deleted record answered), read through this manager; undefined when it is no reference entry or does not resolve.
  */
-export function resolveTodoPointer(questId: string, todoId: string): { quest: string; item: QuestTodoItem } | undefined {
+function resolveTodoPointerJson(questId: string, todoId: string): { quest: string; item: TodoJson } | undefined {
     const root = path.dirname(questFolder(questId));
     const res = new TodoResolver(liveTodoSource(root)).resolve(questId, todoId);
     if (!res.entry || res.entry.entry.ref === undefined || !res.record) { return undefined; }
-    const item = readTodoFile(path.join(root, res.record.quest, res.record.fileName)).find((t) => t.id === String(res.record!.entry.id));
+    const item = readTodoFileJson(path.join(root, res.record.quest, res.record.fileName)).find((t) => t.id === String(res.record!.entry.id));
     return item ? { quest: res.record.quest, item } : undefined;
 }
 
@@ -1778,11 +1618,11 @@ export function resolveTodoPointer(questId: string, todoId: string): { quest: st
  * Create a new todo item in a file (appends to the `todos` sequence).
  * If the file does not exist, creates it with a minimal structure.
  */
-export function createTodo(
+function createTodoJson(
     questId: string,
-    todo: Omit<QuestTodoItem, '_sourceFile'>,
+    todo: TodoJson,
     targetFile?: string,
-): QuestTodoItem {
+): TodoJson {
     const refused = todoIdRefusal(String(todo.id ?? ''));
     if (refused) { throw new Error(refused); }
     const folder = questFolder(questId);
@@ -1817,23 +1657,23 @@ export function createTodo(
 
 /** A todo filed with an open decision is `decision-needed` (pefix1, {@link filedStatus}). */
 /**
- * `todo` as {@link createTodo} would write it and a reader would read it back, without touching a file: the builder,
+ * `todo` as {@link createTodoJson} would write it and a reader would read it back, without touching a file: the builder,
  * the YAML text, the reader (sugcheck1: a suggestion is checked as Add todo will see it). Throws what the builder
  * throws for a record it cannot write.
  */
-export function todoAsWrittenAndRead(todo: Omit<QuestTodoItem, '_sourceFile'>): QuestTodoItem {
+function todoAsWrittenAndReadJson(todo: TodoJson): TodoJson {
     const written = TodoText.parse('todos: []\n').withInserted(buildTodoPlain(withFiledStatus(todo)));
     return mapToTodo(TodoText.parse(written).entries[0].raw);
 }
 
-function withFiledStatus<T extends { status?: unknown; decisions?: unknown }>(todo: T): T {
+function withFiledStatus<T extends TodoJsonUpdates>(todo: T): T {
     const given = todo.status === undefined ? undefined : String(todo.status);
     const status = filedStatus(given, todo.decisions);
     return status === given ? todo : { ...todo, status } as T;
 }
 
 /** An update that adds an open decision moves the todo into `decision-needed` (pefix1, {@link statusForNewOpenDecision}). */
-function withDecisionStatus<U extends { status?: unknown; decisions?: unknown }>(before: QuestTodoItem, updates: U): U {
+function withDecisionStatus<U extends TodoJsonUpdates>(before: TodoJson, updates: U): U {
     const status = statusForNewOpenDecision(before, updates);
     return status ? { ...updates, status } as U : updates;
 }
@@ -1843,38 +1683,39 @@ function withDecisionStatus<U extends { status?: unknown; decisions?: unknown }>
 // ============================================================================
 
 let filedByContextProvider: (() => FiledByContext) | undefined;
-let todoCompletionHook: ((questId: string, todo: QuestTodoItem) => void) | undefined;
+let todoCompletionHook: ((questId: string, todo: QuestTodoRecord) => void) | undefined;
 
 /**
  * Register what happens when an update completes a todo that has an
  * `on_done` (services/todoOnDoneRunner.ts: carried out now, or left to the
  * queue's claim when a walk runs the todo). Set once at activation.
  */
-let todoEventHook: ((questId: string, before: QuestTodoItem, after: QuestTodoItem) => void) | undefined;
+let todoEventHook: ((questId: string, before: QuestTodoRecord, after: QuestTodoRecord) => void) | undefined;
 
 /** Install what raises a todo's events on every update (services/todoEventRunner.ts; activation). */
-export function setTodoEventHook(hook: ((questId: string, before: QuestTodoItem, after: QuestTodoItem) => void) | undefined): void {
+export function setTodoEventHook(hook: ((questId: string, before: QuestTodoRecord, after: QuestTodoRecord) => void) | undefined): void {
     todoEventHook = hook;
 }
 
-export function setTodoCompletionHook(hook: ((questId: string, todo: QuestTodoItem) => void) | undefined): void {
+export function setTodoCompletionHook(hook: ((questId: string, todo: QuestTodoRecord) => void) | undefined): void {
     todoCompletionHook = hook;
 }
 
 /** Who else hears of a completion (the quest keeper's what-changed prompts, 02_cex5). */
-const todoCompletionListeners = new Set<(questId: string, todo: QuestTodoItem) => void>();
+const todoCompletionListeners = new Set<(questId: string, todo: QuestTodoRecord) => void>();
 
 /** Hear of every completed todo (a group completed by its members too); answers the unregister function. */
-export function onTodoCompleted(listener: (questId: string, todo: QuestTodoItem) => void): () => void {
+export function onTodoCompleted(listener: (questId: string, todo: QuestTodoRecord) => void): () => void {
     todoCompletionListeners.add(listener);
     return () => { todoCompletionListeners.delete(listener); };
 }
 
 /** The completion follow-ups: the hook, then the listeners; none ever fails the write. */
-function todoCompleted(questId: string, todo: QuestTodoItem): void {
-    try { todoCompletionHook?.(questId, todo); } catch { /* the follow-up never fails the write */ }
+function todoCompleted(questId: string, todo: TodoJson): void {
+    const record = recordOf(todo);
+    try { todoCompletionHook?.(questId, record); } catch { /* the follow-up never fails the write */ }
     for (const listener of [...todoCompletionListeners]) {
-        try { listener(questId, todo); } catch { /* the follow-up never fails the write */ }
+        try { listener(questId, record); } catch { /* the follow-up never fails the write */ }
     }
 }
 
@@ -1889,9 +1730,9 @@ export function todoPartOf(questId: string, todoId: string): string[] {
 }
 
 // A group the members completed (utils/todoBlockingCascade.ts) runs its `on_done`
-// like a todo completed through updateTodo.
+// like a todo completed through updateTodoJson.
 setGroupCompletedHook((questId, todoId) => {
-    const group = findTodoById(questId, todoId);
+    const group = findTodoByIdJson(questId, todoId);
     if (group) {
         todoCompleted(questId, group);
     }
@@ -1908,7 +1749,7 @@ export function settleGroupsOf(questId: string, todoIds: readonly string[]): voi
     const root = todoQuestsRoot();
     if (!root || !todoIds.length) { return; }
     const crossings = todoIds.flatMap((id) => {
-        const status = findTodoById(questId, id)?.status;
+        const status = findTodoByIdJson(questId, id)?.status;
         return status ? [{ quest: questId, id, status: String(status) }] : [];
     });
     applyBlockingCascade(crossings, root);
@@ -1917,7 +1758,7 @@ export function settleGroupsOf(questId: string, todoIds: readonly string[]): voi
 /**
  * Register what a call knows about where it runs (window quest, caller
  * session, process run, the queue item's claimed todo and sender), read by
- * {@link fileTodo} for `filed_by`. Set once at activation; without it a todo
+ * {@link fileTodoJson} for `filed_by`. Set once at activation; without it a todo
  * is filed with the time and run `default` only.
  */
 export function setTodoFiledByContextProvider(provider: (() => FiledByContext) | undefined): void {
@@ -1944,15 +1785,19 @@ export function questOfTodoFile(filePath: string): string | undefined {
 }
 
 /** NOTIFICATIONS: a todo was filed (or imported) in `questId`. */
-export function notifyTodoCreated(questId: string, todo: QuestTodoItem): void {
+export function notifyTodoCreated(questId: string, todo: QuestTodoRecord): void {
+    notifyTodoCreatedJson(questId, todoJsonOf(todo) as TodoJson);
+}
+
+function notifyTodoCreatedJson(questId: string, todo: TodoJson): void {
     const forUser = userTodoDraft(questId, todo as unknown as Parameters<typeof userTodoDraft>[1]);
     emitNotifications([todoCreatedDraft(questId, todo as unknown as Record<string, unknown> & { id: string }), ...(forUser ? [forUser] : [])]);
 }
 
 /** NOTIFICATIONS: a todo of `questId` was updated; one event per call, its status change or its edit. */
-export function notifyTodoUpdated(questId: string, before: QuestTodoItem, after: QuestTodoItem): void {
+function notifyTodoUpdated(questId: string, before: TodoJson, after: TodoJson): void {
     // The todo's events (on_event) and the failure event: raised here, the one point every update passes.
-    try { todoEventHook?.(questId, before, after); } catch { /* an event never fails the write */ }
+    try { todoEventHook?.(questId, recordOf(before), recordOf(after)); } catch { /* an event never fails the write */ }
     const draft = todoUpdateDraft(questId, before as unknown as Record<string, unknown> & { id: string }, after as unknown as Record<string, unknown> & { id: string });
     // USER NOTIFICATIONS (vscimpb170): a todo that became the user's (decision-needed, a user action).
     const forUser = userTodoDraft(questId, after as unknown as Parameters<typeof userTodoDraft>[1], before as unknown as Parameters<typeof userTodoDraft>[2]);
@@ -1961,39 +1806,39 @@ export function notifyTodoUpdated(questId: string, before: QuestTodoItem, after:
 }
 
 /**
- * File a NEW todo (the todo tools, the todo panel): {@link createTodo} with
+ * File a NEW todo (the todo tools, the todo panel): {@link createTodoJson} with
  * `filed_by` written from the call's context (a caller's own value is
- * replaced). Moves and renames use `createTodo`, which keeps the record as it
+ * replaced). Moves and renames use `createTodoJson`, which keeps the record as it
  * is.
  */
-export function fileTodo(
+function fileTodoJson(
     questId: string,
-    todo: Omit<QuestTodoItem, '_sourceFile'>,
+    todo: TodoJson,
     targetFile?: string,
     /** Who files it, when it is not the caller: the agent whose answer suggested it (tomAi_answerUser, vscimpb171). */
     filedBy?: TodoFiledBy,
-): QuestTodoItem {
+): TodoJson {
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    const created = createTodo(questId, { ...todo, filed_by: filedBy ?? currentTodoFiledBy() }, targetFile);
-    notifyTodoCreated(questId, created);
+    const created = createTodoJson(questId, { ...todo, filed_by: filedBy ?? currentTodoFiledBy() }, targetFile);
+    notifyTodoCreatedJson(questId, created);
     return created;
 }
 
 /**
  * Update fields of an existing todo item in place (CST preservation).
  */
-export function updateTodo(
+function updateTodoJson(
     questId: string,
     todoId: string,
-    updates: Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>>,
-): QuestTodoItem | undefined {
+    updates: TodoJsonUpdates,
+): TodoJson | undefined {
     // A reference entry holds only `id` and `ref`: the update is written into its record, in the record's quest
     // (a walk that reached the pointer; the todo tools refuse such a write before it gets here).
     const raw = lookupInQuest(questId, todoId);
     if (raw?.ref) {
-        const record = resolveTodoPointer(questId, todoId);
+        const record = resolveTodoPointerJson(questId, todoId);
         if (!record) { throw new Error(`"${todoId}" in quest "${questId}" is a reference entry to ${raw.ref}, which does not resolve: nothing written.`); }
-        const after = updateTodo(record.quest, record.item.id, updates);
+        const after = updateTodoJson(record.quest, record.item.id, updates);
         return after ? { ...after, id: todoId, ref: raw.ref, recordQuest: record.quest } : undefined;
     }
     // Find which file contains this todo — including retired files, so an
@@ -2041,11 +1886,11 @@ export function releaseDecisions(
     questId: string,
     todoId: string,
 ): { ok: true; status: string; changed: boolean } | { ok: false; error: string } {
-    const todo = findTodoById(questId, todoId);
+    const todo = findTodoByIdJson(questId, todoId);
     if (!todo) { return { ok: false, error: `Todo ${questId}/${todoId} was not found.` }; }
     if (todo.status !== 'decision-needed') { return { ok: true, status: String(todo.status ?? 'not-started'), changed: false }; }
     const status = releasedStatus(todo as { comprised_of?: unknown });
-    const after = updateTodo(questId, todoId, { status } as Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>>);
+    const after = updateTodoJson(questId, todoId, { status } as TodoJsonUpdates);
     return after ? { ok: true, status, changed: true } : { ok: false, error: `Todo ${questId}/${todoId} could not be updated.` };
 }
 
@@ -2114,11 +1959,11 @@ export function deleteTodo(
 /**
  * Move a todo from one file to another.
  */
-export function moveTodo(
+function moveTodoJson(
     questId: string,
     todoId: string,
     targetFileName: string,
-): QuestTodoItem | undefined {
+): TodoJson | undefined {
     // Ensure the target file name always ends with .todo.yaml
     let normalizedTarget = targetFileName;
     if (!normalizedTarget.endsWith('.todo.yaml')) {
@@ -2138,14 +1983,14 @@ export function moveTodo(
         const removed = removeTodoEntry(filePath, todoId);
         if (!removed) { continue; }
         const todoPlain = mapToTodo(removed);
-        // SCD202. The target half verifies itself — `createTodo` below checks
+        // SCD202. The target half verifies itself — `createTodoJson` below checks
         // both presence and fields. The SOURCE half had nothing, and a lost
         // removal here leaves the todo in BOTH files: a duplicate id, which
         // reads as a move that worked.
         assertTodoPersisted(filePath, todoId, 'absent', 'moveTodo');
 
         // 2. Add to target
-        return createTodo(questId, todoPlain, normalizedTarget);
+        return createTodoJson(questId, todoPlain, normalizedTarget);
     }
     return undefined;
 }
@@ -2159,9 +2004,9 @@ export function questTodoSourcePath(questId: string, todoId: string, sourceFile?
     const folder = questFolder(questId);
     if (sourceFile) {
         const candidate = path.join(folder, path.basename(sourceFile));
-        if (findTodoByIdInFile(candidate, todoId)) { return candidate; }
+        if (findTodoByIdInFileJson(candidate, todoId)) { return candidate; }
     }
-    const found = findTodoById(questId, todoId);
+    const found = findTodoByIdJson(questId, todoId);
     return found?._sourceFile ? path.join(folder, found._sourceFile) : undefined;
 }
 
@@ -2174,7 +2019,7 @@ export function questExists(questId: string): boolean {
 export type TodoMoveDestination = { kind: 'quest'; questId: string } | { kind: 'workspace' };
 
 export type TodoTransferResult =
-    | { ok: true; todo: QuestTodoItem; targetPath: string }
+    | { ok: true; todo: QuestTodoRecord; targetPath: string }
     | { ok: false; reason: string };
 
 /** The file a destination writes to: `todos.<quest>.todo.yaml`, or `<wsRoot>/workspace.todo.yaml`. */
@@ -2223,7 +2068,7 @@ export function moveTodoToDestination(
     const newId = renames?.get(todoId) ?? todoId;
     const refused = newId !== todoId ? todoIdRefusal(newId) : undefined;
     if (refused) { return { ok: false, reason: refused }; }
-    if (findTodoByIdInFile(targetPath, newId)) {
+    if (findTodoByIdInFileJson(targetPath, newId)) {
         return { ok: false, reason: `${path.basename(targetPath)} already holds a todo ${newId}.` };
     }
 
@@ -2240,13 +2085,13 @@ export function moveTodoToDestination(
         if (todo.blocked_by) { todo.blocked_by = follow(todo.blocked_by); }
         if (todo.dependencies) { todo.dependencies = follow(todo.dependencies); }
         if (todo.comprised_of) { todo.comprised_of = follow(todo.comprised_of); }
-        if (todo.phases) { todo.phases = todo.phases.map((phase) => follow(phase) ?? phase); }
+        if (todo.phases) { todo.phases = todo.phases.map((phase: string[]) => follow(phase) ?? phase); }
     }
 
     // 1. The target, verified by the create itself.
     const moved = dest.kind === 'quest'
-        ? createTodo(dest.questId, todo)
-        : createTodoInFile(targetPath, todo, { scope: { area: 'workspace' } });
+        ? createTodoJson(dest.questId, todo)
+        : createTodoJsonInFile(targetPath, todo, { scope: { area: 'workspace' } });
     // Numbered into a group: at the end of the group, before its finalizers.
     if (renames?.size && newId !== todoId && todoIdPrefix(newId)) {
         placeTodoInGroup(targetPath, newId, todoIdPrefix(newId));
@@ -2262,7 +2107,7 @@ export function moveTodoToDestination(
         retargetPointers(sourceQuest, dest.questId, todoId);
     }
 
-    return { ok: true, todo: { ...moved, _sourceFile: path.basename(targetPath) }, targetPath };
+    return { ok: true, todo: recordOf({ ...moved, _sourceFile: path.basename(targetPath) }), targetPath };
 }
 
 /** The ids of a todo file's todos, in file order. */
@@ -2340,7 +2185,7 @@ export function renameQuestTodo(
         if (group) { return { ok: false, reason: `group: ${group}` }; }
     }
     const files = listTodoFiles(questId).map((f) => path.join(questFolder(questId), f));
-    const source = files.find((f) => !!findTodoByIdInFile(f, oldId));
+    const source = files.find((f) => !!findTodoByIdInFileJson(f, oldId));
     if (!source) { return { ok: false, reason: `${oldId} is in no live todo file of quest ${questId}.` }; }
     if (id !== oldId && lookupInQuest(questId, id)) {
         return { ok: false, reason: `Quest ${questId} already has a todo ${id} (archived and deleted todos count).` };
@@ -2496,7 +2341,7 @@ export function retargetPointers(fromQuest: string, toQuest: string, todoId: str
     for (const quest of listQuestIds()) {
         for (const f of listTodoFiles(quest)) {
             const file = path.join(questFolder(quest), f);
-            if (!readTodoFileShared(file).some((t) => t.ref === `${fromQuest}/${todoId}`)) { continue; }
+            if (!readTodoFileSharedJson(file).some((t) => t.ref === `${fromQuest}/${todoId}`)) { continue; }
             let changed = 0;
             editTodosInFile(file, (item) => {
                 if (item.get('ref') !== `${fromQuest}/${todoId}`) { return false; }
@@ -2520,7 +2365,7 @@ export function retargetPointers(fromQuest: string, toQuest: string, todoId: str
  * deleted), stays where it is: the group then names it by its quest ({@link fixCrossQuestReferences}).
  */
 export function groupMembersToMove(questId: string, ids: readonly string[]): string[] {
-    const live = new Map(readAllTodos(questId).map((t) => [t.id, t] as const));
+    const live = new Map(readAllTodosJson(questId).map((t) => [t.id, t] as const));
     const seen = new Set(ids);
     const out: string[] = [];
     const visit = (id: string): void => {
@@ -2633,9 +2478,9 @@ function rewriteFollowUpIds(item: TodoEdit, fileQuest: string, renamed: { quest:
 /** The cancelled stub a renamed todo leaves under its old id, in the `-deleted` sibling of the file it was in. */
 function writeRenameStub(questId: string, sourceFile: string, oldId: string, newId: string): void {
     const stubFile = path.join(questFolder(questId), deletedTodoFileName(path.basename(sourceFile)));
-    if (findTodoByIdInFile(stubFile, oldId)) { return; }
+    if (findTodoByIdInFileJson(stubFile, oldId)) { return; }
     const today = todayLocalDate();
-    createTodoInFile(stubFile, {
+    createTodoJsonInFile(stubFile, {
         id: oldId,
         title: `${oldId}: renamed to ${newId}`,
         description: `Renamed ${today} to ${newId}. The todo lives on under the new id; this entry keeps the old id in the todo corpus.`,
@@ -2709,13 +2554,13 @@ export function renameTodoPrefix(questId: string, from: string, to: string, opts
     const bad = validateTodoPrefix(target);
     if (bad) { return { ok: false, reason: bad }; }
     if (target === from) { return { ok: false, reason: `The group is already ${from}: the same prefix.` }; }
-    const live = readAllTodos(questId).filter((t) => todoIdPrefix(t.id) === from && !!from);
+    const live = readAllTodosJson(questId).filter((t) => todoIdPrefix(t.id) === from && !!from);
     if (live.length === 0) { return { ok: false, reason: `Quest ${questId} has no live todo in group ${from || '(none)'}.` }; }
     const renames = live.map((t) => ({ from: t.id, to: `${target}${t.id.slice(from.length)}` }));
     const invalid = todoIdsRefusal(renames.map((r) => r.to));
     if (invalid) { return { ok: false, reason: invalid }; }
     // Only the ids are read: the shared list, no clone of the archives (todolookup1).
-    const all = readAllTodosShared(questId, ALL_TODO_FILES);
+    const all = readAllTodosSharedJson(questId, ALL_TODO_FILES);
     const existing = new Set(all.map((t) => t.id));
     const collisions = renames.map((r) => r.to).filter((id) => existing.has(id));
     if (collisions.length) {
@@ -2752,9 +2597,9 @@ export function collectAllTags(questId?: string): string[] {
             .map(d => d.name);
     for (const qid of questDirs) {
         try {
-            const todos = readAllTodos(qid);
+            const todos = readAllTodosJson(qid);
             for (const t of todos) {
-                if (t.tags) t.tags.forEach(tag => tagSet.add(tag));
+                if (t.tags) { t.tags.forEach((tag: string) => tagSet.add(tag)); }
             }
         } catch { /* skip */ }
     }
@@ -2803,7 +2648,7 @@ export function collectScopeValues(): { projects: string[], modules: string[], a
         .filter(d => d.isDirectory()).map(d => d.name);
     for (const qid of questDirs) {
         try {
-            const todos = readAllTodos(qid);
+            const todos = readAllTodosJson(qid);
             for (const t of todos) {
                 if (t.scope?.projects?.length) {
                     for (const p of t.scope.projects) {
@@ -2986,16 +2831,29 @@ function checkAndSetTodo(questId: string, todoId: string, operation: string, app
 }
 
 // ============================================================================
-// The todo as the generated record (idea agentkit_and_om, 04c_agkit4)
+// The todo as the generated record
 // ============================================================================
 //
-// The callers move from the hand-written QuestTodoItem to tom_aiom_ts's generated TodoRecord (camelCase fields,
-// fromJson / toJson), so the compiler checks the move. Until every folder has moved, the facade offers both: the
-// record functions below wrap the item functions above, which keep the file layer on tom_aiom_ts_api.
+// Callers read and write a todo as tom_aiom_ts's generated TodoRecord (camelCase fields, fromJson / toJson), so the
+// compiler checks every field. The functions below are the manager's API; they sit on the file-form layer above
+// (TodoJson: the reader's normalised entry, the builder, the updater), which keeps the file on tom_aiom_ts_api.
+
+/** `blockedBy` → `blocked_by`: a record field's file key, at the type level. */
+type FileKeyOf<S extends string> = S extends `${infer H}${infer R}` ? `${H extends Lowercase<H> ? H : `_${Lowercase<H>}`}${FileKeyOf<R>}` : S;
+
+/** What a record's file keys hold at the type level: nothing any file-form type accepts. */
+interface NotOnARecord { readonly noFileKeysOnARecord: unique symbol }
+
+/**
+ * The file keys that differ from their record field (`blocked_by`, `on_done`, ...), typed so that nothing reads them
+ * off a record and a record is refused where a file-form type is expected (an interface with `on_done?`, `comprised_of?`
+ * ...): `todoJsonOf` gives the file form. Compile time only; a record never holds them.
+ */
+type FileKeysRefused = { readonly [K in keyof TodoRecordFields as FileKeyOf<K & string> extends K ? never : FileKeyOf<K & string>]?: NotOnARecord };
 
 /** A todo as the generated record, with the file it was read from and the keys the definition does not know. */
-export type QuestTodoRecord = TodoRecord & {
-    /** The file it was read from (a name; `quest/name` from {@link readAllQuestsTodoRecords}); not in the file. */
+export type QuestTodoRecord = TodoRecord & FileKeysRefused & {
+    /** The file it was read from (a name; `quest/name` from {@link readAllQuestsTodos}, a workspace-relative path from {@link readWorkspaceTodos}); not in the file. */
     readonly sourceFile?: string;
     /** A reference entry read through its record: the quest the record lives in; not in the file. */
     readonly recordQuest?: string;
@@ -3009,8 +2867,8 @@ export type TodoRecordFields = ConstructorParameters<typeof TodoRecord>[0];
 /** Changes to a todo, by record field: a value replaces the field as a whole, `null` removes it. */
 export type TodoRecordChanges = { [K in Exclude<keyof TodoRecordFields, 'id'>]?: TodoRecordFields[K] | null };
 
-/** The item fields that exist only at run time (never in the file). */
-const RUNTIME_ITEM_KEYS = new Set(['_sourceFile', '_extra', 'recordQuest', 'part_of']);
+/** The file-form keys that exist only at run time (never in the file). */
+const RUNTIME_JSON_KEYS = new Set(['_sourceFile', '_extra', 'recordQuest', 'part_of']);
 
 /** The record of a todo's file form [json]: keys the definition does not know, or a value it refuses, go to `extra`. */
 function recordOfJson(json: Readonly<Record<string, unknown>>): { record: TodoRecord; extra: Record<string, unknown> } {
@@ -3021,7 +2879,7 @@ function recordOfJson(json: Readonly<Record<string, unknown>>): { record: TodoRe
         if (v === undefined) { continue; }
         if (known.has(k)) { map[k] = v; } else { extra[k] = v; }
     }
-    // The required fields the old reader defaulted, so a record always exists.
+    // The required fields the reader defaults, so a record always exists.
     if (typeof map.id !== 'string') { map.id = map.id === undefined || map.id === null ? '' : String(map.id); }
     if (typeof map.description !== 'string') { map.description = map.description === undefined || map.description === null ? '' : String(map.description); }
     if (typeof map.status !== 'string') { map.status = map.status === undefined || map.status === null ? 'not-started' : String(map.status); }
@@ -3039,39 +2897,44 @@ function recordOfJson(json: Readonly<Record<string, unknown>>): { record: TodoRe
     }
 }
 
-/** The file form of a todo item: its fields and the keys read beside them, without the run-time keys. */
-function itemJson(item: Readonly<QuestTodoItem>): Record<string, unknown> {
+/** A todo's file form without the run-time keys, the keys read beside the fields (`_extra`) merged in. */
+function persistedJson(todo: Readonly<TodoJson>): Record<string, unknown> {
     const json: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(item)) {
-        if (!RUNTIME_ITEM_KEYS.has(k) && v !== undefined) { json[k] = v; }
+    for (const [k, v] of Object.entries(todo)) {
+        if (!RUNTIME_JSON_KEYS.has(k) && v !== undefined) { json[k] = v; }
     }
-    const carried = (item as { _extra?: Record<string, unknown> })._extra;
+    const carried = (todo as { _extra?: Record<string, unknown> })._extra;
     if (carried) { for (const [k, v] of Object.entries(carried)) { if (!(k in json) && v !== undefined) { json[k] = v; } } }
     return json;
 }
 
-/** The records of the cached (shared) items, made once per item version. */
-const recordOfItemCache = new WeakMap<object, QuestTodoRecord>();
+/** The records of the cached (shared) file-form entries, made once per entry version. */
+const recordOfJsonCache = new WeakMap<object, QuestTodoRecord>();
 
-/** A todo item as the generated record, with its source file, the record's quest and the unknown keys. */
-export function todoRecordOf(item: Readonly<QuestTodoItem>): QuestTodoRecord {
-    const cached = recordOfItemCache.get(item);
+/** A todo's file form (as the reader normalises it) as the generated record, with its source file and record quest. */
+function recordOf(todo: Readonly<TodoJson>): QuestTodoRecord {
+    const cached = recordOfJsonCache.get(todo);
     if (cached) { return cached; }
-    const { record, extra } = recordOfJson(itemJson(item));
+    const { record, extra } = recordOfJson(persistedJson(todo));
     const runtime: { sourceFile?: string; recordQuest?: string; extra: Readonly<Record<string, unknown>> } = { extra: Object.freeze(extra) };
-    if (item._sourceFile !== undefined) { runtime.sourceFile = item._sourceFile; }
-    if (item.recordQuest !== undefined) { runtime.recordQuest = item.recordQuest; }
-    const out = Object.assign(record, runtime) as QuestTodoRecord;
-    recordOfItemCache.set(item, out);
+    if (todo._sourceFile !== undefined) { runtime.sourceFile = todo._sourceFile; }
+    if (todo.recordQuest !== undefined) { runtime.recordQuest = todo.recordQuest; }
+    // Read-only all the way down: every reader of a file version shares the record, so a caller that changed one would
+    // change it for every other; frozen, such a change is refused where it is made.
+    const out = deepFreeze(Object.assign(record, runtime) as QuestTodoRecord);
+    recordOfJsonCache.set(todo, out);
     return out;
 }
 
-/** A todo record as the item the not yet moved callers take (its file form read as the item reader reads it). */
-export function todoItemOf(todo: QuestTodoRecord): QuestTodoItem {
-    const item = mapToTodo({ ...todo.extra, ...todo.toJson() }, todo.sourceFile);
-    if (todo.recordQuest !== undefined) { item.recordQuest = todo.recordQuest; }
-    return item;
+/** [value] and everything it holds, frozen. */
+function deepFreeze<T>(value: T): T {
+    if (value === null || typeof value !== 'object' || Object.isFrozen(value)) { return value; }
+    for (const v of Object.values(value as object)) { deepFreeze(v); }
+    return Object.freeze(value);
 }
+
+/** {@link recordOf}, or undefined. */
+const recordOrUndefined = (todo: Readonly<TodoJson> | undefined): QuestTodoRecord | undefined => (todo ? recordOf(todo) : undefined);
 
 /** A record field's file key: the generated keys are the file keys in camelCase. */
 const snakeToCamel = (key: string): string => key.replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase());
@@ -3085,10 +2948,10 @@ export function todoFileKeyOf(field: string): string {
 }
 
 /**
- * Record field changes as the item updates the writers take: each value written through the record's `toJson` (a
+ * Record field changes as the file-form updates the writer takes: each value written through the record's `toJson` (a
  * nested record as its file form), `null` passed on as the removal it is.
  */
-export function todoUpdatesOf(changes: TodoRecordChanges): Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>> {
+export function todoUpdatesOf(changes: TodoRecordChanges): TodoJsonUpdates {
     const set: Record<string, unknown> = {};
     const updates: Record<string, unknown> = {};
     for (const [field, value] of Object.entries(changes)) {
@@ -3103,80 +2966,164 @@ export function todoUpdatesOf(changes: TodoRecordChanges): Partial<Omit<QuestTod
             if (key in json) { updates[key] = json[key]; }
         }
     }
-    return updates as Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>>;
+    return updates;
 }
 
-/** A new todo's record fields as the item the create writers take. */
-function todoItemOfFields(fields: TodoRecordFields): Omit<QuestTodoItem, '_sourceFile'> {
+/** A new todo's record fields in their file form, as the builder takes them. */
+function jsonOfFields(fields: TodoRecordFields): TodoJson {
     return mapToTodo(new TodoRecord(fields).toJson());
 }
 
-/** {@link readTodoFile} as records: the todos of one file (shared, never changed: a record is read-only). */
-export function readTodoFileRecords(filePath: string): QuestTodoRecord[] {
-    return readTodoFileShared(filePath).map(todoRecordOf);
-}
-
-/** {@link findTodoByIdInFile} as a record. */
-export function findTodoRecordByIdInFile(filePath: string, todoId: string): QuestTodoRecord | undefined {
-    const item = findTodoByIdInFile(filePath, todoId);
-    return item ? todoRecordOf(item) : undefined;
-}
-
-/** {@link readAllTodos} as records. */
-export function readAllTodoRecords(questId: string, scope?: TodoFileScope): QuestTodoRecord[] {
-    return readAllTodosShared(questId, scope).map(todoRecordOf);
-}
-
-/** {@link readAllQuestsTodos} as records (their `sourceFile` is `quest/name`). */
-export function readAllQuestsTodoRecords(): QuestTodoRecord[] {
-    return readAllQuestsTodos().map(todoRecordOf);
-}
-
-/** {@link readWorkspaceTodos} as records. */
-export function readWorkspaceTodoRecords(): QuestTodoRecord[] {
-    return readWorkspaceTodos().map(todoRecordOf);
-}
-
-/** {@link findTodoById} as a record (a reference entry answers its record, marked with `ref` and `recordQuest`). */
-export function findTodoRecordById(questId: string, todoId: string): QuestTodoRecord | undefined {
-    const item = findTodoById(questId, todoId);
-    return item ? todoRecordOf(item) : undefined;
-}
-
-/** {@link createTodo} from record fields; answers the todo as written. */
-export function createTodoRecord(questId: string, fields: TodoRecordFields, targetFile?: string): QuestTodoRecord {
-    return todoRecordOf(createTodo(questId, todoItemOfFields(fields), targetFile));
-}
-
-/** {@link createTodoInFile} from record fields; answers the todo as written. */
-export function createTodoRecordInFile(filePath: string, fields: TodoRecordFields, header?: Record<string, unknown>): QuestTodoRecord {
-    return todoRecordOf(createTodoInFile(filePath, todoItemOfFields(fields), header));
-}
-
-/** {@link fileTodo} from record fields (`filed_by` written from the context). */
-export function fileTodoRecord(questId: string, fields: TodoRecordFields, targetFile?: string): QuestTodoRecord {
-    return todoRecordOf(fileTodo(questId, todoItemOfFields(fields), targetFile));
-}
-
-/** {@link updateTodo} by record field changes; answers the todo after the write, or undefined when there is none. */
-export function updateTodoRecord(questId: string, todoId: string, changes: TodoRecordChanges): QuestTodoRecord | undefined {
-    const after = updateTodo(questId, todoId, todoUpdatesOf(changes));
-    return after ? todoRecordOf(after) : undefined;
-}
-
-/** {@link updateTodoInFile} by record field changes. */
-export function updateTodoRecordInFile(filePath: string, todoId: string, changes: TodoRecordChanges): QuestTodoRecord | undefined {
-    const after = updateTodoInFile(filePath, todoId, todoUpdatesOf(changes));
-    return after ? todoRecordOf(after) : undefined;
-}
-
 /** A todo record's file form (the keys as the file writes them), the keys the definition does not know included. */
+export function todoJsonOf(todo: QuestTodoRecord): Record<string, unknown> {
+    return { ...todo.extra, ...todo.toJson() };
+}
+
+/**
+ * A todo's process entries in their file form (utils/todoReleaseModel.ts `TodoProcessEntry`), as the process helpers
+ * read and write them: each through the generated entry's `toJson`, whose fields are the file form's one for one.
+ */
+export function todoProcessEntriesOf(todo: QuestTodoRecord): TodoProcessEntry[] {
+    return (todo.processes ?? []).map((e) => e.toJson() as unknown as TodoProcessEntry);
+}
+
+/**
+ * A todo record as the todo page and the scripting bridge carry it: its file form with the run-time keys the page
+ * reads beside it (`_sourceFile`, `recordQuest`). For a payload, never for a write.
+ */
+export function todoFileFormOf(todo: QuestTodoRecord): TodoJson;
+export function todoFileFormOf(todo: QuestTodoRecord | undefined): TodoJson | undefined;
+export function todoFileFormOf(todo: QuestTodoRecord | undefined): TodoJson | undefined {
+    if (!todo) { return undefined; }
+    return {
+        ...todoJsonOf(todo),
+        id: todo.id,
+        ...(todo.sourceFile !== undefined ? { _sourceFile: todo.sourceFile } : {}),
+        ...(todo.recordQuest !== undefined ? { recordQuest: todo.recordQuest } : {}),
+    };
+}
+
 /** A todo as a TODO / GROUP item's spec reads it (utils/todoQueueItems.ts: its id, status and members, file keys). */
 export function todoForQueueItemOf(todo: QuestTodoRecord | undefined): TodoForQueueItem | undefined {
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
     return todo ? { id: todo.id, status: todo.status, ...(todo.comprisedOf ? { comprised_of: [...todo.comprisedOf] } : {}) } : undefined;
 }
 
-export function todoJsonOf(todo: QuestTodoRecord): Record<string, unknown> {
-    return { ...todo.extra, ...todo.toJson() };
+// ---- Reading ----
+
+/**
+ * The todos of a single file. Parsed once per version of the file; the records are read-only, so every caller shares
+ * them.
+ */
+export function readTodoFile(filePath: string): QuestTodoRecord[] {
+    return readTodoFileSharedJson(filePath).map(recordOf);
+}
+
+/** Todo `todoId` of one specific file. */
+export function findTodoByIdInFile(filePath: string, todoId: string): QuestTodoRecord | undefined {
+    return recordOrUndefined(findTodoByIdInFileJson(filePath, todoId));
+}
+
+/**
+ * The todos of the quest's live todo files (see `listTodoFiles`). Pass `ALL_TODO_FILES` to include archived and
+ * deleted todos — needed when resolving a todo by id, not when counting or iterating "the todos".
+ */
+export function readAllTodos(questId: string, scope?: TodoFileScope): QuestTodoRecord[] {
+    return readAllTodosSharedJson(questId, scope).map(recordOf);
+}
+
+/** Todo `todoId` of the quest as written (a reference entry not resolved): the live files first, then the retired ones. */
+export function findTodoByIdRaw(questId: string, todoId: string): QuestTodoRecord | undefined {
+    return recordOrUndefined(findTodoByIdRawJson(questId, todoId));
+}
+
+/** The todos of every quest folder, each `sourceFile` `quest/name`. */
+export function readAllQuestsTodos(): QuestTodoRecord[] {
+    return readAllQuestsTodosJson().map(recordOf);
+}
+
+/** Every `*.todo.yaml` of the workspace (not the suggestion files), each `sourceFile` workspace-relative. */
+export function readWorkspaceTodos(): QuestTodoRecord[] {
+    return readWorkspaceTodosJson().map(recordOf);
+}
+
+/**
+ * Todo `todoId` of the quest, retired files included (a caller can tell "no such todo" from "retired todo"); a
+ * reference entry answers its record, marked with `ref` and `recordQuest`.
+ */
+export function findTodoById(questId: string, todoId: string): QuestTodoRecord | undefined {
+    return recordOrUndefined(findTodoByIdJson(questId, todoId));
+}
+
+/**
+ * The record a reference entry `questId`/`todoId` stands for (utils/todoResolver.ts: rename stubs followed, a
+ * deleted record answered); undefined when it is no reference entry or does not resolve.
+ */
+export function resolveTodoPointer(questId: string, todoId: string): { quest: string; todo: QuestTodoRecord } | undefined {
+    const r = resolveTodoPointerJson(questId, todoId);
+    return r ? { quest: r.quest, todo: recordOf(r.item) } : undefined;
+}
+
+/** `todo` as {@link createTodoJson} would write it and a reader would read it back, without touching a file. */
+export function todoAsWrittenAndRead(todo: TodoJson): QuestTodoRecord {
+    return recordOf(todoAsWrittenAndReadJson(todo));
+}
+
+// ---- Writing (record fields) ----
+
+/** Create a todo from record fields (appended to the quest's file, or `targetFile`); answers the todo as written. */
+export function createTodo(questId: string, fields: TodoRecordFields, targetFile?: string): QuestTodoRecord {
+    return recordOf(createTodoJson(questId, jsonOfFields(fields), targetFile));
+}
+
+/** Create a todo from record fields in an arbitrary todo file. */
+export function createTodoInFile(filePath: string, fields: TodoRecordFields, header?: Record<string, unknown>): QuestTodoRecord {
+    return recordOf(createTodoJsonInFile(filePath, jsonOfFields(fields), header));
+}
+
+/** File a new todo from record fields: `filed_by` written from the call's context (or `filedBy`). */
+export function fileTodo(questId: string, fields: TodoRecordFields, targetFile?: string, filedBy?: TodoFiledBy): QuestTodoRecord {
+    return recordOf(fileTodoJson(questId, jsonOfFields(fields), targetFile, filedBy));
+}
+
+/** Update a todo by record field changes; answers the todo after the write, or undefined when there is none. */
+export function updateTodo(questId: string, todoId: string, changes: TodoRecordChanges): QuestTodoRecord | undefined {
+    return recordOrUndefined(updateTodoJson(questId, todoId, todoUpdatesOf(changes)));
+}
+
+/** Update a todo of an arbitrary todo file by record field changes. */
+export function updateTodoInFile(filePath: string, todoId: string, changes: TodoRecordChanges): QuestTodoRecord | undefined {
+    return recordOrUndefined(updateTodoJsonInFile(filePath, todoId, todoUpdatesOf(changes)));
+}
+
+/** Move a todo from one file of the quest to another (`targetFileName`); answers it as written there. */
+export function moveTodo(questId: string, todoId: string, targetFileName: string): QuestTodoRecord | undefined {
+    return recordOrUndefined(moveTodoJson(questId, todoId, targetFileName));
+}
+
+// ---- Writing (the file form: input that is itself a todo as its file holds it) ----
+
+/** Create a todo from its file form (appended to the quest's file, or `targetFile`); answers the todo as written. */
+export function createTodoFromJson(questId: string, todo: TodoJson, targetFile?: string): QuestTodoRecord {
+    return recordOf(createTodoJson(questId, todo, targetFile));
+}
+
+/** Create a todo from its file form in an arbitrary todo file. */
+export function createTodoFromJsonInFile(filePath: string, todo: TodoJson, header?: Record<string, unknown>): QuestTodoRecord {
+    return recordOf(createTodoJsonInFile(filePath, todo, header));
+}
+
+/** File a new todo from its file form (a tool's arguments): `filed_by` written from the call's context (or `filedBy`). */
+export function fileTodoFromJson(questId: string, todo: TodoJson, targetFile?: string, filedBy?: TodoFiledBy): QuestTodoRecord {
+    return recordOf(fileTodoJson(questId, todo, targetFile, filedBy));
+}
+
+/** Update a todo by file-form changes (a tool's or a form's); answers the todo after the write. */
+export function updateTodoFromJson(questId: string, todoId: string, updates: TodoJsonUpdates): QuestTodoRecord | undefined {
+    return recordOrUndefined(updateTodoJson(questId, todoId, updates));
+}
+
+/** Update a todo of an arbitrary todo file by file-form changes. */
+export function updateTodoFromJsonInFile(filePath: string, todoId: string, updates: TodoJsonUpdates): QuestTodoRecord | undefined {
+    return recordOrUndefined(updateTodoJsonInFile(filePath, todoId, updates));
 }

@@ -56,7 +56,7 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
-import { findTodoById, findTodoRecordById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { NotificationStore, setNotificationStore } from '../../services/notificationStore.js';
@@ -106,7 +106,7 @@ const promptOf = (opts: Json): string => String(opts.userText ?? opts.prompt ?? 
 handler.sendMessage = async (opts: Json) => {
     turns.push(opts);
     const id = /^id: (\S+)$/m.exec(promptOf(opts))?.[1];
-    if (id && findTodoById(QUEST, id)) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+    if (id && findTodoById(QUEST, id)) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); }
     return { text: `did ${id}`, turnsUsed: 1, toolCallCount: 0 };
 };
 after(() => {
@@ -186,7 +186,7 @@ describe('the manual way of a release phase todo', () => {
         assert.deepEqual(names(), ['g1-ph4', 'g2-ph4', 'done-ph4', 'done-rel1']);
         assert.equal(byId(lane[2].item)!.answerText, 'notified: g1-ph4', 'the Wait released by the Notify');
         assert.equal(byId(lane[3].item)!.answerText, 'phase 2 of ph4 may start');
-        assert.equal(findTodoRecordById(QUEST, 'g2')!.status, 'completed', 'the walk completed its group');
+        assert.equal(findTodoById(QUEST, 'g2')!.status, 'completed', 'the walk completed its group');
     });
 
     test('RML-2: the phase hold waits for another quest\'s group and a partner member', async () => {
@@ -214,7 +214,7 @@ describe('the manual way of a release phase todo', () => {
         queue().wakeControlWaits();
         await wait(150);
         assert.equal(byId(hold)!.status, 'sending', 'the partner member is still open');
-        updateTodo(QUEST, 'wv', { status: 'completed' } as never);
+        updateTodoFromJson(QUEST, 'wv', { status: 'completed' } as never);
         queue().wakeControlWaits();
         await until('the lane through', () => lane.every((s) => byId(s.item)?.status === 'sent'));
         assert.deepEqual(walked(), ['a1', 'a2']);

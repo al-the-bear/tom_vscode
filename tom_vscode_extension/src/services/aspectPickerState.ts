@@ -130,11 +130,12 @@ export function liveAspectChoiceWriters(): AspectChoiceWriters {
         },
         setItem: (id, choices) => queue.instance.updateItemGuidelines(id, choices),
         todoChoices: (questId, todoId) => {
-            const todo = todos.findTodoRecordById(quest(questId), todoId);
+            const todo = todos.findTodoById(quest(questId), todoId);
             // The picker reads the file form (a choice or a list of choices per aspect).
             return todo ? todos.todoJsonOf(todo).guidelines as Record<string, string | string[]> | undefined : null;
         },
-        setTodo: (questId, todoId, choices) => !!todos.updateTodo(quest(questId), todoId, { guidelines: choices ?? {} }),
+        // The picker's choices are the file form (a choice or a list of choices per aspect).
+        setTodo: (questId, todoId, choices) => !!todos.updateTodoFromJson(quest(questId), todoId, { guidelines: choices ?? {} }),
         chatChoices: (panel) => chatPanelChoices(panel),
         setChat: (panel, choices) => setChatPanelChoices(panel, choices),
         questDefaultChoices: () => questDefaultChoices(),

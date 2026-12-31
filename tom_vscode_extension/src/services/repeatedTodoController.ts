@@ -51,9 +51,10 @@ export function liveRepeatedTodoPort(): RepeatedTodoPort {
     const manager = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
     return {
         listQuestIds: () => manager.listQuestIds(),
-        readTodos: (questId) => manager.readAllTodos(questId),
+        // The controller reads the file form (utils/todoRepeat.ts).
+        readTodos: (questId) => manager.readAllTodos(questId).map((t) => ({ ...manager.todoJsonOf(t), id: t.id })),
         setStatus: (questId, todoId, status) => {
-            try { return manager.updateTodoRecord(questId, todoId, { status }) !== undefined; } catch { return false; }
+            try { return manager.updateTodo(questId, todoId, { status }) !== undefined; } catch { return false; }
         },
     };
 }

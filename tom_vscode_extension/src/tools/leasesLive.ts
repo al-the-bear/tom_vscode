@@ -18,7 +18,7 @@ import { processSettingsRuntime } from '../services/processSettingsRuntime';
 import { projectByName, resourceOfProject, type ListedRepository } from '../services/projectLookups';
 import type { WorkspaceProject } from '../services/workspaceProjects';
 import { liveModeTodo, liveUnitMode } from '../services/revisioningModeLookup';
-import { findTodoRecordById, todoPartOf, type QuestTodoRecord } from '../managers/questTodoManager';
+import { findTodoById, todoPartOf, type QuestTodoRecord } from '../managers/questTodoManager';
 import { readDefaultResources, readQuestLeasesEnabled } from '../managers/extensionConfigStore';
 import { hostSlugOf } from '../utils/hostSlug';
 import { LEASES_SWITCH, resolveLeaseSwitch, todoLeaseNeeds, type LeaseNeeds } from '../utils/leasePolicy';
@@ -111,7 +111,7 @@ export function liveReleaseLeasePorts(): ReleaseLeasePorts | undefined {
  * says so), else `active`.
  */
 export function liveReleaseTodoState(quest: string, todoId: string): ReleaseTodoState {
-    const t = findTodoRecordById(quest, todoId);
+    const t = findTodoById(quest, todoId);
     if (!t || /-deleted\./.test(t.sourceFile ?? '')) { return 'gone'; }
     if (/-archived\./.test(t.sourceFile ?? '')) { return 'completed'; }
     if (t.release) {
@@ -159,7 +159,7 @@ const repositoryResourceOf = (resource: string): string => resource.replace(/#.*
 
 /** What a todo needs (06_cex5, utils/leasePolicy.ts `todoLeaseNeeds`): its packages and resources, else its group's, release's, the quest's defaults. */
 export async function liveTodoLeaseNeeds(quest: string, todoId: string): Promise<LeaseNeeds> {
-    const todo: LeaseTodo | undefined = findTodoRecordById(quest, todoId);
+    const todo: LeaseTodo | undefined = findTodoById(quest, todoId);
     if (!todo) { return { resources: [], source: 'none', unknownPackages: [] }; }
     const listed = await listQuestProjects(quest).catch(() => undefined);
     const projects = listed?.projects ?? [];
@@ -168,7 +168,7 @@ export async function liveTodoLeaseNeeds(quest: string, todoId: string): Promise
     return todoLeaseNeeds(own(todo), {
         packageResources: (name) => packageResourcesIn(projects, repositories, name),
         groupOf: () => {
-            const group = todoPartOf(quest, todoId).map((ref): LeaseTodo | undefined => findTodoRecordById(quest, ref)).find((g) => !!g);
+            const group = todoPartOf(quest, todoId).map((ref): LeaseTodo | undefined => findTodoById(quest, ref)).find((g) => !!g);
             return group ? own(group) : undefined;
         },
         releaseRepositories: () => {
@@ -223,7 +223,7 @@ export function liveQueueLeasePorts(): QueueLeasePorts {
         release: async (holder, repositories, resources) => liveLeaseStore()?.release(holder, repositories, resources) ?? { released: [], failures: [] },
         needs: liveTodoLeaseNeeds,
         flags: (quest, id) => {
-            const t = findTodoRecordById(quest, id);
+            const t = findTodoById(quest, id);
             return { claimHold: t?.claimHold === true, claimFree: t?.claimFree === true };
         },
         leaseSwitch: (quest, run) => {

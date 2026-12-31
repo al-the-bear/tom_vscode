@@ -46,7 +46,7 @@ const main = path.join(WS, '_ai', 'quests', QUEST, `todos.${QUEST}.todo.yaml`);
 
 function seed(ids: string[]): void {
     for (const id of ids) {
-        questTodo.createTodoInFile(main, { id, title: `T ${id}`, description: `do ${id}`, status: 'not-started' } as never);
+        questTodo.createTodoFromJsonInFile(main, { id, title: `T ${id}`, description: `do ${id}`, status: 'not-started' } as never);
     }
 }
 
@@ -60,7 +60,7 @@ function fakeWebview(): { webview: never; posted: Json[] } {
 describe('todo panel: another group, and the id edit', () => {
     test('GM-1: renaming from the detail pane', async () => {
         seed(['ren1_ba-old', 'ren2_ba-other']);
-        questTodo.updateTodoInFile(main, 'ren2_ba-other', { blocked_by: ['ren1_ba-old'] } as never);
+        questTodo.updateTodoFromJsonInFile(main, 'ren2_ba-other', { blocked_by: ['ren1_ba-old'] } as never);
         let offered: Json;
         stubWindow.showInputBox = async (opts: Json) => { offered = opts; return 'ren7_ba-new'; };
         const { webview, posted } = fakeWebview();
@@ -69,7 +69,7 @@ describe('todo panel: another group, and the id edit', () => {
         assert.match(String(offered.validateInput('ren2_ba-other')), /already has a todo ren2_ba-other/);
         assert.equal(offered.validateInput('ren8_ba-free'), undefined);
         assert.ok(questTodo.findTodoByIdInFile(main, 'ren7_ba-new'), 'renamed');
-        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'ren2_ba-other')!.blocked_by, ['ren7_ba-new'], 'the reference follows');
+        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'ren2_ba-other')!.blockedBy, ['ren7_ba-new'], 'the reference follows');
         assert.deepEqual(posted.find((m) => m.type === 'qtRenamed'), { type: 'qtRenamed', oldId: 'ren1_ba-old', todoId: 'ren7_ba-new', questId: QUEST });
         const detail = posted.find((m) => m.type === 'qtTodoDetail');
         assert.equal(detail?.todo?.id, 'ren7_ba-new', 'then the detail of the new id');
@@ -78,8 +78,8 @@ describe('todo panel: another group, and the id edit', () => {
     test('GM-2: Move to another group', async () => {
         seed(['fin1_bb-a', 'fin2_bb-b', 'fin999_bb-final', 'mov1_bb-x', 'mov2_bb-y', 'abc1_bb-z']);
         const archived = path.join(WS, '_ai', 'quests', QUEST, `todos-archived.${QUEST}.todo.yaml`);
-        questTodo.createTodoInFile(archived, { id: 'oldgrp1_bb-done', title: 'T', description: 'd', status: 'completed' } as never);
-        questTodo.createTodoInFile(archived, { id: 'fin5_bb-done', title: 'T', description: 'd', status: 'completed' } as never);
+        questTodo.createTodoFromJsonInFile(archived, { id: 'oldgrp1_bb-done', title: 'T', description: 'd', status: 'completed' } as never);
+        questTodo.createTodoFromJsonInFile(archived, { id: 'fin5_bb-done', title: 'T', description: 'd', status: 'completed' } as never);
         const pickers: Json[] = [];
         stubWindow.showQuickPick = async (items: Json[], opts: Json) => {
             pickers.push({ items, opts });
@@ -104,8 +104,8 @@ describe('todo panel: another group, and the id edit', () => {
     test('GM-2-B: Move to a group todo', async () => {
         seed(['gt1_bc-a', 'gt2_bc-b']);
         /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML key */
-        questTodo.createTodoInFile(main, { id: 'grpa1_bc-alpha', title: 'Alpha', description: 'd', status: 'group', comprised_of: ['gt1_bc-a', `${QUEST}/gt2_bc-b`] } as never);
-        questTodo.createTodoInFile(main, { id: 'grpb1_bc-beta', title: 'Beta', description: 'd', status: 'group', comprised_of: [] } as never);
+        questTodo.createTodoFromJsonInFile(main, { id: 'grpa1_bc-alpha', title: 'Alpha', description: 'd', status: 'group', comprised_of: ['gt1_bc-a', `${QUEST}/gt2_bc-b`] } as never);
+        questTodo.createTodoFromJsonInFile(main, { id: 'grpb1_bc-beta', title: 'Beta', description: 'd', status: 'group', comprised_of: [] } as never);
         /* eslint-enable @typescript-eslint/naming-convention */
         const pickers: Json[] = [];
         stubWindow.showQuickPick = async (items: Json[], opts: Json) => {
@@ -119,16 +119,16 @@ describe('todo panel: another group, and the id edit', () => {
         assert.ok(pickers[0].items.some((i: Json) => /Move to a group todo/.test(i.label)), 'offered');
         assert.deepEqual(pickers[1].items.map((i: Json) => i.groupId), ['grpa1_bc-alpha', 'grpb1_bc-beta'], 'every group todo of the quest, by title');
         assert.match(pickers[1].items[0].description, /2 members/);
-        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grpb1_bc-beta')!.comprised_of, ['gt1_bc-a', 'gt2_bc-b'], 'members of the picked group');
-        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grpa1_bc-alpha')!.comprised_of ?? [], [], 'out of the group they were in');
+        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grpb1_bc-beta')!.comprisedOf, ['gt1_bc-a', 'gt2_bc-b'], 'members of the picked group');
+        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grpa1_bc-alpha')!.comprisedOf ?? [], [], 'out of the group they were in');
         assert.ok(questTodo.findTodoByIdInFile(main, 'gt1_bc-a'), 'the todo itself stays where it is');
         // A prefix group's move button: every todo of the group becomes a member, the completed ones too.
         seed(['pg1_bd-open', 'pg2_bd-done']);
-        questTodo.updateTodoInFile(main, 'pg2_bd-done', { status: 'completed' } as never);
+        questTodo.updateTodoFromJsonInFile(main, 'pg2_bd-done', { status: 'completed' } as never);
         pickers.length = 0;
         await handleQuestTodoMessage({ type: 'qtMoveTodosToDestination', questId: QUEST, file: 'all',
             todos: [{ todoId: 'pg1_bd-open', sourceFile: `todos.${QUEST}.todo.yaml` }], groupTodoIds: ['pg1_bd-open', 'pg2_bd-done'] }, webview);
-        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grpb1_bc-beta')!.comprised_of, ['gt1_bc-a', 'gt2_bc-b', 'pg1_bd-open', 'pg2_bd-done']);
+        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grpb1_bc-beta')!.comprisedOf, ['gt1_bc-a', 'gt2_bc-b', 'pg1_bd-open', 'pg2_bd-done']);
         // A group todo's own move button does not offer it.
         pickers.length = 0;
         stubWindow.showQuickPick = async (items: Json[]) => { pickers.push({ items }); return undefined; };
@@ -153,7 +153,7 @@ describe('todo panel: another group, and the id edit', () => {
             assert.match(code, /^\p{L}{4}$/u, 'the date code, four letters');
             const id = `ngrp1_${code}`;
             const made = questTodo.findTodoByIdInFile(main, id)!;
-            assert.deepEqual([made.status, made.comprised_of], ['group', ['ng1_be-a', 'ng2_be-b']], 'a group todo with the group\'s todos as members');
+            assert.deepEqual([made.status, made.comprisedOf], ['group', ['ng1_be-a', 'ng2_be-b']], 'a group todo with the group\'s todos as members');
             const types = posted.map((m: Json) => m.type);
             assert.ok(types.indexOf('qtPendingSelect') >= 0 && types.indexOf('qtPendingSelect') < types.indexOf('qtArchiveResult'), 'its detail opens once the list reloaded');
             assert.equal(posted.find((m: Json) => m.type === 'qtPendingSelect').state.todoId, id);
@@ -179,12 +179,13 @@ describe('todo panel: another group, and the id edit', () => {
     test('GM-2-D: a group todo moved to another quest takes its members', async () => {
         seed(['gx_be-stay']);
         /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys */
-        questTodo.createTodoInFile(main, { id: 'gx_be-group', title: 'G', description: 'd', status: 'group', comprised_of: ['gx_be-m1', 'gx_be-sub'] } as never);
-        questTodo.createTodoInFile(main, { id: 'gx_be-m1', title: 'M1', description: 'd', status: 'not-started', blocked_by: ['gx_be-stay'] } as never);
-        questTodo.createTodoInFile(main, { id: 'gx_be-sub', title: 'Sub', description: 'd', status: 'group', comprised_of: ['gx_be-m2'] } as never);
-        questTodo.createTodoInFile(main, { id: 'gx_be-m2', title: 'M2', description: 'd', status: 'not-started' } as never);
+        questTodo.createTodoFromJsonInFile(main, { id: 'gx_be-group', title: 'G', description: 'd', status: 'group', comprised_of: ['gx_be-m1', 'gx_be-sub'] } as never);
+        questTodo.createTodoFromJsonInFile(main, { id: 'gx_be-m1', title: 'M1', description: 'd', status: 'not-started', blocked_by: ['gx_be-stay'] } as never);
+        questTodo.createTodoFromJsonInFile(main, { id: 'gx_be-sub', title: 'Sub', description: 'd', status: 'group', comprised_of: ['gx_be-m2'] } as never);
+        questTodo.createTodoFromJsonInFile(main, { id: 'gx_be-m2', title: 'M2', description: 'd', status: 'not-started' } as never);
         /* eslint-enable @typescript-eslint/naming-convention */
-        questTodo.updateTodoInFile(main, 'gx_be-stay', { blocked_by: ['gx_be-m2'] } as never);
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo file's keys
+        questTodo.updateTodoFromJsonInFile(main, 'gx_be-stay', { blocked_by: ['gx_be-m2'] } as never);
         fs.mkdirSync(path.join(WS, '_ai', 'quests', 'qz'), { recursive: true });
         const pickers: Json[] = [];
         stubWindow.showQuickPick = async (items: Json[], opts: Json) => {
@@ -201,8 +202,8 @@ describe('todo panel: another group, and the id edit', () => {
         assert.deepEqual(questTodo.readTodoFile(qz).map((t) => t.id), ['gx_be-group', 'gx_be-m1', 'gx_be-sub', 'gx_be-m2'], 'the group with its members, nested ones too');
         assert.match(String(pickers[2].opts.title), /4 moved todos/, 'one id decision for all of them');
         assert.equal(questTodo.findTodoByIdInFile(main, 'gx_be-m1'), undefined, 'gone from the old quest');
-        assert.deepEqual(questTodo.findTodoByIdInFile(qz, 'gx_be-m1')!.blocked_by, [`${QUEST}/gx_be-stay`]);
-        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'gx_be-stay')!.blocked_by, ['qz/gx_be-m2']);
+        assert.deepEqual(questTodo.findTodoByIdInFile(qz, 'gx_be-m1')!.blockedBy, [`${QUEST}/gx_be-stay`]);
+        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'gx_be-stay')!.blockedBy, ['qz/gx_be-m2']);
         assert.match(shown.join('\n'), /Moved 4 todos to quest qz \(3 of them group members moved with their group\)\. 2 links between quests updated\./);
     });
 

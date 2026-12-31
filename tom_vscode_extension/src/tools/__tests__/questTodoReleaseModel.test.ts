@@ -47,21 +47,21 @@ import {
 const questsRoot = path.join(tmpRoot, '_ai', 'quests');
 for (const q of ['tom_uam', 'tom_core']) { fs.mkdirSync(path.join(questsRoot, q), { recursive: true }); }
 
-function full(t: questTodo.QuestTodoItem): QuestTodoFull {
-    const { _sourceFile, ...rest } = t;
-    return { ...rest, sourceFile: _sourceFile };
+/** As the live store answers a todo (chat-enhancement-tools `toFull`): the record's file form with its source file. */
+function full(t: questTodo.QuestTodoRecord): QuestTodoFull {
+    return { ...(questTodo.todoJsonOf(t) as Omit<QuestTodoFull, 'sourceFile'>), ...(t.recordQuest ? { recordQuest: t.recordQuest } : {}), sourceFile: t.sourceFile };
 }
 
 const deps: QuestTodoToolsDeps = {
     store: {
         listFiles: (q) => questTodo.listTodoFiles(q),
         listTodos: (q) => questTodo.readAllTodos(q).map((t) => ({
-            id: t.id, title: t.title, description: t.description, status: t.status,
-            ...(t.product ? { product: t.product } : {}), ...(t.ref ? { ref: t.ref } : {}), sourceFile: t._sourceFile,
+            id: t.id, title: t.title, description: t.description, status: t.status as QuestTodoFull['status'],
+            ...(t.product ? { product: t.product } : {}), ...(t.ref ? { ref: t.ref } : {}), sourceFile: t.sourceFile,
         })),
         findById: (q, id) => { const t = questTodo.findTodoById(q, id); return t ? full(t) : undefined; },
-        create: (q, todo, file) => full(questTodo.createTodo(q, todo as never, file)),
-        update: (q, id, updates) => { const t = questTodo.updateTodo(q, id, updates as never); return t ? full(t) : undefined; },
+        create: (q, todo, file) => full(questTodo.createTodoFromJson(q, todo as questTodo.TodoJson, file)),
+        update: (q, id, updates) => { const t = questTodo.updateTodoFromJson(q, id, updates as questTodo.TodoJsonUpdates); return t ? full(t) : undefined; },
         move: () => undefined,
         delete: () => false,
     },
@@ -242,7 +242,7 @@ describe('the todo tools with the release model', () => {
             route: (q, id) => { routed.push(`${q}/${id}`); return [{ quest: q, run: 'quest-master', role: 'quest_master', category: 'quest-master' }]; },
             sendEvent: (t, text) => { sent.push(`${t.quest}/${t.run}: ${text.split('\n')[2]}`); }, log: () => undefined,
         });
-        questTodo.setTodoEventHook((q, before, after) => { raiseTodoEvents(q, before, after); });
+        questTodo.setTodoEventHook((q, before, after) => { raiseTodoEvents(q, questTodo.todoFileFormOf(before), questTodo.todoFileFormOf(after)); });
         try {
             assert.equal((await create('tom_uam', { id: 'ev1', description: 'x', on_event: [{ when: 'status', to: 'failed', instructions: 'Replan ev1.' }] })).ok, true);
             assert.equal((await update('tom_uam', 'ev1', { status: 'failed' })).ok, true);

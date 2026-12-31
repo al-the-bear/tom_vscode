@@ -65,7 +65,7 @@ import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { installProcessMoveMarkers, resetProcessRun } from '../../services/processActionService.js';
 import { START_PROCESS_TOOL } from '../process-start-tools.js';
-import { createTodo } from '../../managers/questTodoManager.js';
+import { createTodoFromJson } from '../../managers/questTodoManager.js';
 import { CREATE_PROCESS_RUN_TOOL, LIST_PROCESS_RUNS_TOOL } from '../quest-process-tools.js';
 import { PROCESS_SUBJECT_VARIABLE, declaresProcessSubject, parseProcessYaml, subjectContextLines } from '../../utils/processDefinition.js';
 import { chatRunOptions } from '../../utils/chatPanelRuns.js';
@@ -170,7 +170,7 @@ describe('the run\'s subject (process-subject)', () => {
         // or the value given.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const start = async (todoId: string, process: string, run: string, variables?: Record<string, string>): Promise<any> => {
-            createTodo(QUEST, { id: todoId, title: todoId, description: todoId, status: 'in-progress', priority: 'medium' } as never);
+            createTodoFromJson(QUEST, { id: todoId, title: todoId, description: todoId, status: 'in-progress', priority: 'medium' } as never);
             assert.equal(JSON.parse(await CREATE_PROCESS_RUN_TOOL.execute({ run, select: false } as never)).ok, true);
             return JSON.parse(await START_PROCESS_TOOL.execute({ todoId, process, run, ...(variables ? { variables } : {}) } as never));
         };

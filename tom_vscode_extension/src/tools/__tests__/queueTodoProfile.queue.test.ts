@@ -125,7 +125,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
-import { findTodoRecordById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
@@ -186,7 +186,7 @@ handler.sendMessage = async (opts: Json) => {
     });
     return { text: script(todo, turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
-const complete = (id: string | undefined): void => { if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); } };
+const complete = (id: string | undefined): void => { if (id) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); } };
 
 function reset(): void {
     queue().autoSendEnabled = false;
@@ -258,16 +258,16 @@ describe('a todo\'s profile and chat variables', () => {
         assert.equal(turns.length, 0);
         // Queued while it was fine, changed before its turn: an error naming the todo, the todo not claimed.
         reset();
-        updateTodo(QUEST, 'tp2_x', { status: 'not-started' } as never);
+        updateTodoFromJson(QUEST, 'tp2_x', { status: 'not-started' } as never);
         const item = await queue().enqueue({ originalText: 'walk ${repeatTodoId}', repeatCount: todoWalkValue('todo', QUEST, 'tp2_x'), transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-profile', deferSend: true, initialStatus: 'pending' } as never);
-        updateTodo(QUEST, 'tp2_x', { profile: 'gone-profile' } as never);
+        updateTodoFromJson(QUEST, 'tp2_x', { profile: 'gone-profile' } as never);
         queue().autoSendEnabled = true;
         await wait(700);
         assert.equal(turns.length, 0, 'nothing sent');
         assert.equal(live(item).status, 'error');
         assert.match(String(live(item).error), /Todo tp2_x names the profile "gone-profile"/);
-        assert.equal(findTodoRecordById(QUEST, 'tp2_x')?.status, 'not-started', 'not claimed');
-        updateTodo(QUEST, 'tp2_x', { profile: '' } as never);
+        assert.equal(findTodoById(QUEST, 'tp2_x')?.status, 'not-started', 'not claimed');
+        updateTodoFromJson(QUEST, 'tp2_x', { profile: '' } as never);
     });
 
     test('QTPQ-5: one session holds one conversation family', async () => {

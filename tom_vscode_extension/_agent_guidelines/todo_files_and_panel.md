@@ -11,7 +11,7 @@ Key source files:
 | --- | --- |
 | Sibling naming rule | `src/utils/todoArchiveNames.ts` |
 | Move operations (archive/delete/restore) | `tom_aiom_ts_api` (`todoArchive`, `todoWrite`), run with the extension's reactions in `src/utils/todoFileWrites.ts` |
-| The todo as a record (`TodoRecord` of `tom_aiom_ts`) | `src/managers/questTodoManager.ts` (`QuestTodoRecord`, the record readers and writers) |
+| The todo as a record (`TodoRecord` of `tom_aiom_ts`) | `src/managers/questTodoManager.ts` (`QuestTodoRecord`, the readers and writers) |
 | Session todo file naming | `src/utils/sessionTodoNames.ts` |
 | Panel handler | `src/handlers/questTodoPanel-handler.ts` |
 | Panel webview (buttons) | `media/questTodoPanel/fragment.html` + `main.js` |
@@ -22,24 +22,32 @@ Key source files:
 
 Code reads and writes a todo as the generated `TodoRecord` of `tom_aiom_ts`: camelCase fields (`blockedBy`,
 `comprisedOf`, `workType`), nested records for the structured keys (`TodoScope`, `TodoDecision`, ...). The todo
-manager's record functions answer `QuestTodoRecord`, the record with `sourceFile` (the file holding it), `recordQuest`
-(a reference entry's record quest) and `extra` (the keys the definition does not know, and a value it refuses, kept
-as written so no todo disappears):
+manager (`src/managers/questTodoManager.ts`) answers `QuestTodoRecord`, the record with `sourceFile` (the file
+holding it), `recordQuest` (a reference entry's record quest) and `extra` (the keys the definition does not know, and
+a value it refuses, kept as written so no todo disappears). A record is read-only all the way down and shared by
+every reader of one version of its file: a change is refused where it is made.
 
-- **Reading:** `readTodoFileRecords`, `findTodoRecordByIdInFile`, `readAllTodoRecords`, `readAllQuestsTodoRecords`,
-  `readWorkspaceTodoRecords`, `findTodoRecordById`.
-- **Writing:** `createTodoRecord` / `createTodoRecordInFile` / `fileTodoRecord` take record fields;
-  `updateTodoRecord` / `updateTodoRecordInFile` take field changes (`TodoRecordChanges`, `null` removes a field),
-  each mapped to its file key through the record's `toJson` (`todoUpdatesOf`, `todoFileKeyOf`).
-- **The file form** of a record, where one is needed: `todoJsonOf` (its `toJson` with `extra`).
+- **Reading:** `readTodoFile`, `findTodoByIdInFile`, `readAllTodos`, `findTodoById` (a reference entry answers its
+  record), `findTodoByIdRaw` (as written), `readAllQuestsTodos`, `readWorkspaceTodos`, `resolveTodoPointer`.
+- **Writing by record fields:** `createTodo` / `createTodoInFile` / `fileTodo` take record fields; `updateTodo` /
+  `updateTodoInFile` take field changes (`TodoRecordChanges`, `null` removes a field), each mapped to its file key
+  through the record's `toJson` (`todoUpdatesOf`, `todoFileKeyOf`); `moveTodo`.
+- **Writing the file form:** `createTodoFromJson` / `createTodoFromJsonInFile` / `fileTodoFromJson` /
+  `updateTodoFromJson` / `updateTodoFromJsonInFile` take input that is itself a todo as its file holds it
+  (`TodoJson`, `TodoJsonUpdates`: the schema's YAML keys, checked by the builder and the updater) — a tool's
+  arguments, the todo page's form, a script's todo through the scripting bridge, a service's file-form record, a
+  pointer entry `{id, ref}`. They answer records too.
+- **The file form of a record**, where one is needed: `todoJsonOf` (its `toJson` with `extra`); `todoFileFormOf`
+  adds the run-time `_sourceFile` and `recordQuest` for a payload (the todo page, the scripting bridge's wire);
+  `todoProcessEntriesOf` (the process entries as the process helpers read them); `todoForQueueItemOf` (a TODO /
+  GROUP item's spec).
 - **A tool's answer** is the file form: the quest todo tools answer `todoJsonOf` of the record (snake_case keys, as
-  the file holds them) with `sourceFile` and `recordQuest`; their input, the file form the caller sends, goes to the
-  file-form writers (`fileTodo`, `updateTodo`), which check and write it as given.
+  the file holds them) with `sourceFile` and `recordQuest`.
+- **The hooks** (`setTodoCompletionHook`, `onTodoCompleted`, `setTodoEventHook`) deliver records; a hook that hands
+  the todo to a file-form function (`utils/todoOnDoneRun.ts`, `utils/todoEvents.ts`) passes `todoJsonOf`.
 
-Code that hands a todo on in its file form keeps the file-form functions (`readTodoFile`, `findTodoById`,
-`updateTodo`, ...): ports and functions typed by `src/services/` and `src/utils/` (a port that only passes a
-caller's fields on, and a pointer entry `{id, ref}`, which is no complete record), the todo panel's webview payload
-and form updates, the scripting bridge's wire contract, the completion and `on_done` hooks.
+`src/utils/` reads and writes no todo file: its functions take a todo in its file form, typed by their own
+interfaces, and their callers pass `todoJsonOf` of a record.
 
 ## 1. Archive / delete sibling files (TRA01)
 

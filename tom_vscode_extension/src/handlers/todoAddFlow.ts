@@ -54,7 +54,7 @@ const ID_PROMPT = 'The id the todo is filed under (one word; the quest must not 
 
 /** Ask the todo's id: the suggested one prefilled, a fresh date code on the button; `alsoTaken` ids count as taken too (todos added with it). Undefined when cancelled. */
 export function askTodoId(quest: string, suggested: string, now: () => Date = () => new Date(), alsoTaken: Iterable<string> = [], port?: PickerPort): Promise<string | undefined> {
-    const taken = new Set([...questTodo.readAllTodoRecords(quest, questTodo.ALL_TODO_FILES).map((t) => t.id), ...alsoTaken]);
+    const taken = new Set([...questTodo.readAllTodos(quest, questTodo.ALL_TODO_FILES).map((t) => t.id), ...alsoTaken]);
     const problem = (value: string): string | undefined => todoIdInputError(value, '', taken) ?? questTodo.todoIdRefusal(value.trim());
     const fresh = (value: string): string => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -105,7 +105,7 @@ function idsLabel(ids: readonly string[]): string {
 
 /** The placements offered for `ids` in `quest` (a group todo only when the quest has one). */
 export function placementChoices(quest: string, ids: readonly string[], file?: string): Array<{ label: string; description: string; placement: PlacementKind }> {
-    const hasGroupTodos = questTodo.readAllTodoRecords(quest).some((t) => t.status === GROUP_STATUS);
+    const hasGroupTodos = questTodo.readAllTodos(quest).some((t) => t.status === GROUP_STATUS);
     const many = ids.length > 1;
     return [
         { label: '$(file) As it is', description: `${idsLabel(ids)} in ${file ?? `todos.${quest}.todo.yaml`}`, placement: 'asIs' },
@@ -236,7 +236,7 @@ export type AddTodosResult =
  * Nothing is written before every question is answered (cancelled: nothing written).
  */
 export async function fileTodosWithPickers(quest: string, todos: ReadonlyArray<Record<string, unknown>>, file?: string, port?: PickerPort): Promise<AddTodosResult> {
-    const taken = new Set(questTodo.readAllTodoRecords(quest, questTodo.ALL_TODO_FILES).map((t) => t.id));
+    const taken = new Set(questTodo.readAllTodos(quest, questTodo.ALL_TODO_FILES).map((t) => t.id));
     const ids: string[] = [];
     for (const todo of todos) {
         let id = String(todo.id ?? '').trim();
@@ -280,8 +280,8 @@ export async function addTodoWithPickers(source: AddTodoSource, preset?: Placeme
 function noteOnOrigin(filedBy: Record<string, string> | undefined, quest: string, id: string): void {
     if (!filedBy?.quest || !filedBy.todo) { return; }
     try {
-        const origin = questTodo.findTodoRecordById(filedBy.quest, filedBy.todo);
+        const origin = questTodo.findTodoById(filedBy.quest, filedBy.todo);
         if (!origin || origin.ref) { return; }
-        questTodo.updateTodoRecord(filedBy.quest, filedBy.todo, { notes: appendNote(origin.notes, addedToNote(quest, id)) });
+        questTodo.updateTodo(filedBy.quest, filedBy.todo, { notes: appendNote(origin.notes, addedToNote(quest, id)) });
     } catch { /* the todo stands; the origin's note is a courtesy */ }
 }

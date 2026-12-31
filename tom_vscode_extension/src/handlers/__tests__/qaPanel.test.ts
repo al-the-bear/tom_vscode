@@ -105,7 +105,7 @@ import { ANSWER_USER_TOOL } from '../../tools/chat-enhancement-tools.js';
 import { SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, liveAsksNow, answerNotificationDraft, showLiveAsk, initQaPanel, queueAnswerPrompt, releaseTodoDecisions, resetQaPage, writeTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit, deleteDecisionTodo, skipTodoDecisions, unskipHeldDecisions, resetQueuedFromAnswers, sentLine } from '../qaPanel-handler.js';
 import { deleteAnswers, readAnswer, readAnswers, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
 import { userNotificationRows } from '../../utils/userNotifications.js';
-import { findTodoById, findTodoRecordById, readTodoFile, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, readTodoFile, todoFileFormOf, updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { appendProcessDecision, appendQuestionAsked, appendQuestionLogEntry } from '../../services/qaJournal.js';
 import { appendQaBlocks, parseQaJournal, qaJournalFileName } from '../../utils/qaJournal.js';
 import { QA_TRAIL_FOLDER, readQaTrail } from '../../utils/qaTrail.js';
@@ -246,7 +246,7 @@ describe('the Q&A page', () => {
         await tick();
         stub.window.showQuickPick = pickBefore;
         const file = path.join(QDIR, `todos.${QUEST}.todo.yaml`);
-        const todos = readTodoFile(file) as Json[];
+        const todos = readTodoFile(file).map(todoFileFormOf) as Json[];
         assert.equal(todos.length, 1);
         for (const [k, v] of Object.entries(TODO)) { assert.deepEqual(todos[0][k], v, k); }
         assert.deepEqual(todos[0].filed_by, first.filedBy, 'filed by the answering agent');
@@ -445,9 +445,9 @@ describe('the Q&A page', () => {
         assert.equal(findTodoById(QUEST, 'd1_akss-two')!.decisions![1].decision, undefined);
         // Reset todo / Answer done: not-started, or group for a group todo.
         await send({ type: 'releaseDecisions', quest: QUEST, todoId: 'd1_akss-two' });
-        assert.equal(findTodoRecordById(QUEST, 'd1_akss-two')!.status, 'not-started');
+        assert.equal(findTodoById(QUEST, 'd1_akss-two')!.status, 'not-started');
         await send({ type: 'releaseDecisions', quest: 'q2', todoId: 'g1_akss-group' });
-        assert.equal(findTodoRecordById('q2', 'g1_akss-group')!.status, 'group');
+        assert.equal(findTodoById('q2', 'g1_akss-group')!.status, 'group');
         s = lastState();
         assert.deepEqual(s.decisions, [], 'both done: the list shows only what is left to answer');
         // Changed after Answer done: still written, the status stays.
@@ -455,7 +455,7 @@ describe('the Q&A page', () => {
         todo = findTodoById(QUEST, 'd1_akss-two')!;
         assert.deepEqual([todo.decisions![1].decision, todo.status], ['tomorrow', 'not-started']);
         // In progress: read-only, and not listed.
-        updateTodo(QUEST, 'd1_akss-two', { status: 'in-progress' });
+        updateTodoFromJson(QUEST, 'd1_akss-two', { status: 'in-progress' });
         assert.equal(lastStateAfter(await send({ type: 'ready' })).decisions.length, 0);
         assert.deepEqual(writeTodoDecision(QUEST, 'd1_akss-two', 0, 'x'), { ok: false, error: 'Todo d1_akss-two is in-progress: its decisions are read-only.' });
         assert.equal(findTodoById(QUEST, 'd1_akss-two')!.decisions![0].decision, '(b) two, because');
@@ -794,7 +794,7 @@ describe('the Q&A page', () => {
             // Skip: off the list, the todo as it was.
             await send({ type: 'skipDecisions', quest: 'q2', todoId: 's1_akss-skip' });
             assert.deepEqual(ids(), ['s2_akss-delete']);
-            assert.equal(findTodoRecordById('q2', 's1_akss-skip')!.status, 'decision-needed', 'the todo stays as it is');
+            assert.equal(findTodoById('q2', 's1_akss-skip')!.status, 'decision-needed', 'the todo stays as it is');
             assert.deepEqual(readQaDismissals().skipped, { 'q2|s1_akss-skip': readQaDismissals().skipped['q2|s1_akss-skip'] });
             // The queue stops at it: back on the list, and it stays there once the queue goes on.
             setHeldDecisionsSource(() => ['q2|s1_akss-skip']);

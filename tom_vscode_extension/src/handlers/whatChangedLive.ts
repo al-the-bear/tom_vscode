@@ -144,7 +144,7 @@ let active: { quest: string; whatChanged: WhatChanged } | undefined;
 export function completionEvent(quest: string, todo: questTodo.QuestTodoRecord, item: { startedAt?: string } | undefined, lastPromptAt: string | undefined): WhatChangedEvent {
     const members = todo.comprisedOf ?? [];
     if (todo.status === 'completed' && members.length) {
-        const all = questTodo.readAllTodoRecords(quest, questTodo.ALL_TODO_FILES);
+        const all = questTodo.readAllTodos(quest, questTodo.ALL_TODO_FILES);
         return {
             kind: 'finishedGroup', quest, groupId: todo.id, title: todo.title ?? '',
             members: members.map((id) => ({ id, status: all.find((t) => t.id === id)?.status ?? 'unknown' })),
@@ -172,7 +172,7 @@ export function startWhatChanged(quest: string, historyFolder: string): () => vo
         // The item whose turn completed it: a walk holding its claim, else the item whose turn runs now.
         const current = currentQueueItemId();
         const item = queue?.todoClaimHolder(questId, todo.id) ?? (current ? queue?.getById(current) : undefined);
-        const event = completionEvent(questId, questTodo.todoRecordOf(todo), item, whatChanged.lastPromptAt());
+        const event = completionEvent(questId, todo, item, whatChanged.lastPromptAt());
         // The run it happened in: a process item's settings override the switches there (04_cex7).
         const run = item ? normalizeRun(item.processRun?.run ?? item.run) : undefined;
         void whatChanged.notify(event, { ...(item?.processItem ? { processItem: item.id } : {}), ...(run ? { run } : {}) })

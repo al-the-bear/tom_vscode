@@ -26,7 +26,7 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-repeat-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { createTodo, findTodoById, listQuestIds, readAllTodos, updateTodo } from '../questTodoManager.js';
+import { createTodoFromJson, findTodoById, listQuestIds, readAllTodos, updateTodoFromJson, todoJsonOf, todoFileFormOf } from '../questTodoManager.js';
 import { createQuestTodoImpl, type QuestTodoToolsDeps, type QuestTodoFull } from '../../tools/quest-todo-tools.js';
 import { releaseDueRepeatedTodos } from '../../services/repeatedTodoController.js';
 import { pickNextTodoForIteration, walkableRepeatIds } from '../../utils/queueStep3Utils.js';
@@ -44,9 +44,9 @@ const deps: QuestTodoToolsDeps = {
     store: {
         listFiles: () => [],
         listTodos: () => [],
-        findById: (q, id) => { const t = findTodoById(q, id); return t ? toFull(t as never) : undefined; },
-        create: (q, todo, file) => toFull(createTodo(q, todo as never, file) as never),
-        update: (q, id, updates) => { const t = updateTodo(q, id, updates as never); return t ? toFull(t as never) : undefined; },
+        findById: (q, id) => { const t = findTodoById(q, id); return t ? toFull(todoFileFormOf(t) as never) : undefined; },
+        create: (q, todo, file) => toFull(todoFileFormOf(createTodoFromJson(q, todo as never, file)) as never),
+        update: (q, id, updates) => { const t = updateTodoFromJson(q, id, updates as never); return t ? toFull(todoFileFormOf(t) as never) : undefined; },
         move: () => undefined,
         delete: () => false,
     },
@@ -64,7 +64,7 @@ describe('repeated todos: writers, walk, controller', () => {
     test('QR-1: create with a rule', async () => {
         const ok = await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'weekly1', description: 'Weekly status', repeat: { rule: 'weekly', weekdays: ['mon'], time: '09:00' } } }));
         assert.equal(ok.ok, true, JSON.stringify(ok));
-        assert.deepEqual(findTodoById(QUEST, 'weekly1')?.repeat, { rule: 'weekly', weekdays: ['mon'], time: '09:00' });
+        assert.deepEqual(todoFileFormOf(findTodoById(QUEST, 'weekly1'))?.repeat, { rule: 'weekly', weekdays: ['mon'], time: '09:00' });
         assert.match(fs.readFileSync(todoFile, 'utf8'), /repeat:\n\s+rule: weekly\n\s+weekdays:\n\s+- mon\n\s+time: "?09:00"?/);
         const bad = await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'bad1', description: 'x', repeat: { rule: 'weekly' } as never } }));
         assert.equal(bad.ok, false);
@@ -73,47 +73,48 @@ describe('repeated todos: writers, walk, controller', () => {
     });
 
     test('QR-2: done, it waits for the next repetition', () => {
-        createTodo(QUEST, { id: 'daily1', description: 'Daily check', status: 'in-progress', repeat: { rule: 'daily', time: '23:59' } } as never);
-        const first = updateTodo(QUEST, 'daily1', { status: 'completed', completed_date: '2026-11-10', completed_by: 'alice' });
+        createTodoFromJson(QUEST, { id: 'daily1', description: 'Daily check', status: 'in-progress', repeat: { rule: 'daily', time: '23:59' } } as never);
+        const first = updateTodoFromJson(QUEST, 'daily1', { status: 'completed', completed_date: '2026-11-10', completed_by: 'alice' });
         assert.equal(first?.status, 'waiting-for-repeat');
-        assert.equal(first?.repeat_count, 1);
-        assert.match(first?.next_repeat ?? '', /^\d{4}-\d{2}-\d{2}T23:59(Z|[+-]\d{2}:\d{2})$/);
-        assert.equal(first?.completed_date, undefined);
-        assert.equal(first?.completed_by, undefined);
+        assert.equal(first?.repeatCount, 1);
+        assert.match(first?.nextRepeat ?? '', /^\d{4}-\d{2}-\d{2}T23:59(Z|[+-]\d{2}:\d{2})$/);
+        assert.equal(first?.completedDate, undefined);
+        assert.equal(first?.completedBy, undefined);
         assert.match(first?.notes ?? '', /: done \(1\), next /);
-        updateTodo(QUEST, 'daily1', { status: 'not-started' });
-        const second = updateTodo(QUEST, 'daily1', { status: 'completed' });
-        assert.equal(second?.repeat_count, 2);
+        updateTodoFromJson(QUEST, 'daily1', { status: 'not-started' });
+        const second = updateTodoFromJson(QUEST, 'daily1', { status: 'completed' });
+        assert.equal(second?.repeatCount, 2);
         assert.equal((second?.notes ?? '').split('done (').length - 1, 2, 'one line per time');
     });
 
     test('QR-3: manual, and a rule that has ended', () => {
-        createTodo(QUEST, { id: 'manual1', description: 'By hand', status: 'not-started', repeat: { rule: 'manual' } } as never);
-        const manual = updateTodo(QUEST, 'manual1', { status: 'completed' });
+        createTodoFromJson(QUEST, { id: 'manual1', description: 'By hand', status: 'not-started', repeat: { rule: 'manual' } } as never);
+        const manual = updateTodoFromJson(QUEST, 'manual1', { status: 'completed' });
         assert.equal(manual?.status, 'waiting-for-repeat');
-        assert.equal(manual?.next_repeat, undefined);
-        createTodo(QUEST, { id: 'twice1', description: 'Twice', status: 'not-started', repeat: { rule: 'daily', count: 2 }, repeat_count: 1 } as never);
-        const ended = updateTodo(QUEST, 'twice1', { status: 'completed', completed_date: '2026-11-10' });
+        assert.equal(manual?.nextRepeat, undefined);
+        createTodoFromJson(QUEST, { id: 'twice1', description: 'Twice', status: 'not-started', repeat: { rule: 'daily', count: 2 }, repeat_count: 1 } as never);
+        const ended = updateTodoFromJson(QUEST, 'twice1', { status: 'completed', completed_date: '2026-11-10' });
         assert.equal(ended?.status, 'completed', 'the second time ends it');
-        assert.equal(ended?.completed_date, '2026-11-10');
+        assert.equal(ended?.completedDate, '2026-11-10');
     });
 
     test('QR-4: the controller', () => {
         const now = new Date();
         const past = formatRepeatMoment(new Date(now.getTime() - 60_000));
         const future = formatRepeatMoment(new Date(now.getTime() + 3_600_000));
-        createTodo(QUEST, { id: 'due1', description: 'Due', status: 'waiting-for-repeat', repeat: { rule: 'daily' }, next_repeat: past } as never);
-        createTodo(QUEST, { id: 'later1', description: 'Later', status: 'waiting-for-repeat', repeat: { rule: 'daily' }, next_repeat: future } as never);
-        createTodo(QUEST, { id: 'hand1', description: 'By hand', status: 'waiting-for-repeat', repeat: { rule: 'manual' } } as never);
+        createTodoFromJson(QUEST, { id: 'due1', description: 'Due', status: 'waiting-for-repeat', repeat: { rule: 'daily' }, next_repeat: past } as never);
+        createTodoFromJson(QUEST, { id: 'later1', description: 'Later', status: 'waiting-for-repeat', repeat: { rule: 'daily' }, next_repeat: future } as never);
+        createTodoFromJson(QUEST, { id: 'hand1', description: 'By hand', status: 'waiting-for-repeat', repeat: { rule: 'manual' } } as never);
         const port = {
             listQuestIds: () => listQuestIds(),
-            readTodos: (q: string) => readAllTodos(q),
-            setStatus: (q: string, id: string, status: 'not-started') => updateTodo(q, id, { status }) !== undefined,
+            // The controller reads the file form, as the live port gives it (services/repeatedTodoController.ts).
+            readTodos: (q: string) => readAllTodos(q).map((t) => ({ ...todoJsonOf(t), id: t.id })),
+            setStatus: (q: string, id: string, status: 'not-started') => updateTodoFromJson(q, id, { status }) !== undefined,
         };
         const result = releaseDueRepeatedTodos(port, now);
         assert.deepEqual(result.released.map((r) => [r.questId, r.todoId]), [[QUEST, 'due1']]);
         assert.equal(findTodoById(QUEST, 'due1')?.status, 'not-started');
-        assert.equal(findTodoById(QUEST, 'due1')?.next_repeat, past, 'the moment it was due stays: the schedule goes on from it');
+        assert.equal(findTodoById(QUEST, 'due1')?.nextRepeat, past, 'the moment it was due stays: the schedule goes on from it');
         assert.equal(findTodoById(QUEST, 'later1')?.status, 'waiting-for-repeat');
         assert.equal(findTodoById(QUEST, 'hand1')?.status, 'waiting-for-repeat');
     });
@@ -135,8 +136,8 @@ describe('repeated todos: writers, walk, controller', () => {
     });
 
     test('QR-6: null removes a rule', () => {
-        createTodo(QUEST, { id: 'rm1', description: 'x', status: 'not-started', repeat: { rule: 'manual' } } as never);
-        updateTodo(QUEST, 'rm1', { repeat: null as never });
+        createTodoFromJson(QUEST, { id: 'rm1', description: 'x', status: 'not-started', repeat: { rule: 'manual' } } as never);
+        updateTodoFromJson(QUEST, 'rm1', { repeat: null as never });
         assert.equal(findTodoById(QUEST, 'rm1')?.repeat, undefined);
         assert.doesNotMatch(fs.readFileSync(todoFile, 'utf8'), /^\s+repeat:/m);
     });
@@ -146,7 +147,7 @@ describe('repeated todos: writers, walk, controller', () => {
         const plusDays = (d: Date, n: number): Date => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes());
         const today = new Date();
         const oldDue = plusDays(new Date(today.getFullYear(), today.getMonth(), today.getDate(), 9), -1);
-        createTodo(QUEST, {
+        createTodoFromJson(QUEST, {
             id: 'moves1', description: 'Daily with reminders', status: 'in-progress', repeat: { rule: 'daily', time: '09:00' },
             next_repeat: formatRepeatMoment(oldDue), due: day(oldDue), due_reminded: formatRepeatMoment(oldDue),
             reminders: [
@@ -154,28 +155,28 @@ describe('repeated todos: writers, walk, controller', () => {
                 { at: formatRepeatMoment(plusDays(oldDue, -1)), acknowledged: '2026-01-01T00:00:00Z', snoozed_until: formatRepeatMoment(oldDue) },
             ],
         } as never);
-        const done = updateTodo(QUEST, 'moves1', { status: 'completed' });
+        const done = updateTodoFromJson(QUEST, 'moves1', { status: 'completed' });
         assert.equal(done?.status, 'waiting-for-repeat');
-        const next = new Date(done?.next_repeat ?? '');
+        const next = new Date(done?.nextRepeat ?? '');
         const step = Math.round((new Date(next.getFullYear(), next.getMonth(), next.getDate()).getTime() - new Date(oldDue.getFullYear(), oldDue.getMonth(), oldDue.getDate()).getTime()) / 86400000);
         assert.equal(done?.due, day(next));
-        assert.equal(done?.due_reminded, undefined);
-        assert.deepEqual(done?.reminders, [
+        assert.equal(done?.dueReminded, undefined);
+        assert.deepEqual(todoFileFormOf(done)?.reminders, [
             { before: 'PT1H', time: '09:00' },
             { at: formatRepeatMoment(plusDays(oldDue, step - 1)) },
         ]);
         assert.doesNotMatch(fs.readFileSync(todoFile, 'utf8'), /acknowledged|snoozed_until|due_reminded/);
 
-        createTodo(QUEST, {
+        createTodoFromJson(QUEST, {
             id: 'manual2', description: 'By hand', status: 'in-progress', repeat: { rule: 'manual' },
             due: '2026-01-05', due_reminded: '2026-01-05T09:00Z', reminders: [{ at: '2026-01-04T09:00Z', acknowledged: '2026-01-04T09:00:00Z' }],
         } as never);
-        const waiting = updateTodo(QUEST, 'manual2', { status: 'completed' });
+        const waiting = updateTodoFromJson(QUEST, 'manual2', { status: 'completed' });
         assert.equal(waiting?.due, '2026-01-05', 'a manual rule moves nothing when done');
         assert.equal(waiting?.reminders?.[0]?.acknowledged, '2026-01-04T09:00:00Z');
-        const back = updateTodo(QUEST, 'manual2', { status: 'not-started' });
+        const back = updateTodoFromJson(QUEST, 'manual2', { status: 'not-started' });
         assert.equal(back?.due, day(new Date()), 'repeated by hand: the due is that day');
-        assert.equal(back?.due_reminded, undefined);
+        assert.equal(back?.dueReminded, undefined);
         assert.equal(back?.reminders?.length, 1);
         assert.equal(back?.reminders?.[0]?.acknowledged, undefined);
         const shift = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(2026, 0, 5).getTime()) / 86400000);

@@ -191,7 +191,7 @@ function liveMigrationPorts(base: SpecReleaseDeps): RootMigrationPorts | undefin
             return (def?.phases ?? []).map((p) => ({ id: p.id, steps: p.steps.map((s) => s.id) }));
         },
         laneBusy: (run) => (queue()?.items ?? []).some((i) => itemRun(i) === run && (i.status === 'pending' || i.status === 'sending')),
-        openTodoTags: (quest) => todos.readAllTodoRecords(quest).filter((t) => t.status !== 'completed' && t.status !== 'cancelled').map((t) => (t.tags ?? []).map(String)),
+        openTodoTags: (quest) => todos.readAllTodos(quest).filter((t) => t.status !== 'completed' && t.status !== 'cancelled').map((t) => (t.tags ?? []).map(String)),
         productsOf: (quest) => readQuestProducts(questsRoot, quest).map((p) => ({ id: p.id, name: p.name, ...(p.folder ? { folder: p.folder } : {}) })),
         git,
         writeFile: (abs, text) => { fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, text); },
@@ -237,7 +237,7 @@ function liveMigrationPorts(base: SpecReleaseDeps): RootMigrationPorts | undefin
             return t ? path.join(questsRoot, quest, t.fileName) : undefined;
         },
         writeReleaseFields: (quest, todoId, f) => {
-            todos.updateTodoRecord(quest, todoId, { title: f.title, groupKind: f.groupKind, release: f.release, product: f.product });
+            todos.updateTodo(quest, todoId, { title: f.title, groupKind: f.groupKind, release: f.release, product: f.product });
         },
         writeProcessEntry: (quest, todoId, run, variables) => {
             const key = { quest, todoId, process: 'tom_specs' };
@@ -247,7 +247,7 @@ function liveMigrationPorts(base: SpecReleaseDeps): RootMigrationPorts | undefin
             positions.writeTodoProcessVariables(key, variables);
         },
         readRelease: (quest, todoId) => {
-            const t = todos.findTodoRecordById(quest, todoId);
+            const t = todos.findTodoById(quest, todoId);
             const record = positions.readTodoProcess({ quest, todoId, process: 'tom_specs' });
             return t ? { groupKind: t.groupKind, release: t.release, ...(record ? { run: record.run } : {}) } : undefined;
         },

@@ -41,29 +41,29 @@ const vs = installVscodeStub({ workspaceFolders: [WS], methodOverrides: { showWa
 (vs.stub.workspace as Json).workspaceFile = { fsPath: path.join(WS, 'qa.code-workspace'), scheme: 'file' };
 after(() => { vs.restore(); fs.rmSync(SANDBOX, { recursive: true, force: true }); });
 
-import { createTodo, findTodoById } from '../../managers/questTodoManager.js';
+import { createTodoFromJson, findTodoById, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { WsPaths } from '../../utils/workspacePaths.js';
 import { confirmGroupBlockers, groupOutsideBlockers, groupTodoMembers, prefixGroupMembers } from '../questTodoPanel-handler.js';
 
 assert.ok(fs.realpathSync(WsPaths.aiRoot ?? '/').startsWith(SANDBOX), 'the _ai root is in the sandbox');
 
-createTodo('qa', { id: 'gate1', description: 'an open blocker', status: 'in-progress' } as never);
-createTodo('qa', { id: 'gate2', description: 'a done blocker', status: 'completed' } as never);
-createTodo('qb', { id: 'far1', description: 'another quest\'s', status: 'not-started' } as never);
-createTodo('qa', { id: 'grp1_x', description: 'first', status: 'not-started', blocked_by: ['gate1', 'gate2'] } as never);
-createTodo('qa', { id: 'grp2_x', description: 'second', status: 'not-started', blocked_by: ['grp1_x', 'qb/far1'] } as never);
-createTodo('qa', { id: 'grp3_x', description: 'third', status: 'completed', blocked_by: ['gate1'] } as never);
-createTodo('qa', { id: 'grpother', description: 'no number: no member', status: 'not-started' } as never);
-createTodo('qa', { id: 'free1_x', description: 'free', status: 'not-started' } as never);
-createTodo('qa', { id: 'free2_x', description: 'free, waits inside', status: 'not-started', blocked_by: ['free1_x'] } as never);
-createTodo('qa', { id: 'bundle', description: 'a group todo', status: 'group', comprised_of: ['grp2_x', 'free1_x', 'qb/far1', 'grp2_x'] } as never);
-createTodo('qa', { id: 'reversed', description: 'a group todo in the wrong order', status: 'group', comprised_of: ['free2_x', 'free1_x'] } as never);
+createTodoFromJson('qa', { id: 'gate1', description: 'an open blocker', status: 'in-progress' } as never);
+createTodoFromJson('qa', { id: 'gate2', description: 'a done blocker', status: 'completed' } as never);
+createTodoFromJson('qb', { id: 'far1', description: 'another quest\'s', status: 'not-started' } as never);
+createTodoFromJson('qa', { id: 'grp1_x', description: 'first', status: 'not-started', blocked_by: ['gate1', 'gate2'] } as never);
+createTodoFromJson('qa', { id: 'grp2_x', description: 'second', status: 'not-started', blocked_by: ['grp1_x', 'qb/far1'] } as never);
+createTodoFromJson('qa', { id: 'grp3_x', description: 'third', status: 'completed', blocked_by: ['gate1'] } as never);
+createTodoFromJson('qa', { id: 'grpother', description: 'no number: no member', status: 'not-started' } as never);
+createTodoFromJson('qa', { id: 'free1_x', description: 'free', status: 'not-started' } as never);
+createTodoFromJson('qa', { id: 'free2_x', description: 'free, waits inside', status: 'not-started', blocked_by: ['free1_x'] } as never);
+createTodoFromJson('qa', { id: 'bundle', description: 'a group todo', status: 'group', comprised_of: ['grp2_x', 'free1_x', 'qb/far1', 'grp2_x'] } as never);
+createTodoFromJson('qa', { id: 'reversed', description: 'a group todo in the wrong order', status: 'group', comprised_of: ['free2_x', 'free1_x'] } as never);
 
 describe('the todo panel before it queues a group', () => {
     test('GB-1: the members', () => {
         assert.deepEqual(prefixGroupMembers('qa', 'grp').map((t) => t.id), ['grp1_x', 'grp2_x', 'grp3_x']);
         assert.deepEqual(prefixGroupMembers('qa', 'nothing'), []);
-        assert.deepEqual(groupTodoMembers('qa', findTodoById('qa', 'bundle')).map((t) => t.id), ['grp2_x', 'free1_x'], 'its members of this quest, each once');
+        assert.deepEqual(groupTodoMembers('qa', todoFileFormOf(findTodoById('qa', 'bundle'))).map((t) => t.id), ['grp2_x', 'free1_x'], 'its members of this quest, each once');
         assert.deepEqual(groupTodoMembers('qa', undefined), []);
     });
 
@@ -73,9 +73,9 @@ describe('the todo panel before it queues a group', () => {
             { member: 'grp2_x', entry: 'qb/far1', quest: 'qb', id: 'far1', status: 'not-started' },
         ], 'not gate2 (completed), not grp1_x (a member), not the completed member\'s');
         // In the group todo, grp1_x is no member: it is outside.
-        assert.deepEqual(groupOutsideBlockers('qa', groupTodoMembers('qa', findTodoById('qa', 'bundle'))).map((b) => `${b.member}<-${b.entry}`), ['grp2_x<-grp1_x', 'grp2_x<-qb/far1']);
+        assert.deepEqual(groupOutsideBlockers('qa', groupTodoMembers('qa', todoFileFormOf(findTodoById('qa', 'bundle')))).map((b) => `${b.member}<-${b.entry}`), ['grp2_x<-grp1_x', 'grp2_x<-qb/far1']);
         // A member waiting for a member after it: the walk reaches it first.
-        assert.deepEqual(groupOutsideBlockers('qa', groupTodoMembers('qa', findTodoById('qa', 'reversed'))).map((b) => `${b.member}<-${b.entry}${b.laterInGroup ? ' (later)' : ''}`), ['free2_x<-free1_x (later)']);
+        assert.deepEqual(groupOutsideBlockers('qa', groupTodoMembers('qa', todoFileFormOf(findTodoById('qa', 'reversed')))).map((b) => `${b.member}<-${b.entry}${b.laterInGroup ? ' (later)' : ''}`), ['free2_x<-free1_x (later)']);
         assert.deepEqual(groupOutsideBlockers('qa', prefixGroupMembers('qa', 'free')), [], 'a group that waits only inside itself');
     });
 

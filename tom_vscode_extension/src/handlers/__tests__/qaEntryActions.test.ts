@@ -59,7 +59,7 @@ import { configureNotificationLog } from '../../services/notificationLog.js';
 import { ANSWER_USER_TOOL } from '../../tools/chat-enhancement-tools.js';
 import { initQaPanel, showAnswers } from '../qaPanel-handler.js';
 import { readAnswer } from '../../utils/userAnswers.js';
-import { createTodo } from '../../managers/questTodoManager.js';
+import { createTodoFromJson, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { fileSuggestedTodo, listSuggestedTodos } from '../../managers/suggestedTodoStore.js';
 import { userInteractions } from '../../services/userInteractions.js';
 import { registerLiveHostPorts } from '../hostPortsLive.js';
@@ -250,7 +250,7 @@ describe('the Q&A editor\'s entry actions (qaactions1)', () => {
     });
 
     test('QEA-4: the Decisions tab', async () => {
-        createTodo(QUEST, { ...RECORD('d1_alql-pick'), status: 'decision-needed', decisions: [{ summary: 'Which way', decision_needed: 'Which way? (a) left (b) right' }] } as never);
+        createTodoFromJson(QUEST, { ...RECORD('d1_alql-pick'), status: 'decision-needed', decisions: [{ summary: 'Which way', decision_needed: 'Which way? (a) left (b) right' }] } as never);
         await send({ type: 'tab', tab: 'decisions' });
         const t = lastState().decisions.find((d: Json) => d.todoId === 'd1_alql-pick');
         assert.deepEqual(ids(t.actions), ['builtin-queueTodo:queueTodo', 'builtin-questMaster:sendToQuestMaster']);
@@ -419,7 +419,7 @@ describe('the Q&A editor\'s entry actions (qaactions1)', () => {
         const dKey = `${t.key}#0`;
         for (const id of NON_ANSWER) { await click('decisions', dKey, id); expectKind(kindOf(id), 'd', QUEST); }
         await click('decisions', dKey, 'k-a');
-        const decided = findTodoById(QUEST, 'm7d_alql-dec') as Json;
+        const decided = todoFileFormOf(findTodoById(QUEST, 'm7d_alql-dec')) as Json;
         assert.equal(decided.decisions[0].decision, 'Yes d', 'answer writes its label as the decision');
         assert.equal(decided.decisions[0].actions.length, 8, 'the actions stay with it');
         assert.equal(decided.status, 'decision-needed', 'the status is left alone');

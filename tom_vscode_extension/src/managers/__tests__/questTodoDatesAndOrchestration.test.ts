@@ -45,7 +45,7 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-dates-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { createTodo, findTodoById, updateTodo } from '../questTodoManager.js';
+import { createTodoFromJson, findTodoById, updateTodoFromJson, todoFileFormOf } from '../questTodoManager.js';
 import { createQuestTodoImpl, updateQuestTodoImpl, type QuestTodoToolsDeps, type QuestTodoFull } from '../../tools/quest-todo-tools.js';
 import { todayLocalDate } from '../../utils/todoDates.js';
 
@@ -61,9 +61,9 @@ const deps: QuestTodoToolsDeps = {
     store: {
         listFiles: () => [],
         listTodos: () => [],
-        findById: (q, id) => { const t = findTodoById(q, id); return t ? toFull(t as never) : undefined; },
-        create: (q, todo, file) => toFull(createTodo(q, todo as never, file) as never),
-        update: (q, id, updates) => { const t = updateTodo(q, id, updates as never); return t ? toFull(t as never) : undefined; },
+        findById: (q, id) => { const t = findTodoById(q, id); return t ? toFull(todoFileFormOf(t) as never) : undefined; },
+        create: (q, todo, file) => toFull(todoFileFormOf(createTodoFromJson(q, todo as never, file)) as never),
+        update: (q, id, updates) => { const t = updateTodoFromJson(q, id, updates as never); return t ? toFull(todoFileFormOf(t) as never) : undefined; },
         move: () => undefined,
         delete: () => false,
     },
@@ -90,7 +90,7 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         const updated = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'd1', updates: { completed_date: '2026-10-21T00:30:00+02:00' } }));
         assert.equal(updated.ok, true, updated.error);
         assert.equal(updated.todo.completed_date, '2026-10-21', 'the date in its own offset, not the UTC date');
-        assert.equal(findTodoById(QUEST, 'd1')?.completed_date, '2026-10-21');
+        assert.equal(findTodoById(QUEST, 'd1')?.completedDate, '2026-10-21');
         assert.equal(fieldLine('completed_date'), 'completed_date: "2026-10-21"');
     });
 
@@ -114,7 +114,7 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         const created = await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'o1', description: 'orchestrated', ...six } }));
         assert.equal(created.ok, true, created.error);
         for (const [k, v] of Object.entries(six)) { assert.equal(fieldLine(k), `${k}: ${v}`, `${k} on disk`); }
-        const read = findTodoById(QUEST, 'o1') as unknown as Record<string, unknown>;
+        const read = todoFileFormOf(findTodoById(QUEST, 'o1')) as Record<string, unknown>;
         for (const [k, v] of Object.entries(six)) { assert.equal(read[k], v, `${k} read back`); }
         assert.equal('_extra' in read && (read._extra as Record<string, unknown>)?.qa_role !== undefined, false, 'read as fields, not as leftovers');
 
@@ -160,14 +160,14 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         } }));
         assert.equal(created.ok, true, created.error);
         assert.equal(fieldLine('user_action'), 'user_action: true');
-        assert.equal(findTodoById(QUEST, 'u1')?.user_action, true);
+        assert.equal(findTodoById(QUEST, 'u1')?.userAction, true);
         const kept = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'u1', updates: { notes: 'later' } }));
         assert.equal(kept.ok, true, kept.error);
         assert.equal(fieldLine('user_action'), 'user_action: true', 'an update that does not name it keeps it');
         const cleared = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'u1', updates: { user_action: false } }));
         assert.equal(cleared.ok, true, cleared.error);
         assert.equal(fieldLine('user_action'), undefined, 'false removes the key');
-        assert.equal(findTodoById(QUEST, 'u1')?.user_action, undefined);
+        assert.equal(findTodoById(QUEST, 'u1')?.userAction, undefined);
         const plain = await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'u2', description: 'x', status: 'not-started', user_action: false } }));
         assert.equal(plain.ok, true, plain.error);
         assert.doesNotMatch(raw(), /user_action: false/);
@@ -179,18 +179,18 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         } }));
         assert.equal(created.ok, true, created.error);
         assert.match(raw(), /\n {4}blocked_until:\n {6}- tom_d4rt >= 1\.225\.0\n/);
-        assert.deepEqual(findTodoById(QUEST, 'b1')?.blocked_until, ['tom_d4rt >= 1.225.0']);
+        assert.deepEqual(findTodoById(QUEST, 'b1')?.blockedUntil, ['tom_d4rt >= 1.225.0']);
         assert.deepEqual(created.todo.blocked_until, ['tom_d4rt >= 1.225.0']);
 
         const kept = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'b1', updates: { notes: 'later' } }));
         assert.equal(kept.ok, true, kept.error);
-        assert.deepEqual(findTodoById(QUEST, 'b1')?.blocked_until, ['tom_d4rt >= 1.225.0'], 'an update that does not name it keeps it');
+        assert.deepEqual(findTodoById(QUEST, 'b1')?.blockedUntil, ['tom_d4rt >= 1.225.0'], 'an update that does not name it keeps it');
 
         const replaced = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'b1', updates: {
             blocked_until: ['tom_d4rt >= 1.226.0', 'tom_d4rt_ast > 0.176.0'],
         } }));
         assert.equal(replaced.ok, true, replaced.error);
-        assert.deepEqual(findTodoById(QUEST, 'b1')?.blocked_until, ['tom_d4rt >= 1.226.0', 'tom_d4rt_ast > 0.176.0']);
+        assert.deepEqual(findTodoById(QUEST, 'b1')?.blockedUntil, ['tom_d4rt >= 1.226.0', 'tom_d4rt_ast > 0.176.0']);
 
         const before = raw();
         for (const bad of [['tom_d4rt 1.0.0'], ['tom_d4rt >= 1.0'], 'tom_d4rt >= 1.0.0', [3]]) {
@@ -207,7 +207,7 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         const cleared = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'b1', updates: { blocked_until: [] } }));
         assert.equal(cleared.ok, true, cleared.error);
         assert.doesNotMatch(raw(), /blocked_until/);
-        assert.equal(findTodoById(QUEST, 'b1')?.blocked_until, undefined);
+        assert.equal(findTodoById(QUEST, 'b1')?.blockedUntil, undefined);
     });
 
     test('QTDAO-8: completed fills completed_date when the todo has none', async () => {
@@ -215,7 +215,7 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         const done = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c1', updates: { status: 'completed' } }));
         assert.equal(done.ok, true, done.error);
         assert.equal(done.todo.completed_date, todayLocalDate(), 'today');
-        assert.equal(findTodoById(QUEST, 'c1')?.completed_date, todayLocalDate());
+        assert.equal(findTodoById(QUEST, 'c1')?.completedDate, todayLocalDate());
 
         await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'c2', description: 'a date given' } }));
         const given = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c2', updates: { status: 'completed', completed_date: '2026-11-30' } }));
@@ -225,7 +225,7 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         const again = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c2', updates: { status: 'completed', notes: 'again' } }));
         assert.equal(again.todo.completed_date, '2026-11-30', 'never overwritten');
         await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c2', updates: { notes: 'later' } }));
-        assert.equal(findTodoById(QUEST, 'c2')?.completed_date, '2026-11-30');
+        assert.equal(findTodoById(QUEST, 'c2')?.completedDate, '2026-11-30');
 
         // Another status: no date written.
         await call(createQuestTodoImpl(deps, { questId: QUEST, todo: { id: 'c3', description: 'in progress' } }));
@@ -237,6 +237,6 @@ describe('quest-todo writers: schema dates and orchestration fields', () => {
         const repeated = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'c4', updates: { status: 'completed' } }));
         assert.equal(repeated.ok, true, repeated.error);
         assert.equal(repeated.todo.status, 'waiting-for-repeat');
-        assert.equal(findTodoById(QUEST, 'c4')?.completed_date, undefined);
+        assert.equal(findTodoById(QUEST, 'c4')?.completedDate, undefined);
     });
 });

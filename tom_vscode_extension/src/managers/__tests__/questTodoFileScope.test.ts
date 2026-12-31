@@ -31,11 +31,7 @@ installVscodeStub({ workspaceFolders: [tmpRoot] });
 
 // Safe to import after the stub is wired into the resolver.
 import {
-    ALL_TODO_FILES,
-    listTodoFiles,
-    readAllTodos,
-    findTodoById,
-} from '../questTodoManager.js';
+    ALL_TODO_FILES, listTodoFiles, readAllTodos, findTodoById } from '../questTodoManager.js';
 
 const QUEST = 'scope_quest';
 const questDir = path.join(tmpRoot, '_ai', 'quests', QUEST);

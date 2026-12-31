@@ -74,8 +74,8 @@ function heartbeatTimes(): string[] {
 interface Todo { quest: string; id: string; entry: Record<string, unknown> }
 
 function todoOf(quest: string, id: string): Todo | undefined {
-    const { findTodoRecordById, todoJsonOf } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-    const t = findTodoRecordById(quest, id);
+    const { findTodoById, todoJsonOf } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+    const t = findTodoById(quest, id);
     return t ? { quest, id, entry: todoJsonOf(t) } : undefined;
 }
 

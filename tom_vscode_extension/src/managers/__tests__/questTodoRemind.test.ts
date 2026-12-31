@@ -27,9 +27,9 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-remind-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { createTodo, findTodoById, markDueReminded, markReminderEntrySent, markRemindSent, readAllTodos, snoozeTodoReminders, updateTodo } from '../questTodoManager.js';
+import { createTodoFromJson, findTodoById, markDueReminded, markReminderEntrySent, markRemindSent, readAllTodos, snoozeTodoReminders, updateTodoFromJson, todoJsonOf, todoFileFormOf } from '../questTodoManager.js';
 import { createQuestTodoImpl, updateQuestTodoImpl, type QuestTodoFull, type QuestTodoToolsDeps } from '../../tools/quest-todo-tools.js';
-import { sendTodoReminders, snoozeTodoReminder, type DueReminderPort, type SnoozeOffer } from '../../services/todoDueReminders.js';
+import { sendTodoReminders, snoozeTodoReminder, type DueReminderPort, type ReminderTodo, type SnoozeOffer } from '../../services/todoDueReminders.js';
 import { formatRepeatMoment } from '../../utils/todoRepeat.js';
 
 const QUEST = 'remq';
@@ -43,9 +43,9 @@ const deps: QuestTodoToolsDeps = {
     store: {
         listFiles: () => [],
         listTodos: (q) => readAllTodos(q).map((t) => ({ id: t.id, title: t.title, description: t.description, status: t.status as never })),
-        findById: (q, id) => { const t = findTodoById(q, id); return t ? toFull(t as never) : undefined; },
-        create: (q, todo, file) => toFull(createTodo(q, todo as never, file) as never),
-        update: (q, id, updates) => { const t = updateTodo(q, id, updates as never); return t ? toFull(t as never) : undefined; },
+        findById: (q, id) => { const t = findTodoById(q, id); return t ? toFull(todoFileFormOf(t) as never) : undefined; },
+        create: (q, todo, file) => toFull(todoFileFormOf(createTodoFromJson(q, todo as never, file)) as never),
+        update: (q, id, updates) => { const t = updateTodoFromJson(q, id, updates as never); return t ? toFull(todoFileFormOf(t) as never) : undefined; },
         move: () => undefined,
         delete: () => false,
     },
@@ -58,7 +58,8 @@ const local = (y: number, mo: number, d: number, h = 0, mi = 0): Date => new Dat
 /** A port on the real manager, the notifications collected. */
 function realPort(sent: Array<{ message: string; title: string }>): DueReminderPort {
     return {
-        readTodos: (q) => readAllTodos(q),
+        // The reminders read the file form, as the live port gives it (services/todoDueReminders.ts).
+        readTodos: (q) => readAllTodos(q).map((t) => ({ ...todoJsonOf(t), id: t.id }) as ReminderTodo),
         markReminded: (q, id, due, stamp) => markDueReminded(q, id, due, stamp),
         markRemindSent: (q, id, expected, now) => markRemindSent(q, id, expected, now),
         markReminderEntrySent: (q, id, index, entry, now) => markReminderEntrySent(q, id, index, entry, now),
@@ -80,28 +81,28 @@ describe('todo reminders on todo files', () => {
         } as never }));
         assert.equal(created.ok, true, created.error);
         let todo = findTodoById(QUEST, 'a')!;
-        assert.deepEqual(todo.remind, { rule: 'weekly', weekdays: ['mon'], time: '09:00' });
-        assert.match(todo.next_remind ?? '', /^\d{4}-\d{2}-\d{2}T09:00[+-]\d{2}:\d{2}$/);
-        assert.equal(new Date(todo.next_remind!).getDay(), 1, 'a Monday');
+        assert.deepEqual(todoFileFormOf(todo).remind, { rule: 'weekly', weekdays: ['mon'], time: '09:00' });
+        assert.match(todo.nextRemind ?? '', /^\d{4}-\d{2}-\d{2}T09:00[+-]\d{2}:\d{2}$/);
+        assert.equal(new Date(todo.nextRemind!).getDay(), 1, 'a Monday');
         assert.equal(todo.reminders?.length, 2);
 
         // Unchanged rule, other fields changed: the schedule runs on.
-        updateTodo(QUEST, 'a', { next_remind: at(2026, 11, 23, 9), remind_count: 3 } as never);
+        updateTodoFromJson(QUEST, 'a', { next_remind: at(2026, 11, 23, 9), remind_count: 3 } as never);
         await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'a', updates: { remind: { rule: 'weekly', weekdays: ['mon'], time: '09:00' }, title: 'Weekly!' } as never }));
         todo = findTodoById(QUEST, 'a')!;
-        assert.equal(todo.next_remind, at(2026, 11, 23, 9));
-        assert.equal(todo.remind_count, 3);
+        assert.equal(todo.nextRemind, at(2026, 11, 23, 9));
+        assert.equal(todo.remindCount, 3);
         // A changed rule starts again.
         await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'a', updates: { remind: { rule: 'daily', time: '08:00' } } as never }));
         todo = findTodoById(QUEST, 'a')!;
-        assert.equal(todo.remind_count, undefined);
-        assert.match(todo.next_remind ?? '', /T08:00/);
+        assert.equal(todo.remindCount, undefined);
+        assert.match(todo.nextRemind ?? '', /T08:00/);
         // null removes it, with its moment and count.
         const removed = await call(updateQuestTodoImpl(deps, { questId: QUEST, todoId: 'a', updates: { remind: null, reminders: null } as never }));
         assert.equal(removed.ok, true, removed.error);
         todo = findTodoById(QUEST, 'a')!;
         assert.equal(todo.remind, undefined);
-        assert.equal(todo.next_remind, undefined);
+        assert.equal(todo.nextRemind, undefined);
         assert.equal(todo.reminders, undefined);
         assert.doesNotMatch(fs.readFileSync(path.join(questDir, `todos.${QUEST}.todo.yaml`), 'utf8'), /remind/);
 
@@ -117,7 +118,7 @@ describe('todo reminders on todo files', () => {
     });
 
     test('QTR-2: a schedule rings at its moments, once per moment', async () => {
-        createTodo(QUEST, { id: 's', title: 'Chase', description: 'x', status: 'in-progress',
+        createTodoFromJson(QUEST, { id: 's', title: 'Chase', description: 'x', status: 'in-progress',
             remind: { rule: 'daily', time: '09:00', count: 2 }, next_remind: at(2026, 11, 20, 9) } as never);
         const sent: Array<{ message: string; title: string }> = [];
         assert.equal((await sendTodoReminders(realPort(sent), [QUEST], local(2026, 11, 20, 8, 59))).sent.length, 0, 'not yet');
@@ -128,23 +129,23 @@ describe('todo reminders on todo files', () => {
         assert.equal(sent[0].title, 'Todo reminder');
         assert.equal(sent[0].message, 'Quest remq: todo s — Chase: reminder (every day at 09:00, 2 times).');
         let todo = findTodoById(QUEST, 's')!;
-        assert.equal(todo.next_remind, at(2026, 11, 21, 9));
-        assert.equal(todo.remind_count, 1);
+        assert.equal(todo.nextRemind, at(2026, 11, 21, 9));
+        assert.equal(todo.remindCount, 1);
         assert.equal(markRemindSent(QUEST, 's', at(2026, 11, 20, 9), now), false, 'the moment already moved on');
         // Missed for three days: one reminder, and it was the last (count 2).
         await sendTodoReminders(realPort(sent), [QUEST], local(2026, 11, 24, 10));
         assert.equal(sent.length, 2);
         todo = findTodoById(QUEST, 's')!;
-        assert.equal(todo.remind_count, 2);
-        assert.equal(todo.next_remind, undefined, 'ended');
-        assert.deepEqual(todo.remind, { rule: 'daily', time: '09:00', count: 2 }, 'the rule stays');
+        assert.equal(todo.remindCount, 2);
+        assert.equal(todo.nextRemind, undefined, 'ended');
+        assert.deepEqual(todoFileFormOf(todo).remind, { rule: 'daily', time: '09:00', count: 2 }, 'the rule stays');
         await sendTodoReminders(realPort(sent), [QUEST], local(2026, 12, 24, 10));
         assert.equal(sent.length, 2);
     });
 
     test('QTR-3: closed and waiting todos ring nothing; repeat brings the schedule back from then', async () => {
         for (const [id, status] of [['c', 'completed'], ['x', 'cancelled'], ['w', 'waiting-for-repeat']]) {
-            createTodo(QUEST, { id, description: 'x', status, remind: { rule: 'daily' }, next_remind: at(2026, 11, 1),
+            createTodoFromJson(QUEST, { id, description: 'x', status, remind: { rule: 'daily' }, next_remind: at(2026, 11, 1),
                 reminders: [{ at: '2026-11-01T09:00+01:00' }], due: '2026-11-01', due_reminded: '2026-11-01T09:00+01:00' } as never);
         }
         const sent: Array<{ message: string; title: string }> = [];
@@ -152,13 +153,13 @@ describe('todo reminders on todo files', () => {
         assert.equal(sent.length, 0);
         // Repeat now (or the controller): back to not-started, the schedule starts again from now — not the old moment.
         const before = Date.now();
-        updateTodo(QUEST, 'w', { status: 'not-started' });
-        const next = new Date(findTodoById(QUEST, 'w')!.next_remind!).getTime();
+        updateTodoFromJson(QUEST, 'w', { status: 'not-started' });
+        const next = new Date(findTodoById(QUEST, 'w')!.nextRemind!).getTime();
         assert.ok(next > before && next <= before + 24 * 3600_000 + 60_000, 'the next midnight');
     });
 
     test('QTR-4: a one-shot reminder rings once; a changed due lets a before one ring again', async () => {
-        createTodo(QUEST, { id: 'o', title: 'Ship', description: 'x', status: 'not-started', due: '2026-11-25',
+        createTodoFromJson(QUEST, { id: 'o', title: 'Ship', description: 'x', status: 'not-started', due: '2026-11-25',
             due_reminded: '2026-11-25T09:00+01:00', reminders: [{ before: 'PT1H', time: '17:00' }, { at: formatRepeatMoment(local(2026, 11, 30, 12)) }] } as never);
         const sent: Array<{ message: string; title: string }> = [];
         const now = local(2026, 11, 25, 16, 5);
@@ -170,7 +171,7 @@ describe('todo reminders on todo files', () => {
         assert.equal(todo.reminders![1].acknowledged, undefined, 'the later one not yet');
         await sendTodoReminders(realPort(sent), [QUEST], local(2026, 11, 26));
         assert.equal(sent.length, 1, 'once only');
-        updateTodo(QUEST, 'o', { due: '2026-12-02' });
+        updateTodoFromJson(QUEST, 'o', { due: '2026-12-02' });
         todo = findTodoById(QUEST, 'o')!;
         assert.equal(todo.reminders![0].acknowledged, undefined, 'moved with the date');
         await sendTodoReminders(realPort(sent), [QUEST], local(2026, 12, 2, 16, 30));
@@ -181,9 +182,9 @@ describe('todo reminders on todo files', () => {
     });
 
     test('QTR-5: what one todo has due goes out as one notification; a due date alone keeps its own text', async () => {
-        createTodo(QUEST, { id: 'm', title: 'Many', description: 'x', status: 'not-started', due: '2026-11-20',
+        createTodoFromJson(QUEST, { id: 'm', title: 'Many', description: 'x', status: 'not-started', due: '2026-11-20',
             remind: { rule: 'daily', time: '09:00' }, next_remind: at(2026, 11, 20, 9) } as never);
-        createTodo(QUEST, { id: 'd', title: 'Date', description: 'x', status: 'not-started', due: '2026-11-20' } as never);
+        createTodoFromJson(QUEST, { id: 'd', title: 'Date', description: 'x', status: 'not-started', due: '2026-11-20' } as never);
         const sent: Array<{ message: string; title: string }> = [];
         const result = await sendTodoReminders(realPort(sent), [QUEST], local(2026, 11, 20, 9, 30));
         assert.deepEqual(result.sent.map((s) => [s.todoId, s.kinds]), [['m', ['due', 'remind']], ['d', ['due']]]);
@@ -194,14 +195,14 @@ describe('todo reminders on todo files', () => {
     });
 
     test('QTR-6: Snooze, for all three kinds, once', async () => {
-        createTodo(QUEST, { id: 's', title: 'Snooze me', description: 'x', status: 'not-started', due: '2026-11-20',
+        createTodoFromJson(QUEST, { id: 's', title: 'Snooze me', description: 'x', status: 'not-started', due: '2026-11-20',
             remind: { rule: 'daily', time: '09:00' }, next_remind: at(2026, 11, 20, 9),
             reminders: [{ at: at(2026, 11, 20, 8) }, { at: at(2026, 11, 25, 8) }] } as never);
         const offers: Array<SnoozeOffer | undefined> = [];
         const port: DueReminderPort = {
             ...realPort([]),
             notify: (_message, _title, snooze) => { offers.push(snooze); },
-            readTodo: (q, id) => findTodoById(q, id) as never,
+            readTodo: (q, id) => todoFileFormOf(findTodoById(q, id)) as never,
             snooze: (q, id, target, until) => snoozeTodoReminders(q, id, target, until),
         };
         const ringAt = local(2026, 11, 20, 9, 30);
@@ -209,16 +210,16 @@ describe('todo reminders on todo files', () => {
         const offer = offers[0]!;
         assert.deepEqual([offer.questId, offer.todoId, offer.target.kinds, offer.target.entries], [QUEST, 's', ['due', 'remind', 'reminder'], [0]]);
         const rung = findTodoById(QUEST, 's')!;
-        assert.equal(rung.remind_count, 1);
+        assert.equal(rung.remindCount, 1);
 
         const done = await snoozeTodoReminder(port, offer, '1h', local(2026, 11, 20, 9, 35));
         assert.equal(done.ok, true, done.message);
         assert.equal(done.message, 'Todo s snoozed until 2026-11-20 10:35.');
         const snoozed = findTodoById(QUEST, 's')!;
-        assert.equal(snoozed.next_remind, at(2026, 11, 20, 10, 35));
-        assert.equal(snoozed.remind_count, 1, 'the snooze does not count');
-        assert.equal(snoozed.due_reminded, rung.due_reminded, 'the due ring stays recorded');
-        assert.deepEqual(snoozed.reminders, [
+        assert.equal(snoozed.nextRemind, at(2026, 11, 20, 10, 35));
+        assert.equal(snoozed.remindCount, 1, 'the snooze does not count');
+        assert.equal(snoozed.dueReminded, rung.dueReminded, 'the due ring stays recorded');
+        assert.deepEqual(todoFileFormOf(snoozed).reminders, [
             { at: at(2026, 11, 20, 8), snoozed_until: at(2026, 11, 20, 10, 35) },
             { at: at(2026, 11, 25, 8) },
             { at: at(2026, 11, 20, 10, 35) },
@@ -226,7 +227,7 @@ describe('todo reminders on todo files', () => {
 
         const again = await snoozeTodoReminder(port, offer, '5m', local(2026, 11, 20, 9, 36), undefined, async () => undefined);
         assert.equal(again.ok, false, 'a second snooze of the same notification writes nothing');
-        assert.deepEqual(findTodoById(QUEST, 's')!.reminders, snoozed.reminders);
+        assert.deepEqual(todoFileFormOf(findTodoById(QUEST, 's'))!.reminders, todoFileFormOf(snoozed).reminders);
         assert.equal((await snoozeTodoReminder(port, offer, 'never', ringAt)).ok, false);
 
         assert.deepEqual((await sendTodoReminders(port, [QUEST], local(2026, 11, 20, 10, 30))).sent, [], 'nothing before the moment');

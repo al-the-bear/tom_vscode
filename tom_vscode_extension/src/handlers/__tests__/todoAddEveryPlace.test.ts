@@ -47,12 +47,12 @@ registerLiveHostPorts();
 const QFILE = path.join(WS, '_ai', 'quests', Q, `todos.${Q}.todo.yaml`);
 const SIDE = `side.${Q}.todo.yaml`;
 const seed = (id: string, extra: Record<string, unknown> = {}): void => {
-    questTodo.createTodoInFile(QFILE, { id, title: `T ${id}`, description: 'x', status: 'not-started', ...extra } as never);
+    questTodo.createTodoFromJsonInFile(QFILE, { id, title: `T ${id}`, description: 'x', status: 'not-started', ...extra } as never);
 };
 seed('grp1_alaa-one');
 seed('grp999_alaa-final');
 seed('gtodo_alaa', { status: 'group', comprised_of: ['grp1_alaa-one'] });
-questTodo.createTodoInFile(path.join(WS, '_ai', 'quests', Q, SIDE), { id: 'side1_alaa', description: 'x', status: 'not-started' } as never);
+questTodo.createTodoFromJsonInFile(path.join(WS, '_ai', 'quests', Q, SIDE), { id: 'side1_alaa', description: 'x', status: 'not-started' } as never);
 after(() => { fs.rmSync(SANDBOX, { recursive: true, force: true }); });
 
 const posted: Json[] = [];
@@ -94,7 +94,7 @@ describe('every Add todo asks the id and the placement', () => {
         assert.equal(r.prefilled, 'new1_alaa-form', 'the form\'s id prefilled');
         assert.equal(r.created.success, true, JSON.stringify(r.created));
         assert.equal(r.created.todo.id, 'new1_alnv-form');
-        const t = questTodo.findTodoById(Q, 'new1_alnv-form')! as unknown as Record<string, unknown>;
+        const t = questTodo.todoFileFormOf(questTodo.findTodoById(Q, 'new1_alnv-form'))! as Record<string, unknown>;
         assert.equal(t._sourceFile, SIDE, 'as it is: the panel\'s file');
         assert.equal(t.title, 'New new1_alaa-form');
         for (const k of ['role', 'profile', 'chat_variables', 'user_action', 'notes', 'scope']) { assert.equal(t[k], undefined, k); }
@@ -110,13 +110,13 @@ describe('every Add todo asks the id and the placement', () => {
 
         picks('groupTodo', (items) => items.find((i) => i.groupId === 'gtodo_alaa'));
         await create(form('new3_alaa-member'));
-        assert.deepEqual(questTodo.findTodoRecordById(Q, 'gtodo_alaa')!.comprisedOf, ['grp1_alaa-one', 'new3_alaa-member']);
+        assert.deepEqual(questTodo.findTodoById(Q, 'gtodo_alaa')!.comprisedOf, ['grp1_alaa-one', 'new3_alaa-member']);
 
         picks('newGroupTodo');
         inputs.push('fresh', 'A fresh group');
         await create(form('new4_alaa-first'));
         const group = questTodo.readAllTodos(Q).find((t) => t.id.startsWith('fresh_'))!;
-        assert.deepEqual([group.status, group.title, group.comprised_of], ['group', 'A fresh group', ['new4_alaa-first']]);
+        assert.deepEqual([group.status, group.title, group.comprisedOf], ['group', 'A fresh group', ['new4_alaa-first']]);
 
         picks('newPrefix');
         inputs.push('np');
@@ -165,7 +165,7 @@ describe('every Add todo asks the id and the placement', () => {
         lastBox().__accept('mass5_alaa-e');
         await running;
         assert.equal(posted.find((m) => m.type === 'qtMassCreated').count, 3);
-        for (const id of ['mass4_alaa-d', 'mass3_alaa-c', 'mass5_alaa-e']) { assert.equal(questTodo.findTodoById(Q, id)?._sourceFile, SIDE, id); }
+        for (const id of ['mass4_alaa-d', 'mass3_alaa-c', 'mass5_alaa-e']) { assert.equal(questTodo.findTodoById(Q, id)?.sourceFile, SIDE, id); }
         // Cancelled: nothing written.
         const before = fs.readFileSync(path.join(WS, '_ai', 'quests', Q, SIDE), 'utf8');
         picks(undefined);

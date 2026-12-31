@@ -11,7 +11,7 @@
 
 import { createPromptTodo, erasePromptTodo, findPromptTodo, isPromptTodoId, promptTodoId } from '../utils/promptTodos';
 import { processTodoOf, type QueuedProcess } from '../utils/processItem';
-import { findTodoRecordById, todoPartOf, type QuestTodoRecord } from '../managers/questTodoManager';
+import { findTodoById, todoPartOf, type QuestTodoRecord } from '../managers/questTodoManager';
 import { questSessionTodoFiles } from '../services/queuedProcessLive';
 import { sessionTodoFile } from '../services/sessionTodoFiles';
 import { questHistoryRoot } from '../services/trailService';
@@ -40,7 +40,7 @@ export function liveWorkTypeStartPorts(quest: string): WorkTypeStartPorts {
         runWorkType: (run) => wt.runWorkType(run),
         questWorkType: (q) => wt.questWorkType(q),
         todo: (q, id) => {
-            const t = findTodoRecordById(q, id);
+            const t = findTodoById(q, id);
             if (!t) { return undefined; }
             const workType = t.workType?.trim() || undefined;
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the port's file-form key (services/workTypeStart.ts)
@@ -105,7 +105,7 @@ export function liveProcessPickerModel(quest: string, unit: QueuedUnit, run: str
     const lane = normalizeRun(run);
     const mode = ports.questMode(quest);
     const runSettings = ports.runWorkType(lane);
-    const raw = unit.kind === 'walk' ? undefined : findTodoRecordById(unit.quest, unit.id);
+    const raw = unit.kind === 'walk' ? undefined : findTodoById(unit.quest, unit.id);
     const todo = raw ? choiceTodoOf(raw) : undefined;
     return processPickerModel({
         unit,
@@ -122,7 +122,7 @@ export function liveProcessPickerModel(quest: string, unit: QueuedUnit, run: str
 export function processChoiceRefusalFor(quest: string, unit: QueuedUnit, run: string, process: string, ownQuest = true): ProcessChoiceRefusal | undefined {
     // The lane's work type is this window's to read: another quest's release lane refuses every process but none.
     const model = ownQuest ? liveProcessPickerModel(quest, unit, run) : undefined;
-    const raw = unit.kind === 'walk' ? undefined : findTodoRecordById(unit.quest, unit.id);
+    const raw = unit.kind === 'walk' ? undefined : findTodoById(unit.quest, unit.id);
     return processChoiceRefusal({
         unit, process, run,
         ...(raw ? { todo: choiceTodoOf(raw) } : {}),

@@ -36,7 +36,7 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-prefix-rename-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { createTodo, createTodoInFile, moveTodoToDestination, readTodoFile, renameQuestTodo, renameTodoPrefix } from '../questTodoManager.js';
+import { createTodoFromJson, createTodoFromJsonInFile, moveTodoToDestination, readTodoFile, renameQuestTodo, renameTodoPrefix } from '../questTodoManager.js';
 import { createQuestTodoImpl } from '../../tools/quest-todo-tools.js';
 
 /** The workspace's own todo schema: the id rule is read from it (utils/todoIdRule). */
@@ -56,7 +56,7 @@ const topicDeleted = path.join(qDir, `topic-deleted.${Q}.todo.yaml`);
 const otherMain = path.join(oDir, `todos.${OTHER}.todo.yaml`);
 
 const add = (file: string, id: string, extra: Record<string, unknown> = {}): void => {
-    createTodoInFile(file, { id, title: `T ${id}`, description: `do ${id}`, status: 'not-started', ...extra } as never);
+    createTodoFromJsonInFile(file, { id, title: `T ${id}`, description: `do ${id}`, status: 'not-started', ...extra } as never);
 };
 const ids = (file: string): string[] => (fs.existsSync(file) ? readTodoFile(file).map((t) => t.id) : []);
 const todo = (file: string, id: string) => readTodoFile(file).find((t) => t.id === id);
@@ -100,7 +100,7 @@ describe('renames the commit guard accepts', () => {
         assert.ok(stub, 'a stub under the old id in the -deleted sibling');
         assert.equal(stub!.status, 'cancelled');
         assert.match(String(stub!.title), /renamed to abd1_x-one/);
-        assert.deepEqual(todo(otherMain, 'far1_x-dep')!.blocked_by, [`${Q}/abd1_x-one`], 'the other quest follows');
+        assert.deepEqual(todo(otherMain, 'far1_x-dep')!.blockedBy, [`${Q}/abd1_x-one`], 'the other quest follows');
         assert.deepEqual(erased(before, corpus()), [], 'no id vanished');
     });
 
@@ -123,10 +123,10 @@ describe('renames the commit guard accepts', () => {
             { from: 'ww1_x-a', to: 'xx1_x-a' }, { from: 'ww2_x-b', to: 'xx2_x-b' }, { from: 'ww3_x-d', to: 'xx3_x-d' }]);
         assert.deepEqual(ids(main), ['xx1_x-a', 'xx2_x-b', 'keep1_x-c']);
         assert.deepEqual(ids(topic), ['xx3_x-d'], 'renamed in its own file');
-        assert.deepEqual(todo(main, 'xx2_x-b')!.blocked_by, ['xx1_x-a']);
+        assert.deepEqual(todo(main, 'xx2_x-b')!.blockedBy, ['xx1_x-a']);
         assert.deepEqual(todo(main, 'xx2_x-b')!.dependencies, [`${Q}/xx1_x-a`]);
         assert.deepEqual(todo(main, 'keep1_x-c')!.dependencies, ['xx2_x-b']);
-        assert.deepEqual(todo(otherMain, 'far1_x-dep')!.blocked_by, [`${Q}/xx3_x-d`]);
+        assert.deepEqual(todo(otherMain, 'far1_x-dep')!.blockedBy, [`${Q}/xx3_x-d`]);
         assert.deepEqual(ids(deleted).sort(), ['ww1_x-a', 'ww2_x-b'], 'stubs beside the main file');
         assert.deepEqual(ids(topicDeleted), ['ww3_x-d'], 'and beside the topic file');
         assert.deepEqual(ids(archived), ['ww0_x-old'], 'archived todos stay');
@@ -159,7 +159,7 @@ describe('renames the commit guard accepts', () => {
         const r = renameTodoPrefix(Q, '001_cleanup', '003_tidy');
         assert.equal(r.ok, true, JSON.stringify(r));
         assert.deepEqual(ids(main).sort(), ['002_other1_x-c', '003_tidy1_x-a', '003_tidy2_x-b']);
-        assert.deepEqual(todo(main, '003_tidy2_x-b')?.blocked_by, ['003_tidy1_x-a']);
+        assert.deepEqual(todo(main, '003_tidy2_x-b')?.blockedBy, ['003_tidy1_x-a']);
         assert.deepEqual(ids(deleted).sort(), ['001_cleanup1_x-a', '001_cleanup2_x-b']);
     });
 
@@ -179,8 +179,8 @@ describe('renames the commit guard accepts', () => {
         assert.equal(renameQuestTodo(Q, 'cleanup1_x-a', '1234').ok, false, 'digits only');
         const move = moveTodoToDestination(main, 'cleanup1_x-a', { kind: 'quest', questId: OTHER }, `quest: ${Q}`, new Map([['cleanup1_x-a', 'Bad1_x']]));
         assert.equal(move.ok, false);
-        assert.throws(() => createTodo(Q, { id: '_new1', title: 't', description: 'd', status: 'not-started' } as never), named);
-        const tool = JSON.parse(await createQuestTodoImpl({ store: { findById: () => undefined, listTodos: () => [], create: (q: string, t: never, f?: string) => createTodo(q, t, f) } } as never,
+        assert.throws(() => createTodoFromJson(Q, { id: '_new1', title: 't', description: 'd', status: 'not-started' } as never), named);
+        const tool = JSON.parse(await createQuestTodoImpl({ store: { findById: () => undefined, listTodos: () => [], create: (q: string, t: never, f?: string) => createTodoFromJson(q, t, f) } } as never,
             { questId: Q, todo: { id: '-x1', description: 'd' } } as never));
         assert.equal(tool.ok, false);
         assert.match(tool.error, named);

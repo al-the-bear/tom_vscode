@@ -85,7 +85,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
-import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, updateTodoFromJson, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
@@ -133,8 +133,8 @@ handler.sendMessage = async (opts: Json) => {
     turns.push(opts);
     return { text: script(opts, turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
-const todoOf = (id: string): Json => findTodoById(QUEST, id);
-const setStatus = (id: string, status: string): void => { updateTodo(QUEST, id, { status } as never); };
+const todoOf = (id: string): Json => todoFileFormOf(findTodoById(QUEST, id));
+const setStatus = (id: string, status: string): void => { updateTodoFromJson(QUEST, id, { status } as never); };
 const promptOf = (opts: Json): string => String(opts.userText ?? opts.prompt ?? opts.userMessage ?? opts.text ?? JSON.stringify(opts));
 const walkedIn = (opts: Json): string | undefined => /walk (\w+_x)/.exec(promptOf(opts))?.[1] ?? /\bother (\w+)/.exec(promptOf(opts))?.[1];
 
@@ -180,7 +180,7 @@ describe('items in front of a held item', () => {
         assert.equal(runAutoSend(), false, 'auto-send off again: the hold had switched it off');
         assert.equal(live(walk).repeatTodoId, 'da1_x', 'the walk position kept');
 
-        updateTodo(QUEST, 'da2_x', { decisions: [{ summary: 'which one', decision_needed: '(a) or (b)', decision: '(a)' }] } as never);
+        updateTodoFromJson(QUEST, 'da2_x', { decisions: [{ summary: 'which one', decision_needed: '(a) or (b)', decision: '(a)' }] } as never);
         queue().recheckHeldItems();
         await settleQueue();
         assert.equal(live(walk).status, 'decision-needed', 'answering alone does not release it (pefix1)');

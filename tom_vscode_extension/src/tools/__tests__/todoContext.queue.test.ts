@@ -76,7 +76,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
-import { updateTodo } from '../../managers/questTodoManager.js';
+import { updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
@@ -124,7 +124,7 @@ handler.sendMessage = async (opts: Json) => {
     const text = promptOf(opts);
     prompts.push(text);
     const walked = /walk (\w+_x)/.exec(text)?.[1];
-    if (walked) { updateTodo(QUEST, walked, { status: 'completed' } as never); }
+    if (walked) { updateTodoFromJson(QUEST, walked, { status: 'completed' } as never); }
     return { text: 'done', turnsUsed: 1, toolCallCount: 0 };
 };
 

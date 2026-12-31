@@ -66,7 +66,7 @@ export function liveReviewToolPorts(): ReviewToolPorts {
     };
     return {
         ...base,
-        update: (quest, id, fields) => { todos.updateTodo(quest, id, fields as never); },
+        update: (quest, id, fields) => { todos.updateTodoFromJson(quest, id, fields); },
         readState: (quest, unit) => {
             try { return parseReviewState(fs.readFileSync(path.join(reviewDir(quest, unit), 'state.yaml'), 'utf8')); } catch { return { rounds: [] }; }
         },

@@ -31,7 +31,7 @@ const fixture = mkQuestFolder(QUEST, { exchangesPerSubsystem: 0 });
 const WS = fs.realpathSync(fixture.root);
 installVscodeStub({ workspaceFolders: [WS] });
 
-import { updateTodoInFile } from '../questTodoManager.js';
+import { updateTodoFromJsonInFile } from '../questTodoManager.js';
 import { WsPaths } from '../../utils/workspacePaths.js';
 import { SessionTodoStore } from '../sessionTodoStore.js';
 
@@ -92,7 +92,7 @@ describe('session todo store: one session\'s file (characterization)', () => {
         assert.equal(store.get('wt-99', S), undefined);
 
         // A status written by hand: anything but completed or cancelled reads as pending.
-        updateTodoInFile(file, 'wt-3', { status: 'in-progress' });
+        updateTodoFromJsonInFile(file, 'wt-3', { status: 'in-progress' });
         assert.equal(store.get('wt-3', S)?.status, 'pending');
     });
 

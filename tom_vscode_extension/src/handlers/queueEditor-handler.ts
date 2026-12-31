@@ -108,7 +108,7 @@ function itemProcessViewsFor(items: readonly QueuedPrompt[]): (item: QueuedPromp
     const quest = WsPaths.getWorkspaceQuestId() || '';
     let todos: FiledTodo[] = [];
     // utils/promptOrigin reads the todos in their file form.
-    try { todos = quest && quest !== 'default' ? questTodo.readAllTodoRecords(quest).map((t) => questTodo.todoJsonOf(t) as unknown as FiledTodo) : []; } catch { todos = []; }
+    try { todos = quest && quest !== 'default' ? questTodo.readAllTodos(quest).map((t) => questTodo.todoJsonOf(t) as unknown as FiledTodo) : []; } catch { todos = []; }
     return (item) => {
         if (!item.itemProcess) { return undefined; }
         const filed = itemProcessFiled(item.id, todos);
@@ -1884,7 +1884,7 @@ export function cachedTodoRoles(): (quest: string, id: string) => string | undef
         if (!roles) {
             roles = new Map();
             try {
-                for (const t of questTodo.readAllTodoRecords(quest, questTodo.ALL_TODO_FILES)) { if (t.role) { roles.set(t.id, t.role); } }
+                for (const t of questTodo.readAllTodos(quest, questTodo.ALL_TODO_FILES)) { if (t.role) { roles.set(t.id, t.role); } }
             } catch { /* no todos */ }
             byQuest.set(quest, roles);
         }
@@ -1946,7 +1946,7 @@ function liveProcessAddDeps(): ProcessAddDeps {
     const quest = WsPaths.getWorkspaceQuestId() || '';
     return {
         processes: () => [...liveProcessDefinitions().values()],
-        todos: () => (quest ? questTodo.readAllTodoRecords(quest) : []).map((t) => ({ id: t.id, status: t.status, ...(t.title ? { title: t.title } : {}), ...(t.groupKind ? { groupKind: t.groupKind } : {}) })),
+        todos: () => (quest ? questTodo.readAllTodos(quest) : []).map((t) => ({ id: t.id, status: t.status, ...(t.title ? { title: t.title } : {}), ...(t.groupKind ? { groupKind: t.groupKind } : {}) })),
         runs: () => PromptQueueManager.instance.knownRuns(),
         pick: async (items, placeholder) => (await vscode.window.showQuickPick(items.map((i) => ({ label: i.label, description: i.description, value: i.value })), { placeHolder: placeholder }))?.value,
         input: async (prompt) => vscode.window.showInputBox({ prompt }),

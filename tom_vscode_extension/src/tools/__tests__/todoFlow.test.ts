@@ -82,7 +82,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 (vscodeStub.stub.workspace as Record<string, unknown>).workspaceFile = { fsPath: path.join(WS, 'q1.code-workspace'), scheme: 'file' };
 
 import { withTiming } from './_timing.js';
-import { readAllTodos, setTodoEventHook, updateTodo } from '../../managers/questTodoManager.js';
+import { readAllTodos, setTodoEventHook, todoFileFormOf, updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { ALL_TODO_FILES } from '../../utils/todoArchiveNames.js';
 import { raisedEvents } from '../../utils/todoEvents.js';
 import { ProcessRepository } from '../../utils/processRepository.js';
@@ -108,10 +108,10 @@ const processDeps = { list: () => repo.list(), activeQuest: () => 'q1', state: (
 /** Every event the todo writers raised, as `<todo> <trigger>: <instructions>`. */
 const raised: string[] = [];
 setTodoEventHook((quest, before, afterTodo) => {
-    for (const r of raisedEvents(before as never, afterTodo as never)) { raised.push(`${quest}/${afterTodo.id} ${r.trigger.kind}: ${r.event.instructions ?? ''}`); }
+    for (const r of raisedEvents(todoFileFormOf(before), todoFileFormOf(afterTodo))) { raised.push(`${quest}/${afterTodo.id} ${r.trigger.kind}: ${r.event.instructions ?? ''}`); }
 });
 
-const todoOf = (quest: string, id: string): Json => readAllTodos(quest, ALL_TODO_FILES).find((t) => t.id === id) as Json;
+const todoOf = (quest: string, id: string): Json => todoFileFormOf(readAllTodos(quest, ALL_TODO_FILES).find((t) => t.id === id)) as Json;
 
 after(() => {
     setTodoEventHook(undefined);
@@ -226,7 +226,7 @@ describe('the flow facet in the process tools, and the flow tools', () => {
         assert.deepEqual(raised, ['q1/w1 flow: Reopened.']);
         // With the process with prompts ended too, the last one to end wins.
         const entries = todoOf('q1', 'w1').processes.map((p: Json) => (p.process === 'todo_main' ? { ...p, position: { levels: [{ ...p.position.levels[0], completed: true }] } } : p));
-        updateTodo('q1', 'w1', { processes: entries });
+        updateTodoFromJson('q1', 'w1', { processes: entries });
         await setFlowStatusImpl(liveTodoFlowPorts(), { quest: 'q1', todo: 'w1', flow: 'negotiation', status: 'sent' });
         const ended = JSON.parse(await setFlowStatusImpl(liveTodoFlowPorts(), { quest: 'q1', todo: 'w1', flow: 'negotiation', status: 'refused' }));
         assert.deepEqual([ended.coreStatus, ended.coreStatusChanged], ['cancelled', true]);

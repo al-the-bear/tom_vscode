@@ -1239,11 +1239,10 @@ export async function activate(context: vscode.ExtensionContext) {
                 const split = (ref: string): [string, string] => (ref.includes('/') ? [ref.slice(0, ref.indexOf('/')), ref.slice(ref.indexOf('/') + 1)] : [base, ref]);
                 return runningReleasePhaseOf(todoId, (ref) => {
                     const [q, id] = split(ref);
-                    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML keys
-                    const t = todos.findTodoById(q, id) as unknown as { group_kind?: string; status?: string; release?: string } | undefined;
+                    const t = todos.findTodoById(q, id);
                     if (!t) { return undefined; }
                     const partOf = todos.todoPartOf(q, id).map((p) => (p.includes('/') || q === base ? p : `${q}/${p}`));
-                    return { groupKind: t.group_kind, status: t.status, release: t.release, partOf };
+                    return { groupKind: t.groupKind, status: t.status, release: t.release, partOf };
                 });
             },
         });

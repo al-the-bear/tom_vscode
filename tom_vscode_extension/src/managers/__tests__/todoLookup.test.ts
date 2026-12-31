@@ -1,11 +1,12 @@
 /**
  * Finding one todo without materialising every todo file (todolookup1; managers/questTodoManager.ts `findTodoById`,
- * `findTodoByIdInFile`, `readAllTodosShared`). A quest's archive can be 15 MB (tom_core's): a lookup parsed and
+ * `findTodoByIdInFile`, `readAllTodos`). A quest's archive can be 15 MB (tom_core's): a lookup parsed and
  * cloned every file of the quest, archives included, each time, and froze the windows.
  *
  *   TLKP-1 lookups of live ids parse the live file once and never touch the archive; only the item returned is cloned
  *   TLKP-2 an archived id: the archive parsed once, later lookups parse nothing; one item cloned per lookup
- *   TLKP-3 the item returned is the caller's own; a pointer entry still answers its record
+ *   TLKP-3 a caller cannot change the todo another caller reads (the record is read-only); a pointer entry still
+ *          answers its record
  *   TLKP-4 a changed live file is parsed again alone; a removed todo is not found
  *   TLKP-5 the shared read-only list: the todos without a clone
  *   TLKP-6 timing guard on a synthetic 15 MB archive: after its one parse, 500 lookups take well under a second
@@ -22,7 +23,7 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-lookup-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { clearTodoFileCache, findTodoById, findTodoByIdInFile, readAllTodos, readAllTodosShared, todoLookupStats, ALL_TODO_FILES } from '../questTodoManager.js';
+import { clearTodoFileCache, findTodoById, findTodoByIdInFile, readAllTodos, todoLookupStats, ALL_TODO_FILES } from '../questTodoManager.js';
 
 const Q = 'big';
 const OTHER = 'rec';
@@ -69,7 +70,7 @@ describe('finding one todo', () => {
         clearTodoFileCache();
         const first = costOf(() => findTodoById(Q, 'a1234'));
         assert.equal(first.result?.status, 'completed');
-        assert.match(String(first.result?._sourceFile), /todos-archived\.big\.todo\.yaml$/);
+        assert.match(String(first.result?.sourceFile), /todos-archived\.big\.todo\.yaml$/);
         assert.ok(first.parses <= 3, `each file parsed at most once (${first.parses})`);
         assert.equal(first.cloned, 1);
         const again = costOf(() => { for (let i = 0; i < 100; i++) { findTodoById(Q, `a${i}`); } });
@@ -82,10 +83,10 @@ describe('finding one todo', () => {
     test('TLKP-3: the caller\'s own item; a pointer answers its record', () => {
         clearTodoFileCache();
         const a = findTodoById(Q, 'l1')!;
-        a.title = 'changed by a caller';
+        assert.throws(() => { (a as { title?: string }).title = 'changed by a caller'; }, TypeError, 'a read-only record');
         assert.equal(findTodoById(Q, 'l1')!.title, 'Todo l1');
         const inFile = findTodoByIdInFile(live, 'l2')!;
-        inFile.status = 'completed';
+        assert.throws(() => { (inFile as { status: string }).status = 'completed'; }, TypeError, 'a read-only record');
         assert.equal(findTodoByIdInFile(live, 'l2')!.status, 'in-progress');
         const p = findTodoById(Q, 'p1')!;
         assert.deepEqual([p.id, p.ref, p.recordQuest, p.title], ['p1', `${OTHER}/r1`, OTHER, 'Todo r1']);
@@ -107,12 +108,15 @@ describe('finding one todo', () => {
     test('TLKP-5: the shared list', () => {
         clearTodoFileCache();
         readAllTodos(Q);
-        const shared = costOf(() => readAllTodosShared(Q, ALL_TODO_FILES));
+        const shared = costOf(() => readAllTodos(Q, ALL_TODO_FILES));
         assert.equal(shared.result.length, 3 + 1 + ARCHIVED);
         assert.equal(shared.cloned, 0, 'no clone');
         assert.deepEqual(shared.result.filter((t) => t.id === 'l2'), readAllTodos(Q).filter((t) => t.id === 'l2'));
-        const cloned = costOf(() => readAllTodos(Q));
-        assert.equal(cloned.cloned, 3, 'readAllTodos still hands out copies (of the live files only)');
+        // One reader (04c_agkit7): the live files' records are the shared, read-only ones too, never copied.
+        const live = costOf(() => readAllTodos(Q));
+        assert.equal(live.cloned, 0, 'no copy of the live files either');
+        assert.equal(live.result.find((t) => t.id === 'l2'), readAllTodos(Q).find((t) => t.id === 'l2'), 'the same record every call');
+        assert.ok(Object.isFrozen(live.result[0]), 'read-only');
     });
 
     test('TLKP-6: timing guard on a 15 MB archive', () => {

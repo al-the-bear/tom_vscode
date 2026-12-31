@@ -23,29 +23,29 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-blocking-mgr-'));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
 // Safe to import after the stub is wired into the resolver.
-import { createTodo, findTodoById, moveTodoToSiblingByStatus, persistentTodoPath, updateTodo } from '../questTodoManager.js';
+import { createTodoFromJson, findTodoById, moveTodoToSiblingByStatus, persistentTodoPath, updateTodoFromJson } from '../questTodoManager.js';
 import { validateNoBlocking } from '../../tools/quest-todo-tools.js';
 
 for (const q of ['qa', 'qb']) { fs.mkdirSync(path.join(tmpRoot, '_ai', 'quests', q), { recursive: true }); }
 
 describe('blocking through the todo manager', () => {
     test('QBM-1: updating blocked_by writes and clears the blocker\'s blocking', () => {
-        createTodo('qa', { id: 'blocker', description: 'b', status: 'not-started' });
-        createTodo('qa', { id: 'waits', description: 'w', status: 'not-started' });
-        updateTodo('qa', 'waits', { blocked_by: ['blocker'] });
+        createTodoFromJson('qa', { id: 'blocker', description: 'b', status: 'not-started' });
+        createTodoFromJson('qa', { id: 'waits', description: 'w', status: 'not-started' });
+        updateTodoFromJson('qa', 'waits', { blocked_by: ['blocker'] });
         assert.deepEqual(findTodoById('qa', 'blocker')?.blocking, ['waits']);
-        updateTodo('qa', 'waits', { blocked_by: [] });
+        updateTodoFromJson('qa', 'waits', { blocked_by: [] });
         assert.equal(findTodoById('qa', 'blocker')?.blocking, undefined);
-        updateTodo('qa', 'waits', { blocked_by: ['blocker'] });
+        updateTodoFromJson('qa', 'waits', { blocked_by: ['blocker'] });
     });
 
     test('QBM-2: a blocker across quests', () => {
-        createTodo('qb', { id: 'far', description: 'f', status: 'not-started', blocked_by: ['qa/blocker'] });
+        createTodoFromJson('qb', { id: 'far', description: 'f', status: 'not-started', blocked_by: ['qa/blocker'] });
         assert.deepEqual(findTodoById('qa', 'blocker')?.blocking, ['qb/far', 'waits']);
     });
 
     test('QBM-3: archiving the blocked todo removes it', () => {
-        updateTodo('qa', 'waits', { status: 'completed' });
+        updateTodoFromJson('qa', 'waits', { status: 'completed' });
         moveTodoToSiblingByStatus(persistentTodoPath('qa'), 'waits');
         assert.deepEqual(findTodoById('qa', 'blocker')?.blocking, ['qb/far']);
     });

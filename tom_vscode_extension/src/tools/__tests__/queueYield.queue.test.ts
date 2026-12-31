@@ -62,7 +62,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { readAllEntries } from '../../storage/queueFileStorage.js';
 import { updateQueueItemImpl, type PromptQueueAccess } from '../prompt-queue-tools.js';
-import { updateTodo } from '../../managers/questTodoManager.js';
+import { updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
@@ -113,7 +113,7 @@ handler.sendMessage = (opts: Json) => new Promise((resolve) => {
     sent.push(text);
     running.push(() => {
         const id = /(\w+\d_x)/.exec(text)?.[1];
-        if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+        if (id) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); }
         resolve({ text: `done: ${text.slice(0, 30)}`, turnsUsed: 1, toolCallCount: 0 });
     });
 });

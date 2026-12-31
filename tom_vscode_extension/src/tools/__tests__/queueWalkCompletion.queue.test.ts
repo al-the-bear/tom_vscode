@@ -59,7 +59,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
-import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, updateTodoFromJson, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { continuationPrompt } from '../../utils/walkCompletionCheck.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
@@ -108,8 +108,8 @@ handler.sendMessage = async (opts: Json) => {
     turns.push(opts);
     return { text: script(opts, turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
-const todoOf = (id: string): Json => findTodoById(QUEST, id);
-const setStatus = (id: string, status: string): void => { updateTodo(QUEST, id, { status } as never); };
+const todoOf = (id: string): Json => todoFileFormOf(findTodoById(QUEST, id));
+const setStatus = (id: string, status: string): void => { updateTodoFromJson(QUEST, id, { status } as never); };
 const todoIdIn = (text: string): string | undefined => /(\w+\d_x)/.exec(text)?.[1];
 
 function reset(): void {

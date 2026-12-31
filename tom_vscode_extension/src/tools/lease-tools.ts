@@ -12,7 +12,7 @@
 import type { SharedToolDefinition } from './shared-tool-registry';
 import { liveLeaseRepositories, liveLeaseStore, liveReleaseLeasePorts } from './leasesLive';
 import { claimReleaseLease, lineOfVersion, parseReleaseLeaseResource, releaseLeaseResource, releaseReleaseLease, type ReleaseLeasePorts } from '../services/releaseLease';
-import { findTodoRecordById } from '../managers/questTodoManager';
+import { findTodoById } from '../managers/questTodoManager';
 import { readTodoProcess } from '../managers/todoProcessPositions';
 import { processTodoOf } from '../utils/processItem';
 import { queueLeasePorts, type HeldLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
@@ -384,7 +384,7 @@ export const liveReleaseLeaseToolDeps: ReleaseLeaseToolDeps = {
         return item.todo ? { quest: item.quest, todoId: item.todo } : undefined;
     },
     releaseTodo: (quest, todoId) => {
-        const t = findTodoRecordById(quest, todoId);
+        const t = findTodoById(quest, todoId);
         if (!t) { return undefined; }
         const rec = readTodoProcess({ quest, todoId, process: 'tom_specs' });
         return { release: t.release, groupKind: t.groupKind, ...(rec ? { specs: { run: rec.run, variables: rec.variables } } : {}) };

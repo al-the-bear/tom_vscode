@@ -21,13 +21,13 @@ const EXT = path.resolve(__dirname, '..', '..', '..');
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(EXT, '..', '..', '..', 'ztmp', 'vscode_extension_261216_tododetail1_fields-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { createTodo, findTodoById, moveTodo, updateTodo } from '../questTodoManager.js';
+import { createTodoFromJson, findTodoById, moveTodo, updateTodoFromJson, todoFileFormOf } from '../questTodoManager.js';
 
 const QUEST = 'formq';
 const questDir = path.join(tmpRoot, '_ai', 'quests', QUEST);
 const todoFile = path.join(questDir, `todos.${QUEST}.todo.yaml`);
 const raw = (): string => fs.readFileSync(todoFile, 'utf8');
-const read = (id: string): Record<string, unknown> => findTodoById(QUEST, id) as unknown as Record<string, unknown>;
+const read = (id: string): Record<string, unknown> => todoFileFormOf(findTodoById(QUEST, id)) as Record<string, unknown>;
 
 beforeEach(() => {
     fs.rmSync(questDir, { recursive: true, force: true });
@@ -37,8 +37,8 @@ after(() => { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catc
 
 describe('the detail form\'s fields through the manager', () => {
     test('QTFF-1: estimate, the claim flags, author', () => {
-        createTodo(QUEST, { id: 'f1', description: 'd', status: 'not-started', author: 'alexis' } as never);
-        updateTodo(QUEST, 'f1', { estimate: 'PT2H30M', claim_hold: true, claim_free: true } as never);
+        createTodoFromJson(QUEST, { id: 'f1', description: 'd', status: 'not-started', author: 'alexis' } as never);
+        updateTodoFromJson(QUEST, 'f1', { estimate: 'PT2H30M', claim_hold: true, claim_free: true } as never);
         const t = read('f1');
         assert.deepEqual([t.estimate, t.claim_hold, t.claim_free, t.author], ['PT2H30M', true, true, 'alexis']);
         assert.equal((t._extra as Record<string, unknown> | undefined)?.claim_hold, undefined, 'read as fields, not as leftovers');
@@ -51,22 +51,22 @@ describe('the detail form\'s fields through the manager', () => {
         for (const line of ['estimate: PT2H30M', 'claim_hold: true', 'claim_free: true', 'author: alexis']) { assert.match(moved, new RegExp(line), line); }
         moveTodo(QUEST, 'f1', `todos.${QUEST}.todo.yaml`);
         // Emptied in the form: removed.
-        updateTodo(QUEST, 'f1', { estimate: '', claim_hold: false, claim_free: false } as never);
+        updateTodoFromJson(QUEST, 'f1', { estimate: '', claim_hold: false, claim_free: false } as never);
         const cleared = read('f1');
         assert.deepEqual([cleared.estimate, cleared.claim_hold, cleared.claim_free], [undefined, undefined, undefined]);
         assert.doesNotMatch(raw(), /estimate:|claim_hold|claim_free/);
         // Not a duration: refused, nothing written.
         const before = raw();
-        assert.throws(() => updateTodo(QUEST, 'f1', { notes: 'x', estimate: '2 hours' } as never), /estimate must be an ISO-8601 duration/);
+        assert.throws(() => updateTodoFromJson(QUEST, 'f1', { notes: 'x', estimate: '2 hours' } as never), /estimate must be an ISO-8601 duration/);
         assert.equal(raw(), before);
     });
 
     test('QTFF-2: blocked_until, remind_target, remind_prompt', () => {
-        createTodo(QUEST, { id: 'f2', description: 'd', status: 'not-started' } as never);
-        updateTodo(QUEST, 'f2', { blocked_until: ['tom_build_base >= 2.4.0'], remind_target: 'tom_uam/default', remind_prompt: 'Look at it.' } as never);
+        createTodoFromJson(QUEST, { id: 'f2', description: 'd', status: 'not-started' } as never);
+        updateTodoFromJson(QUEST, 'f2', { blocked_until: ['tom_build_base >= 2.4.0'], remind_target: 'tom_uam/default', remind_prompt: 'Look at it.' } as never);
         const t = read('f2');
         assert.deepEqual([t.blocked_until, t.remind_target, t.remind_prompt], [['tom_build_base >= 2.4.0'], 'tom_uam/default', 'Look at it.']);
-        updateTodo(QUEST, 'f2', { blocked_until: null, remind_target: '', remind_prompt: '' } as never);
+        updateTodoFromJson(QUEST, 'f2', { blocked_until: null, remind_target: '', remind_prompt: '' } as never);
         const cleared = read('f2');
         assert.deepEqual([cleared.blocked_until, cleared.remind_target, cleared.remind_prompt], [undefined, undefined, undefined]);
         assert.doesNotMatch(raw(), /blocked_until|remind_target|remind_prompt/);

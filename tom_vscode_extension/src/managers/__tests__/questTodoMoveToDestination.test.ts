@@ -36,7 +36,7 @@ const read = (p: string): string => fs.readFileSync(p, 'utf8');
 function seed(q: string, file: string, ids: string[]): string {
     const fp = questFile(q, file);
     for (const id of ids) {
-        questTodo.createTodoInFile(fp, {
+        questTodo.createTodoFromJsonInFile(fp, {
             id, title: `T ${id}`, description: `do ${id}`, status: 'decision-needed', priority: 'high', tags: ['x'],
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's field name
             decisions: [{ summary: 'which?', decision_needed: 'a or b' }],
@@ -102,9 +102,9 @@ describe('moveTodoToDestination', () => {
 
     test('MD-5: renamed into another quest', () => {
         const src = questFile('qf', 'todos.qf.todo.yaml');
-        questTodo.createTodoInFile(src, { id: 'f1_aa-one', title: 'one', description: 'd', status: 'not-started' } as never);
+        questTodo.createTodoFromJsonInFile(src, { id: 'f1_aa-one', title: 'one', description: 'd', status: 'not-started' } as never);
         // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's field name
-        questTodo.createTodoInFile(src, { id: 'f2_aa-two', title: 'two', description: 'd', status: 'blocked', blocked_by: ['f1_aa-one', 'other'], dependencies: ['f1_aa-one'] } as never);
+        questTodo.createTodoFromJsonInFile(src, { id: 'f2_aa-two', title: 'two', description: 'd', status: 'blocked', blocked_by: ['f1_aa-one', 'other'], dependencies: ['f1_aa-one'] } as never);
         fs.mkdirSync(path.join(ws, '_ai', 'quests', 'qg'), { recursive: true });
         const renames = new Map([['f1_aa-one', 'g5_aa-one'], ['f2_aa-two', 'g6_aa-two']]);
         for (const id of ['f1_aa-one', 'f2_aa-two']) {
@@ -116,7 +116,7 @@ describe('moveTodoToDestination', () => {
         const one = questTodo.findTodoByIdInFile(target, 'g5_aa-one')!;
         assert.match(one.notes ?? '', /\[moved from quest: qf as f1_aa-one\]/);
         const two = questTodo.findTodoByIdInFile(target, 'g6_aa-two')!;
-        assert.deepEqual([two.blocked_by, two.dependencies], [['g5_aa-one', 'other'], ['g5_aa-one']], 'references to moved todos follow');
+        assert.deepEqual([two.blockedBy, two.dependencies], [['g5_aa-one', 'other'], ['g5_aa-one']], 'references to moved todos follow');
     });
 
     test('MD-5-B: numbered into a group before its finalizer', () => {
@@ -130,9 +130,10 @@ describe('moveTodoToDestination', () => {
     test('MD-6: renaming a todo', () => {
         const fp = seed('qr', 'todos.qr.todo.yaml', ['old1_ac-x', 'dep1_ac-y', 'dep2_ac-z']);
         const topic = seed('qr', 'topic.qr.todo.yaml', ['t1_ac-w']);
-        questTodo.updateTodoInFile(fp, 'dep1_ac-y', { blocked_by: ['old1_ac-x', 'other'] } as never);
-        questTodo.updateTodoInFile(fp, 'dep2_ac-z', { dependencies: ['qr/old1_ac-x'] } as never);
-        questTodo.updateTodoInFile(topic, 't1_ac-w', { dependencies: ['old1_ac-x'] } as never);
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo file's keys
+        questTodo.updateTodoFromJsonInFile(fp, 'dep1_ac-y', { blocked_by: ['old1_ac-x', 'other'] } as never);
+        questTodo.updateTodoFromJsonInFile(fp, 'dep2_ac-z', { dependencies: ['qr/old1_ac-x'] } as never);
+        questTodo.updateTodoFromJsonInFile(topic, 't1_ac-w', { dependencies: ['old1_ac-x'] } as never);
         // A dry run counts the same references and writes nothing; a path character is refused as the ID edit refuses it.
         const before = fs.readFileSync(fp, 'utf8');
         assert.deepEqual(questTodo.renameQuestTodo('qr', 'old1_ac-x', 'new7_ac-x', { dryRun: true }),
@@ -146,7 +147,7 @@ describe('moveTodoToDestination', () => {
         assert.equal(questTodo.findTodoByIdInFile(fp, 'old1_ac-x'), undefined);
         assert.match(renamed.notes ?? '', /\[renamed from old1_ac-x\]/);
         assert.equal(renamed.title, 'T old1_ac-x', 'every field kept');
-        assert.deepEqual(questTodo.findTodoByIdInFile(fp, 'dep1_ac-y')!.blocked_by, ['new7_ac-x', 'other']);
+        assert.deepEqual(questTodo.findTodoByIdInFile(fp, 'dep1_ac-y')!.blockedBy, ['new7_ac-x', 'other']);
         assert.deepEqual(questTodo.findTodoByIdInFile(fp, 'dep2_ac-z')!.dependencies, ['qr/new7_ac-x']);
         assert.deepEqual(questTodo.findTodoByIdInFile(topic, 't1_ac-w')!.dependencies, ['new7_ac-x'], 'in the other file too');
         assert.deepEqual(questTodo.readTodoFile(fp).map((t) => t.id), ['new7_ac-x', 'dep1_ac-y', 'dep2_ac-z'], 'its place kept');

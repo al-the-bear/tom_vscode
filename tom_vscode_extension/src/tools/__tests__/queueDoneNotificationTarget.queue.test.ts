@@ -390,12 +390,12 @@ describe('the done notification\'s quest and run', () => {
         try {
             // Completed in a turn of an item an agent of q2 queued: the notify goes there (vscimpb146).
             const asked = await add({ originalText: 'do e2e-a', queuedBy: { quest: 'q2', run: 'default', session: 's9' } });
-            await runAsQueueItem(asked.id, async () => { qt.updateTodo(QUEST, 'e2e-a', { status: 'completed' }); });
-            qt.updateTodo(QUEST, 'e2e-b', { status: 'completed' });
+            await runAsQueueItem(asked.id, async () => { qt.updateTodoFromJson(QUEST, 'e2e-a', { status: 'completed' }); });
+            qt.updateTodoFromJson(QUEST, 'e2e-b', { status: 'completed' });
             await wait(300);
             // unblock in another quest: the entry is met, the target free.
             const b1 = qt.readAllTodos('q2').find((t) => t.id === 'b1')!;
-            assert.deepEqual(b1.blocked_by ?? [], []);
+            assert.deepEqual(b1.blockedBy ?? [], []);
             assert.equal(b1.status, 'not-started');
             // notify to another quest: an inbox file for q2 with the filled prompt.
             const added = fs.readdirSync(folder).filter((f) => !before.has(f) && f.endsWith('.inbox.queue.yaml'));
@@ -412,7 +412,7 @@ describe('the done notification\'s quest and run', () => {
             assert.equal(plan.run, 'r2');
             assert.match(plan.originalText, /^The todo `q1\/e2e-b` — Plan was completed/);
             // Saved again: nothing runs twice.
-            qt.updateTodo(QUEST, 'e2e-a', { status: 'completed', notes: 'again' });
+            qt.updateTodoFromJson(QUEST, 'e2e-a', { status: 'completed', notes: 'again' });
             await wait(200);
             assert.equal(fs.readdirSync(folder).filter((f) => !before.has(f) && f.endsWith('.inbox.queue.yaml')).length, 1);
         } finally {

@@ -36,7 +36,7 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-create-fields-'));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
 // Safe to import after the stub is wired into the resolver.
-import { createTodo, createTodoInFile, moveTodo, readTodoFile } from '../questTodoManager.js';
+import { createTodoFromJson, createTodoFromJsonInFile, moveTodo, readTodoFile } from '../questTodoManager.js';
 
 const QUEST = 'cfquest';
 const questDir = path.join(tmpRoot, '_ai', 'quests', QUEST);
@@ -74,7 +74,7 @@ describe('SCE5: both create paths persist the same fields, and a move is lossles
 
     test('SCE5-1: createTodo — the MCP path — writes scope, references and '
         + 'blocked_by to disk [2026-09-18] (PASS)', () => {
-        createTodo(QUEST, {
+        createTodoFromJson(QUEST, {
             id: 'mcp-path',
             description: 'created through the tool path',
             status: 'not-started',
@@ -95,7 +95,7 @@ describe('SCE5: both create paths persist the same fields, and a move is lossles
 
     test('SCE5-2: createTodoInFile writes the same fields as createTodo '
         + '[2026-09-18] (PASS)', () => {
-        createTodoInFile(path.join(questDir, `other.${QUEST}.todo.yaml`), {
+        createTodoFromJsonInFile(path.join(questDir, `other.${QUEST}.todo.yaml`), {
             id: 'in-file-path',
             description: 'created through the file path',
             status: 'not-started',

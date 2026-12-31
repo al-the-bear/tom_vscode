@@ -70,7 +70,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
-import { findTodoById } from '../../managers/questTodoManager.js';
+import { findTodoById, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { machineConfigPath, questConfigPath } from '../../managers/extensionConfigStore.js';
 import {
     ADD_TO_PROMPT_QUEUE_TOOL as ADD_QUEUE_ITEM_TOOL,
@@ -263,13 +263,13 @@ describe('guideline choices per level', () => {
         // The todo tools.
         const created = JSON.parse(await CREATE_QUEST_TODO_TOOL.execute({ questId: QUEST, todo: { id: 't3_aktl-made', title: 'Made', description: 'D', status: 'not-started', guidelines: { night: 'on' } } } as never));
         assert.equal(created.ok, true, JSON.stringify(created));
-        assert.deepEqual(findTodoById(QUEST, 't3_aktl-made')?.guidelines, { night: 'on' });
+        assert.deepEqual(todoFileFormOf(findTodoById(QUEST, 't3_aktl-made'))?.guidelines, { night: 'on' });
         assert.match(fs.readFileSync(path.join(WS, '_ai', 'quests', QUEST, `todos.${QUEST}.todo.yaml`), 'utf8'), /guidelines:\n\s+night: "?on"?/,
             'quoted or not: tom_aiom_ts_api quotes a string YAML 1.1 reads as a boolean (agentkit_and_om 04c_agkit1)');
         assert.match(await CREATE_QUEST_TODO_TOOL.execute({ questId: QUEST, todo: { id: 't4_aktl-bad', title: 'Bad', description: 'D', status: 'not-started', guidelines: { mood: 'on' } } } as never), /no guideline aspect/);
         const updated = JSON.parse(await UPDATE_QUEST_TODO_TOOL.execute({ questId: QUEST, todoId: 't3_aktl-made', updates: { guidelines: { language: 'de' } } } as never));
         assert.equal(updated.ok, true, JSON.stringify(updated));
-        assert.deepEqual(findTodoById(QUEST, 't3_aktl-made')?.guidelines, { language: 'de' });
+        assert.deepEqual(todoFileFormOf(findTodoById(QUEST, 't3_aktl-made'))?.guidelines, { language: 'de' });
         await UPDATE_QUEST_TODO_TOOL.execute({ questId: QUEST, todoId: 't3_aktl-made', updates: { guidelines: null } } as never);
         assert.equal(findTodoById(QUEST, 't3_aktl-made')?.guidelines, undefined, 'null removes them');
         // tomAi_sendItemToQuest: carried in the inbox item, which the target enqueues with them.

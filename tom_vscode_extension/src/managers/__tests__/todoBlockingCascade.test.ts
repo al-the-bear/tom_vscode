@@ -26,7 +26,7 @@ const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(EXT_ROOT, '..', '..', '..', 'ztmp', 'vscode_extension_261116_vscimpb121_cascade-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { createTodo, findTodoById, updateTodo } from '../questTodoManager.js';
+import { createTodoFromJson, findTodoById, updateTodoFromJson } from '../questTodoManager.js';
 import {
     blockerRemovals, blockingCascadeSettled, cascadeDecisions, crossingsOfWrite, setVersionFetcherForTest,
     type DependentTodo, type StatusLookup,
@@ -92,38 +92,38 @@ describe('the cascade rule', () => {
 
 describe('through the todo manager', () => {
     test('BC-5: completing unblocks across quests, reopening blocks again', () => {
-        createTodo('qa', { id: 'blocker', description: 'b', status: 'in-progress' });
-        createTodo('qb', { id: 'waits', description: 'w', status: 'blocked', blocked_by: ['qa/blocker'] });
-        createTodo('qb', { id: 'busy', description: 'x', status: 'in-progress', blocked_by: ['qa/blocker'] });
+        createTodoFromJson('qa', { id: 'blocker', description: 'b', status: 'in-progress' });
+        createTodoFromJson('qb', { id: 'waits', description: 'w', status: 'blocked', blocked_by: ['qa/blocker'] });
+        createTodoFromJson('qb', { id: 'busy', description: 'x', status: 'in-progress', blocked_by: ['qa/blocker'] });
 
-        updateTodo('qa', 'blocker', { status: 'completed' });
+        updateTodoFromJson('qa', 'blocker', { status: 'completed' });
         const released = findTodoById('qb', 'waits')!;
         assert.equal(released.status, 'not-started');
         assert.match(String(released.notes), /\d{4}-\d{2}-\d{2}: unblocked by qa\/blocker\./);
         // The done blocker left the `blocked_by` lists: of the released todo and of the in-progress one alike.
-        assert.equal(released.blocked_by, undefined, 'the entry is gone');
+        assert.equal(released.blockedBy, undefined, 'the entry is gone');
         const busy = findTodoById('qb', 'busy')!;
         assert.equal(busy.status, 'in-progress', 'its status is left alone');
-        assert.equal(busy.blocked_by, undefined);
+        assert.equal(busy.blockedBy, undefined);
         assert.match(String(busy.notes), /\d{4}-\d{2}-\d{2}: no longer blocked by qa\/blocker \(done\)\./);
         assert.equal(findTodoById('qa', 'blocker')!.blocking, undefined, 'and `blocking` follows');
 
         // Reopened: nothing names it any more, so nothing is blocked again.
-        updateTodo('qa', 'blocker', { status: 'not-started' });
+        updateTodoFromJson('qa', 'blocker', { status: 'not-started' });
         assert.equal(findTodoById('qb', 'waits')!.status, 'not-started');
         // A dependent that names it (again) is blocked again.
-        updateTodo('qb', 'waits', { blocked_by: ['qa/blocker'] });
-        updateTodo('qa', 'blocker', { status: 'completed' });
-        updateTodo('qb', 'waits', { blocked_by: ['qa/blocker'] });
-        updateTodo('qa', 'blocker', { status: 'in-progress' });
+        updateTodoFromJson('qb', 'waits', { blocked_by: ['qa/blocker'] });
+        updateTodoFromJson('qa', 'blocker', { status: 'completed' });
+        updateTodoFromJson('qb', 'waits', { blocked_by: ['qa/blocker'] });
+        updateTodoFromJson('qa', 'blocker', { status: 'in-progress' });
         assert.equal(findTodoById('qb', 'waits')!.status, 'blocked', 'blocked again: it names the reopened todo');
 
         // Several blockers: only the done one leaves.
-        createTodo('qa', { id: 'other', description: 'o', status: 'not-started' });
-        createTodo('qb', { id: 'two', description: 't', status: 'blocked', blocked_by: ['qa/blocker', 'qa/other'] });
-        updateTodo('qa', 'blocker', { status: 'cancelled' });
+        createTodoFromJson('qa', { id: 'other', description: 'o', status: 'not-started' });
+        createTodoFromJson('qb', { id: 'two', description: 't', status: 'blocked', blocked_by: ['qa/blocker', 'qa/other'] });
+        updateTodoFromJson('qa', 'blocker', { status: 'cancelled' });
         const two = findTodoById('qb', 'two')!;
-        assert.deepEqual(two.blocked_by, ['qa/other'], 'a cancelled blocker leaves too; the open one stays');
+        assert.deepEqual(two.blockedBy, ['qa/other'], 'a cancelled blocker leaves too; the open one stays');
         assert.equal(two.status, 'blocked', 'still blocked by the other');
     });
 
@@ -140,13 +140,13 @@ describe('through the todo manager', () => {
     test('BC-6: blocked_until waits for the version', async () => {
         let asked = 0;
         setVersionFetcherForTest(async () => { asked++; return '2.0.0'; });
-        createTodo('qa', { id: 'pub_blocker', description: 'b', status: 'in-progress' });
-        createTodo('qa', { id: 'pub_waits', description: 'w', status: 'blocked', blocked_by: ['pub_blocker'], blocked_until: ['tom_x >= 2.0.0'] });
-        updateTodo('qa', 'pub_blocker', { status: 'completed' });
+        createTodoFromJson('qa', { id: 'pub_blocker', description: 'b', status: 'in-progress' });
+        createTodoFromJson('qa', { id: 'pub_waits', description: 'w', status: 'blocked', blocked_by: ['pub_blocker'], blocked_until: ['tom_x >= 2.0.0'] });
+        updateTodoFromJson('qa', 'pub_blocker', { status: 'completed' });
         assert.equal(findTodoById('qa', 'pub_waits')!.status, 'blocked', 'not yet: the version is being fetched');
         await blockingCascadeSettled();
         assert.equal(asked, 1);
         assert.equal(findTodoById('qa', 'pub_waits')!.status, 'not-started', 'released once pub.dev has the version');
-        assert.equal(findTodoById('qa', 'pub_waits')!.blocked_by, undefined, 'and the done blocker left its list then');
+        assert.equal(findTodoById('qa', 'pub_waits')!.blockedBy, undefined, 'and the done blocker left its list then');
     });
 });

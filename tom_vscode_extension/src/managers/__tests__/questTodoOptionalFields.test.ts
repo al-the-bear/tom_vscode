@@ -28,7 +28,7 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-optional-'));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
 // Safe to import after the stub is wired into the resolver.
-import { updateTodoInFile } from '../questTodoManager.js';
+import { updateTodoFromJsonInFile } from '../questTodoManager.js';
 
 const todoFile = path.join(tmpRoot, 'todos.optquest.todo.yaml');
 
@@ -74,7 +74,7 @@ describe('clearing an optional field omits the key', () => {
     // Reopening a completed todo is the path that produced the corruption: the
     // panel sends `{status: 'not-started', completed_date: '', completed_by: ''}`.
     test('reopening a todo removes completed_date and completed_by', () => {
-        updateTodoInFile(todoFile, 'o1', {
+        updateTodoFromJsonInFile(todoFile, 'o1', {
             status: 'not-started',
             completed_date: '',
             completed_by: '',
@@ -87,7 +87,7 @@ describe('clearing an optional field omits the key', () => {
     });
 
     test('clearing the title, priority and notes removes those keys', () => {
-        updateTodoInFile(todoFile, 'o1', { title: '', priority: undefined, notes: '' });
+        updateTodoFromJsonInFile(todoFile, 'o1', { title: '', priority: undefined, notes: '' });
 
         const keys = keysOnDisk();
         assert.equal(keys.includes('title'), false);
@@ -96,14 +96,14 @@ describe('clearing an optional field omits the key', () => {
     });
 
     test('clearing tags removes the key rather than writing an empty list', () => {
-        updateTodoInFile(todoFile, 'o1', { tags: [] });
+        updateTodoFromJsonInFile(todoFile, 'o1', { tags: [] });
 
         assert.equal(keysOnDisk().includes('tags'), false);
         assert.doesNotMatch(rawFile(), /tags:\s*(null|\[\])/);
     });
 
     test('the todo still round-trips as a valid todo after clearing', () => {
-        const updated = updateTodoInFile(todoFile, 'o1', {
+        const updated = updateTodoFromJsonInFile(todoFile, 'o1', {
             status: 'not-started',
             completed_date: '',
             completed_by: '',
@@ -111,13 +111,14 @@ describe('clearing an optional field omits the key', () => {
 
         assert.ok(updated, 'update returned the todo');
         assert.equal(updated!.status, 'not-started');
-        assert.equal(updated!.completed_date, undefined);
+        assert.equal(updated!.completedDate, undefined);
         assert.equal(updated!.description, 'Has every optional field set');
     });
 
     test('setting a value still writes it', () => {
         // The guard against nulls must not become a guard against writes.
-        updateTodoInFile(todoFile, 'o1', { completed_date: '2026-03-04', notes: 'new notes' });
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo file's keys
+        updateTodoFromJsonInFile(todoFile, 'o1', { completed_date: '2026-03-04', notes: 'new notes' });
 
         const raw = rawFile();
         assert.match(raw, /completed_date: "2026-03-04"/, 'quoted: tom_aiom_ts_api writes a date quoted, the format of tom_todo_model accepted 2026-12-30 in 04a_agkit11');
@@ -125,7 +126,7 @@ describe('clearing an optional field omits the key', () => {
     });
 
     test('a field not mentioned in the update is left alone', () => {
-        updateTodoInFile(todoFile, 'o1', { status: 'in-progress' });
+        updateTodoFromJsonInFile(todoFile, 'o1', { status: 'in-progress' });
 
         const keys = keysOnDisk();
         assert.equal(keys.includes('completed_date'), true, 'untouched field survives');
@@ -136,12 +137,15 @@ describe('clearing an optional field omits the key', () => {
 describe('last_answer (the queue run\'s answer, cc_parity_a_start-18)', () => {
     test('a multi-line answer is written as a block literal and reads back unchanged', () => {
         const answer = '# Done\n\n- the field is written\n- `code` and "quotes" survive';
-        const updated = updateTodoInFile(todoFile, 'o1', { last_answer: answer });
-        assert.equal(updated?.last_answer, answer);
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo file's keys
+        const updated = updateTodoFromJsonInFile(todoFile, 'o1', { last_answer: answer });
+        assert.equal(updated?.lastAnswer, answer);
         assert.match(rawFile(), /\n {4}last_answer: \|/, 'a block literal, readable in the file');
-        const again = updateTodoInFile(todoFile, 'o1', { last_answer: 'second run' });
-        assert.equal(again?.last_answer, 'second run', 'a second run replaces it');
-        updateTodoInFile(todoFile, 'o1', { last_answer: '' });
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo file's keys
+        const again = updateTodoFromJsonInFile(todoFile, 'o1', { last_answer: 'second run' });
+        assert.equal(again?.lastAnswer, 'second run', 'a second run replaces it');
+        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo file's keys
+        updateTodoFromJsonInFile(todoFile, 'o1', { last_answer: '' });
         assert.equal(keysOnDisk().includes('last_answer'), false, 'an empty answer removes the key');
     });
 });

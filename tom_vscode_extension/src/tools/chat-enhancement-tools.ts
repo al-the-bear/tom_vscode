@@ -120,7 +120,7 @@ export function questTodoDepsFiledBy(filedBy?: Record<string, string>): QuestTod
         store: {
             ...liveQuestTodoStore,
             create(questId, todo, file): QuestTodoFull {
-                return toFull(questTodo.todoRecordOf(questTodo.fileTodo(questId, todo as Omit<questTodo.QuestTodoItem, '_sourceFile'>, file, filedBy)));
+                return toFull(questTodo.fileTodoFromJson(questId, todo as questTodo.TodoJson, file, filedBy));
             },
         },
     };
@@ -332,14 +332,14 @@ const liveQuestTodoStore: QuestTodoStoreAccess = {
         if (file) {
             const folder = layoutWorkspaceFolder() ?? '';
             const filePath = path.join(folder, WsPaths.aiFolder, 'quests', questId, file);
-            items = questTodo.readTodoFileRecords(filePath);
+            items = questTodo.readTodoFile(filePath);
         } else {
-            items = questTodo.readAllTodoRecords(questId);
+            items = questTodo.readAllTodos(questId);
         }
         return items.map(toSummary);
     },
     findById(questId, todoId) {
-        const t = questTodo.findTodoRecordById(questId, todoId);
+        const t = questTodo.findTodoById(questId, todoId);
         return t ? toFull(t) : undefined;
     },
     // Forward the todo as one object. `questTodoManager.createTodo` builds the
@@ -352,19 +352,18 @@ const liveQuestTodoStore: QuestTodoStoreAccess = {
     create(questId, todo, file): QuestTodoFull {
         // `fileTodo`: a new todo gets `filed_by` from the call's context.
         // The tool's input is the file form (snake_case keys, checked by the tool): the file-form writer takes it.
-        const created = questTodo.fileTodo(questId, todo as Omit<questTodo.QuestTodoItem, '_sourceFile'>, file);
-        return toFull(questTodo.todoRecordOf(created));
+        return toFull(questTodo.fileTodoFromJson(questId, todo as questTodo.TodoJson, file));
     },
     // Same rule as `create`: forward the patch whole. Answering a decision goes
     // through this path, so a whitelist here would have made the answers as
     // unsaveable as the questions.
     update(questId, todoId, updates) {
-        const updated = questTodo.updateTodo(questId, todoId, updates as Partial<questTodo.QuestTodoItem>);
-        return updated ? toFull(questTodo.todoRecordOf(updated)) : undefined;
+        const updated = questTodo.updateTodoFromJson(questId, todoId, updates as questTodo.TodoJsonUpdates);
+        return updated ? toFull(updated) : undefined;
     },
     move(questId, todoId, targetFile) {
         const moved = questTodo.moveTodo(questId, todoId, targetFile);
-        return moved ? toFull(questTodo.todoRecordOf(moved)) : undefined;
+        return moved ? toFull(moved) : undefined;
     },
     delete(questId, todoId, sourceFile): boolean {
         return questTodo.deleteTodo(questId, todoId, sourceFile);
@@ -386,7 +385,7 @@ export const liveQuestTodoDeps: QuestTodoToolsDeps = {
         const findings = res.findings.map((f) => `${f.code}: ${f.message}`);
         if (!res.record) { return { findings }; }
         const recordFile = path.join(WsPaths.ai('quests') ?? '', res.record.quest, res.record.fileName);
-        const record = questTodo.readTodoFileRecords(recordFile).find((t) => t.id === String(res.record!.entry.id));
+        const record = questTodo.readTodoFile(recordFile).find((t) => t.id === String(res.record!.entry.id));
         return { record: record ? toFull(record) : undefined, recordQuest: res.record.quest, findings };
     },
     questProjects: (questId) => listQuestProjects(questId),
@@ -400,7 +399,7 @@ export const liveQuestTodoDeps: QuestTodoToolsDeps = {
 /** Every todo of a quest, the `-archived` / `-deleted` siblings included. */
 export function readQuestTodosIncludingTerminal(questId: string): Array<{ id: string; status?: string; tags?: string[] }> {
     // Read only: the shared list, no clone of the archives (todolookup1).
-    return questTodo.readAllTodoRecords(questId, questTodo.ALL_TODO_FILES).map((t) => ({ id: t.id, status: t.status, ...(t.tags ? { tags: [...t.tags] } : {}) }));
+    return questTodo.readAllTodos(questId, questTodo.ALL_TODO_FILES).map((t) => ({ id: t.id, status: t.status, ...(t.tags ? { tags: [...t.tags] } : {}) }));
 }
 
 export const LIST_TODOS_TOOL: SharedToolDefinition<ListQuestTodosInput> = {
@@ -461,7 +460,7 @@ import {
 
 const liveCombinedTodosSource: CombinedTodosSource = {
     questTodos(questId): CombinedQuestTodo[] {
-        return questTodo.readAllTodoRecords(questId).map((t) => ({
+        return questTodo.readAllTodos(questId).map((t) => ({
             id: t.id, title: t.title, description: t.description,
             ...answerStatus(t), tags: t.tags,
             sourceFile: t.sourceFile,
@@ -482,7 +481,7 @@ const liveCombinedTodosSource: CombinedTodosSource = {
 
 const liveWorkspaceTodosSource: WorkspaceTodosSource = {
     listAll(): WorkspaceQuestTodo[] {
-        return questTodo.readWorkspaceTodoRecords().map((t) => {
+        return questTodo.readWorkspaceTodos().map((t) => {
             // Derive questId from the relative path the manager stamps onto
             // `_sourceFile` for workspace items — same convention used by the
             // legacy impl. Fall back to empty when the manager has nothing.
@@ -538,7 +537,7 @@ export const liveMoveToProductDeps: QuestTodoToolsDeps & MoveToProductDeps = {
     releaseInWork: (questId, release) => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { releaseInWork } = require('./product-tools') as typeof import('./product-tools');
-        return questTodo.readAllTodoRecords(questId).some((t) => t.groupKind === 'release'
+        return questTodo.readAllTodos(questId).some((t) => t.groupKind === 'release'
             && t.release === release && releaseInWork(t));
     },
 };
@@ -892,7 +891,7 @@ export const livePromptQueueAccess: PromptQueueAccess = {
     todoQueueItem(kind, id) {
         // A TODO / GROUP item of the window's quest (vscimpb127); its default text is the walk prompt.
         const quest = WsPaths.getWorkspaceQuestId() || 'default';
-        const spec = todoQueueItemSpec(kind, quest, id, questTodo.todoForQueueItemOf(questTodo.findTodoRecordById(quest, id)));
+        const spec = todoQueueItemSpec(kind, quest, id, questTodo.todoForQueueItemOf(questTodo.findTodoById(quest, id)));
         const dirs = groupPromptDirs(quest);
         const walkPrompt = effectiveGroupDefault(dirs ? readGroupPrompts(dirs) : []).text;
         return { spec, text: kind === 'todo' ? todoItemPromptText(walkPrompt) : walkPrompt };
@@ -1007,7 +1006,7 @@ function liveCallerQueuedBy(): QueuedBy | undefined {
 export const liveQuestSendAccess: QuestSendAccess = {
     callerQueuedBy: liveCallerQueuedBy,
     currentQuest: () => WsPaths.getWorkspaceQuestId() || undefined,
-    findTodo: (quest, id) => questTodo.todoForQueueItemOf(questTodo.findTodoRecordById(quest, id)),
+    findTodo: (quest, id) => questTodo.todoForQueueItemOf(questTodo.findTodoById(quest, id)),
     processChoiceRefusal: (quest, unit, run, process) => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         return (require('./workTypeStartLive.js') as typeof import('./workTypeStartLive')).processChoiceRefusalFor(quest, unit, run, process, false);

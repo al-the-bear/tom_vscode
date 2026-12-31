@@ -62,7 +62,7 @@ import { confirmProcessAction, installProcessMoveMarkers, resetProcessRun } from
 import { processResetConfirmation, processResetJournalEntry, processResetLines, processResetPlan, processResetRefused } from '../../utils/processReset.js';
 import { RESET_PROCESS_TOOL, QUEST_PROCESS_TOOLS, SET_PROCESS_STATE_TOOL, resetProcessImpl } from '../quest-process-tools.js';
 import { START_PROCESS_TOOL } from '../process-start-tools.js';
-import { createTodo } from '../../managers/questTodoManager.js';
+import { createTodoFromJson } from '../../managers/questTodoManager.js';
 import { parseProcessYaml as parseProcessDefinition, stringifyProcessDefinition as serializeProcessDefinition } from '../../utils/processDefinition.js';
 import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
 import { CATEGORY_MAP } from '../../utils/toolCategories.js';
@@ -186,7 +186,7 @@ describe('Reset Run and Reset Process', () => {
         assert.equal(set.code, 'todoRequired');
         assert.match(set.error, /start one with tomAi_startProcess/);
         assert.equal(stateOf('default').process, '', 'still none');
-        createTodo(QUEST, { id: R2_TODO, title: 'r2', description: 'r2', status: 'in-progress', priority: 'medium' } as never);
+        createTodoFromJson(QUEST, { id: R2_TODO, title: 'r2', description: 'r2', status: 'in-progress', priority: 'medium' } as never);
         const refusedLane = JSON.parse(await START_PROCESS_TOOL.execute({ todoId: R2_TODO, process: 'des', run: 'default' }) as string);
         assert.equal(refusedLane.code, 'laneRefused', 'the default lane runs no process');
         assert.equal(JSON.parse(await START_PROCESS_TOOL.execute({ todoId: R2_TODO, process: 'des', run: 'r2' }) as string).ok, true, 'a todo in another lane takes it');

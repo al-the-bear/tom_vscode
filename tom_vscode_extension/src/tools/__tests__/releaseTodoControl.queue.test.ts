@@ -75,7 +75,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
-import { findTodoById, findTodoRecordById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { NotificationStore, setNotificationStore } from '../../services/notificationStore.js';
@@ -135,7 +135,7 @@ handler.sendMessage = async (opts: Json) => {
         failOnce.delete(id);
         throw new Error('400 invalid_request_error: the test refuses this prompt');
     }
-    if (id && findTodoById(QUEST, id)) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+    if (id && findTodoById(QUEST, id)) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); }
     return { text: `did ${id ?? 'it'}`, turnsUsed: 1, toolCallCount: 0 };
 };
 after(() => {
@@ -163,7 +163,7 @@ async function until(what: string, cond: () => boolean, ms = 8000): Promise<void
     }
 }
 const DW = 'Work on it.\n\nDONE WHEN done.';
-const status = (id: string, quest = QUEST): string | undefined => findTodoRecordById(quest, id)?.status;
+const status = (id: string, quest = QUEST): string | undefined => findTodoById(quest, id)?.status;
 const recordPath = (todo: string): string => path.join(QUESTS, QUEST, 'config', `release-todo-run.${todo}.yaml`);
 
 /** The todo files: the release todo rel1 with ph4 (`phases`), own groups g1 (a1, a9), g2 (a2), g3 (a3), empty ge. */
@@ -349,8 +349,8 @@ describe('failures, stops and changes of a release todo', () => {
         assert.deepEqual(walked(), ['b1', 'b2'], 'group_main → todo_main');
         assert.ok(turns.every((t) => /^Do b\d\.$/.test(t.trim().split('\n')[0]) || /Do b\d\./.test(t)), 'the prompts of todo_main');
         // The same group with none: a GROUP item walk.
-        for (const id of ['b1', 'b2']) { updateTodo(QUEST, id, { status: 'not-started' } as never); }
-        updateTodo(QUEST, 'pg', { status: 'group' } as never);
+        for (const id of ['b1', 'b2']) { updateTodoFromJson(QUEST, id, { status: 'not-started' } as never); }
+        updateTodoFromJson(QUEST, 'pg', { status: 'group' } as never);
         turns.length = 0;
         queue().setRunQueueSettings('r2', { workType: undefined } as never);
         const walk = await queue().enqueue({ originalText: 'Walk ${repeatTodoId}', repeatCount: `group:${QUEST}/pg`, run: 'r2', runIsExplicit: true, processChoice: 'none', workType: 'none', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending' } as never);

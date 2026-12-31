@@ -27,7 +27,7 @@ import { WsPaths } from '../utils/workspacePaths';
 import { hostSlugOf } from '../utils/hostSlug';
 import { isNewAttention, listAttentionItems, readAttentionSeen } from './attentionStore';
 import { writeFileAtomic } from '../utils/atomicWrite';
-import { listQuestIds, listTodoFiles, readTodoFile } from '../managers/questTodoManager';
+import { listQuestIds, listTodoFiles, readTodoFile, todoJsonOf } from '../managers/questTodoManager';
 import { readAnswers, type UserAnswer } from '../utils/userAnswers';
 import {
     decisionTodosOf, markShown, newCount, normaliseQaDismissals, normaliseQaMarker, openDecisionTodos, questionEntries, questsOfFilter,
@@ -151,7 +151,8 @@ function readAllDecisionTodos(quests: readonly string[]): QaDecisionTodo[] {
         for (const file of listTodoFiles(quest, { showNormalFiles: true, showArchiveFiles: false })) {
             if (!file.startsWith('todos')) { continue; }
             try {
-                out.push(...decisionTodosOf(quest, readTodoFile(path.join(folder, file)).map((t) => ({ ...t, _sourceFile: file }))));
+                // The Decisions tab reads the file form (utils/qaView.ts).
+                out.push(...decisionTodosOf(quest, readTodoFile(path.join(folder, file)).map((t) => ({ ...todoJsonOf(t), id: t.id, _sourceFile: file }))));
             } catch { /* an unreadable file shows nothing */ }
         }
     }

@@ -31,7 +31,7 @@ import { archiveTodos } from '../../utils/todoFileWrites.js';
 import { GROUP_COMPLETED_BY } from '../../utils/todoGroups.js';
 import { createQuestTodoImpl, getQuestTodoImpl, updateQuestTodoImpl, type QuestTodoToolsDeps } from '../../tools/quest-todo-tools.js';
 
-const { fileTodo, findTodoById, renameQuestTodo, todoPartOf, updateTodo, questTodoFilePath } = questTodo;
+const { fileTodoFromJson, findTodoById, renameQuestTodo, todoFileFormOf, todoPartOf, updateTodoFromJson, questTodoFilePath } = questTodo;
 for (const q of ['qa', 'qb']) { fs.mkdirSync(path.join(tmpRoot, '_ai', 'quests', q), { recursive: true }); }
 after(() => { fs.rmSync(tmpRoot, { recursive: true, force: true }); });
 
@@ -39,70 +39,70 @@ const fileText = (q: string) => fs.readFileSync(questTodoFilePath(q, `todos.${q}
 
 describe('todo groups through the manager', () => {
     test('TGM-1: comprised_of and part_of', () => {
-        fileTodo('qa', { id: 'm1', description: 'member 1', status: 'not-started' });
-        fileTodo('qb', { id: 'm2', description: 'member 2', status: 'not-started' });
-        fileTodo('qa', { id: 'g1', title: 'Group', description: 'a group', status: 'group', comprised_of: ['m1', 'qb/m2'] });
-        assert.deepEqual(findTodoById('qa', 'g1')?.comprised_of, ['m1', 'qb/m2']);
+        fileTodoFromJson('qa', { id: 'm1', description: 'member 1', status: 'not-started' });
+        fileTodoFromJson('qb', { id: 'm2', description: 'member 2', status: 'not-started' });
+        fileTodoFromJson('qa', { id: 'g1', title: 'Group', description: 'a group', status: 'group', comprised_of: ['m1', 'qb/m2'] });
+        assert.deepEqual(findTodoById('qa', 'g1')?.comprisedOf, ['m1', 'qb/m2']);
         assert.deepEqual(todoPartOf('qa', 'm1'), ['g1']);
         assert.deepEqual(todoPartOf('qb', 'm2'), ['qa/g1']);
         assert.doesNotMatch(fileText('qa') + fileText('qb'), /part_of/);
     });
 
     test('TGM-2: the group follows its members', () => {
-        updateTodo('qa', 'm1', { status: 'completed' });
+        updateTodoFromJson('qa', 'm1', { status: 'completed' });
         assert.equal(findTodoById('qa', 'g1')?.status, 'group', 'one member still open');
-        updateTodo('qb', 'm2', { status: 'cancelled' });
+        updateTodoFromJson('qb', 'm2', { status: 'cancelled' });
         const done = findTodoById('qa', 'g1')!;
         assert.equal(done.status, 'completed');
         assert.match(String(done.notes), /\d{4}-\d{2}-\d{2}: group completed: every member is done\./);
-        assert.match(String(done.completed_date), /^\d{4}-\d{2}-\d{2}$/);
-        updateTodo('qa', 'm1', { status: 'in-progress' });
+        assert.match(String(done.completedDate), /^\d{4}-\d{2}-\d{2}$/);
+        updateTodoFromJson('qa', 'm1', { status: 'in-progress' });
         const reopened = findTodoById('qa', 'g1')!;
         assert.equal(reopened.status, 'group');
-        assert.equal(reopened.completed_date, undefined);
+        assert.equal(reopened.completedDate, undefined);
         assert.match(String(reopened.notes), /group reopened: m1 is in-progress\./);
     });
 
     test('TGM-3: a blocked todo and a group of groups follow', () => {
-        fileTodo('qb', { id: 'outer', description: 'group of groups', status: 'group', comprised_of: ['qa/g1'] });
-        fileTodo('qb', { id: 'after', description: 'waits for the group', status: 'blocked', blocked_by: ['qa/g1'] });
-        updateTodo('qa', 'm1', { status: 'completed' });
+        fileTodoFromJson('qb', { id: 'outer', description: 'group of groups', status: 'group', comprised_of: ['qa/g1'] });
+        fileTodoFromJson('qb', { id: 'after', description: 'waits for the group', status: 'blocked', blocked_by: ['qa/g1'] });
+        updateTodoFromJson('qa', 'm1', { status: 'completed' });
         assert.equal(findTodoById('qa', 'g1')?.status, 'completed');
         assert.equal(findTodoById('qb', 'outer')?.status, 'completed', 'the group of groups completes with it');
         assert.equal(findTodoById('qb', 'after')?.status, 'not-started', 'released by the group');
-        assert.equal(findTodoById('qb', 'after')?.blocked_by, undefined, 'the completed group left its blocked_by');
-        updateTodo('qa', 'm1', { status: 'not-started' });
+        assert.equal(findTodoById('qb', 'after')?.blockedBy, undefined, 'the completed group left its blocked_by');
+        updateTodoFromJson('qa', 'm1', { status: 'not-started' });
         assert.equal(findTodoById('qa', 'g1')?.status, 'group');
         assert.equal(findTodoById('qb', 'outer')?.status, 'group');
         assert.equal(findTodoById('qb', 'after')?.status, 'not-started', 'it no longer names the group, so the reopened group blocks it no more');
     });
 
     test('TGM-4: an archived member stays resolvable', () => {
-        fileTodo('qa', { id: 'm3', description: 'member 3', status: 'not-started' });
-        fileTodo('qa', { id: 'm4', description: 'member 4', status: 'not-started' });
-        fileTodo('qa', { id: 'g2', description: 'second group', status: 'group', comprised_of: ['m3', 'm4'] });
-        updateTodo('qa', 'm3', { status: 'completed' });
+        fileTodoFromJson('qa', { id: 'm3', description: 'member 3', status: 'not-started' });
+        fileTodoFromJson('qa', { id: 'm4', description: 'member 4', status: 'not-started' });
+        fileTodoFromJson('qa', { id: 'g2', description: 'second group', status: 'group', comprised_of: ['m3', 'm4'] });
+        updateTodoFromJson('qa', 'm3', { status: 'completed' });
         archiveTodos(questTodoFilePath('qa', 'todos.qa.todo.yaml'), ['m3']);
-        assert.deepEqual(findTodoById('qa', 'g2')?.comprised_of, ['m3', 'm4'], 'the entry stays');
-        updateTodo('qa', 'm4', { status: 'completed' });
+        assert.deepEqual(findTodoById('qa', 'g2')?.comprisedOf, ['m3', 'm4'], 'the entry stays');
+        updateTodoFromJson('qa', 'm4', { status: 'completed' });
         assert.equal(findTodoById('qa', 'g2')?.status, 'completed', 'm3 is done in the archive');
     });
 
     test('TGM-5: renaming a member rewrites comprised_of', () => {
-        fileTodo('qa', { id: 'm5', description: 'member 5', status: 'not-started' });
-        fileTodo('qa', { id: 'g3', description: 'third group', status: 'group', comprised_of: ['m5'] });
+        fileTodoFromJson('qa', { id: 'm5', description: 'member 5', status: 'not-started' });
+        fileTodoFromJson('qa', { id: 'g3', description: 'third group', status: 'group', comprised_of: ['m5'] });
         const r = renameQuestTodo('qa', 'm5', 'm9');
         assert.ok(r.ok, JSON.stringify(r));
-        assert.deepEqual(findTodoById('qa', 'g3')?.comprised_of, ['m9']);
+        assert.deepEqual(findTodoById('qa', 'g3')?.comprisedOf, ['m9']);
     });
 
     test('TGM-6: the tools', async () => {
         const deps: QuestTodoToolsDeps = {
             store: {
                 list: (q: string) => questTodo.readAllTodos(q),
-                findById: (q: string, id: string) => findTodoById(q, id),
-                create: (q: string, t: never, f?: string) => fileTodo(q, t, f),
-                update: (q: string, id: string, u: never) => updateTodo(q, id, u),
+                findById: (q: string, id: string) => todoFileFormOf(findTodoById(q, id)),
+                create: (q: string, t: never, f?: string) => todoFileFormOf(fileTodoFromJson(q, t, f)),
+                update: (q: string, id: string, u: never) => todoFileFormOf(updateTodoFromJson(q, id, u)),
                 delete: () => false,
             } as unknown as QuestTodoToolsDeps['store'],
             partOf: (q, id) => todoPartOf(q, id),
@@ -112,7 +112,7 @@ describe('todo groups through the manager', () => {
         assert.match(refused.error, /`part_of` is derived/);
         const created = JSON.parse(await createQuestTodoImpl(deps, { questId: 'qa', todo: { id: 'g4', description: 'tool group', status: 'group', comprised_of: ['m4'] } }));
         assert.equal(created.ok, true, JSON.stringify(created));
-        assert.deepEqual(findTodoById('qa', 'g4')?.comprised_of, ['m4']);
+        assert.deepEqual(findTodoById('qa', 'g4')?.comprisedOf, ['m4']);
         const upd = JSON.parse(await updateQuestTodoImpl(deps, { questId: 'qa', todoId: 'g4', updates: { comprised_of: ['m4', 'qb/m2'] } }));
         assert.equal(upd.ok, true, JSON.stringify(upd));
         assert.equal(JSON.parse(await updateQuestTodoImpl(deps, { questId: 'qa', todoId: 'm4', updates: { part_of: [] } as never })).ok, false);
@@ -123,32 +123,32 @@ describe('todo groups through the manager', () => {
     test('TGM-7: completed by hand, held by a deleted member, settled at a walk\'s end', async () => {
         const deps = { store: {
             list: (q: string) => questTodo.readAllTodos(q),
-            findById: (q: string, id: string) => findTodoById(q, id),
-            create: (q: string, t: never, f?: string) => fileTodo(q, t, f),
-            update: (q: string, id: string, u: never) => updateTodo(q, id, u),
+            findById: (q: string, id: string) => todoFileFormOf(findTodoById(q, id)),
+            create: (q: string, t: never, f?: string) => todoFileFormOf(fileTodoFromJson(q, t, f)),
+            update: (q: string, id: string, u: never) => todoFileFormOf(updateTodoFromJson(q, id, u)),
             delete: () => false,
         } as unknown as QuestTodoToolsDeps['store'], partOf: (q: string, id: string) => todoPartOf(q, id) } as QuestTodoToolsDeps;
-        fileTodo('qa', { id: 'h1', description: 'hand 1', status: 'not-started' });
-        fileTodo('qa', { id: 'h2', description: 'hand 2', status: 'not-started' });
-        fileTodo('qa', { id: 'gh', description: 'completed by hand', status: 'group', comprised_of: ['h1', 'h2'] });
+        fileTodoFromJson('qa', { id: 'h1', description: 'hand 1', status: 'not-started' });
+        fileTodoFromJson('qa', { id: 'h2', description: 'hand 2', status: 'not-started' });
+        fileTodoFromJson('qa', { id: 'gh', description: 'completed by hand', status: 'group', comprised_of: ['h1', 'h2'] });
         assert.equal(JSON.parse(await updateQuestTodoImpl(deps, { questId: 'qa', todoId: 'h1', updates: { status: 'cancelled' } })).ok, true);
         assert.equal(findTodoById('qa', 'gh')?.status, 'group', 'h2 is still open');
         assert.equal(JSON.parse(await updateQuestTodoImpl(deps, { questId: 'qa', todoId: 'h2', updates: { status: 'completed' } })).ok, true);
         const gh = findTodoById('qa', 'gh')!;
         assert.equal(gh.status, 'completed');
-        assert.match(String(gh.completed_date), /^\d{4}-\d{2}-\d{2}$/);
-        assert.equal(gh.completed_by, GROUP_COMPLETED_BY);
+        assert.match(String(gh.completedDate), /^\d{4}-\d{2}-\d{2}$/);
+        assert.equal(gh.completedBy, GROUP_COMPLETED_BY);
 
         // A member deleted while open (the -deleted sibling keeps its status) is not done.
         fs.writeFileSync(questTodoFilePath('qa', 'todos-deleted.qa.todo.yaml'), 'todos:\n  - id: d1\n    description: deleted while open\n    status: not-started\n    deleted: 2026-12-01\n');
-        fileTodo('qa', { id: 'd2', description: 'deleted group mate', status: 'not-started' });
-        fileTodo('qa', { id: 'gd', description: 'with a deleted member', status: 'group', comprised_of: ['d1', 'd2'] });
-        updateTodo('qa', 'd2', { status: 'completed' });
+        fileTodoFromJson('qa', { id: 'd2', description: 'deleted group mate', status: 'not-started' });
+        fileTodoFromJson('qa', { id: 'gd', description: 'with a deleted member', status: 'group', comprised_of: ['d1', 'd2'] });
+        updateTodoFromJson('qa', 'd2', { status: 'completed' });
         assert.equal(findTodoById('qa', 'gd')?.status, 'group', 'd1 was deleted without being done');
 
         // Members done outside the todo writer: nothing followed until the walk's end settles them.
-        fileTodo('qa', { id: 's1', description: 'settled 1', status: 'not-started' });
-        fileTodo('qa', { id: 'gs', description: 'settled at the end', status: 'group', comprised_of: ['s1'] });
+        fileTodoFromJson('qa', { id: 's1', description: 'settled 1', status: 'not-started' });
+        fileTodoFromJson('qa', { id: 'gs', description: 'settled at the end', status: 'group', comprised_of: ['s1'] });
         const file = questTodoFilePath('qa', 'todos.qa.todo.yaml');
         fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/(- id: s1\n(?:\s{4}.*\n)*?\s{4}status: )not-started/, '$1completed'));
         assert.equal(findTodoById('qa', 's1')?.status, 'completed');

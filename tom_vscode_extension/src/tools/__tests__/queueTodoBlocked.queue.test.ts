@@ -78,7 +78,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
-import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, updateTodoFromJson, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { runningLoopAbove } from '../../utils/queueSendBetween.js';
 import { holdingState, queueHoldingDraft } from '../../services/userNotificationEmitter.js';
 import { configureNotificationLog, emitNotifications, readNotificationEvents } from '../../services/notificationLog.js';
@@ -130,8 +130,8 @@ handler.sendMessage = async (opts: Json) => {
     turns.push(opts);
     return { text: script(opts, turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
-const todoOf = (id: string): Json => findTodoById(QUEST, id);
-const setStatus = (id: string, status: string): void => { updateTodo(QUEST, id, { status } as never); };
+const todoOf = (id: string): Json => todoFileFormOf(findTodoById(QUEST, id));
+const setStatus = (id: string, status: string): void => { updateTodoFromJson(QUEST, id, { status } as never); };
 const todoIdIn = (text: string): string | undefined => /(\w+\d_x)/.exec(text)?.[1];
 /** Write a todo file of the quest: `[id, status, blocked_by?]` per todo. */
 function writeTodoFile(name: string, todos: Array<[string, string, string[]?]>): void {

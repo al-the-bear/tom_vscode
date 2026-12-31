@@ -15,6 +15,7 @@ import * as path from 'path';
 
 import type { CandidatePorts, PlannedReleasePorts } from '../services/releaseCandidates';
 import type { FlowFacet } from '../utils/processFlowFacet';
+import type { TodoJson } from '../managers/questTodoManager';
 
 const RELEASE_VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 
@@ -126,11 +127,11 @@ export function liveCandidatePorts(): CandidatePorts {
         idRefusal: (id) => todos().todoIdRefusal(id),
         create: (quest, fileName, todo) => {
             // A reference entry is written as it is; a new todo is filed (filed_by from the call's context).
-            if (typeof todo.ref === 'string') { todos().createTodo(quest, todo as never, fileName); } else { todos().fileTodo(quest, todo as never, fileName); }
+            if (typeof todo.ref === 'string') { todos().createTodoFromJson(quest, todo as TodoJson, fileName); } else { todos().fileTodoFromJson(quest, todo as TodoJson, fileName); }
         },
-        update: (quest, id, fields) => { todos().updateTodo(quest, id, fields as never); },
+        update: (quest, id, fields) => { todos().updateTodoFromJson(quest, id, fields); },
         remove: (quest, id) => {
-            const t = todos().findTodoRecordById(quest, id);
+            const t = todos().findTodoById(quest, id);
             if (!t?.sourceFile) { throw new Error(`${quest}/${id} was not found`); }
             const result = todos().deleteTodos(path.join(questsRoot, quest, t.sourceFile), [id]);
             if (result.error || !result.moved.includes(id)) { throw new Error(result.error ?? result.skipped.find((x) => x.id === id)?.reason ?? `${quest}/${id} was not deleted`); }

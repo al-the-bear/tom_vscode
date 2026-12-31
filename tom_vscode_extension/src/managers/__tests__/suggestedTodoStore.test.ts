@@ -58,7 +58,7 @@ const B = 'qb';
 /** The quest of the sugcheck1 cases, so the other cases' counts stay as they are. */
 const C = 'qc';
 for (const q of [A, B, C]) {
-    questTodo.createTodoInFile(path.join(WS, '_ai', 'quests', q, `todos.${q}.todo.yaml`), { id: `${q}1`, title: `T ${q}1`, description: 'x', status: 'not-started' } as never);
+    questTodo.createTodoFromJsonInFile(path.join(WS, '_ai', 'quests', q, `todos.${q}.todo.yaml`), { id: `${q}1`, title: `T ${q}1`, description: 'x', status: 'not-started' } as never);
 }
 const ORIGIN = { quest: B, run: 'r1', session: 'default@r1', todo: `${B}1`, at: '2026-12-14T20:00+01:00' };
 const record = (id: string): Record<string, unknown> => ({ id, title: `Suggested ${id}`, description: `Do **${id}**.`, priority: 'medium', notes: 'Seen while working.' });
@@ -106,7 +106,7 @@ describe('suggested todos', () => {
         assert.ok(!questTodo.listTodoFiles(A).some(isSuggestedTodoFile));
         assert.ok(!questTodo.listTodoFiles(A, ALL_TODO_FILES).some(isSuggestedTodoFile), 'ALL_TODO_FILES leaves them out');
         assert.ok(!questTodo.readAllTodos(A).some((t) => t.id === 's1_alnv-one'));
-        assert.ok(!questTodo.readAllTodosShared(A, ALL_TODO_FILES).some((t) => t.id === 's1_alnv-one'));
+        assert.ok(!questTodo.readAllTodos(A, ALL_TODO_FILES).some((t) => t.id === 's1_alnv-one'));
         assert.equal(questTodo.findTodoById(A, 's1_alnv-one'), undefined);
         // No id reserved: the same id may be filed as a todo.
         assert.equal(createQuestTodoProblem(liveQuestTodoDeps, { questId: A, todo: record('s1_alnv-one') } as never), undefined);
@@ -227,7 +227,7 @@ describe('suggested todos', () => {
     test('SGT-3: tomAi_createQuestTodo still files across quests', async () => {
         const r = JSON.parse(await createQuestTodoImpl({ ...liveQuestTodoDeps, onMutate: undefined }, { questId: B, todo: { id: 'qb2_alnv-direct', description: 'filed directly' } } as never));
         assert.equal(r.ok, true, JSON.stringify(r));
-        assert.equal(questTodo.findTodoById(B, 'qb2_alnv-direct')?._sourceFile, `todos.${B}.todo.yaml`);
+        assert.equal(questTodo.findTodoById(B, 'qb2_alnv-direct')?.sourceFile, `todos.${B}.todo.yaml`);
         assert.ok(!listSuggestedTodos([B]).length);
     });
 

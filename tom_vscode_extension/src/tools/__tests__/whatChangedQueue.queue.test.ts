@@ -85,7 +85,7 @@ after(() => {
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const whatChangedItems = (): QueuedPrompt[] => queue().items.filter((i) => i.keeperKind === 'what-changed');
-const complete = (id: string, status: questTodo.QuestTodoStatus = 'completed'): void => { questTodo.updateTodo(QUEST, `${id}_x-t`, { status }); };
+const complete = (id: string, status: string = 'completed'): void => { questTodo.updateTodoFromJson(QUEST, `${id}_x-t`, { status }); };
 /** Make `item` the one sending, its work begun. */
 function sending(item: QueuedPrompt): QueuedPrompt {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

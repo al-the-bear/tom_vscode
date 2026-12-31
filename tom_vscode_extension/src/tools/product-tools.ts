@@ -509,7 +509,7 @@ export const liveProductToolsDeps: ProductToolsDeps = {
     },
     questTodos: (quest) => {
         const questTodo = require('../managers/questTodoManager.js') as typeof import('../managers/questTodoManager');
-        return questTodo.readAllTodoRecords(quest);
+        return questTodo.readAllTodos(quest);
     },
     transferTodos: async (fromQuest, ids, toQuest) => {
         const { transferTodosImpl } = require('./todo-transfer-tools.js') as typeof import('./todo-transfer-tools');

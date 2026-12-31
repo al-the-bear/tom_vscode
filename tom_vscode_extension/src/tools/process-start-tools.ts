@@ -25,10 +25,10 @@ export function liveProcessStartPorts(): ProcessStartPorts {
         todo: (quest, id) => {
             const raw = todos.readAllTodos(quest).find((t) => t.id === id);
             if (!raw) { return undefined; }
-            const record = raw.ref ? todos.resolveTodoPointer(quest, id) : { quest, item: raw };
+            const record = raw.ref ? todos.resolveTodoPointer(quest, id) : { quest, todo: raw };
             if (!record) { return undefined; }
-            const list = (Array.isArray(record.item.processes) ? record.item.processes : []).map(parseProcessEntry).filter((e): e is TodoProcessEntry => !!e);
-            return { quest: record.quest, id: record.item.id, pointer: !!raw.ref, entries: list };
+            const list = todos.todoProcessEntriesOf(record.todo).map(parseProcessEntry).filter((e): e is TodoProcessEntry => !!e);
+            return { quest: record.quest, id: record.todo.id, pointer: !!raw.ref, entries: list };
         },
         process: (id) => {
             const e = entries.find((x) => x.id === id);
@@ -47,7 +47,7 @@ export function liveProcessStartPorts(): ProcessStartPorts {
         windowLane: () => store()?.currentRun ?? 'default',
         write: (quest, id, list) => {
             // Plain data: a shared object would be written as a YAML alias (todoProcessPositions.ts).
-            todos.updateTodo(quest, id, { processes: JSON.parse(JSON.stringify(list)) as TodoProcessEntry[] });
+            todos.updateTodoFromJson(quest, id, { processes: JSON.parse(JSON.stringify(list)) as TodoProcessEntry[] });
             try { store()?.reload(); } catch { /* the watcher reloads it too */ }
         },
         now: () => localMomentSeconds(new Date()),

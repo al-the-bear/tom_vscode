@@ -460,6 +460,13 @@ export function setQuestTodoContext(ctx: vscode.ExtensionContext): void {
 
 let _remoteRegistered = false;
 
+/**
+ * The todo page shows and edits todos in their file form (the keys its webview and its row helpers read, with the
+ * run-time `_sourceFile`): the records the manager answers, as the page carries them.
+ */
+const formOf = (t: questTodo.QuestTodoRecord): questTodo.TodoJson => questTodo.todoFileFormOf(t);
+const formOrUndefined = (t: questTodo.QuestTodoRecord | undefined): questTodo.TodoJson | undefined => (t ? formOf(t) : undefined);
+
 /** A todo reopened: not started, its completion date and completer removed. */
 const REOPENED: questTodo.TodoRecordChanges = { status: 'not-started', completedDate: null, completedBy: null };
 
@@ -824,7 +831,7 @@ function _todoQuestOf(questId: string, sourceFile?: string, todoId?: string): st
     const slash = (sourceFile ?? '').indexOf('/');
     if (slash > 0 && !path.isAbsolute(sourceFile!)) { return sourceFile!.slice(0, slash); }
     if (todoId) {
-        for (const qid of listQuestIds()) { if (questTodo.findTodoRecordById(qid, todoId)) { return qid; } }
+        for (const qid of listQuestIds()) { if (questTodo.findTodoById(qid, todoId)) { return qid; } }
     }
     return _windowQuest();
 }
@@ -1305,7 +1312,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                     return true;
                 }
                 questTodo.ensureTodoFile(fp, { scope: { area: 'workspace' } });
-                const items = questTodo.readTodoFile(fp);
+                const items = questTodo.readTodoFile(fp).map(formOf);
                 const todos = items.map(t => todoListItem(t, path.basename(fp)));
                 post({ type: 'qtTodos', todos, questId: '__all_workspace__', file: path.basename(fp) });
                 post({ type: 'qtFiles', files: [path.basename(fp)], questId: '__all_workspace__' });
@@ -1379,18 +1386,18 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             if (isSessionMode) {
                 const sessionQuestId = _getSessionQuestId();
                 const target = _parseSessionTodoTarget(String(msg.todoId || ''), typeof msg.sourceFile === 'string' ? msg.sourceFile : undefined);
-                let item: questTodo.QuestTodoItem | undefined;
+                let item: questTodo.TodoJson | undefined;
 
                 if (target.sourceFile) {
                     const fp = _sessionTodoAbsolutePath(sessionQuestId, target.sourceFile);
                     if (fp) {
-                        item = questTodo.findTodoByIdInFile(fp, target.todoId);
+                        item = formOrUndefined(questTodo.findTodoByIdInFile(fp, target.todoId));
                     }
                 } else {
                     for (const fileName of _listSessionTodoFiles(sessionQuestId)) {
                         const fp = _sessionTodoAbsolutePath(sessionQuestId, fileName);
                         if (!fp) { continue; }
-                        const found = questTodo.findTodoByIdInFile(fp, target.todoId);
+                        const found = formOrUndefined(questTodo.findTodoByIdInFile(fp, target.todoId));
                         if (found) {
                             item = found;
                             target.sourceFile = fileName;
@@ -1417,7 +1424,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             }
             if (isWorkspaceFileMode) {
                 const fp = workspaceFilePath();
-                const todo = fp ? questTodo.findTodoByIdInFile(fp, msg.todoId) : undefined;
+                const todo = fp ? formOrUndefined(questTodo.findTodoByIdInFile(fp, msg.todoId)) : undefined;
                 post({ type: 'qtTodoDetail', todo: todo ? { ...todo } : null, questId: '__all_workspace__', todoId: msg.todoId });
                 return true;
             }
@@ -1432,7 +1439,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                 const target = _parseSessionTodoTarget(String(msg.todoId || ''), typeof msg.sourceFile === 'string' ? msg.sourceFile : undefined);
                 const fp = target.sourceFile ? _sessionTodoAbsolutePath(sessionQuestId, target.sourceFile) : undefined;
                 const updated = fp
-                    ? questTodo.updateTodoInFile(fp, target.todoId, {
+                    ? questTodo.updateTodoFromJsonInFile(fp, target.todoId, {
                         title: msg.updates?.title,
                         description: msg.updates?.description,
                         priority: msg.updates?.priority,
@@ -1453,10 +1460,10 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             }
             if (isWorkspaceFileMode) {
                 const fp = workspaceFilePath();
-                const updated = fp ? questTodo.updateTodoInFile(fp, msg.todoId, msg.updates) : undefined;
+                const updated = fp ? questTodo.updateTodoFromJsonInFile(fp, msg.todoId, msg.updates) : undefined;
                 post({ type: 'qtSaved', success: !!updated, todoId: msg.todoId });
                 if (fp) {
-                    const items = questTodo.readTodoFile(fp).map(t => todoListItem(t, path.basename(fp)));
+                    const items = questTodo.readTodoFile(fp).map(formOf).map(t => todoListItem(t, path.basename(fp)));
                     post({ type: 'qtTodos', todos: items, questId: '__all_workspace__', file: path.basename(fp) });
                 }
                 return true;
@@ -1494,8 +1501,8 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                     post({ type: 'qtCreated', success: false, error: 'No workspace root' });
                     return true;
                 }
-                const created = questTodo.createTodoInFile(fp, msg.todo, { scope: { area: 'workspace' } });
-                post({ type: 'qtCreated', success: true, todo: created });
+                const created = questTodo.createTodoFromJsonInFile(fp, msg.todo, { scope: { area: 'workspace' } });
+                post({ type: 'qtCreated', success: true, todo: formOf(created) });
                 return true;
             }
             await _createTodo(effectiveQuestId(msg.questId), msg.todo, effectiveFile(msg.file), post);
@@ -1732,7 +1739,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                     isWorkspaceFileMode, workspaceFilePath,
                 );
                 if (!fp) { failed.push(todoId); continue; }
-                const res = questTodo.updateTodoRecordInFile(fp, todoId, updates);
+                const res = questTodo.updateTodoInFile(fp, todoId, updates);
                 if (res) { updated.push(todoId); } else { failed.push(todoId); }
                 if (res?.status === 'waiting-for-repeat') { waiting.push(todoId); }
             }
@@ -1769,7 +1776,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                 if (fp) {
                     for (const t of todos) {
                         try {
-                            questTodo.createTodoInFile(fp, t, { scope: { area: 'workspace' } });
+                            questTodo.createTodoFromJsonInFile(fp, t, { scope: { area: 'workspace' } });
                             created++;
                         } catch { /* skip */ }
                     }
@@ -1801,13 +1808,13 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                 const target = _parseSessionTodoTarget(String(msg.todoId || ''), typeof msg.sourceFile === 'string' ? msg.sourceFile : undefined);
                 const fp = target.sourceFile ? _sessionTodoAbsolutePath(sessionQuestId, target.sourceFile) : undefined;
                 if (fp) {
-                    questTodo.updateTodoRecordInFile(fp, target.todoId, REOPENED);
+                    questTodo.updateTodoInFile(fp, target.todoId, REOPENED);
                 }
                 const items = _collectSessionTodos(sessionQuestId);
                 post({ type: 'qtTodos', todos: items, questId: '__session__', file: 'all', sessionSwitch: _sessionSwitchState() });
 
                 if (fp) {
-                    const rTodo = questTodo.findTodoByIdInFile(fp, target.todoId);
+                    const rTodo = formOrUndefined(questTodo.findTodoByIdInFile(fp, target.todoId));
                     if (rTodo) {
                         post({
                             type: 'qtTodoDetail',
@@ -1822,11 +1829,11 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             if (isWorkspaceFileMode) {
                 const fp = workspaceFilePath();
                 if (fp) {
-                    questTodo.updateTodoRecordInFile(fp, msg.todoId, REOPENED);
-                    const items = questTodo.readTodoFile(fp).map(t => todoListItem(t, path.basename(fp)));
+                    questTodo.updateTodoInFile(fp, msg.todoId, REOPENED);
+                    const items = questTodo.readTodoFile(fp).map(formOf).map(t => todoListItem(t, path.basename(fp)));
                     post({ type: 'qtTodos', todos: items, questId: '__all_workspace__', file: path.basename(fp) });
                     // Refresh detail view
-                    const rTodo = questTodo.findTodoByIdInFile(fp, msg.todoId);
+                    const rTodo = formOrUndefined(questTodo.findTodoByIdInFile(fp, msg.todoId));
                     if (rTodo) {
                         post({ type: 'qtTodoDetail', todo: { ...rTodo }, questId: '__all_workspace__', todoId: msg.todoId });
                     }
@@ -1837,9 +1844,9 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             const reopenSource = typeof msg.sourceFile === 'string' ? msg.sourceFile : undefined;
             const reopenFp = _resolveDeleteSourcePath(reqId, String(msg.todoId), reopenSource);
             if (reopenFp) {
-                questTodo.updateTodoRecordInFile(reopenFp, String(msg.todoId), REOPENED);
+                questTodo.updateTodoInFile(reopenFp, String(msg.todoId), REOPENED);
             } else {
-                questTodo.updateTodoRecord(reqId, msg.todoId, REOPENED);
+                questTodo.updateTodo(reqId, msg.todoId, REOPENED);
             }
             _sendTodoList(reqId, effectiveFile(msg.file), post);
             // Refresh detail view for quest mode
@@ -1874,7 +1881,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             if (!uris || !uris.length) return true;
             const importPath = uris[0].fsPath;
             try {
-                const items = questTodo.readTodoFile(importPath);
+                const items = questTodo.readTodoFile(importPath).map(formOf);
                 let imported = 0;
                 if (isSessionMode) {
                     for (const t of items) {
@@ -1901,12 +1908,12 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                     if (fp) {
                         for (const t of items) {
                             try {
-                                questTodo.createTodoInFile(fp, t, { scope: { area: 'workspace' } });
+                                questTodo.createTodoFromJsonInFile(fp, t, { scope: { area: 'workspace' } });
                                 imported++;
                             } catch { /* skip */ }
                         }
                         vscode.window.showInformationMessage(`Imported ${imported} todo(s) from ${path.basename(importPath)}.`);
-                        const refreshItems = questTodo.readTodoFile(fp).map(t => todoListItem(t, path.basename(fp)));
+                        const refreshItems = questTodo.readTodoFile(fp).map(formOf).map(t => todoListItem(t, path.basename(fp)));
                         post({ type: 'qtTodos', todos: refreshItems, questId: '__all_workspace__', file: path.basename(fp) });
                     }
                 } else {
@@ -1915,7 +1922,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                     const file = effectiveFile(msg.file);
                     for (const t of items) {
                         try {
-                            questTodo.notifyTodoCreated(qid, questTodo.createTodo(qid, t, file));
+                            questTodo.notifyTodoCreated(qid, questTodo.createTodoFromJson(qid, t, file));
                             imported++;
                         } catch { /* skip */ }
                     }
@@ -2009,7 +2016,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             const questId = effectiveQuestId(msg.questId);
             const oldId = String(msg.todoId || '');
             if (!oldId || isSessionMode || isWorkspaceFileMode) { return true; }
-            const taken = new Set(questTodo.readAllTodoRecords(questId, questTodo.ALL_TODO_FILES).map((t) => t.id));
+            const taken = new Set(questTodo.readAllTodos(questId, questTodo.ALL_TODO_FILES).map((t) => t.id));
             if (!taken.has(oldId)) {
                 vscode.window.showErrorMessage(`Todo not found: ${oldId}`);
                 return true;
@@ -2090,7 +2097,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             // "Move to a group todo…": when the todos' quest has group todos and none of the moved ones is one itself.
             const moveQuests = new Set(found.map(s => s.origin.questId));
             const moveQuest = moveQuests.size === 1 ? [...moveQuests][0] : undefined;
-            const questTodosNow = moveQuest ? questTodo.readAllTodos(moveQuest) : [];
+            const questTodosNow = moveQuest ? questTodo.readAllTodos(moveQuest).map(formOf) : [];
             // A prefix group's move button names every todo of the group: a group todo takes them all as members.
             const membershipIds: string[] = Array.isArray(msg.groupTodoIds) && msg.groupTodoIds.length
                 ? msg.groupTodoIds.map(String) : found.map(s => s.todoId);
@@ -2157,8 +2164,8 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             // your own, or keep the ids.
             let renames: Map<string, string> | undefined;
             if (dest.kind === 'quest' && todoMoveNeedsIdChoice(found.map(s => s.origin), dest)) {
-                const targetIds = questTodo.readAllTodoRecords(dest.questId, questTodo.ALL_TODO_FILES).map(t => t.id);
-                const liveTargetIds = questTodo.readAllTodoRecords(dest.questId).map(t => t.id);
+                const targetIds = questTodo.readAllTodos(dest.questId, questTodo.ALL_TODO_FILES).map(t => t.id);
+                const liveTargetIds = questTodo.readAllTodos(dest.questId).map(t => t.id);
                 const movingIds = found.map(s => s.todoId);
                 const icon = { group: '$(symbol-number)', custom: '$(edit)', keep: '$(circle-slash)' };
                 const idPick = await vscode.window.showQuickPick(
@@ -2546,7 +2553,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             for (const entry of valid) {
                 const todoId = String(entry.todoId);
                 const fp = _resolveArchiveSourcePath(effectiveQuestId(msg.questId), effectiveFile(msg.file), entry.sourceFile, isWorkspaceFileMode, workspaceFilePath);
-                const res = fp ? questTodo.updateTodoRecordInFile(fp, todoId, { profile: pick.value || null }) : undefined;
+                const res = fp ? questTodo.updateTodoInFile(fp, todoId, { profile: pick.value || null }) : undefined;
                 if (res) { done.push(todoId); } else { failed.push(todoId); }
             }
             if (done.length) { vscode.window.showInformationMessage(`${pick.value ? `Profile ${pick.value}` : 'The run\'s default profile'} for ${done.length} todo${done.length === 1 ? '' : 's'}.`); }
@@ -2586,7 +2593,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                     void vscode.window.showWarningMessage(`Guideline choice not set: ${result.error ?? 'unknown reason'}`);
                     return true;
                 }
-                const todo = questTodo.findTodoRecordById(questId, todoId);
+                const todo = questTodo.findTodoById(questId, todoId);
                 // The page reads the file form (a choice or a list of choices).
                 post({ type: 'qtAspectChanged', todoId, questId, guidelines: (todo ? questTodo.todoJsonOf(todo).guidelines : undefined) ?? null });
                 _sendTodoList(questId, undefined, post);
@@ -2858,7 +2865,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
         case 'qtGetTodosForPicker': {
             // Return all todos for the current quest for the todo picker
             try {
-                let items: questTodo.QuestTodoItem[];
+                let items: questTodo.TodoJson[];
                 const source = msg.source || 'local';
                 const qid = effectiveQuestId(msg.questId);
                 const rawQuestId = typeof msg.questId === 'string' ? msg.questId : '';
@@ -2875,16 +2882,16 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                         _sourceFile: 'session',
                     }));
                 } else if (source === 'workspace' || qid === '__all_workspace__') {
-                    items = readWorkspaceTodos();
+                    items = readWorkspaceTodos().map(formOf);
                 } else if (source === 'quest') {
                     // In fixed-file mode (sidebar QUEST TODOS), allow picker-selected quest IDs
                     // to bypass the panel's fixed quest so cross-quest references work.
                     const requestedQid = rawQuestId && !rawQuestId.startsWith('__') ? rawQuestId : '';
                     const realQid = requestedQid || ((qid === '__session__' || qid === '__all_workspace__') ? rawQuestId : qid);
-                    items = realQid && !realQid.startsWith('__') ? questTodo.readAllTodos(realQid) : [];
+                    items = realQid && !realQid.startsWith('__') ? questTodo.readAllTodos(realQid).map(formOf) : [];
                 } else {
                     if (qid && qid !== '__all_quests__' && qid !== '__all_workspace__' && qid !== '__session__') {
-                        items = questTodo.readAllTodos(qid);
+                        items = questTodo.readAllTodos(qid).map(formOf);
                     } else {
                         items = [];
                     }
@@ -3048,7 +3055,7 @@ function _collectSessionTodos(questId: string): Array<Record<string, unknown>> {
         if (!fp || !fs.existsSync(fp)) {
             continue;
         }
-        const items = questTodo.readTodoFile(fp);
+        const items = questTodo.readTodoFile(fp).map(formOf);
         for (const t of items) {
             if (t.status === 'cancelled') {
                 continue;
@@ -3178,7 +3185,7 @@ async function _moveTodosToProduct(questId: string, todoIds: readonly string[], 
         if (!pick) { return; }
         target = pick.id;
     }
-    const all = questTodo.readAllTodoRecords(questId);
+    const all = questTodo.readAllTodos(questId);
     const groups = all.filter((t) => todoIds.includes(t.id) && t.status === GROUP_STATUS && (t.comprisedOf?.length ?? 0) > 0);
     let ids = [...todoIds];
     if (groups.length) {
@@ -3404,8 +3411,8 @@ function _sendScopedTodoList(scope: TodoPanelScope, post: (m: any) => void, opts
     const rows: TodoListItem[] = [];
     for (const qid of quests) {
         for (const file of questTodo.listTodoFiles(qid, fileScope)) {
-            let items: questTodo.QuestTodoItem[] = [];
-            try { items = questTodo.readTodoFile(questTodo.questTodoFilePath(qid, file)); } catch { continue; }
+            let items: questTodo.TodoJson[] = [];
+            try { items = questTodo.readTodoFile(questTodo.questTodoFilePath(qid, file)).map(formOf); } catch { continue; }
             const retired = retiredKindOf(file);
             // The quest/product picker (01b_rcy4): the quest's own todos, one product's, or all.
             const choice = scopeProductChoice(scope, qid);
@@ -3458,20 +3465,20 @@ function _releaseModeOf(quest: string, id: string): { mode: string; source: stri
 function _sendTodoList(questId: string, file: string | undefined, post: (m: any) => void): void {
     if (!questId) return;
     try {
-        let items: questTodo.QuestTodoItem[];
+        let items: questTodo.TodoJson[];
         if (questId === '__all_quests__') {
-            items = readAllQuestsTodos();
+            items = readAllQuestsTodos().map(formOf);
         } else if (questId === '__all_workspace__') {
-            items = readWorkspaceTodos();
+            items = readWorkspaceTodos().map(formOf);
         } else if (file && file !== 'all') {
             const wsRoot = layoutWorkspaceFolder() ?? '';
             const fp = WsPaths.ai('quests', questId, file) || path.join(wsRoot, '_ai', 'quests', questId, file);
-            items = questTodo.readTodoFile(fp);
+            items = questTodo.readTodoFile(fp).map(formOf);
         } else {
             const wsRoot = layoutWorkspaceFolder() ?? '';
             const mainFile = `todos.${questId}.todo.yaml`;
             const fp = WsPaths.ai('quests', questId, mainFile) || path.join(wsRoot, '_ai', 'quests', questId, mainFile);
-            items = questTodo.readTodoFile(fp);
+            items = questTodo.readTodoFile(fp).map(formOf);
         }
         const rows = items.map(t => todoListItem(t, t._sourceFile ?? ''));
         const list = _withTodoGroups(questId.startsWith('__') ? rows : _withCandidateMarks(rows, questId), questId);
@@ -3485,11 +3492,11 @@ function _sendTodoList(questId: string, file: string | undefined, post: (m: any)
  * in, and how it was reached — `deleted` (in a `-deleted` file), `archived`, `stale` (through a rename stub),
  * `missing` (no record).
  */
-function _resolvedPointerRecord(root: string, quest: string, id: string): { record?: questTodo.QuestTodoItem; quest?: string; state?: TodoListItem['ref_state']; findings: string[] } {
+function _resolvedPointerRecord(root: string, quest: string, id: string): { record?: questTodo.TodoJson; quest?: string; state?: TodoListItem['ref_state']; findings: string[] } {
     const res = liveTodoResolver(root).resolve(quest, id);
     const findings = res.findings.map((f) => `${f.code}: ${f.message}`);
     if (!res.record) { return { state: 'missing', findings }; }
-    const record = questTodo.readTodoFile(path.join(root, res.record.quest, res.record.fileName)).find((t) => t.id === String(res.record!.entry.id));
+    const record = questTodo.readTodoFile(path.join(root, res.record.quest, res.record.fileName)).map(formOf).find((t) => t.id === String(res.record!.entry.id));
     const codes = res.findings.map((f) => f.code);
     const state: TodoListItem['ref_state'] = codes.includes('refDeleted') ? 'deleted' : codes.includes('refStale') ? 'stale'
         : res.record.sibling === 'archived' ? 'archived' : undefined;
@@ -3533,7 +3540,7 @@ function _releaseChoices(questId: string): { products: Array<{ id: string; name?
 }
 
 function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void, sourceFile?: string): void {
-    let todo: questTodo.QuestTodoItem | undefined;
+    let todo: questTodo.TodoJson | undefined;
     let resolvedQuestId = questId;
     if (questId === '__all_quests__') {
         // The row's file (`<quest>/<file>`, archived and deleted siblings included), else every quest's live files.
@@ -3541,16 +3548,16 @@ function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void
         if (slash > 0 && !path.isAbsolute(sourceFile!)) {
             const qid = sourceFile!.slice(0, slash);
             const fp = questTodo.questTodoFilePath(qid, sourceFile!.slice(slash + 1));
-            todo = fs.existsSync(fp) ? questTodo.findTodoByIdInFile(fp, todoId) : undefined;
+            todo = fs.existsSync(fp) ? formOrUndefined(questTodo.findTodoByIdInFile(fp, todoId)) : undefined;
             if (todo) { resolvedQuestId = qid; }
         }
         for (const qid of todo ? [] : listQuestIds()) {
-            todo = questTodo.findTodoById(qid, todoId);
+            todo = formOrUndefined(questTodo.findTodoById(qid, todoId));
             if (todo) { resolvedQuestId = qid; break; }
         }
     } else if (questId === '__all_workspace__') {
         // Search across all workspace todo files
-        const all = readWorkspaceTodos();
+        const all = readWorkspaceTodos().map(formOf);
         todo = all.find(t => t.id === todoId);
         // Try to resolve the quest id from the source path
         if (todo?._sourceFile) {
@@ -3564,7 +3571,7 @@ function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void
         // quest's files — reading only the main file strands the detail pane
         // empty when a secondary file is being browsed.
         const fp = _resolveDeleteSourcePath(questId, todoId, sourceFile);
-        todo = fp ? questTodo.findTodoByIdInFile(fp, todoId) : undefined;
+        todo = fp ? formOrUndefined(questTodo.findTodoByIdInFile(fp, todoId)) : undefined;
     }
     let payload: any = todo ? { ...todo } : null;
     // All fields (YAML): the record as it is stored, before the panel's derived fields are added.
@@ -3627,7 +3634,7 @@ function _withTodoGroups(list: TodoListItem[], questId: string): TodoListItem[] 
         const resolved = list.some((r) => r.ref) ? withResolvedPointers(list, questOf, (quest, id) => _resolvedPointerRecord(root, quest, id)) : list;
         // Do next on the members of a prefix group or a group todo (vscimpb159).
         return withDoNext(withTodoGroups(resolved, questOf, groupListInfo(root)), questOf,
-            (quest) => questTodo.readAllTodoRecords(quest).map((t) => ({ id: t.id, status: t.status })));
+            (quest) => questTodo.readAllTodos(quest).map((t) => ({ id: t.id, status: t.status })));
     } catch {
         return list;
     }
@@ -3699,17 +3706,17 @@ function _saveTodo(questId: string, todoId: string, updates: any, post: (m: any)
         void vscode.window.showWarningMessage(`After done: ${onDoneError}`);
         return;
     }
-    const current = questTodo.findTodoById(questId, todoId);
+    const current = formOrUndefined(questTodo.findTodoById(questId, todoId));
     if (current) {
-        // Nothing the form sends differs: answer saved without a write.
-        const same = todoFormUnchanged(current as unknown as Record<string, unknown>,
+        // Nothing the form sends differs (the form and the todo both in their file form): answer saved without a write.
+        const same = todoFormUnchanged(current,
             { ...updates, decisions: questTodo.normaliseTodoDecisions(updates.decisions) });
         if (same) {
             post({ type: 'qtSaved', success: true, todoId, questId });
             return;
         }
     }
-    const updated = questTodo.updateTodo(questId, todoId, updates);
+    const updated = questTodo.updateTodoFromJson(questId, todoId, updates);
     post({ type: 'qtSaved', success: !!updated, todoId, questId });
     if (updated) _sendTodoList(questId, undefined, post);
 }
@@ -3740,7 +3747,7 @@ function _questRuns(questId: string): string[] {
 function _onDoneError(questId: string, onDone: unknown): string | undefined {
     if (!onDone) { return undefined; }
     return onDoneShapeError(onDone)
-        ?? onDoneTargetRefusal(onDone as TodoOnDone, questId, (q, id) => !!questTodo.findTodoRecordById(q, id));
+        ?? onDoneTargetRefusal(onDone as TodoOnDone, questId, (q, id) => !!questTodo.findTodoById(q, id));
 }
 
 /** A record from the new-todo form or a Mass Add line: the fields it leaves empty (null, '', false, []) are no value. */
@@ -3765,7 +3772,7 @@ async function _createTodo(questId: string, todo: any, file: string | undefined,
         const r = await fileTodoWithPickers({ quest: questId, todo: formRecord(todo), ...(file && file !== 'all' ? { file } : {}) });
         if (!r.ok && r.cancelled) { post({ type: 'qtCreated', success: false, cancelled: true }); return; }
         if (!r.ok) { throw new Error(r.error); }
-        post({ type: 'qtCreated', success: true, questId, todo: questTodo.findTodoById(questId, r.todoId) ?? { ...todo, id: r.todoId } });
+        post({ type: 'qtCreated', success: true, questId, todo: formOrUndefined(questTodo.findTodoById(questId, r.todoId)) ?? { ...todo, id: r.todoId } });
         if (r.where !== 'as it is' || r.warning) { void vscode.window.showInformationMessage(`Todo ${r.todoId} added (${r.where}).${r.warning ? ` ${r.warning}` : ''}`); }
         _sendTodoList(questId, undefined, post);
     } catch (err: any) {
@@ -3984,7 +3991,7 @@ function _openYamlFile(questId: string, file: string): void {
 const _todoButtonGuard = new DuplicateSubmitGuard();
 
 async function _runTodoButton(
-    todo: questTodo.QuestTodoItem,
+    todo: questTodo.TodoJson,
     questId: string | undefined,
     sourceFile: string | undefined,
     use: TodoButtonTemplateUse,
@@ -4033,7 +4040,7 @@ async function _runTodoButton(
 }
 
 /** The todo added to the prompt queue on Anthropic, with template `tpl`, where the flow says (vscimpb139). */
-async function _queueTodo(todo: questTodo.QuestTodoItem, questId: string | undefined, sourceFile: string | undefined, tpl: { id: string; name: string }, instance = 'panel'): Promise<void> {
+async function _queueTodo(todo: questTodo.TodoJson, questId: string | undefined, sourceFile: string | undefined, tpl: { id: string; name: string }, instance = 'panel'): Promise<void> {
     await queueTodoEntriesWithFlow(instance, _todoQuestOf(questId ?? '', sourceFile, todo.id), `todo ${todo.id} with the template "${tpl.name}"`, [{
         todoId: todo.id,
         text: _todoPromptFragment(todo, questId, sourceFile).yaml,
@@ -4055,7 +4062,7 @@ async function _doNext(questId: string, msg: { kind?: unknown; todoId?: unknown;
     if (msg.kind === 'group') {
         const groupId = String(msg.groupId || '');
         const ref = String(msg.ref || '');
-        const group = questTodo.findTodoRecordById(questId, groupId);
+        const group = questTodo.findTodoById(questId, groupId);
         const root = todoQuestsRoot();
         if (!group || !root || !ref) {
             vscode.window.showErrorMessage(`Do next: group ${groupId} of quest ${questId} not found.`);
@@ -4067,7 +4074,7 @@ async function _doNext(questId: string, msg: { kind?: unknown; todoId?: unknown;
             vscode.window.showWarningMessage(`Do next: ${ref} cannot move in group ${groupId} (it is next already, in progress or closed).`);
             return;
         }
-        if (!questTodo.updateTodoRecord(questId, groupId, { comprisedOf: order })) {
+        if (!questTodo.updateTodo(questId, groupId, { comprisedOf: order })) {
             vscode.window.showErrorMessage(`Do next: group ${groupId} could not be written.`);
             return;
         }
@@ -4076,9 +4083,9 @@ async function _doNext(questId: string, msg: { kind?: unknown; todoId?: unknown;
     }
     const todoId = String(msg.todoId || '');
     const prefix = todoIdPrefix(todoId);
-    const all = questTodo.readAllTodoRecords(questId, questTodo.ALL_TODO_FILES);
+    const all = questTodo.readAllTodos(questId, questTodo.ALL_TODO_FILES);
     const taken = new Set(all.map((t) => t.id));
-    const live = questTodo.readAllTodoRecords(questId).map((t) => ({ id: t.id, status: t.status }));
+    const live = questTodo.readAllTodos(questId).map((t) => ({ id: t.id, status: t.status }));
     const plan = prefix ? prefixDoNextPlan(prefix, todoId, live, (id) => !taken.has(id) && !questTodo.todoIdRefusal(id)) : undefined;
     if (!plan) {
         vscode.window.showWarningMessage(`Do next: ${todoId} cannot move in ${prefix}* (it is next already, in progress or closed).`);
@@ -4119,18 +4126,18 @@ export function todoProfileMissing(todo: { id: string; profile?: string }): stri
 }
 
 /** The open members of a `<prefix>*` group of `quest`, as the walk reads them (lowest number first). */
-export function prefixGroupMembers(quest: string, prefix: string): questTodo.QuestTodoItem[] {
-    const todos = questTodo.readAllTodos(quest);
+export function prefixGroupMembers(quest: string, prefix: string): questTodo.TodoJson[] {
+    const todos = questTodo.readAllTodos(quest).map(formOf);
     const byId = new Map(todos.map((t) => [t.id, t]));
     // In walk order (lowest number first): a blocker earlier in the walk runs first.
     return collectPrefixTodos(prefix, todos.map((t) => ({ id: t.id, status: t.status })))
-        .map((e) => byId.get(e.id)).filter((t): t is questTodo.QuestTodoItem => !!t);
+        .map((e) => byId.get(e.id)).filter((t): t is questTodo.TodoJson => !!t);
 }
 
 /** A group todo's members of its own quest, in `comprised_of` order. */
-export function groupTodoMembers(quest: string, group: questTodo.QuestTodoItem | undefined): questTodo.QuestTodoItem[] {
-    const todos = new Map(questTodo.readAllTodos(quest).map((t) => [t.id, t]));
-    const out: questTodo.QuestTodoItem[] = [];
+export function groupTodoMembers(quest: string, group: questTodo.TodoJson | undefined): questTodo.TodoJson[] {
+    const todos = new Map(questTodo.readAllTodos(quest).map(formOf).map((t) => [t.id, t]));
+    const out: questTodo.TodoJson[] = [];
     for (const ref of group?.comprised_of ?? []) {
         const slash = ref.indexOf('/');
         if (slash >= 0 && ref.slice(0, slash) !== quest) { continue; }
@@ -4146,7 +4153,7 @@ export function groupTodoMembers(quest: string, group: questTodo.QuestTodoItem |
  * A blocker of this window's quest that the prompt queue already holds — a single todo, a `<prefix>*` walk or
  * a GROUP item naming it — is marked `queuedAhead`.
  */
-export function groupOutsideBlockers(quest: string, members: readonly questTodo.QuestTodoItem[]): OutsideBlocker[] {
+export function groupOutsideBlockers(quest: string, members: readonly questTodo.TodoJson[]): OutsideBlocker[] {
     const root = todoQuestsRoot() ?? WsPaths.ai('quests');
     if (!root || !members.length) { return []; }
     const index = questStatusIndex(root);
@@ -4162,7 +4169,7 @@ export function groupOutsideBlockers(quest: string, members: readonly questTodo.
  * them (not completed, not ahead in the prompt queue, not earlier in the group), the user is warned and asked
  * whether to queue it all the same. Every member is queued, blocked or not. Answers whether to go on.
  */
-export async function confirmGroupBlockers(quest: string, members: readonly questTodo.QuestTodoItem[], what: string, port?: PickerPort): Promise<boolean> {
+export async function confirmGroupBlockers(quest: string, members: readonly questTodo.TodoJson[], what: string, port?: PickerPort): Promise<boolean> {
     const blockers = blockersNotAhead(groupOutsideBlockers(quest, members));
     if (!blockers.length) { return true; }
     const q = outsideBlockersQuestion(what, blockers);
@@ -4221,7 +4228,7 @@ async function _guideMeClosing(todoId: string, questId: string, sourceFile: stri
             vscode.window.showWarningMessage(`The Todo buttons template "${queueTpl.id}" is not among the Anthropic templates: choose one in the Configuration editor (Todo buttons).`);
             return;
         }
-        if (note) { questTodo.updateTodoRecord(questId, todo.id, noted); }
+        if (note) { questTodo.updateTodo(questId, todo.id, noted); }
         await _queueTodo(todo, questId, sourceFile, queueTpl, instance);
         return;
     }
@@ -4230,7 +4237,7 @@ async function _guideMeClosing(todoId: string, questId: string, sourceFile: stri
         : pick.kind === 'inProgress'
             ? { status: 'in-progress', ...noted }
             : noted;
-    const updated = questTodo.updateTodoRecord(questId, todo.id, updates);
+    const updated = questTodo.updateTodo(questId, todo.id, updates);
     if (!updated) { vscode.window.showWarningMessage(`Todo ${todo.id} could not be updated.`); return; }
     const done = pick.kind === 'complete' ? 'completed' : pick.kind === 'inProgress' ? 'in progress' : 'given the note';
     vscode.window.setStatusBarMessage(`$(check) Todo ${todo.id} ${done}`, 4000);
@@ -4320,13 +4327,13 @@ async function _sendTodoPromptToChat(todoPrompt: string, selectedTemplate: strin
  * record (todoSendBlock, todoYamlBlock) — the same record a todo iteration
  * appends, so every template (Execute TODO, Guide me, Explain TODO, …) gets it.
  */
-function _todoPromptFragment(todo: questTodo.QuestTodoItem, questId?: string, sourceFileHint?: string): StackedTodoFragment {
+function _todoPromptFragment(todo: questTodo.TodoJson, questId?: string, sourceFileHint?: string): StackedTodoFragment {
     const sourcePath = _resolveTodoSourcePath(todo, questId, sourceFileHint);
     const ref = sourcePath ? `${sourcePath}/${todo.id}` : todo.id;
     return { ref, yaml: todoSendBlock(ref, todoYamlBlock(todo as unknown as Record<string, unknown>, sourcePath)) };
 }
 
-function _resolveTodoSourcePath(todo: questTodo.QuestTodoItem, questId?: string, sourceFileHint?: string): string | undefined {
+function _resolveTodoSourcePath(todo: questTodo.TodoJson, questId?: string, sourceFileHint?: string): string | undefined {
     const wsRoot = layoutWorkspaceFolder();
     const normalize = (p: string): string => p.replace(/\\/g, '/');
     const normalizeRel = (p: string): string => normalize(p).replace(/^\.\//, '');
@@ -4352,7 +4359,7 @@ function _resolveTodoSourcePath(todo: questTodo.QuestTodoItem, questId?: string,
     return sf;
 }
 
-function _findTodoForPromptAction(questId: string, todoId: string, sourceFile?: string): questTodo.QuestTodoItem | undefined {
+function _findTodoForPromptAction(questId: string, todoId: string, sourceFile?: string): questTodo.TodoJson | undefined {
     if (!questId || !todoId) return undefined;
 
     if (questId === '__all_quests__') {
@@ -4361,7 +4368,7 @@ function _findTodoForPromptAction(questId: string, todoId: string, sourceFile?: 
         if (sourceFile && slash > 0 && !path.isAbsolute(sourceFile)) {
             const fp = questTodo.questTodoFilePath(sourceFile.slice(0, slash), sourceFile.slice(slash + 1));
             if (fs.existsSync(fp)) {
-                const found = questTodo.findTodoByIdInFile(fp, todoId);
+                const found = formOrUndefined(questTodo.findTodoByIdInFile(fp, todoId));
                 if (found) { return found; }
             }
         }
@@ -4370,12 +4377,12 @@ function _findTodoForPromptAction(questId: string, todoId: string, sourceFile?: 
             if (wsRoot) {
                 const absSource = path.isAbsolute(sourceFile) ? sourceFile : path.join(wsRoot, sourceFile);
                 if (fs.existsSync(absSource)) {
-                    return questTodo.findTodoByIdInFile(absSource, todoId);
+                    return formOrUndefined(questTodo.findTodoByIdInFile(absSource, todoId));
                 }
             }
         }
         for (const qid of listQuestIds()) {
-            const found = questTodo.findTodoById(qid, todoId);
+            const found = formOrUndefined(questTodo.findTodoById(qid, todoId));
             if (found) return found;
         }
         return undefined;
@@ -4387,11 +4394,11 @@ function _findTodoForPromptAction(questId: string, todoId: string, sourceFile?: 
             if (wsRoot) {
                 const absSource = path.isAbsolute(sourceFile) ? sourceFile : path.join(wsRoot, sourceFile);
                 if (fs.existsSync(absSource)) {
-                    return questTodo.findTodoByIdInFile(absSource, todoId);
+                    return formOrUndefined(questTodo.findTodoByIdInFile(absSource, todoId));
                 }
             }
         }
-        return readWorkspaceTodos().find((t) => t.id === todoId);
+        return readWorkspaceTodos().map(formOf).find((t) => t.id === todoId);
     }
 
     if (sourceFile) {
@@ -4399,13 +4406,13 @@ function _findTodoForPromptAction(questId: string, todoId: string, sourceFile?: 
         if (wsRoot) {
             const absSource = path.isAbsolute(sourceFile) ? sourceFile : path.join(wsRoot, sourceFile);
             if (fs.existsSync(absSource)) {
-                const inFile = questTodo.findTodoByIdInFile(absSource, todoId);
+                const inFile = formOrUndefined(questTodo.findTodoByIdInFile(absSource, todoId));
                 if (inFile) return inFile;
             }
         }
     }
 
-    return questTodo.findTodoById(questId, todoId);
+    return formOrUndefined(questTodo.findTodoById(questId, todoId));
 }
 
 // ============================================================================
@@ -4667,7 +4674,7 @@ export class QuestTodoEmbeddedViewProvider implements vscode.WebviewViewProvider
         }
         // Hidden by the default filter (a candidate or a change set, 08a_rcy5): the toggle on for this reveal.
         const root = todoQuestsRoot();
-        if (todo && root && (isCandidatesFile(String(todo._sourceFile ?? '')) || candidateHiddenIds(liveTodoResolver(root), quest).has(id))) {
+        if (todo && root && (isCandidatesFile(todo.sourceFile ?? '') || candidateHiddenIds(liveTodoResolver(root), quest).has(id))) {
             post({ type: 'qtShowCandidates', on: true });
         }
         view.show?.(true);
@@ -4697,7 +4704,7 @@ export class QuestTodoEmbeddedViewProvider implements vscode.WebviewViewProvider
 async function queueTodoAsItem(questId: string, todoId: string, instance = 'panel', forceKind?: 'group' | 'todo', sourceFile?: string, opts: TodoQueuePickOptions = {}): Promise<TodoQueueOutcome> {
     if (!todoId) { _note('error', 'Select a todo first.'); return { error: 'no todo' }; }
     const todoQuest = _todoQuestOf(questId, sourceFile, todoId);
-    const todo = todoQuest ? questTodo.findTodoById(todoQuest, todoId) : undefined;
+    const todo = todoQuest ? formOrUndefined(questTodo.findTodoById(todoQuest, todoId)) : undefined;
     const kind = forceKind ?? (isGroupTodo(todo) ? 'group' : 'todo');
     const spec = todoQueueItemSpec(kind, todoQuest, todoId, todo);
     if (!spec.ok) { _note('warning', spec.error); return { error: spec.error }; }
@@ -4778,7 +4785,7 @@ async function queueGroupWalk(questId: string, prefix: string, instance = 'panel
 async function queueGroupTodoWalk(questId: string, todoId: string, instance = 'panel', sourceFile?: string): Promise<void> {
     if (!todoId) { void vscode.window.showErrorMessage('Select a group todo first.'); return; }
     const todoQuest = _todoQuestOf(questId, sourceFile, todoId);
-    const todo = todoQuest ? questTodo.findTodoById(todoQuest, todoId) : undefined;
+    const todo = todoQuest ? formOrUndefined(questTodo.findTodoById(todoQuest, todoId)) : undefined;
     const spec = todoQueueItemSpec('group', todoQuest, todoId, todo);
     if (!spec.ok) { void vscode.window.showWarningMessage(spec.error); return; }
     if (_isRepeatedTodoAction(`${todoQuest}/${spec.id}`, 'queue-group-walk', undefined, `queued: the group ${spec.id}`)) { return; }

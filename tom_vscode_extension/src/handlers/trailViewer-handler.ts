@@ -27,7 +27,7 @@ import { WsPaths } from '../utils/workspacePaths';
 import { TomAiConfiguration } from '../utils/tomAiConfiguration';
 import { resolveTrailPath } from '../services/trailPathResolver';
 import { openInExternalApplication } from './handler_shared';
-import { readWorkspaceTodoRecords } from '../managers/questTodoManager.js';
+import { readWorkspaceTodos } from '../managers/questTodoManager.js';
 import { selectTodoInBottomPanel } from './questTodoPanel-handler.js';
 import { extractResponseValuesFromText, extractTodoRefFromText } from '../utils/responseValues.js';
 
@@ -942,7 +942,7 @@ export async function gotoWorkspaceTodo(todoRefRaw: string, _context?: vscode.Ex
         sourcePath = normalize(todoRef.substring(0, slashIdx));
     }
 
-    const all = readWorkspaceTodoRecords();
+    const all = readWorkspaceTodos();
     const found = all.find((t) => {
         if (t.id !== todoId) return false;
         if (!sourcePath) return true;

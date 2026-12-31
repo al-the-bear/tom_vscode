@@ -27,7 +27,7 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-roundtrip-'));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { createTodoInFile, findTodoByIdInFile, updateTodoInFile } from '../questTodoManager.js';
+import { createTodoFromJsonInFile, findTodoByIdInFile, updateTodoFromJsonInFile } from '../questTodoManager.js';
 import { writeTodoFileText } from '../../utils/todoFileWrites.js';
 import { TodoYamlError } from '../../utils/todoYamlDocument.js';
 
@@ -98,7 +98,7 @@ const CORPUS: string[] = [
 
 describe('todo strings round-trip through write and re-read', () => {
     test('SRT-1: the reported notes over a plain one-line notes', () => {
-        const after = updateTodoInFile(todoFile, 'p1', { notes: REPORTED });
+        const after = updateTodoFromJsonInFile(todoFile, 'p1', { notes: REPORTED });
         assert.ok(after, 'written');
         assertParses();
         assert.equal(findTodoByIdInFile(todoFile, 'p1')!.notes, REPORTED);
@@ -111,7 +111,7 @@ describe('todo strings round-trip through write and re-read', () => {
                 for (const field of ['notes', 'description', 'title'] as const) {
                     if (field === 'title' && value === '') { continue; } // an empty title is removed, not written
                     fs.writeFileSync(todoFile, FIXTURE, 'utf8');
-                    updateTodoInFile(todoFile, id, { [field]: value });
+                    updateTodoFromJsonInFile(todoFile, id, { [field]: value });
                     assertParses();
                     const read = findTodoByIdInFile(todoFile, id)!;
                     assert.equal(read[field] ?? '', value, `${id}.${field} = ${JSON.stringify(value)}`);
@@ -120,7 +120,7 @@ describe('todo strings round-trip through write and re-read', () => {
         }
         for (const [i, value] of CORPUS.entries()) {
             if (value === '') { continue; }
-            createTodoInFile(todoFile, { id: `n${i}`, title: `New ${i}`, description: value, status: 'not-started', notes: value } as never);
+            createTodoFromJsonInFile(todoFile, { id: `n${i}`, title: `New ${i}`, description: value, status: 'not-started', notes: value } as never);
             assertParses();
             const read = findTodoByIdInFile(todoFile, `n${i}`)!;
             assert.deepEqual([read.description, read.notes], [value, value], `created with ${JSON.stringify(value)}`);

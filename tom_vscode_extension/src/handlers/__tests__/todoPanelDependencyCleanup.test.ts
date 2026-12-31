@@ -48,14 +48,14 @@ let barDisposed = 0;
 };
 after(() => { vs.restore(); fs.rmSync(SANDBOX, { recursive: true, force: true }); });
 
-import { createTodo, findTodoRecordById } from '../../managers/questTodoManager.js';
+import { createTodoFromJson, findTodoById } from '../../managers/questTodoManager.js';
 import { handleQuestTodoMessage } from '../questTodoPanel-handler.js';
 
-createTodo('qa', { id: 'gate1', description: 'open', status: 'in-progress' } as never);
-createTodo('qa', { id: 'gate2', description: 'done', status: 'completed' } as never);
-createTodo('qa', { id: 'w1', description: 'shown', status: 'blocked', blocked_by: ['gate2'] } as never);
-createTodo('qa', { id: 'w2', description: 'not shown', status: 'blocked', blocked_by: ['gate2', 'vanished1'] } as never);
-createTodo('qa', { id: 'w3', description: 'shown, still blocked', status: 'blocked', blocked_by: ['gate1', 'gate2'] } as never);
+createTodoFromJson('qa', { id: 'gate1', description: 'open', status: 'in-progress' } as never);
+createTodoFromJson('qa', { id: 'gate2', description: 'done', status: 'completed' } as never);
+createTodoFromJson('qa', { id: 'w1', description: 'shown', status: 'blocked', blocked_by: ['gate2'] } as never);
+createTodoFromJson('qa', { id: 'w2', description: 'not shown', status: 'blocked', blocked_by: ['gate2', 'vanished1'] } as never);
+createTodoFromJson('qa', { id: 'w3', description: 'shown, still blocked', status: 'blocked', blocked_by: ['gate1', 'gate2'] } as never);
 
 const posted: Json[] = [];
 const webview = { postMessage: async (m: Json) => { posted.push(JSON.parse(JSON.stringify(m))); return true; } } as never;
@@ -65,7 +65,7 @@ describe('the todo panel: dependency cleanup', () => {
         pickAnswer = () => undefined;
         await handleQuestTodoMessage({ type: 'qtDependencyCleanup', questId: 'qa', visible: [{ id: 'w1', sourceFile: 'todos.qa.todo.yaml' }] }, webview);
         assert.equal(pickItems.length, 3);
-        assert.equal(findTodoRecordById('qa', 'w1')!.status, 'blocked', 'nothing changed');
+        assert.equal(findTodoById('qa', 'w1')!.status, 'blocked', 'nothing changed');
         assert.equal(barTexts.length, 0);
     });
 
@@ -77,11 +77,11 @@ describe('the todo panel: dependency cleanup', () => {
         ] }, webview);
         assert.deepEqual(pickItems.map((p: Json) => p.label), ['$(list-filter) The todos shown in the list', "$(window) The open windows' quests", '$(globe) All quests']);
         assert.equal(pickItems[0].description, '2 todos');
-        assert.equal(findTodoRecordById('qa', 'w1')!.status, 'not-started');
-        assert.equal(findTodoRecordById('qa', 'w1')!.blockedBy, undefined);
-        assert.deepEqual(findTodoRecordById('qa', 'w3')!.blockedBy, ['gate1'], 'the open blocker stays');
-        assert.equal(findTodoRecordById('qa', 'w3')!.status, 'blocked');
-        assert.deepEqual(findTodoRecordById('qa', 'w2')!.blockedBy, ['gate2', 'vanished1'], 'not shown: unchanged');
+        assert.equal(findTodoById('qa', 'w1')!.status, 'not-started');
+        assert.equal(findTodoById('qa', 'w1')!.blockedBy, undefined);
+        assert.deepEqual(findTodoById('qa', 'w3')!.blockedBy, ['gate1'], 'the open blocker stays');
+        assert.equal(findTodoById('qa', 'w3')!.status, 'blocked');
+        assert.deepEqual(findTodoById('qa', 'w2')!.blockedBy, ['gate2', 'vanished1'], 'not shown: unchanged');
         assert.equal(barTexts[0], '$(sync~spin) Checking todo dependencies…');
         assert.ok(barTexts.includes('$(sync~spin) Checking todo dependencies 0/2'));
         assert.equal(barTexts.at(-1), '$(sync~spin) Checking todo dependencies 2/2');
@@ -93,8 +93,8 @@ describe('the todo panel: dependency cleanup', () => {
     test('TPDC-1: all quests', async () => {
         pickAnswer = (items) => items[2];
         await handleQuestTodoMessage({ type: 'qtDependencyCleanup', questId: 'qa', visible: [] }, webview);
-        assert.equal(findTodoRecordById('qa', 'w2')!.status, 'not-started', 'done and vanished blockers both gone');
-        assert.equal(findTodoRecordById('qa', 'w2')!.blockedBy, undefined);
+        assert.equal(findTodoById('qa', 'w2')!.status, 'not-started', 'done and vanished blockers both gone');
+        assert.equal(findTodoById('qa', 'w2')!.blockedBy, undefined);
     });
 
     test('TPDC-4: the page', (t) => {

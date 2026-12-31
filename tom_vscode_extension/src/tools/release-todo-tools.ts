@@ -15,6 +15,7 @@ import {
     type ReleaseTodoWriterPorts, type WriterCaller,
 } from '../services/releaseTodoWriter';
 import type { PlanLookup } from '../utils/releaseTodoPlan';
+import type { TodoJson } from '../managers/questTodoManager';
 
 /** The live plan lookup: every quest's todo files through the resolver (a deleted record marked), the placements, the processes. */
 export function livePlanLookup(): PlanLookup {
@@ -63,8 +64,8 @@ export function liveReleaseTodoWriterPorts(): ReleaseTodoWriterPorts {
         },
         dateCode: () => (require('../utils/idPrefix') as typeof import('../utils/idPrefix')).buildIdPrefix(new Date()),
         idRefusal: (id) => todos().todoIdRefusal(id),
-        create: (quest, todo) => { todos().createTodo(quest, todo as never); },
-        update: (quest, id, fields) => { todos().updateTodo(quest, id, fields as never); },
+        create: (quest, todo) => { todos().createTodoFromJson(quest, todo as TodoJson); },
+        update: (quest, id, fields) => { todos().updateTodoFromJson(quest, id, fields); },
         confirm: async (question, detail) => {
             const vscode = require('vscode') as typeof import('vscode');
             const choice = await vscode.window.showWarningMessage(question, { modal: true, detail }, 'Change it');

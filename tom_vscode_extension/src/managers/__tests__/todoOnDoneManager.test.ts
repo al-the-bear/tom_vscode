@@ -28,10 +28,7 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-on-done-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import {
-    createTodoInFile, fileTodo, findTodoById, readTodoFile, renameQuestTodo, setTodoFiledByContextProvider, updateTodo,
-    type QuestTodoItem,
-} from '../questTodoManager.js';
+import { createTodoFromJsonInFile, fileTodoFromJson, findTodoById, readTodoFile, renameQuestTodo, setTodoFiledByContextProvider, updateTodoFromJson, type TodoJson, todoFileFormOf } from '../questTodoManager.js';
 import { createQuestTodoImpl, getQuestTodoImpl, updateQuestTodoImpl, type QuestTodoToolsDeps } from '../../tools/quest-todo-tools.js';
 import { todoFormUnchanged } from '../../utils/todoFormSave.js';
 
@@ -44,9 +41,10 @@ const archived = path.join(qDir, `todos-archived.${Q}.todo.yaml`);
 const otherMain = path.join(oDir, `todos.${OTHER}.todo.yaml`);
 
 const add = (file: string, id: string, extra: Record<string, unknown> = {}): void => {
-    createTodoInFile(file, { id, title: `T ${id}`, description: `do ${id}`, status: 'not-started', ...extra } as never);
+    createTodoFromJsonInFile(file, { id, title: `T ${id}`, description: `do ${id}`, status: 'not-started', ...extra } as never);
 };
-const todo = (file: string, id: string): QuestTodoItem | undefined => readTodoFile(file).find((t) => t.id === id);
+// The todo as its file holds it (these cases check what the writers wrote).
+const todo = (file: string, id: string): TodoJson | undefined => todoFileFormOf(readTodoFile(file).find((t) => t.id === id));
 const blockedBy = (file: string, id: string): string[] => todo(file, id)?.blocked_by ?? [];
 
 /** The tools over the real manager, as chat-enhancement-tools wires them. */
@@ -54,9 +52,9 @@ const deps: QuestTodoToolsDeps = {
     store: {
         listFiles: () => [],
         listTodos: () => [],
-        findById: (q, id) => findTodoById(q, id) as never,
-        create: (q, t, f) => fileTodo(q, t as never, f) as never,
-        update: (q, id, u) => updateTodo(q, id, u as never) as never,
+        findById: (q, id) => todoFileFormOf(findTodoById(q, id)) as never,
+        create: (q, t, f) => todoFileFormOf(fileTodoFromJson(q, t as never, f)) as never,
+        update: (q, id, u) => todoFileFormOf(updateTodoFromJson(q, id, u as never)) as never,
         move: () => undefined,
         delete: () => false,
     },
@@ -76,7 +74,7 @@ after(() => {
 describe('on_done and filed_by in the todo manager', () => {
     test('OM-1: filing a todo writes filed_by from the call context', () => {
         add(main, 't1');
-        const created = fileTodo(Q, {
+        const created = fileTodoFromJson(Q, {
             id: 'n1', description: 'd', status: 'not-started',
             on_done: { todos: ['t1'], action: ['notify'], notify_prompt: 'done' },
             filed_by: { quest: 'forged' },
@@ -88,7 +86,7 @@ describe('on_done and filed_by in the todo manager', () => {
         assert.equal(read.filed_by?.todo, 'walk1');
         assert.match(read.filed_by?.at ?? '', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
         assert.deepEqual(read.on_done, { todos: ['t1'], action: ['notify'], notify_prompt: 'done' });
-        assert.deepEqual(created.filed_by, read.filed_by, 'the answer is what was written');
+        assert.deepEqual(todoFileFormOf(created).filed_by, read.filed_by, 'the answer is what was written');
         assert.deepEqual(blockedBy(main, 't1'), [], 'notify writes no entry');
     });
 
@@ -96,12 +94,12 @@ describe('on_done and filed_by in the todo manager', () => {
         add(main, 't1', { blocked_by: ['keep1'] });
         add(main, 'keep1');
         add(otherMain, 'far1');
-        fileTodo(Q, { id: 'n1', description: 'd', status: 'not-started', on_done: { todos: ['t1', `${OTHER}/far1`], action: ['unblock'] } } as never);
+        fileTodoFromJson(Q, { id: 'n1', description: 'd', status: 'not-started', on_done: { todos: ['t1', `${OTHER}/far1`], action: ['unblock'] } } as never);
         assert.deepEqual(blockedBy(main, 't1'), ['keep1'], 'no entry written at filing');
         assert.deepEqual(blockedBy(otherMain, 'far1'), []);
-        updateTodo(Q, 'n1', { on_done: { todos: ['keep1'], action: ['unblock'] } });
-        updateTodo(Q, 'n1', { status: 'cancelled' });
-        updateTodo(Q, 'n1', { status: 'not-started' });
+        updateTodoFromJson(Q, 'n1', { on_done: { todos: ['keep1'], action: ['unblock'] } });
+        updateTodoFromJson(Q, 'n1', { status: 'cancelled' });
+        updateTodoFromJson(Q, 'n1', { status: 'not-started' });
         assert.deepEqual(blockedBy(main, 't1'), ['keep1'], 'replacing, cancelling and reopening change nothing there');
         assert.deepEqual(blockedBy(main, 'keep1'), []);
         assert.deepEqual(todo(main, 'n1')!.on_done, { todos: ['keep1'], action: ['unblock'] });
@@ -110,7 +108,7 @@ describe('on_done and filed_by in the todo manager', () => {
     test('OM-5: renames rewrite on_done.todos and filed_by.todo', () => {
         add(main, 'tgt1_x-a');
         add(main, 'walk1');
-        fileTodo(Q, { id: 'n1', description: 'd', status: 'not-started', on_done: { todos: ['tgt1_x-a'], action: ['unblock'] } } as never);
+        fileTodoFromJson(Q, { id: 'n1', description: 'd', status: 'not-started', on_done: { todos: ['tgt1_x-a'], action: ['unblock'] } } as never);
         fs.writeFileSync(otherMain, `quest: ${OTHER}\ntodos:\n  - id: o1\n    description: d\n    status: not-started\n    on_done:\n      todos: [${Q}/tgt1_x-a, tgt1_x-a]\n      action: [unblock]\n    filed_by:\n      quest: ${Q}\n      todo: walk1\n`);
         const dry = renameQuestTodo(Q, 'tgt1_x-a', 'tgt2_x-a', { dryRun: true, committed: new Set() });
         assert.equal(dry.ok, true);

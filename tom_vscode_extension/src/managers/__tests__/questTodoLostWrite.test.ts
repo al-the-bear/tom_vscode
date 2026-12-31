@@ -44,10 +44,8 @@ const realFs = createRequire(__filename)('fs') as typeof fs;
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-lostwrite-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import {
-    createTodo, deleteTodo, findTodoById, updateTodo, updateTodoInFile,
-} from '../questTodoManager.js';
-import type { QuestTodoItem } from '../questTodoManager.js';
+import { createTodoFromJson, deleteTodo, findTodoById, updateTodoFromJson, updateTodoFromJsonInFile, todoFileFormOf } from '../questTodoManager.js';
+import type { TodoJson } from '../questTodoManager.js';
 
 const QUEST = 'lostquest';
 const questDir = path.join(tmpRoot, '_ai', 'quests', QUEST);
@@ -117,7 +115,7 @@ function withLostWrite<T>(body: () => T): T {
 describe('SCC84: a lost todo write is not reported as success', () => {
     test('F-SCC84-1: createTodo succeeds and the todo is readable back '
         + '[2026-09-07]', () => {
-        const created = createTodo(QUEST, {
+        const created = createTodoFromJson(QUEST, {
             id: 'landed-1', description: 'Reaches disk', status: 'not-started',
         });
         assert.equal(created.id, 'landed-1');
@@ -127,7 +125,7 @@ describe('SCC84: a lost todo write is not reported as success', () => {
     test('F-SCC84-2: createTodo THROWS when the write is lost, rather than '
         + 'returning the echoed todo [2026-09-07]', () => {
         assert.throws(
-            () => withLostWrite(() => createTodo(QUEST, {
+            () => withLostWrite(() => createTodoFromJson(QUEST, {
                 id: 'lost-1', description: 'Never reaches disk', status: 'not-started',
             })),
             /not in todos\.lostquest\.todo\.yaml when the file is read back/,
@@ -196,7 +194,7 @@ describe('SCD202: a field a mutator claims to have written is readable back', ()
         + 'the completion fields [2026-09-15]', () => {
         // The red-first case. Before the fix this passed its `ok` response back
         // with all five fields and wrote none of them.
-        createTodo(QUEST, {
+        createTodoFromJson(QUEST, {
             id: 'fields-1',
             description: 'Has the structured fields',
             status: 'not-started',
@@ -213,10 +211,10 @@ describe('SCD202: a field a mutator claims to have written is readable back', ()
         assert.match(onDisk, /completed_by: claude/, 'completed_by reached disk');
 
         const back = findTodoById(QUEST, 'fields-1');
-        assert.deepEqual(back?.scope?.projects, ['tom_d4rt']);
+        assert.deepEqual(todoFileFormOf(back)?.scope?.projects, ['tom_d4rt']);
         assert.equal(back?.scope?.area, 'mirror');
-        assert.deepEqual(back?.blocked_by, ['something-else']);
-        assert.equal(back?.completed_by, 'claude');
+        assert.deepEqual(back?.blockedBy, ['something-else']);
+        assert.equal(back?.completedBy, 'claude');
     });
 
     test('F-SCD202-2: updateTodo THROWS when the write is lost, rather than '
@@ -224,7 +222,7 @@ describe('SCD202: a field a mutator claims to have written is readable back', ()
         // The case presence cannot make: the todo is still there afterwards,
         // with its ORIGINAL description, and the old code returned success.
         assert.throws(
-            () => withLostWrite(() => updateTodo(QUEST, 'pre-existing', {
+            () => withLostWrite(() => updateTodoFromJson(QUEST, 'pre-existing', {
                 description: 'Edited, but the write is dropped',
                 status: 'in-progress',
             })),
@@ -241,7 +239,7 @@ describe('SCD202: a field a mutator claims to have written is readable back', ()
         // reader to diff two files by hand, which is where SCC84's own report
         // said the cost is.
         try {
-            withLostWrite(() => updateTodo(QUEST, 'pre-existing', {
+            withLostWrite(() => updateTodoFromJson(QUEST, 'pre-existing', {
                 description: 'Dropped', status: 'in-progress',
             }));
             assert.fail('expected updateTodo to throw');
@@ -262,7 +260,7 @@ describe('SCD202: a field a mutator claims to have written is readable back', ()
         const description = 'FIRST PARAGRAPH, long enough that the emitter has '
             + 'to fold it when writing it back.\n\nSECOND PARAGRAPH.\n'
             + '    an indented continuation\nlast line.';
-        const updated = updateTodo(QUEST, 'pre-existing', {
+        const updated = updateTodoFromJson(QUEST, 'pre-existing', {
             description,
             title: 'A title',
             status: 'in-progress',
@@ -283,7 +281,7 @@ describe('SCD202: a field a mutator claims to have written is readable back', ()
         assert.equal(back?.notes, 'notes\twith a tab and a trailing newline\n');
         assert.deepEqual(back?.tags, ['one', 'two']);
         assert.equal(back?.scope?.area, 'mirror');
-        assert.equal(back?.blocked_by, undefined, 'an empty list is a delete');
+        assert.equal(back?.blockedBy, undefined, 'an empty list is a delete');
     });
 
     test('F-SCD202-5: updateTodoInFile is held to the same check [2026-09-15]', () => {
@@ -293,7 +291,7 @@ describe('SCD202: a field a mutator claims to have written is readable back', ()
         // second copy of the same defect beside the fixed one is how the next
         // reader concludes the class was handled.
         assert.throws(
-            () => withLostWrite(() => updateTodoInFile(todoFile, 'pre-existing', {
+            () => withLostWrite(() => updateTodoFromJsonInFile(todoFile, 'pre-existing', {
                 description: 'Also dropped',
             })),
             /not readable back from todos\.lostquest\.todo\.yaml/,
@@ -314,26 +312,27 @@ describe('SCD202: a field a mutator claims to have written is readable back', ()
         // way, so the two forms are one value and the description is true.
         // The failure this case was written for — a write nobody can read —
         // is still impossible; it is now impossible by working.
-        assert.doesNotThrow(() => createTodo(QUEST, {
+        assert.doesNotThrow(() => createTodoFromJson(QUEST, {
             id: 'refs-strings',
             description: 'string references',
             status: 'not-started',
-            references: ['a/path.dart (why)'] as unknown as QuestTodoItem['references'],
+            references: ['a/path.dart (why)'] as unknown as TodoJson['references'],
         }));
+        // Compared as the file holds it (the record's file form carries no key without a value).
         assert.deepEqual(
-            findTodoById(QUEST, 'refs-strings')?.references,
-            [{ type: undefined, path: 'a/path.dart (why)', url: undefined, description: undefined, lines: undefined }],
+            todoFileFormOf(findTodoById(QUEST, 'refs-strings'))?.references,
+            [{ path: 'a/path.dart (why)' }],
         );
         // The schema-correct shape is unaffected.
-        assert.doesNotThrow(() => createTodo(QUEST, {
+        assert.doesNotThrow(() => createTodoFromJson(QUEST, {
             id: 'refs-objects',
             description: 'object references',
             status: 'not-started',
             references: [{ type: 'file', path: 'a/path.dart', description: 'why' }],
         }));
         assert.deepEqual(
-            findTodoById(QUEST, 'refs-objects')?.references,
-            [{ type: 'file', path: 'a/path.dart', url: undefined, description: 'why', lines: undefined }],
+            todoFileFormOf(findTodoById(QUEST, 'refs-objects'))?.references,
+            [{ type: 'file', path: 'a/path.dart', description: 'why' }],
         );
     });
 
@@ -342,8 +341,8 @@ describe('SCD202: a field a mutator claims to have written is readable back', ()
         // tomAi_createQuestTodo answered ok: false for a todo it had written whole:
         // a reference given as {path, lines, description} reads back as
         // {path, description, lines}, and the check compared serialised shapes.
-        const references = [{ path: 'doc/spec.md', lines: '10-20', description: 'the section' }] as unknown as QuestTodoItem['references'];
-        assert.doesNotThrow(() => createTodo(QUEST, { id: 'ref-order', description: 'references in another order', status: 'not-started', references }));
+        const references = [{ path: 'doc/spec.md', lines: '10-20', description: 'the section' }] as unknown as TodoJson['references'];
+        assert.doesNotThrow(() => createTodoFromJson(QUEST, { id: 'ref-order', description: 'references in another order', status: 'not-started', references }));
         assert.deepEqual(JSON.parse(JSON.stringify(findTodoById(QUEST, 'ref-order')?.references)), references);
     });
 
@@ -353,9 +352,9 @@ describe('SCD202: a field a mutator claims to have written is readable back', ()
         // from the caller, so there is nothing the caller asked for to compare
         // and an attempt to compare would fail on every correct write.
         const before = fs.readFileSync(todoFile, 'utf8');
-        assert.doesNotThrow(() => updateTodo(QUEST, 'pre-existing', {
+        assert.doesNotThrow(() => updateTodoFromJson(QUEST, 'pre-existing', {
             created: '1999-01-01', updated: '1999-01-01',
-        } as Parameters<typeof updateTodo>[2]));
+        } as Parameters<typeof updateTodoFromJson>[2]));
         assert.notEqual(fs.readFileSync(todoFile, 'utf8'), before);
     });
 });

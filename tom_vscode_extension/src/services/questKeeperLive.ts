@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { PromptQueueManager } from '../managers/promptQueueManager';
-import { readTodoFileRecords } from '../managers/questTodoManager';
+import { readTodoFile } from '../managers/questTodoManager';
 import { WsPaths } from '../utils/workspacePaths';
 import { clearSessionId, createSession, readSession } from './agentSdkSessionStore';
 import { hostTrailFile } from './hostTrail';
@@ -80,10 +80,10 @@ export function liveReadInSources(quest: string, historyFolder: string, now: Dat
     const live = todoFiles.filter((f) => !/-(archived|deleted)\./.test(f) && !f.startsWith('todos-suggested'));
     const archived = todoFiles.filter((f) => /-archived\./.test(f));
     const since = new Date(now.getTime() - READ_IN_ARCHIVED_DAYS * 86_400_000).toISOString().slice(0, 10);
-    const openTodos = live.flatMap((f) => readTodoFileRecords(path.join(folder, f)))
+    const openTodos = live.flatMap((f) => readTodoFile(path.join(folder, f)))
         .filter((t) => !CLOSED.has(t.status || 'not-started'))
         .map((t) => ({ id: t.id, title: t.title ?? '', status: t.status || 'not-started' }));
-    const archivedTodos = archived.flatMap((f) => readTodoFileRecords(path.join(folder, f)))
+    const archivedTodos = archived.flatMap((f) => readTodoFile(path.join(folder, f)))
         .map((t) => ({ id: t.id, title: t.title ?? '', archived: isoDay(t.archived ?? t.completedDate) }))
         .filter((t) => t.archived >= since);
     return {

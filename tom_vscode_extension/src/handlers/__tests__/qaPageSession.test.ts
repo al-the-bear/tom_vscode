@@ -66,7 +66,7 @@ import { WsPaths } from '../../utils/workspacePaths.js';
 import { configureAnswersStore, answersDir } from '../../services/userAnswersStore.js';
 import { QaPageSession, deleteTodoConfirmation, qaPanelOpen, qaState, registerQaPanelRemote, setAnswerPromptTarget, resetQueuedFromAnswers } from '../qaPanel-handler.js';
 import { readAnswer, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
-import { findTodoById, findTodoRecordById, readAllTodos } from '../../managers/questTodoManager.js';
+import { findTodoById, readAllTodos } from '../../managers/questTodoManager.js';
 import * as questTodo from '../../managers/questTodoManager.js';
 import { fileSuggestedTodo, listSuggestedTodos } from '../../managers/suggestedTodoStore.js';
 import { setLiveAsksSource } from '../../services/qaPageData.js';
@@ -238,7 +238,7 @@ describe('the Q&A page session on the remote', () => {
     test('QPS-4: decisions and deletes, confirmed in the page', async () => {
         const file = path.join(QDIR, `todos.${QUEST}.todo.yaml`);
         for (const id of ['d1_alrn-one', 'd2_alrn-two', 'd3_alrn-three']) {
-            questTodo.createTodoInFile(file, { id, title: id, description: 'x', status: 'decision-needed', decisions: [{ summary: 'Which', decision_needed: 'Which? (a) a (b) b' }] } as Json);
+            questTodo.createTodoFromJsonInFile(file, { id, title: id, description: 'x', status: 'decision-needed', decisions: [{ summary: 'Which', decision_needed: 'Which? (a) a (b) b' }] } as Json);
         }
         const f = fakeHost();
         const s = new QaPageSession(f.host);
@@ -249,7 +249,7 @@ describe('the Q&A page session on the remote', () => {
         await s.onMessage({ type: 'writeDecision', quest: QUEST, todoId: 'd1_alrn-one', index: 0, text: '(a)' });
         assert.equal(findTodoById(QUEST, 'd1_alrn-one')!.decisions![0].decision, '(a)');
         await s.onMessage({ type: 'releaseDecisions', quest: QUEST, todoId: 'd1_alrn-one' });
-        assert.equal(findTodoRecordById(QUEST, 'd1_alrn-one')!.status, 'not-started');
+        assert.equal(findTodoById(QUEST, 'd1_alrn-one')!.status, 'not-started');
         assert.deepEqual(f.notes.at(-1), ['status', 'd1_alrn-one is not-started now.']);
         await s.onMessage({ type: 'skipDecisions', quest: QUEST, todoId: 'd3_alrn-three' });
         assert.ok(!f.state().decisions.some((d: Json) => d.todoId === 'd3_alrn-three'), 'skipped off the list');

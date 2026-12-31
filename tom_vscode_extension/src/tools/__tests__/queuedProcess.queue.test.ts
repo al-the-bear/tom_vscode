@@ -91,7 +91,7 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
-import { archiveTodos, findTodoById, findTodoRecordById, readAllTodos, updateTodo } from '../../managers/questTodoManager.js';
+import { archiveTodos, findTodoById, readAllTodos, updateTodoFromJson, todoFileFormOf } from '../../managers/questTodoManager.js';
 import { ALL_TODO_FILES } from '../../utils/todoArchiveNames.js';
 import { processSettingsRuntime } from '../../services/processSettingsRuntime.js';
 import { WHAT_CHANGED_APPLIER, whatChangedSettings } from '../../handlers/whatChangedLive.js';
@@ -144,7 +144,7 @@ handler.sendMessage = async (opts: Json) => {
     return { text: await script(String(opts.userText), turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
 const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
-const entryOf = (todo: string, process: string): Json => (findTodoById(QUEST, todo)?.processes ?? []).find((e: Json) => e.process === process);
+const entryOf = (todo: string, process: string): Json => (todoFileFormOf(findTodoById(QUEST, todo))?.processes ?? []).find((e: Json) => e.process === process);
 const stackOf = (todo: string, process: string) => {
     const e = entryOf(todo, process);
     return e ? positionFromYaml(e.position) : undefined;
@@ -215,7 +215,7 @@ describe('the process item', () => {
         reset();
         writeTodos([{ id: 't1', status: 'not-started' }]);
         const other = await queue().enqueue({ originalText: 'other', run: 'r1', runIsExplicit: true, deferSend: true, initialStatus: 'staged' } as never);
-        updateTodo(QUEST, 't1', { processes: [{ process: 'todo_main', run: 'r1', position: { levels: [{ process: 'todo_main', phase: 'a', phaseIteration: 1, step: 's2', stepIteration: 1, substep: '', substepIteration: 1 }], queuedBy: other.id } }] } as never);
+        updateTodoFromJson(QUEST, 't1', { processes: [{ process: 'todo_main', run: 'r1', position: { levels: [{ process: 'todo_main', phase: 'a', phaseIteration: 1, step: 's2', stepIteration: 1, substep: '', substepIteration: 1 }], queuedBy: other.id } }] } as never);
         const item = await processItem('t1');
         await runLane();
         assert.equal(turns.length, 0, 'nothing is sent');
@@ -354,7 +354,7 @@ describe('the process item', () => {
         script = (text) => {
             nested.push(where('g1', 'group_main'));
             const id = /Two for (m\d)/.exec(text)?.[1];
-            if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+            if (id) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); }
             return 'ok';
         };
         const item = await processItem('g1', 'group_main');
@@ -374,7 +374,7 @@ describe('the process item', () => {
         ]);
         script = (text) => {
             const id = /(wa\d_x)/.exec(text)?.[1];
-            if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+            if (id) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); }
             return 'ok';
         };
         await queue().enqueue({ originalText: 'work on ${repeatTodoId}', repeatCount: `group:${QUEST}/g1`, run: 'default', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending' } as never);
@@ -383,7 +383,7 @@ describe('the process item', () => {
         assert.deepEqual(turns.map((t) => /(wa\d_x)/.exec(t)?.[1]).filter(Boolean), ['wa1_x', 'wa2_x'], JSON.stringify(queue().items.map((i) => [i.status, i.error, i.run, i.repeatCount])));
     });
 
-    const all = (): Json[] => readAllTodos(QUEST, ALL_TODO_FILES) as Json[];
+    const all = (): Json[] => readAllTodos(QUEST, ALL_TODO_FILES).map(todoFileFormOf) as Json[];
     const wrapperOf = (todo: string): Json => all().find((t) => t.generated === true && (t.comprised_of ?? []).includes(todo));
     const anyWrapper = (): Json[] => all().filter((t) => /^auto_/.test(t.id));
 
@@ -393,7 +393,7 @@ describe('the process item', () => {
         let wrapperAtFirst: Json;
         script = (text) => {
             wrapperAtFirst ??= wrapperOf('t1');
-            if (/Two for t1/.test(text)) { updateTodo(QUEST, 't1', { status: 'completed' } as never); }
+            if (/Two for t1/.test(text)) { updateTodoFromJson(QUEST, 't1', { status: 'completed' } as never); }
             return 'ok';
         };
         const item = await processItem('t1', 'group_main');
@@ -406,7 +406,7 @@ describe('the process item', () => {
         const entry = entryOf(wrapperAtFirst.id, 'group_main');
         assert.deepEqual(entry.variables, { 'todogroup-pseudo': 'true', 'todogroup-todo-count': '1' });
         assert.equal(where(wrapperAtFirst.id, 'group_main'), 'group_main:a/todos (completed)');
-        assert.equal(findTodoRecordById(QUEST, wrapperAtFirst.id)!.status, 'completed', 'completed with its member');
+        assert.equal(findTodoById(QUEST, wrapperAtFirst.id)!.status, 'completed', 'completed with its member');
         assert.equal(live(item).status, 'sent');
         // Archived with its member.
         archiveTodos(path.join(QDIR, `todos.${QUEST}.todo.yaml`), ['t1']);
@@ -419,7 +419,7 @@ describe('the process item', () => {
         writeTodos([{ id: 'g1', status: 'group', comprised_of: ['m1', 'm2'] }, { id: 'm1', status: 'not-started' }, { id: 'm2', status: 'not-started' }]);
         script = (text) => {
             const id = /Two for (m\d)/.exec(text)?.[1];
-            if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); }
+            if (id) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); }
             return 'ok';
         };
         const item = await processItem('g1', 'group_main');
@@ -452,7 +452,7 @@ describe('the process item', () => {
         const deleted = YAML.parse(fs.readFileSync(path.join(QDIR, `todos-deleted.${QUEST}.todo.yaml`), 'utf8')).todos.find((t: Json) => t.id === w1.id);
         assert.ok(deleted, 'moved to the -deleted sibling');
         assert.deepEqual(deleted.comprised_of ?? [], [], 'its member taken out');
-        assert.equal(findTodoRecordById(QUEST, 't1')!.status, 'decision-needed', 'the todo itself unchanged');
+        assert.equal(findTodoById(QUEST, 't1')!.status, 'decision-needed', 'the todo itself unchanged');
 
         reset();
         writeTodos([{ id: 't2', status: 'not-started' }]);
@@ -462,7 +462,7 @@ describe('the process item', () => {
         assert.equal(turns.length, 1);
         const w2 = wrapperOf('t2');
         queue().remove(later.id);
-        assert.equal(findTodoRecordById(QUEST, w2.id)!.status, 'cancelled', 'the wrapper is cancelled');
+        assert.equal(findTodoById(QUEST, w2.id)!.status, 'cancelled', 'the wrapper is cancelled');
         assert.ok(findTodoById(QUEST, 't2'), 'the member stays');
     });
 
@@ -470,7 +470,7 @@ describe('the process item', () => {
         // `review: review` on the todo: the wrapper is reviewed, its loop gets the built-in review todo as its last member.
         reset();
         writeTodos([{ id: 't1', title: 'Todo one', status: 'not-started', review: 'review' }]);
-        script = (text) => { const id = /Two for (\S+)\./.exec(text)?.[1]; if (id) { updateTodo(QUEST, id, { status: 'completed' } as never); } return 'ok'; };
+        script = (text) => { const id = /Two for (\S+)\./.exec(text)?.[1]; if (id) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); } return 'ok'; };
         await processItem('t1', 'group_main');
         await runLane();
         const reviewed = wrapperOf('t1');
@@ -493,12 +493,12 @@ describe('the process item', () => {
     test('QPW-5: a todo already in a group; a todo completed before the start', async () => {
         reset();
         writeTodos([{ id: 'g0', status: 'group', comprised_of: ['t1'] }, { id: 't1', status: 'not-started' }]);
-        script = (text) => { if (/Two for t1/.test(text)) { updateTodo(QUEST, 't1', { status: 'completed' } as never); } return 'ok'; };
+        script = (text) => { if (/Two for t1/.test(text)) { updateTodoFromJson(QUEST, 't1', { status: 'completed' } as never); } return 'ok'; };
         const inGroup = await processItem('t1', 'group_main');
         await runLane();
         assert.equal(turns.length, 2, JSON.stringify({ status: live(inGroup).status, answer: live(inGroup).answerText, error: live(inGroup).error, process: live(inGroup).process, hold: live(inGroup).processHold }));
         assert.ok(wrapperOf('t1'), 'wrapped for this run');
-        assert.deepEqual(findTodoRecordById(QUEST, 'g0')!.comprisedOf, ['t1'], 'its real group unchanged');
+        assert.deepEqual(findTodoById(QUEST, 'g0')!.comprisedOf, ['t1'], 'its real group unchanged');
 
         reset();
         writeTodos([{ id: 't3', status: 'completed' }]);
