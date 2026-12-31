@@ -345,6 +345,8 @@ export interface PromptQueueAccess {
     groupMembers?(id: string): GroupMemberView[] | undefined;
     /** Check exactly these members of a GROUP item (vscimpb129); false when refused. Unset: not offered. */
     setGroupSelection?(id: string, change: { checked: readonly string[] }): boolean;
+    /** Move a staged or pending item to another run of the quest, its session renamed to it (queuerun1); unset: not offered. */
+    moveItemToRun?(id: string, run: string): { ok: true; moved: boolean } | { ok: false; reason: string };
     /** "Let the next item go first" (vscimpb60e); unset: not offered. */
     letNextGoFirst?(id: string): { ok: true; mode: 'moved' | 'armed' | 'cancelled'; behind?: string } | { ok: false; reason: string };
     updateItemRepetition(id: string, opts: {
@@ -962,7 +964,7 @@ export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
             session: SESSION_SCHEMA,
             role: ROLE_SCHEMA,
             ...GUIDELINES_SCHEMA,
-            run: { type: 'string', description: 'The process run of the quest the item belongs to (tomAi_listProcessRuns): its sessions are the run\'s (`<session>@<run>`). Default: the run of the Proceed prompt it is queued from, else the window\'s run.' },
+            run: { type: 'string', description: 'The process run of the quest the item belongs to (tomAi_listProcessRuns): its sessions are the run\'s (`<session>@<run>`). A run named is honoured from any caller; queued from a running Proceed into another run, the item is not that Proceed\'s work (its process-move marker does not wait for it). Default: the run of the Proceed prompt it is queued from, else the window\'s run.' },
             doneNotificationPrompt: { type: 'string', description: DONE_NOTIFICATION_DOC },
             doneNotificationQuest: { type: 'string', description: DONE_NOTIFICATION_QUEST_DOC },
             doneNotificationRun: { type: 'string', description: DONE_NOTIFICATION_RUN_DOC },
@@ -1280,6 +1282,8 @@ export interface UpdateQueueItemInput {
     workType?: string;
     /** The process of a todo, group or walk item (02b_rcy4): a process id, `none`, '' the work type. */
     process?: string;
+    /** Move the item (staged or pending) to this run of the quest; its session becomes the run's (queuerun1). */
+    run?: string;
 }
 
 export async function updateQueueItemImpl(access: PromptQueueAccess, input: UpdateQueueItemInput): Promise<string> {
@@ -1291,6 +1295,21 @@ export async function updateQueueItemImpl(access: PromptQueueAccess, input: Upda
         if (badSession) { return badSession; }
         if (!access.getById(input.queueItemId)) {
             return err(`Queue item "${input.queueItemId}" not found.`);
+        }
+        // Another run first (queuerun1): a refused move changes nothing else.
+        let runMove: { from: string; to: string } | undefined;
+        if (input.run !== undefined) {
+            const to = input.run.trim();
+            if (!to) { return err('`run` names a run of the quest.'); }
+            if (access.runs) {
+                const known = access.runs();
+                if (!known.includes(to)) { return err(`The quest has no run "${to}"; its runs: ${known.join(', ') || '(none)'}. tomAi_listProcessRuns lists them.`); }
+            }
+            if (!access.moveItemToRun) { return err('Moving an item to another run is not available here.'); }
+            const from = access.getById(input.queueItemId)?.run ?? DEFAULT_RUN;
+            const moved = access.moveItemToRun(input.queueItemId, to);
+            if (!moved.ok) { return err(`Queue item "${input.queueItemId}" cannot move to run ${to}: ${moved.reason}.`, { code: 'runMoveRefused' }); }
+            if (moved.moved) { runMove = { from, to }; }
         }
         if (input.text !== undefined) {
             await access.updateText(input.queueItemId, input.text);
@@ -1422,6 +1441,7 @@ export async function updateQueueItemImpl(access: PromptQueueAccess, input: Upda
         }
         const updated = access.getById(input.queueItemId);
         return ok({
+            ...(runMove ? { run: runMove } : {}),
             ...(letNextGoFirst ? { letNextGoFirst } : {}),
             ...(input.process !== undefined ? { process: updated?.workType ?? null, processChoice: updated?.processChoice ?? null, ...(workTypeProposal !== undefined && input.workType === undefined ? { processProposal: workTypeProposal, processDecidedBy: 'user' } : {}) } : {}),
             ...(input.workType !== undefined ? { workType: updated?.workType ?? null, ...(workTypeProposal !== undefined ? { workTypeProposal, workTypeDecidedBy: 'user' } : {}) } : {}),
@@ -1457,7 +1477,9 @@ export const UPDATE_QUEUE_ITEM_DESCRIPTION =
     'item (todo-blocked, decision-needed), lets the next pending item of its lane go first — a pending or held one moves ' +
     'behind it now (a held one keeps its hold), a sending one after its running iteration, the walk resuming after it; ' +
     '`false` cancels it. Refused without a following item in its lane. ' +
-    '`groupSelection: [ids]`: the todos a GROUP item\'s or a `<prefix>*` walk sends (staged, pending or sending).';
+    '`groupSelection: [ids]`: the todos a GROUP item\'s or a `<prefix>*` walk sends (staged, pending or sending). ' +
+    '`run`: moves a staged or pending item to that run of the quest (the end of its queue, its session renamed to the ' +
+    'run\'s `<session>@<run>`); refused for a sending item and an item of a Proceed run.';
 
 export const UPDATE_QUEUE_ITEM_TOOL: SharedToolDefinition<UpdateQueueItemInput> = {
     name: 'tomAi_updateQueueItem',
@@ -1492,6 +1514,7 @@ export const UPDATE_QUEUE_ITEM_TOOL: SharedToolDefinition<UpdateQueueItemInput> 
             groupSelection: { type: 'array', items: { type: 'string' }, description: 'A GROUP item (or a `<prefix>*` walk): the member (todo) ids its walk sends, in the walk\'s order; the others still to come are not sent.' },
             workType: { type: 'string', description: `${WORK_TYPE_PIN_DOC} '' removes it.` },
             process: { type: 'string', description: 'The process of a todo, group or <prefix>* walk item: a process id, `none`, \'\' for the work type (looked up when it runs); checked as on tomAi_addQueueItem; only staged or pending items that have not started.' },
+            run: { type: 'string', description: 'Move a staged or pending item to this run of the quest (tomAi_listProcessRuns): the end of its queue, its session renamed to the run\'s. Refused for a sending item and an item of a Proceed run.' },
         },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by tool-executors.ts"}',

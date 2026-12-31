@@ -33,8 +33,14 @@
  *   RN-11 two runs of ONE process (vscimpb48): each moved on its own — by the tools (`run`) and in the store as the
  *        PROCESS view moves the selected run (Proceed / apply) — each into its own state file, the other unchanged
  *   RN-10 every queue item carries its run (vscimpb45): the window's run by default, a run named, the run of the
- *        Proceed it is queued from (ahead of a named one); written to and read from the queue file; a named session
- *        becomes the run's; tomAi_addQueueItem takes `run` (an unknown one refused) and tomAi_listQueue shows it
+ *        Proceed it is queued from when none is named — a named run is honoured (queuerun1): another run than the
+ *        Proceed's drops its position, the Proceed's own keeps it; written to and read from the queue file; a named
+ *        session becomes the run's; tomAi_addQueueItem takes `run` (an unknown one refused) and tomAi_listQueue
+ *        shows it
+ *   RN-16 (queuerun1) tomAi_addQueueItem from inside a Proceed of run A: `run: B` queues a prompt, a control item, a
+ *        GROUP item, a TODO item and a process item in B, its session `<name>@B`, none of them carrying A's position;
+ *        without `run` they stay in A; tomAi_updateQueueItem `run` moves a staged or pending item to another run (its
+ *        session renamed to it), refuses an unknown run, a sending item and an item of a Proceed run
  *   RN-12 `default` runs no process (vscimpb122): starting one there is refused (the store, tomAi_setProcessState,
  *        a subprocess or branch start), clearing it is not; a window on `default` whose process the migration moved
  *        (`movedTo`) works on that run after a reload — once
@@ -82,6 +88,12 @@ put('_ai/processes/sess/sess.process.yaml', [
     '    gate:', '      id: g1', '',
 ].join('\n'));
 put('_ai/processes/sess/sess.md', '# sess\n');
+// A process the queue runs on a todo (a process item, RN-16).
+put('_ai/processes/todo_run/todo_run.process.yaml', [
+    'id: todo_run', 'name: todo_run', 'categories: [todo-execution]', 'input: {kind: todo}', 'phases:', '  - id: a', '    steps:',
+    '      - id: s1', '        name: One', '        prompt: Do it.', '',
+].join('\n'));
+put('_ai/processes/todo_run/todo_run.md', '# todo_run\n');
 put('.tom/tom_vscode_extension.json', '{}\n');
 fs.mkdirSync(HOME, { recursive: true });
 process.env.HOME = HOME;
@@ -103,7 +115,7 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { confirmProcessAction, installProcessMoveMarkers } from '../../services/processActionService.js';
 import { parseProcessRun, runInProcessPosition } from '../../services/processRunContext.js';
 import { CHATVAR_READ_TOOL, CHATVAR_WRITE_TOOL } from '../tool-executors.js';
-import { ADD_TO_PROMPT_QUEUE_TOOL, QUEUE_LIST_TOOL } from '../chat-enhancement-tools.js';
+import { ADD_TO_PROMPT_QUEUE_TOOL, QUEUE_LIST_TOOL, QUEUE_UPDATE_ITEM_TOOL } from '../chat-enhancement-tools.js';
 import { handleRunMessage, type RunUiPort } from '../../services/processRunActions.js';
 import { liveRunStore } from '../../handlers/processPanel-handler.js';
 import { ensureRunDefaultSession, readSession } from '../../services/agentSdkSessionStore.js';
@@ -518,7 +530,12 @@ describe('process runs', () => {
         assert.equal(store().createRun('qr2', 'main', 'user', false).ok, true);
         const proceedRun = { quest: QUEST, state: store().state, run: 'qr2' };
         const queued = await runInProcessPosition(proceedRun, () => add({ run: 'qr1' }));
-        assert.equal(queued.run, 'qr2', 'the Proceed\'s run comes first');
+        assert.equal(queued.run, 'qr1', 'a named run is honoured (queuerun1)');
+        assert.equal(queued.processRun, undefined, 'it is not the Proceed\'s work');
+        const own = await runInProcessPosition(proceedRun, () => add({ run: 'qr2' }));
+        assert.deepEqual([own.run, own.processRun?.run], ['qr2', 'qr2'], 'the Proceed\'s own run named: still its work');
+        const unnamed = await runInProcessPosition(proceedRun, () => add());
+        assert.deepEqual([unnamed.run, unnamed.processRun?.run], ['qr2', 'qr2'], 'no run named: the Proceed\'s');
         // The queue file keeps it.
         const qfiles: string[] = [];
         const walk = (dir: string): void => {
@@ -538,6 +555,43 @@ describe('process runs', () => {
         const listed = await call(QUEUE_LIST_TOOL, {});
         const runs = (listed.items as Json[]).map((i) => i.run);
         assert.ok(runs.includes('qr2') && runs.includes('qr1') && runs.includes(DEFAULT_RUN), JSON.stringify(runs));
+        for (const i of [...queue().items]) { queue().remove(i.id); }
+        clean();
+    });
+
+    test('RN-16: tomAi_addQueueItem honours `run` inside a Proceed; tomAi_updateQueueItem moves an item', async () => {
+        clean();
+        for (const run of ['ra1', 'rb1']) { if (!store().runs().some((r) => r.run === run)) { assert.equal(store().createRun(run, 'main', 'user', false).ok, true); } }
+        createTodo(QUEST, { id: 'rgrp1', title: 'g', description: 'g', status: 'group', priority: 'medium', comprised_of: ['rmem1', 'rmem2'] } as never);
+        for (const id of ['rmem1', 'rmem2', 'rone1', 'rone2', 'rproc1']) { createTodo(QUEST, { id, title: id, description: id, status: 'not-started', priority: 'medium' } as never); }
+        const inA = { quest: QUEST, state: store().state, run: 'ra1' };
+        const add = (input: object): Promise<Json> => runInProcessPosition(inA, () => call(ADD_TO_PROMPT_QUEUE_TOOL, { confirm: true, ...input }));
+        const item = (r: Json): QueuedPrompt => { assert.equal(r.ok, true, JSON.stringify(r)); return queue().getById(r.id) as QueuedPrompt; };
+        const prompt = item(await add({ text: 'p', run: 'rb1', session: 'notes' }));
+        assert.deepEqual([prompt.run, prompt.session, prompt.processRun], ['rb1', 'notes@rb1', undefined], 'a prompt: in B, B\'s session, not A\'s work');
+        const control = item(await add({ run: 'rb1', control: { kind: 'wait-todo', todo: `${QUEST}/rone1` } }));
+        assert.deepEqual([control.run, control.processRun], ['rb1', undefined], 'a control item');
+        const group = item(await add({ run: 'rb1', group: 'rgrp1' }));
+        assert.deepEqual([group.run, group.processRun], ['rb1', undefined], 'a GROUP item');
+        const todo = item(await add({ run: 'rb1', todo: 'rone1' }));
+        assert.deepEqual([todo.run, todo.processRun], ['rb1', undefined], 'a TODO item');
+        const proc = item(await add({ run: 'rb1', process: { id: 'todo_run', todo: `${QUEST}/rproc1` } }));
+        assert.deepEqual([proc.run, proc.processRun], ['rb1', undefined], 'a process item');
+        const stays = item(await add({ text: 's', session: 'notes' }));
+        assert.deepEqual([stays.run, stays.session, stays.processRun?.run], ['ra1', 'notes@ra1', 'ra1'], 'no run named: A\'s, as its work');
+        const staysTodo = item(await add({ todo: 'rone2' }));
+        assert.equal(staysTodo.run, 'ra1');
+
+        // Moving an item between runs (the editor's run chip moves it with relocateItem, queueStatusChange RN tests).
+        const moved = await call(QUEUE_UPDATE_ITEM_TOOL, { queueItemId: prompt.id, run: 'ra1' });
+        assert.equal(moved.ok, true, JSON.stringify(moved));
+        assert.deepEqual(moved.run, { from: 'rb1', to: 'ra1' });
+        assert.deepEqual([queue().getById(prompt.id)?.run, queue().getById(prompt.id)?.session], ['ra1', 'notes@ra1'], 'its session renamed to the run');
+        assert.match((await call(QUEUE_UPDATE_ITEM_TOOL, { queueItemId: prompt.id, run: 'nope' })).error, /no run "nope"/);
+        assert.match((await call(QUEUE_UPDATE_ITEM_TOOL, { queueItemId: stays.id, run: 'rb1' })).error, /Proceed run/, 'an item of a Proceed run stays');
+        (queue().getById(group.id) as QueuedPrompt).status = 'sending';
+        assert.match((await call(QUEUE_UPDATE_ITEM_TOOL, { queueItemId: group.id, run: 'ra1' })).error, /staged or pending/, 'a sending item stays');
+        (queue().getById(group.id) as QueuedPrompt).status = 'staged';
         for (const i of [...queue().items]) { queue().remove(i.id); }
         clean();
     });

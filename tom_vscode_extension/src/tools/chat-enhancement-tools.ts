@@ -779,6 +779,10 @@ export const livePromptQueueAccess: PromptQueueAccess = {
         return projectItem(item);
     },
     callerQueuedBy: liveCallerQueuedBy,
+    moveItemToRun(id, run) {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('../managers/promptQueueManager.js').PromptQueueManager.instance as import('../managers/promptQueueManager').PromptQueueManager).moveItemToRun(id, run);
+    },
     runs() {
         // The quest's process runs: a named run must be one of them.
         // eslint-disable-next-line @typescript-eslint/no-require-imports

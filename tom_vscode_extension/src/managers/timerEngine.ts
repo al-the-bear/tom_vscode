@@ -532,7 +532,9 @@ export class TimerEngine {
             type: 'timed',
             timedEntryId: entry.id,
             initialStatus: 'pending',
+            // The entry's run as named: a timer's item is never a running Proceed's work (queuerun1).
             run: entry.run,
+            runIsExplicit: true,
             ...(entry.session ? { session: entry.session } : {}),
             // A timer is an automatic source: staged while the workspace is silenced.
             automatic: true,

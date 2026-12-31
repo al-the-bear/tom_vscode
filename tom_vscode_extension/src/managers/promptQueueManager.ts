@@ -2891,10 +2891,10 @@ export class PromptQueueManager {
             assertValidRepeatCount(value);
         }
         const parsedSession = this.parseItemSession(opts.session);
-        // The item's process run: its Proceed's (also inherited while one runs), else the one named,
-        // else the window's. It uses the run's own sessions: a named session becomes `<session>@<run>`
+        // The item's process run: the one named, else its Proceed's (also inherited while one runs), else the
+        // window's (inheritedRunOf). It uses the run's own sessions: a named session becomes `<session>@<run>`
         // (src/utils/runSessions.ts).
-        const inherited = opts.runIsExplicit ? opts.processRun : inheritedProcessRun(opts.processRun);
+        const inherited = this.inheritedRunOf(opts);
         const itemRun = this.runOfNewItem(opts);
         const sessionSpec = parsedSession ? { ...parsedSession, name: runSessionName(parsedSession.name, itemRun) } : parsedSession;
         // A message item (07_cex2): its text says who sends it and how to answer; an event joins the waiting event of its release.
@@ -5087,8 +5087,21 @@ export class PromptQueueManager {
      * else the one named, else the window's. Queue next, on top and after the current item place it in that run.
      */
     private runOfNewItem(opts: Pick<Parameters<PromptQueueManager['enqueue']>[0], 'run' | 'processRun' | 'runIsExplicit'>): string {
-        const inherited = opts.runIsExplicit ? opts.processRun : inheritedProcessRun(opts.processRun);
+        const inherited = this.inheritedRunOf(opts);
         return normalizeRun(inherited?.run ?? opts.run ?? windowProcessRun());
+    }
+
+    /**
+     * The Proceed position a new item carries (queuerun1): the one it names (`processRun`); else, while a Proceed's
+     * prompt runs, that Proceed's — unless the item names another run (`run`): an item queued on purpose into another
+     * run is not that Proceed's work, so it neither lands in the Proceed's run nor holds its process-move marker.
+     * Naming the Proceed's own run keeps it the Proceed's work. `runIsExplicit` takes `run` as named, never inheriting.
+     */
+    private inheritedRunOf(opts: Pick<Parameters<PromptQueueManager['enqueue']>[0], 'run' | 'processRun' | 'runIsExplicit'>): ProcessRun | undefined {
+        if (opts.runIsExplicit || opts.processRun) { return opts.processRun; }
+        const running = inheritedProcessRun(undefined);
+        if (running && opts.run?.trim() && normalizeRun(opts.run) !== normalizeRun(running.run ?? DEFAULT_RUN)) { return undefined; }
+        return running;
     }
 
     clearByStatus(status: QueuedPromptStatus, run?: string): void {
