@@ -19,7 +19,8 @@
  *         (no description); an id the quest has is accepted (sugcheck1: it is chosen again when added); filed —
  *         `suggested: true`, the user told once
  *   SGC-1 (sugcheck1) the suggest check is Add todo's: the qtnewform1 record (references with a path only), once stored
- *         and read back, builds to a record the create check accepts; a record the add check refuses is refused at
+ *         and read back, carries its references as written (no undefined key) and builds to a record the create check
+ *         accepts; a record the add check refuses is refused at
  *         suggest time with the same message
  *   SGC-2 (sugcheck1) suggestionAsAdded (what the suggest check checks) is exactly addRecordOf of the filed and listed
  *         entry (what Add todo creates)
@@ -186,7 +187,10 @@ describe('suggested todos', () => {
         const r = suggestTodoImpl(p, { quest: C, todo: qtnewform1, reason: 'The form still leaks.' });
         assert.equal(r.ok, true, JSON.stringify(r));
         const entry = listSuggestedTodos([C]).find((e) => e.todo.id === qtnewform1.id)!;
-        assert.equal(createQuestTodoProblem(liveQuestTodoDeps, { questId: C, todo: entry.todo } as never, { anyFreeId: true }), 'references[0].type must be a string.', 'the record as read back, unbuilt: what Add todo used to create');
+        // The entry is the record's file form (04c_agkit4): a reference read back has no `type` key at all, where the
+        // item reader gave it an undefined one, which the create check refused. Unbuilt, it is accepted now too.
+        assert.deepEqual(entry.todo.references, [{ path: 'tom_ai/vscode/tom_vscode_extension/media/questTodoPanel/main.js' }, { path: 'src/handlers/questTodoPanel-handler.ts' }], 'the references as written, no undefined key');
+        assert.equal(createQuestTodoProblem(liveQuestTodoDeps, { questId: C, todo: entry.todo } as never, { anyFreeId: true }), undefined, 'the record as read back, unbuilt');
         assert.equal(liveAddProblem(C, addRecordOf(entry)), undefined, 'built: it can be added');
         // Refused at suggest time with Add todo's own message.
         const bad = { ...record('s9_alnv-bad'), blocked_until: ['tom_core 1.0'] };

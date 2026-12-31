@@ -16,7 +16,7 @@ import * as fs from 'fs';
 import { questTrailFolder } from '../utils/questPaths.js';
 import { debugLog } from '../utils/debugLogger';
 import { readMediaText } from '../utils/webviewLoader.js';
-import { readWorkspaceTodos } from '../managers/questTodoManager.js';
+import { readWorkspaceTodoRecords } from '../managers/questTodoManager.js';
 import { selectTodoInBottomPanel } from './questTodoPanel-handler.js';
 
 // ============================================================================
@@ -353,10 +353,10 @@ async function gotoWorkspaceTodo(ctx: vscode.ExtensionContext, todoId: string, _
         }
 
         if (!yamlAbsPath || !fs.existsSync(yamlAbsPath)) {
-            const todos = readWorkspaceTodos();
-            const todo = todos.find((t) => String(t.id) === todoId);
-            if (todo && todo._sourceFile) {
-                yamlRelPath = path.join('_ai', 'quests', todo._sourceFile);
+            const todos = readWorkspaceTodoRecords();
+            const todo = todos.find((t) => t.id === todoId);
+            if (todo && todo.sourceFile) {
+                yamlRelPath = path.join('_ai', 'quests', todo.sourceFile);
                 yamlAbsPath = path.join(wsRoot, yamlRelPath);
             }
         }

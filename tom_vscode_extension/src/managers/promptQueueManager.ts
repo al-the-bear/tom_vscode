@@ -1090,10 +1090,10 @@ type ItemLeaseWork = LeaseWork & { action?: LeaseAction; group?: string };
 
 /** A process item's todo as the branch plan needs it: whether it exists and is a group; undefined for a prompt todo. */
 function findProcessTodo(quest: string, id: string): { isGroup: boolean } | undefined {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/naming-convention -- loaded lazily; the todo schema's key
-    const t = (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).findTodoById(quest, id) as { status?: string; comprised_of?: unknown } | undefined;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily
+    const t = (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).findTodoRecordById(quest, id);
     if (!t) { return undefined; }
-    return { isGroup: t.status === 'group' || (Array.isArray(t.comprised_of) && t.comprised_of.length > 0) };
+    return { isGroup: t.status === 'group' || (t.comprisedOf?.length ?? 0) > 0 };
 }
 
 /** The revisioning mode's live lookups (services/revisioningModeLookup.ts), loaded lazily: the todo manager reaches back into the queue. */
@@ -1299,8 +1299,9 @@ export class PromptQueueManager {
         let walkVariables: Record<string, string> = {};
         try {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            const { findTodoById, releaseOfTodo } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-            vars = findTodoById(questId, todoId)?.chat_variables;
+            const { findTodoRecordById, releaseOfTodo } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            // The file form: the chat-variable plan (utils/todoRunSettings.ts) reads it.
+            vars = findTodoRecordById(questId, todoId)?.chatVariables?.toJson() as TodoChatVariables | undefined;
             const walk = parseTodoWalk(item.repeatCount);
             const release = walk?.kind === 'group' ? releaseOfTodo(walk.quest, walk.id) : undefined;
             if (release) { walkVariables = { release: release.release, releaseTodoId: release.releaseTodoId }; }
@@ -1338,8 +1339,8 @@ export class PromptQueueManager {
         if (!id || !questId) { return undefined; }
         try {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-            return findTodoById(questId, id)?.profile || undefined;
+            const { findTodoRecordById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            return findTodoRecordById(questId, id)?.profile || undefined;
         } catch { return undefined; }
     }
 
@@ -1360,7 +1361,7 @@ export class PromptQueueManager {
             const qt = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
             const wanted = ids ?? collectWalkTodos(walk, readQuestTodoEntries(questId, new Set()))
                 .filter((e) => e.status !== 'completed' && e.status !== 'cancelled').map((e) => e.id);
-            todos = wanted.map((id) => ({ id, profile: qt.findTodoById(questId, id)?.profile }));
+            todos = wanted.map((id) => ({ id, profile: qt.findTodoRecordById(questId, id)?.profile }));
         } catch { return undefined; }
         if (!todos.some((t) => t.profile)) { return undefined; }
         const section = loadSendToChatConfig()?.anthropic as (ProfileSection & { profiles?: Array<{ id?: string; isDefault?: boolean } | null> }) | undefined;
@@ -1526,10 +1527,12 @@ export class PromptQueueManager {
         if (id && questId) {
             try {
                 // eslint-disable-next-line @typescript-eslint/no-require-imports
-                const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-                const todo = findTodoById(questId, id);
+                const { findTodoRecordById, todoJsonOf } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+                const todo = findTodoRecordById(questId, id);
                 todoRole = todo?.role || undefined;
-                todoGuidelines = todo?.guidelines && Object.keys(todo.guidelines).length ? { ...todo.guidelines } : undefined;
+                // The file form (a choice or a list of choices), as the guideline levels take it.
+                const guidelines = todo ? todoJsonOf(todo).guidelines as Record<string, string | string[]> | undefined : undefined;
+                todoGuidelines = guidelines && Object.keys(guidelines).length ? { ...guidelines } : undefined;
             } catch { /* no todo store */ }
         }
         const settings = this._settingsOf(itemRun(item));
@@ -1626,10 +1629,11 @@ export class PromptQueueManager {
             if (!ref && item.process) { ref = this.processService.guidelineContext(item, questId)?.todoRef; }
             if (!ref) { return false; }
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            const { findTodoRecordById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
             const slash = ref.indexOf('/');
-            const todo = slash > 0 ? findTodoById(ref.slice(0, slash), ref.slice(slash + 1)) : findTodoById(questId, ref);
-            return isReviewTodo(todo as never);
+            const todo = slash > 0 ? findTodoRecordById(ref.slice(0, slash), ref.slice(slash + 1)) : findTodoRecordById(questId, ref);
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the review setting's file-form key
+            return isReviewTodo(todo ? { review_round: todo.reviewRound } : undefined);
         } catch { return false; }
     }
 
@@ -5520,8 +5524,8 @@ export class PromptQueueManager {
         let todo: { title?: string; status?: string } | undefined;
         try {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-            todo = quest ? findTodoById(quest, id) : undefined;
+            const { findTodoRecordById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            todo = quest ? findTodoRecordById(quest, id) : undefined;
         } catch { todo = undefined; }
         return { todoId: id, ...(todo?.title ? { todoTitle: todo.title } : {}), ...(todo?.status ? { todoStatus: todo.status } : {}) };
     }
@@ -5660,8 +5664,8 @@ export class PromptQueueManager {
         return this._controlWaitLoop(item, token, () => {
             let todo: { status?: string } | undefined;
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-            try { todo = findTodoById(ref.quest, ref.id); } catch { todo = undefined; }
+            const { findTodoRecordById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            try { todo = findTodoRecordById(ref.quest, ref.id); } catch { todo = undefined; }
             if (!todo) { throw new Error(`no todo ${ref.quest}/${ref.id}`); }
             const status = todo.status ?? 'not-started';
             if (TODO_FINISHED_STATUSES.includes(status)) { return { done: `todo ${ref.quest}/${ref.id} is ${status}` }; }
@@ -5826,9 +5830,9 @@ export class PromptQueueManager {
         this._recordProcess(item, { kind: 'decision', text: `Proceed anyway past the phase hold before phase ${point.phase + 1} (${text})` });
         try {
             const todos = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager'); // eslint-disable-line @typescript-eslint/no-require-imports
-            const old = String(todos.findTodoById(quest, point.phaseTodo)?.notes ?? '').replace(/\s+$/, '');
+            const old = (todos.findTodoRecordById(quest, point.phaseTodo)?.notes ?? '').replace(/\s+$/, '');
             const line = `${new Date().toISOString().slice(0, 10)}: hand change — Proceed anyway (by the user) past the phase hold before phase ${point.phase + 1} of ${point.phaseTodo} (item ${item.id}; ${text}).`;
-            todos.updateTodo(quest, point.phaseTodo, { notes: old ? `${old}\n${line}` : line } as never);
+            todos.updateTodoRecord(quest, point.phaseTodo, { notes: old ? `${old}\n${line}` : line });
         } catch (err) { logQueueError(`recording Proceed anyway on ${point.phaseTodo}`, err); }
         logQueue(`Item ${id}: Proceed anyway (by the user) past ${text}`);
         item.status = 'pending';
@@ -9481,20 +9485,18 @@ export class PromptQueueManager {
     private _appendMergeTodo(quest: string, groupId: string, plan: Parameters<typeof mergeTodoRecord>[0], worktrees: Record<string, string>): string | undefined {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily, as the other todo writers here
         const qt = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's key
-        const group = qt.findTodoById(quest, groupId) as (Record<string, unknown> & { comprised_of?: string[]; _sourceFile?: string }) | undefined;
+        const group = qt.findTodoRecordById(quest, groupId);
         if (!group) { return undefined; }
-        const members = Array.isArray(group.comprised_of) ? group.comprised_of.map(String) : [];
+        const members = (group.comprisedOf ?? []).map(String);
         const branch = planBranchName(plan);
-        const existing = members.find((m) => !m.includes('/') && isMergeTodoOf(qt.findTodoById(quest, m) as { tags?: unknown } | undefined, branch));
+        const existing = members.find((m) => !m.includes('/') && isMergeTodoOf(qt.findTodoRecordById(quest, m), branch));
         if (existing) { return existing; }
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily
         const { buildIdPrefix } = require('../utils/idPrefix') as typeof import('../utils/idPrefix');
         const slug = groupId.replace(/[^A-Za-z0-9-]+/g, '-').slice(0, 40);
         const id = `merge_${buildIdPrefix(new Date())}-${slug}`;
-        qt.createTodo(quest, mergeTodoRecord(plan, groupId, worktrees, id) as never, group._sourceFile);
-        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-        qt.updateTodo(quest, groupId, { comprised_of: [...members, id] } as never);
+        qt.createTodo(quest, mergeTodoRecord(plan, groupId, worktrees, id) as never, group.sourceFile);
+        qt.updateTodoRecord(quest, groupId, { comprisedOf: [...members, id] });
         logQueue(`Group ${quest}/${groupId}: merge todo ${id} appended for ${branch}`);
         return id;
     }
@@ -11470,8 +11472,8 @@ function foreignMemberEntries(questId: string, own: readonly TodoIterationSource
 /** The `role` of todo `id` of `quest` (gsel11: the queue item's role chip); undefined: none or no such todo. */
 function readTodoRole(quest: string, id: string): string | undefined {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-    return findTodoById(quest, id)?.role || undefined;
+    const { findTodoRecordById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+    return findTodoRecordById(quest, id)?.role || undefined;
 }
 
 /** The chat variables store, when it is up (loaded on use: it pulls in the vscode layer). */
@@ -11581,8 +11583,8 @@ const QUEST_TODO_UNBLOCK_PORT: TodoUnblockPort = questTodoUnblockPort((questId, 
 function writeQuestTodoStatus(questId: string, todoId: string, status: string): boolean {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { updateTodo } = require('../managers/questTodoManager');
-        return updateTodo(questId, todoId, { status }) !== undefined;
+        const { updateTodoRecord } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        return updateTodoRecord(questId, todoId, { status }) !== undefined;
     } catch (err) {
         logQueueError(`Failed to set todo '${todoId}' to '${status}'`, err);
         return false;
@@ -11606,19 +11608,20 @@ function readQuestTodo(questId: string, todoId: string): WalkedTodo | undefined 
 function readStageTodo(questId: string, id: string): (StageTodo & { comprised_of?: string[] }) | undefined {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
-        const todo = findTodoById(questId, id);
+        const { findTodoRecordById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        const todo = findTodoRecordById(questId, id);
         if (!todo) { return undefined; }
-        const raw = todo as unknown as Record<string, unknown>;
-        const onDone = raw.on_done as { finished_prompt?: unknown } | undefined;
+        // The stages' fields in their file form (utils/groupWalkStages.ts).
+        /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's keys */
         return {
             id: todo.id,
             ...(todo.title ? { title: todo.title } : {}),
             ...(todo.description ? { description: todo.description } : {}),
-            ...(typeof raw.guidelines_text === 'string' ? { guidelines_text: raw.guidelines_text } : {}),
-            ...(onDone && typeof onDone.finished_prompt === 'string' ? { on_done: { finished_prompt: onDone.finished_prompt } } : {}),
-            ...(Array.isArray(todo.comprised_of) && todo.comprised_of.length ? { comprised_of: todo.comprised_of } : {}),
+            ...(typeof todo.guidelinesText === 'string' ? { guidelines_text: todo.guidelinesText } : {}),
+            ...(typeof todo.onDone?.finishedPrompt === 'string' ? { on_done: { finished_prompt: todo.onDone.finishedPrompt } } : {}),
+            ...(todo.comprisedOf?.length ? { comprised_of: [...todo.comprisedOf] } : {}),
         };
+        /* eslint-enable @typescript-eslint/naming-convention */
     } catch (err) {
         logQueueError(`Failed to read todo '${id}'`, err);
         return undefined;
@@ -11653,9 +11656,8 @@ function walkStageAspect(aspect: 'group_start' | 'group_end'): boolean {
 function readQuestTodoStatus(questId: string, todoId: string): string | undefined {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { findTodoById } = require('../managers/questTodoManager');
-        const todo = findTodoById(questId, todoId) as { status?: string } | undefined;
-        return todo?.status;
+        const { findTodoRecordById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        return findTodoRecordById(questId, todoId)?.status;
     } catch (err) {
         logQueueError(`Failed to read todo '${todoId}'`, err);
         return undefined;
@@ -11674,9 +11676,8 @@ const QUEST_TODO_ANSWER_PORT: TodoAnswerPort = {
     writeLastAnswer: (questId, todoId, answer) => {
         try {
             // eslint-disable-next-line @typescript-eslint/no-require-imports
-            const { updateTodo } = require('../managers/questTodoManager');
-            // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-            return updateTodo(questId, todoId, { last_answer: answer }) !== undefined;
+            const { updateTodoRecord } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            return updateTodoRecord(questId, todoId, { lastAnswer: answer }) !== undefined;
         } catch (err) {
             logQueueError(`Failed to write the answer onto todo '${todoId}'`, err);
             return false;

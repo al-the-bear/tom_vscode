@@ -125,7 +125,6 @@ src/utils/variableResolver.ts | memory | → tom_aiom_ts_api memory
 
 # chatVariables
 src/managers/chatVariablesStore.ts | chatVariables | → tom_aiom_ts_api chat variables
-src/managers/promptQueueManager.ts | chatVariables | → tom_aiom_ts_api chat variables
 src/managers/questTodoManager.ts | chatVariables | → tom_aiom_ts_api chat variables
 src/tools/chat-enhancement-tools.ts | chatVariables | → tom_aiom_ts_api chat variables
 

@@ -11,11 +11,31 @@ Key source files:
 | --- | --- |
 | Sibling naming rule | `src/utils/todoArchiveNames.ts` |
 | Move operations (archive/delete/restore) | `tom_aiom_ts_api` (`todoArchive`, `todoWrite`), run with the extension's reactions in `src/utils/todoFileWrites.ts` |
+| The todo as a record (`TodoRecord` of `tom_aiom_ts`) | `src/managers/questTodoManager.ts` (`QuestTodoRecord`, the record readers and writers) |
 | Session todo file naming | `src/utils/sessionTodoNames.ts` |
 | Panel handler | `src/handlers/questTodoPanel-handler.ts` |
 | Panel webview (buttons) | `media/questTodoPanel/fragment.html` + `main.js` |
 | LLM tool impls | `src/tools/quest-todo-tools.ts` |
 | Live tool wiring | `src/tools/chat-enhancement-tools.ts` |
+
+## The todo record
+
+Code reads and writes a todo as the generated `TodoRecord` of `tom_aiom_ts`: camelCase fields (`blockedBy`,
+`comprisedOf`, `workType`), nested records for the structured keys (`TodoScope`, `TodoDecision`, ...). The todo
+manager's record functions answer `QuestTodoRecord`, the record with `sourceFile` (the file holding it), `recordQuest`
+(a reference entry's record quest) and `extra` (the keys the definition does not know, and a value it refuses, kept
+as written so no todo disappears):
+
+- **Reading:** `readTodoFileRecords`, `findTodoRecordByIdInFile`, `readAllTodoRecords`, `readAllQuestsTodoRecords`,
+  `readWorkspaceTodoRecords`, `findTodoRecordById`.
+- **Writing:** `createTodoRecord` / `createTodoRecordInFile` / `fileTodoRecord` take record fields;
+  `updateTodoRecord` / `updateTodoRecordInFile` take field changes (`TodoRecordChanges`, `null` removes a field),
+  each mapped to its file key through the record's `toJson` (`todoUpdatesOf`, `todoFileKeyOf`).
+- **The file form** of a record, where one is needed: `todoJsonOf` (its `toJson` with `extra`).
+
+Code that hands a todo on in its file form keeps the file-form functions (`readTodoFile`, `findTodoById`,
+`updateTodo`, ...): ports and functions typed by `src/services/` and `src/utils/`, the todo panel's webview payload
+and form updates, the scripting bridge's wire contract, the completion and `on_done` hooks.
 
 ## 1. Archive / delete sibling files (TRA01)
 

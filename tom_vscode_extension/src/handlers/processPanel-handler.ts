@@ -63,7 +63,7 @@ import { handleRunMessage, type RunActionResult, type RunStorePort, type RunUiPo
 import { laneSettingsDialog } from './laneDialog';
 import { todoProcessLight, type TodoProcessLight } from '../services/todoProcessLights';
 import { laneItemsOfTodoProcess, type LightQueueItem } from '../utils/processLight';
-import { findTodoById } from '../managers/questTodoManager';
+import { findTodoRecordById } from '../managers/questTodoManager';
 import { readQuestProducts } from '../utils/questProducts';
 import { WsPaths } from '../utils/workspacePaths';
 
@@ -431,8 +431,7 @@ function questProductsOf(quest: string): Array<{ id: string; name: string }> {
 /** The focus todo's product (`product` of the todo), '' when it names none. */
 function productOf(quest: string, todoId: string): string {
     try {
-        const todo = findTodoById(quest, todoId) as unknown as { product?: unknown } | undefined;
-        return typeof todo?.product === 'string' ? todo.product : '';
+        return findTodoRecordById(quest, todoId)?.product ?? '';
     } catch { return ''; }
 }
 

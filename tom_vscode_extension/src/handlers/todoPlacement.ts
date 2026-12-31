@@ -34,10 +34,10 @@ function countLabel(ids: readonly string[], named = false): string {
 }
 
 /** The quest's ids apart from `moving`: every todo (archived and deleted ones included) and the live ones. */
-function otherIds(questId: string, moving: readonly string[]): { all: questTodo.QuestTodoItem[]; ids: string[]; liveIds: string[] } {
-    const all = [...questTodo.readAllTodosShared(questId, questTodo.ALL_TODO_FILES)];
+function otherIds(questId: string, moving: readonly string[]): { all: questTodo.QuestTodoRecord[]; ids: string[]; liveIds: string[] } {
+    const all = questTodo.readAllTodoRecords(questId, questTodo.ALL_TODO_FILES);
     const ids = all.map((t) => t.id).filter((id) => !moving.includes(id));
-    const liveIds = all.filter((t) => !t._sourceFile || !isArchivedOrDeletedTodoFile(path.basename(t._sourceFile))).map((t) => t.id).filter((id) => !moving.includes(id));
+    const liveIds = all.filter((t) => !t.sourceFile || !isArchivedOrDeletedTodoFile(path.basename(t.sourceFile))).map((t) => t.id).filter((id) => !moving.includes(id));
     return { all, ids, liveIds };
 }
 
@@ -123,11 +123,11 @@ export function placeInIdGroup(questId: string, ids: readonly string[], prefix: 
         return { moved: [], failed: [], references: 0, error: `Group ${prefix} has no free number below its finalizers (${FINALIZER_INDEX}) for ${countLabel(ids)}.` };
     }
     // The group's file: the one holding its last todo below the finalizers, else a finalizer, else the quest's own.
-    const live = all.filter((t) => !ids.includes(t.id) && t._sourceFile && !/-(archived|deleted)\./.test(t._sourceFile));
+    const live = all.filter((t) => !ids.includes(t.id) && t.sourceFile && !/-(archived|deleted)\./.test(t.sourceFile));
     const inGroup = live.filter((t) => todoIdPrefix(t.id) === prefix);
     const below = inGroup.filter((t) => (numberIn(t.id, prefix) ?? 0) < FINALIZER_INDEX);
     const holder = (below.length ? below : inGroup).sort((a, b) => (numberIn(b.id, prefix) ?? 0) - (numberIn(a.id, prefix) ?? 0))[0];
-    const targetFile = holder?._sourceFile ? questTodo.questTodoFilePath(questId, holder._sourceFile) : questTodo.persistentTodoPath(questId);
+    const targetFile = holder?.sourceFile ? questTodo.questTodoFilePath(questId, holder.sourceFile) : questTodo.persistentTodoPath(questId);
     const result: IdGroupPlacement = { moved: [], failed: [], references: 0 };
     for (const id of ids) {
         const to = renames.get(id)!;
@@ -143,11 +143,11 @@ export function placeInIdGroup(questId: string, ids: readonly string[], prefix: 
 
 /** Pick one of the quest's group todos (none of `ids` itself) for `ids` to join; answers its id, undefined when cancelled. */
 export async function pickGroupTodo(questId: string, ids: readonly string[], port?: PickerPort): Promise<string | undefined> {
-    const groups = questTodo.readAllTodos(questId).filter((t) => t.status === GROUP_STATUS && !ids.includes(t.id));
+    const groups = questTodo.readAllTodoRecords(questId).filter((t) => t.status === GROUP_STATUS && !ids.includes(t.id));
     const pick = await pickChoice(
         groups.sort((a, b) => String(a.title || a.id).localeCompare(String(b.title || b.id))).map((g) => ({
             label: `$(folder-library) ${g.title || g.id}`,
-            description: `${g.id} · ${(g.comprised_of ?? []).length} member${(g.comprised_of ?? []).length === 1 ? '' : 's'}`,
+            description: `${g.id} · ${(g.comprisedOf ?? []).length} member${(g.comprisedOf ?? []).length === 1 ? '' : 's'}`,
             groupId: g.id,
         })),
         `Move ${countLabel(ids, true)} to a group todo of ${questId}`, 'The group todo it becomes a member of', port,
@@ -163,13 +163,12 @@ export interface GroupTodoJoin {
 
 /** `ids` become members of group todo `groupId` (at the end) and leave the other group todos of the quest they were in. */
 export function joinGroupTodo(questId: string, groupId: string, ids: readonly string[]): GroupTodoJoin {
-    const groups = questTodo.readAllTodos(questId).filter((t) => t.status === GROUP_STATUS && !ids.includes(t.id));
-    const changes = moveIntoGroupTodo(groups.map((g) => ({ id: g.id, comprisedOf: g.comprised_of ?? [] })), groupId, ids, questId);
+    const groups = questTodo.readAllTodoRecords(questId).filter((t) => t.status === GROUP_STATUS && !ids.includes(t.id));
+    const changes = moveIntoGroupTodo(groups.map((g) => ({ id: g.id, comprisedOf: g.comprisedOf ?? [] })), groupId, ids, questId);
     const result: GroupTodoJoin = { changed: [], failed: [] };
     for (const c of changes) {
         try {
-            // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-            if (questTodo.updateTodo(questId, c.id, { comprised_of: c.comprisedOf } as never)) { result.changed.push(c.id); } else { result.failed.push(c.id); }
+            if (questTodo.updateTodoRecord(questId, c.id, { comprisedOf: c.comprisedOf })) { result.changed.push(c.id); } else { result.failed.push(c.id); }
         } catch (e) {
             result.failed.push(`${c.id}: ${(e as Error).message}`);
         }
@@ -187,7 +186,7 @@ export async function askNewGroupTodo(questId: string, ids: readonly string[], o
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { buildIdPrefix } = require('../tools/id-prefix-tools.js') as typeof import('../tools/id-prefix-tools');
     const code = buildIdPrefix(new Date());
-    const taken = new Set(questTodo.readAllTodosShared(questId, questTodo.ALL_TODO_FILES).map((t) => t.id));
+    const taken = new Set(questTodo.readAllTodoRecords(questId, questTodo.ALL_TODO_FILES).map((t) => t.id));
     const typed = await askText({
         title: `New group todo of ${questId} with ${countLabel(ids, true)} as its member${ids.length === 1 ? '' : 's'}`,
         prompt: `Its id; the date code is appended: <id>_${code}`,
@@ -216,8 +215,7 @@ export async function askNewGroupTodo(questId: string, ids: readonly string[], o
 /** Create group todo `id` (`title`) in the quest's own file with `ids` as its members. Answers the error, if any. */
 export function createGroupTodoWith(questId: string, id: string, title: string, ids: readonly string[]): string | undefined {
     try {
-        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-        questTodo.createTodo(questId, { id, title, description: '', status: GROUP_STATUS, priority: 'medium', comprised_of: [...ids] } as never);
+        questTodo.createTodoRecord(questId, { id, title, description: '', status: GROUP_STATUS, priority: 'medium', comprisedOf: [...ids] });
         return undefined;
     } catch (e) {
         return (e as Error).message;

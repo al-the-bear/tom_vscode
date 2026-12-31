@@ -30,7 +30,7 @@ const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'todo-on-d
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
 import {
-    createTodoInFile, findTodoById, readAllTodos, readTodoFile, setTodoCompletionHook, updateTodo, ALL_TODO_FILES,
+    createTodoInFile, findTodoById, findTodoRecordById, readAllTodos, readTodoFile, setTodoCompletionHook, updateTodo, ALL_TODO_FILES,
     type QuestTodoItem,
 } from '../questTodoManager.js';
 import { deferTodoOnDone, runTodoOnDone, setTodoOnDonePorts, takeDeferredTodoOnDone } from '../../services/todoOnDoneRunner.js';
@@ -79,7 +79,7 @@ beforeEach(() => {
         notifyTemplate: () => template,
         writeTarget: (quest, id, status) => { updateTodo(quest, id, { status: status as never }); },
         appendNotes: (quest, id, lines) => {
-            const old = findTodoById(quest, id)?.notes ?? '';
+            const old = findTodoRecordById(quest, id)?.notes ?? '';
             updateTodo(quest, id, { notes: old ? `${old}\n${lines.join('\n')}` : lines.join('\n') });
         },
         enqueueLocal: async (s) => { if (failLocal) { throw new Error('queue down'); } local.push(s); },
@@ -206,7 +206,7 @@ describe('on_done at completion', () => {
         assert.equal(local.length, 0, 'one member left: nothing yet');
         updateTodo(Q, 'm2', { status: 'completed' });
         await settle();
-        assert.equal(findTodoById(Q, 'grp1')!.status, 'completed');
+        assert.equal(findTodoRecordById(Q, 'grp1')!.status, 'completed');
         assert.equal(local.length, 1, 'the group completed with its last member: its instructions');
         assert.match(local[0].text, /`cq\/grp1`[\s\S]*The group is done\./);
     });

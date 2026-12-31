@@ -1014,9 +1014,9 @@ export class TomScriptingBridgeHandler {
 
             if (includeTodoCounts && hasTodos) {
                 try {
-                    const todos = questTodo.readAllTodos(questId);
+                    const todos = questTodo.readAllTodoRecords(questId);
                     todoCount = todos.length;
-                    completedTodoCount = todos.filter((t: any) => t.status === 'completed').length;
+                    completedTodoCount = todos.filter((t) => t.status === 'completed').length;
                 } catch { /* ignore */ }
             }
 
@@ -1052,9 +1052,9 @@ export class TomScriptingBridgeHandler {
 
         if (hasTodos) {
             try {
-                const todos = questTodo.readAllTodos(questId);
+                const todos = questTodo.readAllTodoRecords(questId);
                 todoCount = todos.length;
-                completedTodoCount = todos.filter((t: any) => t.status === 'completed').length;
+                completedTodoCount = todos.filter((t) => t.status === 'completed').length;
             } catch { /* ignore */ }
         }
 

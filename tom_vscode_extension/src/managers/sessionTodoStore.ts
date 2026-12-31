@@ -25,12 +25,13 @@ import { WsPaths } from '../utils/workspacePaths';
 import { isSessionTodoFileName } from '../utils/sessionTodoNames';
 import type { ChangeSource } from './chatVariablesStore';
 import {
-    createTodoInFile,
+    createTodoRecordInFile,
     ensureTodoFile,
-    findTodoByIdInFile,
+    findTodoRecordByIdInFile,
     listTodoFiles,
-    readTodoFile,
-    updateTodoInFile,
+    readTodoFileRecords,
+    updateTodoRecordInFile,
+    type QuestTodoRecord,
 } from './questTodoManager';
 import { sessionTodoCounts, sessionTodoFile, type SessionTodoCount } from '../services/sessionTodoFiles';
 import { getActiveToolTrail } from '../services/tool-trail';
@@ -119,7 +120,7 @@ export class SessionTodoStore {
 
     /** Every session with a session todo file and its counts, most recently written first. */
     counts(): SessionTodoCount[] {
-        return sessionTodoCounts(this.historyRoot, (file) => readTodoFile(file).map((t) => String(t.status ?? 'not-started')));
+        return sessionTodoCounts(this.historyRoot, (file) => readTodoFileRecords(file).map((t) => t.status));
     }
 
     /** The open (not done) todos of `session`. */
@@ -140,11 +141,12 @@ export class SessionTodoStore {
         for (const fileName of former) {
             const file = path.join(questDir, fileName);
             try {
-                for (const t of readTodoFile(file)) {
+                for (const t of readTodoFileRecords(file)) {
                     if (!t || t.status === 'cancelled' || t.status === 'completed') { continue; }
                     this.add(String(t.title ?? t.description ?? t.id), 'agent', {
                         details: t.description,
-                        priority: t.priority,
+                        // As the item typed it: the file's value, passed on.
+                        priority: t.priority as 'low' | 'medium' | 'high' | 'critical' | undefined,
                         tags: Array.isArray(t.tags) ? t.tags : [],
                     }, DEFAULT_RUN_SESSION);
                 }
@@ -175,7 +177,7 @@ export class SessionTodoStore {
         return status === 'done' ? 'completed' : 'not-started';
     }
 
-    private static toItem(todo: any): SessionTodoItem | null {
+    private static toItem(todo: QuestTodoRecord | undefined): SessionTodoItem | null {
         if (!todo || !todo.id || todo.status === 'cancelled') { return null; }
         const nowIso = new Date().toISOString();
         const createdIso = (todo.created ? `${todo.created}T00:00:00.000Z` : nowIso);
@@ -194,7 +196,7 @@ export class SessionTodoStore {
     }
 
     private items(session?: string): SessionTodoItem[] {
-        return readTodoFile(this.filePathFor(session))
+        return readTodoFileRecords(this.filePathFor(session))
             .map((t) => SessionTodoStore.toItem(t))
             .filter((t): t is SessionTodoItem => !!t);
     }
@@ -202,7 +204,7 @@ export class SessionTodoStore {
     /** The next `wt-<n>` id of a session's file. */
     private nextId(file: string): string {
         let max = 0;
-        for (const t of readTodoFile(file)) {
+        for (const t of readTodoFileRecords(file)) {
             const m = String(t.id ?? '').match(/^wt-(\d+)$/);
             if (m) { max = Math.max(max, parseInt(m[1], 10)); }
         }
@@ -219,7 +221,7 @@ export class SessionTodoStore {
     ): SessionTodoItem {
         const file = this.filePathFor(session);
         this.ensureFile(file);
-        const created = createTodoInFile(file, {
+        const created = createTodoRecordInFile(file, {
             id: this.nextId(file),
             title,
             description: opts?.details || title,
@@ -255,7 +257,7 @@ export class SessionTodoStore {
     }
 
     get(id: string, session?: string): SessionTodoItem | undefined {
-        const todo = findTodoByIdInFile(this.filePathFor(session), id);
+        const todo = findTodoRecordByIdInFile(this.filePathFor(session), id);
         return SessionTodoStore.toItem(todo) ?? undefined;
     }
 
@@ -267,7 +269,7 @@ export class SessionTodoStore {
         // A field the caller leaves out stays as it is — the status included:
         // mapping an absent status to `not-started` reopened a done todo on
         // every title or priority edit.
-        const updated = updateTodoInFile(this.filePathFor(session), id, {
+        const updated = updateTodoRecordInFile(this.filePathFor(session), id, {
             title: updates.title,
             description: updates.details,
             priority: updates.priority,
@@ -278,6 +280,6 @@ export class SessionTodoStore {
     }
 
     delete(id: string, session?: string): boolean {
-        return !!updateTodoInFile(this.filePathFor(session), id, { status: 'cancelled' });
+        return !!updateTodoRecordInFile(this.filePathFor(session), id, { status: 'cancelled' });
     }
 }

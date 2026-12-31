@@ -27,7 +27,7 @@ import { WsPaths } from '../utils/workspacePaths';
 import { TomAiConfiguration } from '../utils/tomAiConfiguration';
 import { resolveTrailPath } from '../services/trailPathResolver';
 import { openInExternalApplication } from './handler_shared';
-import { readWorkspaceTodos } from '../managers/questTodoManager.js';
+import { readWorkspaceTodoRecords } from '../managers/questTodoManager.js';
 import { selectTodoInBottomPanel } from './questTodoPanel-handler.js';
 import { extractResponseValuesFromText, extractTodoRefFromText } from '../utils/responseValues.js';
 
@@ -942,20 +942,20 @@ export async function gotoWorkspaceTodo(todoRefRaw: string, _context?: vscode.Ex
         sourcePath = normalize(todoRef.substring(0, slashIdx));
     }
 
-    const all = readWorkspaceTodos();
+    const all = readWorkspaceTodoRecords();
     const found = all.find((t) => {
         if (t.id !== todoId) return false;
         if (!sourcePath) return true;
-        const src = normalize(t._sourceFile || '');
+        const src = normalize(t.sourceFile || '');
         return src === sourcePath || src.endsWith('/' + sourcePath);
     });
 
-    if (!found || !found._sourceFile) {
+    if (!found || !found.sourceFile) {
         vscode.window.showWarningMessage('TODO not found');
         return;
     }
 
-    const absPath = path.join(wsRoot, found._sourceFile);
+    const absPath = path.join(wsRoot, found.sourceFile);
     if (!fs.existsSync(absPath)) {
         vscode.window.showWarningMessage('TODO not found');
         return;

@@ -110,7 +110,7 @@ describe('every Add todo asks the id and the placement', () => {
 
         picks('groupTodo', (items) => items.find((i) => i.groupId === 'gtodo_alaa'));
         await create(form('new3_alaa-member'));
-        assert.deepEqual(questTodo.findTodoById(Q, 'gtodo_alaa')!.comprised_of, ['grp1_alaa-one', 'new3_alaa-member']);
+        assert.deepEqual(questTodo.findTodoRecordById(Q, 'gtodo_alaa')!.comprisedOf, ['grp1_alaa-one', 'new3_alaa-member']);
 
         picks('newGroupTodo');
         inputs.push('fresh', 'A fresh group');

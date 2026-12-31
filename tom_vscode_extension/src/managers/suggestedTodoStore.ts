@@ -68,8 +68,9 @@ function withNote(notes: unknown, line: string): string {
 }
 
 /** A stored record as an entry. */
-function entryOf(quest: string, state: SuggestionState, file: string, item: questTodo.QuestTodoItem): SuggestedTodoEntry {
-    const { _sourceFile: _file, ...record } = item as questTodo.QuestTodoItem & Record<string, unknown>;
+function entryOf(quest: string, state: SuggestionState, file: string, item: questTodo.QuestTodoRecord): SuggestedTodoEntry {
+    // The store's entries are the file form: what the tools take and the Q&A page shows.
+    const record = questTodo.todoJsonOf(item);
     const split = splitSuggestionNotes(record.notes);
     const todo: Record<string, unknown> = { ...record };
     if (split.notes) { todo.notes = split.notes; } else { delete todo.notes; }
@@ -95,8 +96,8 @@ export function listSuggestedTodos(quests: readonly string[] = listQuestIds(), s
         for (const s of states) {
             const file = suggestionFilePath(quest, s);
             if (!fs.existsSync(file)) { continue; }
-            let items: questTodo.QuestTodoItem[] = [];
-            try { items = questTodo.readTodoFile(file); } catch { continue; }
+            let items: questTodo.QuestTodoRecord[] = [];
+            try { items = questTodo.readTodoFileRecords(file); } catch { continue; }
             for (const item of items) { out.push(entryOf(quest, s, file, item)); }
         }
     }
@@ -153,17 +154,17 @@ export function addRecordOf(entry: Pick<SuggestedTodoEntry, 'todo' | 'filedBy'>)
  * add check on this record, so an accepted suggestion can be added. Throws what the store's write throws.
  */
 export function suggestionAsAdded(quest: string, todo: Record<string, unknown>, filedBy: Record<string, string>, reason?: string, now: Date = new Date()): Record<string, unknown> {
-    const read = questTodo.todoAsWrittenAndRead(suggestionRecord(todo, filedBy, reason, now) as never);
+    const read = questTodo.todoRecordOf(questTodo.todoAsWrittenAndRead(suggestionRecord(todo, filedBy, reason, now) as never));
     return addRecordOf(entryOf(quest, 'open', suggestionFilePath(quest), read));
 }
 
 /** Dismiss open suggestion `id` of `quest`: moved to the `-deleted` sibling with `reason` in its notes. */
 export function dismissSuggestedTodo(quest: string, id: string, reason?: string, now: Date = new Date()): { ok: true } | { ok: false; error: string } {
     const file = suggestionFilePath(quest);
-    const item = fs.existsSync(file) ? questTodo.findTodoByIdInFile(file, id) : undefined;
+    const item = fs.existsSync(file) ? questTodo.findTodoRecordByIdInFile(file, id) : undefined;
     if (!item) { return { ok: false, error: `Quest ${quest} has no open suggestion ${id}.` }; }
     const date = localDateOf(now);
-    questTodo.updateTodoInFile(file, id, { notes: withNote(item.notes, `[dismissed ${date}] ${(reason ?? '').trim().replace(/\s*\n\s*/g, ' ')}`.trimEnd()) });
+    questTodo.updateTodoRecordInFile(file, id, { notes: withNote(item.notes, `[dismissed ${date}] ${(reason ?? '').trim().replace(/\s*\n\s*/g, ' ')}`.trimEnd()) });
     const r = deleteTodos(file, [id], { anyStatus: true });
     if (r.error || !r.moved.includes(id)) { return { ok: false, error: r.error ?? r.skipped.find((s) => s.id === id)?.reason ?? `Suggestion ${id} was not dismissed.` }; }
     return { ok: true };
@@ -172,9 +173,9 @@ export function dismissSuggestedTodo(quest: string, id: string, reason?: string,
 /** Mark open suggestion `id` of `quest` added as `addedAs`: moved to the `-archived` sibling, its notes naming the id. */
 export function markSuggestionAdded(quest: string, id: string, addedAs: string, now: Date = new Date()): { ok: true } | { ok: false; error: string } {
     const file = suggestionFilePath(quest);
-    const item = fs.existsSync(file) ? questTodo.findTodoByIdInFile(file, id) : undefined;
+    const item = fs.existsSync(file) ? questTodo.findTodoRecordByIdInFile(file, id) : undefined;
     if (!item) { return { ok: false, error: `Quest ${quest} has no open suggestion ${id}.` }; }
-    questTodo.updateTodoInFile(file, id, { notes: withNote(item.notes, `[added as ${addedAs} ${localDateOf(now)}]`) });
+    questTodo.updateTodoRecordInFile(file, id, { notes: withNote(item.notes, `[added as ${addedAs} ${localDateOf(now)}]`) });
     const r = archiveTodos(file, [id], { anyStatus: true });
     if (r.error || !r.moved.includes(id)) { return { ok: false, error: r.error ?? r.skipped.find((s) => s.id === id)?.reason ?? `Suggestion ${id} was not marked added.` }; }
     return { ok: true };

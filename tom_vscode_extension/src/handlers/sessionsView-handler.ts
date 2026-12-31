@@ -45,7 +45,7 @@ import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { clearSessionId, deleteSession, listSessions, onSessionsChanged, setContributesToTrailAndMemory } from '../services/agentSdkSessionStore';
 import { hostHistoryFolder, removeSessionStorage } from '../services/sessionStorage';
 import { sessionTodoCounts } from '../services/sessionTodoFiles';
-import { readTodoFile } from '../managers/questTodoManager';
+import { readTodoFileRecords } from '../managers/questTodoManager';
 import { deleteSessionDetail } from '../utils/sessionSelection';
 import { AnthropicHandler } from './anthropic-handler';
 import { loadWebviewHtml } from '../utils/webviewLoader';
@@ -66,7 +66,7 @@ export const REMOVE_UNUSED_SESSIONS_COMMAND = 'tomAi.sessions.removeUnused';
 /** Each session's todo counts (services/sessionTodoFiles.ts), by name. */
 function todoCountsBySession(historyRoot: string): Record<string, { open: number; total: number }> {
     const out: Record<string, { open: number; total: number }> = {};
-    for (const c of sessionTodoCounts(historyRoot, (file) => readTodoFile(file).map((t) => String(t.status ?? 'not-started')))) {
+    for (const c of sessionTodoCounts(historyRoot, (file) => readTodoFileRecords(file).map((t) => t.status))) {
         out[c.session] = { open: c.open, total: c.total };
     }
     return out;

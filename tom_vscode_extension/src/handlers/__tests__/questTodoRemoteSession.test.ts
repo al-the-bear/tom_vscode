@@ -71,7 +71,7 @@ const vscodeStub = installVscodeStub({ workspaceFolders: [WS] });
 import { setExtensionPath } from '../handler_shared.js';
 import { configureAnswersStore } from '../../services/userAnswersStore.js';
 import { WsPaths } from '../../utils/workspacePaths.js';
-import { findTodoById } from '../../managers/questTodoManager.js';
+import { findTodoById, findTodoRecordById } from '../../managers/questTodoManager.js';
 import { releaseTodoDecisions, skipTodoDecisions, writeTodoDecision } from '../../services/todoDecisionAnswers.js';
 import {
     createRemoteTodoSession, handleQuestTodoMessage, questEntryMarksOf, questTodoRemoteRegistration, setQuestTodoContext, todoPageSessionOf, type RemoteTodoSessionDeps,
@@ -131,7 +131,7 @@ describe('the Quest Todos View on the remote', () => {
     test('QTRS-1: the decision answers service', () => {
         assert.deepEqual(writeTodoDecision('q1', 'd1', 0, '(b) because'), { ok: true });
         assert.equal(findTodoById('q1', 'd1')!.decisions![0].decision, '(b) because');
-        assert.equal(findTodoById('q1', 'd1')!.status, 'decision-needed', 'answering changes no status');
+        assert.equal(findTodoRecordById('q1', 'd1')!.status, 'decision-needed', 'answering changes no status');
         assert.deepEqual(writeTodoDecision('q1', 'd2', 0, 'x'), { ok: false, error: 'Todo d2 is in-progress: its decisions are read-only.' });
         assert.equal(writeTodoDecision('q1', 'nope', 0, 'x').ok, false);
         assert.equal(writeTodoDecision('q1', 'd1', 4, 'x').ok, false);
@@ -198,10 +198,10 @@ describe('the Quest Todos View on the remote', () => {
         await s.send({ type: 'qtCancelTodo', questId: 'q1', file: 'all', todoId: 'a2', expectStatus: 'in-progress' });
         assert.deepEqual(s.notes.at(-1), ['warning', 'a2 is not-started now — nothing changed']);
         assert.deepEqual(ofType(s.posted, 'qtStatusResult').at(-1), { type: 'qtStatusResult', success: false, wasStack: false, stale: true });
-        assert.equal(findTodoById('q1', 'a2')!.status, 'not-started');
+        assert.equal(findTodoRecordById('q1', 'a2')!.status, 'not-started');
         await s.send({ type: 'qtCompleteTodo', questId: 'q1', file: 'all', todoId: 'a2', expectStatus: 'not-started', completedBy: 'me' });
         assert.deepEqual(s.confirms.at(-1), { title: `Mark a2 completed with completion date ${todayLocalDate()} by me?`, text: 'A repeated todo is not completed: it waits for its next repetition.', confirmLabel: 'Complete' });
-        assert.equal(findTodoById('q1', 'a2')!.status, 'completed');
+        assert.equal(findTodoRecordById('q1', 'a2')!.status, 'completed');
         assert.equal(ofType(s.posted, 'qtStatusResult').at(-1).success, true);
         // A todo a run works on: the confirmation names the run; declined, nothing changes.
         const no = remote({ questId: 'q1' }, false);
@@ -210,7 +210,7 @@ describe('the Quest Todos View on the remote', () => {
         assert.equal(no.confirms.length, 1);
         assert.match(no.confirms[0].title, /^p1 is in progress: run lane1 works on it\. Mark it cancelled\?$/);
         assert.match(no.confirms[0].text, /not stopped/);
-        assert.equal(findTodoById('q1', 'p1')!.status, 'in-progress');
+        assert.equal(findTodoRecordById('q1', 'p1')!.status, 'in-progress');
         s.r.dispose();
         no.r.dispose();
     });
@@ -224,7 +224,7 @@ describe('the Quest Todos View on the remote', () => {
         assert.deepEqual(ofType(s.posted, 'qtDecisionBack'), [{ type: 'qtDecisionBack', questId: 'q1', todoId: 'd2' }]);
         assert.match(s.notes.at(-1)![1], /read-only/);
         await s.send({ type: 'qtReleaseDecisions', questId: 'q1', todoId: 'd1' });
-        assert.equal(findTodoById('q1', 'd1')!.status, 'not-started');
+        assert.equal(findTodoRecordById('q1', 'd1')!.status, 'not-started');
         assert.deepEqual(s.notes.at(-1), ['info', 'd1 is not-started now.']);
         await s.send({ type: 'qtSkipDecisions', questId: 'q1', todoId: 's1' });
         assert.match(s.notes.at(-1)![1], /left the Decisions list/);

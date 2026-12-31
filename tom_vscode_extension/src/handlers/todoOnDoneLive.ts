@@ -44,22 +44,22 @@ export function installTodoOnDone(): void {
             if (!questTodo.questExists(quest)) { return undefined; }
             // A live todo wins over a stub of the same id in a sibling.
             // Read only: the shared list, no clone of the archives (todolookup1); the decisions handed on are copied.
-            const all = questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES).filter((t) => t.id === id);
-            const t = all.find((x) => where(x._sourceFile) === 'live') ?? all[0];
+            const all = questTodo.readAllTodoRecords(quest, questTodo.ALL_TODO_FILES).filter((t) => t.id === id);
+            const t = all.find((x) => where(x.sourceFile) === 'live') ?? all[0];
             if (!t) { return undefined; }
             return {
-                status: t.status, decisions: t.decisions ? structuredClone(t.decisions) : t.decisions, title: t.title, where: where(t._sourceFile),
-                group: t.status === 'group' || (t.comprised_of ?? []).length > 0,
+                status: t.status, decisions: t.decisions?.map((d) => d.toJson()), title: t.title, where: where(t.sourceFile),
+                group: t.status === 'group' || (t.comprisedOf ?? []).length > 0,
             };
         },
         notifyTemplate: () => loadSendToChatConfig()?.todoPanel?.doneNotificationTemplate?.trim() || undefined,
         writeTarget: (quest, id, status) => {
-            questTodo.updateTodo(quest, id, { status: status as questTodo.QuestTodoStatus });
+            questTodo.updateTodoRecord(quest, id, { status });
         },
         appendNotes: (quest, id, lines) => {
-            const t = questTodo.findTodoById(quest, id);
+            const t = questTodo.findTodoRecordById(quest, id);
             const old = (t?.notes ?? '').replace(/\s+$/, '');
-            questTodo.updateTodo(quest, id, { notes: old ? `${old}\n${lines.join('\n')}` : lines.join('\n') });
+            questTodo.updateTodoRecord(quest, id, { notes: old ? `${old}\n${lines.join('\n')}` : lines.join('\n') });
         },
         enqueueLocal: async (send) => {
             // Next in its run, between the iterations of a loop that is sending.
@@ -111,10 +111,10 @@ function installTodoEvents(): void {
     setTodoEventPorts({
         currentRun: () => currentProcessRun()?.run ?? ProcessStateStore.instance?.currentRun ?? 'default',
         unblock: (quest, id) => {
-            const t = questTodo.findTodoById(quest, id);
+            const t = questTodo.findTodoRecordById(quest, id);
             if (!t || !['blocked', 'not-started', 'decision-needed', 'group'].includes(t.status)) { return; }
-            const next = unblockedStatus({ status: t.status, decisions: t.decisions, where: 'live', group: t.status === 'group' || (t.comprised_of ?? []).length > 0 });
-            if (next !== t.status) { questTodo.updateTodo(quest, id, { status: next }); }
+            const next = unblockedStatus({ status: t.status, decisions: t.decisions, where: 'live', group: t.status === 'group' || (t.comprisedOf ?? []).length > 0 });
+            if (next !== t.status) { questTodo.updateTodoRecord(quest, id, { status: next }); }
         },
         send: async (quest, run, text) => {
             if (quest === windowQuest()) {

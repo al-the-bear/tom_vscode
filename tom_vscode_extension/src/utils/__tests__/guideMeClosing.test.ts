@@ -55,7 +55,7 @@ describe('Guide me: what now with the todo', () => {
         assert.match(src, /\} else if \(outcome\.ok && use === 'userAction' && questId\) \{\s*await _guideMeClosing\(todo\.id, questId, sourceFile, instance\);/);
         assert.match(src, /const queueTpl = resolveTodoButtonTemplate\(anthropic\?\.todoButtonTemplates, anthropic\?\.userMessageTemplates, 'other'\);/);
         assert.match(src, /await _queueTodo\(todo, questId, sourceFile, queueTpl, instance\);/);
-        assert.match(src, /\{ status: 'completed', completed_date: todayLocalDate\(\), \.\.\.noted \}/);
+        assert.match(src, /\{ status: 'completed', completedDate: todayLocalDate\(\), \.\.\.noted \}/);
         assert.match(src, /const note = pick\.kind === 'note' \? pick\.text : pick\.note;/, 'the words beside a choice go into the notes too');
     });
 });

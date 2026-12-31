@@ -17,6 +17,7 @@ import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
+import { AiomFormatError, TodoRecord } from 'tom_aiom_ts';
 import { commitTodoText, filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, TodoText, TodoTextFormatError, yamlEntry, type TodoDecisionEntry as TodoDecision } from 'tom_aiom_ts_api';
 import { WsPaths } from '../utils/workspacePaths';
 import { normalizeAspectChoices } from '../utils/aspectChoices';
@@ -2981,4 +2982,194 @@ function checkAndSetTodo(questId: string, todoId: string, operation: string, app
         }
     }
     return false;
+}
+
+// ============================================================================
+// The todo as the generated record (idea agentkit_and_om, 04c_agkit4)
+// ============================================================================
+//
+// The callers move from the hand-written QuestTodoItem to tom_aiom_ts's generated TodoRecord (camelCase fields,
+// fromJson / toJson), so the compiler checks the move. Until every folder has moved, the facade offers both: the
+// record functions below wrap the item functions above, which keep the file layer on tom_aiom_ts_api.
+
+/** A todo as the generated record, with the file it was read from and the keys the definition does not know. */
+export type QuestTodoRecord = TodoRecord & {
+    /** The file it was read from (a name; `quest/name` from {@link readAllQuestsTodoRecords}); not in the file. */
+    readonly sourceFile?: string;
+    /** A reference entry read through its record: the quest the record lives in; not in the file. */
+    readonly recordQuest?: string;
+    /** The keys the definition does not know (and a value it refuses), as read; written back by a move. */
+    readonly extra: Readonly<Record<string, unknown>>;
+};
+
+/** The fields of a new todo record (the generated constructor's). */
+export type TodoRecordFields = ConstructorParameters<typeof TodoRecord>[0];
+
+/** Changes to a todo, by record field: a value replaces the field as a whole, `null` removes it. */
+export type TodoRecordChanges = { [K in Exclude<keyof TodoRecordFields, 'id'>]?: TodoRecordFields[K] | null };
+
+/** The item fields that exist only at run time (never in the file). */
+const RUNTIME_ITEM_KEYS = new Set(['_sourceFile', '_extra', 'recordQuest', 'part_of']);
+
+/** The record of a todo's file form [json]: keys the definition does not know, or a value it refuses, go to `extra`. */
+function recordOfJson(json: Readonly<Record<string, unknown>>): { record: TodoRecord; extra: Record<string, unknown> } {
+    const map: Record<string, unknown> = {};
+    const extra: Record<string, unknown> = {};
+    const known = new Set(TodoRecord.jsonKeys);
+    for (const [k, v] of Object.entries(json)) {
+        if (v === undefined) { continue; }
+        if (known.has(k)) { map[k] = v; } else { extra[k] = v; }
+    }
+    // The required fields the old reader defaulted, so a record always exists.
+    if (typeof map.id !== 'string') { map.id = map.id === undefined || map.id === null ? '' : String(map.id); }
+    if (typeof map.description !== 'string') { map.description = map.description === undefined || map.description === null ? '' : String(map.description); }
+    if (typeof map.status !== 'string') { map.status = map.status === undefined || map.status === null ? 'not-started' : String(map.status); }
+    for (;;) {
+        try {
+            return { record: TodoRecord.fromJson(map), extra };
+        } catch (e) {
+            if (!(e instanceof AiomFormatError)) { throw e; }
+            // A value the definition refuses: kept as read, beside the record (a move writes it back).
+            const key = e.path.split('/')[1]?.replace(/~1/g, '/').replace(/~0/g, '~');
+            if (!key || !(key in map) || key === 'id' || key === 'description' || key === 'status') { throw e; }
+            extra[key] = map[key];
+            delete map[key];
+        }
+    }
+}
+
+/** The file form of a todo item: its fields and the keys read beside them, without the run-time keys. */
+function itemJson(item: Readonly<QuestTodoItem>): Record<string, unknown> {
+    const json: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(item)) {
+        if (!RUNTIME_ITEM_KEYS.has(k) && v !== undefined) { json[k] = v; }
+    }
+    const carried = (item as { _extra?: Record<string, unknown> })._extra;
+    if (carried) { for (const [k, v] of Object.entries(carried)) { if (!(k in json) && v !== undefined) { json[k] = v; } } }
+    return json;
+}
+
+/** The records of the cached (shared) items, made once per item version. */
+const recordOfItemCache = new WeakMap<object, QuestTodoRecord>();
+
+/** A todo item as the generated record, with its source file, the record's quest and the unknown keys. */
+export function todoRecordOf(item: Readonly<QuestTodoItem>): QuestTodoRecord {
+    const cached = recordOfItemCache.get(item);
+    if (cached) { return cached; }
+    const { record, extra } = recordOfJson(itemJson(item));
+    const runtime: { sourceFile?: string; recordQuest?: string; extra: Readonly<Record<string, unknown>> } = { extra: Object.freeze(extra) };
+    if (item._sourceFile !== undefined) { runtime.sourceFile = item._sourceFile; }
+    if (item.recordQuest !== undefined) { runtime.recordQuest = item.recordQuest; }
+    const out = Object.assign(record, runtime) as QuestTodoRecord;
+    recordOfItemCache.set(item, out);
+    return out;
+}
+
+/** A todo record as the item the not yet moved callers take (its file form read as the item reader reads it). */
+export function todoItemOf(todo: QuestTodoRecord): QuestTodoItem {
+    const item = mapToTodo({ ...todo.extra, ...todo.toJson() }, todo.sourceFile);
+    if (todo.recordQuest !== undefined) { item.recordQuest = todo.recordQuest; }
+    return item;
+}
+
+/** A record field's file key: the generated keys are the file keys in camelCase. */
+const snakeToCamel = (key: string): string => key.replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase());
+const FILE_KEY_OF: ReadonlyMap<string, string> = new Map(TodoRecord.jsonKeys.map((k) => [snakeToCamel(k), k]));
+
+/** The file key of record field [field] (`blockedBy` → `blocked_by`). */
+export function todoFileKeyOf(field: string): string {
+    const key = FILE_KEY_OF.get(field);
+    if (key === undefined) { throw new Error(`"${field}" is no field of the todo record`); }
+    return key;
+}
+
+/**
+ * Record field changes as the item updates the writers take: each value written through the record's `toJson` (a
+ * nested record as its file form), `null` passed on as the removal it is.
+ */
+export function todoUpdatesOf(changes: TodoRecordChanges): Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>> {
+    const set: Record<string, unknown> = {};
+    const updates: Record<string, unknown> = {};
+    for (const [field, value] of Object.entries(changes)) {
+        if (value === undefined) { continue; }
+        const key = todoFileKeyOf(field);
+        if (value === null) { updates[key] = null; } else { set[field] = value; }
+    }
+    if (Object.keys(set).length) {
+        const json = new TodoRecord({ id: '', description: '', status: '', ...set } as TodoRecordFields).toJson();
+        for (const field of Object.keys(set)) {
+            const key = todoFileKeyOf(field);
+            if (key in json) { updates[key] = json[key]; }
+        }
+    }
+    return updates as Partial<Omit<QuestTodoItem, 'id' | '_sourceFile'>>;
+}
+
+/** A new todo's record fields as the item the create writers take. */
+function todoItemOfFields(fields: TodoRecordFields): Omit<QuestTodoItem, '_sourceFile'> {
+    return mapToTodo(new TodoRecord(fields).toJson());
+}
+
+/** {@link readTodoFile} as records: the todos of one file (shared, never changed: a record is read-only). */
+export function readTodoFileRecords(filePath: string): QuestTodoRecord[] {
+    return readTodoFileShared(filePath).map(todoRecordOf);
+}
+
+/** {@link findTodoByIdInFile} as a record. */
+export function findTodoRecordByIdInFile(filePath: string, todoId: string): QuestTodoRecord | undefined {
+    const item = findTodoByIdInFile(filePath, todoId);
+    return item ? todoRecordOf(item) : undefined;
+}
+
+/** {@link readAllTodos} as records. */
+export function readAllTodoRecords(questId: string, scope?: TodoFileScope): QuestTodoRecord[] {
+    return readAllTodosShared(questId, scope).map(todoRecordOf);
+}
+
+/** {@link readAllQuestsTodos} as records (their `sourceFile` is `quest/name`). */
+export function readAllQuestsTodoRecords(): QuestTodoRecord[] {
+    return readAllQuestsTodos().map(todoRecordOf);
+}
+
+/** {@link readWorkspaceTodos} as records. */
+export function readWorkspaceTodoRecords(): QuestTodoRecord[] {
+    return readWorkspaceTodos().map(todoRecordOf);
+}
+
+/** {@link findTodoById} as a record (a reference entry answers its record, marked with `ref` and `recordQuest`). */
+export function findTodoRecordById(questId: string, todoId: string): QuestTodoRecord | undefined {
+    const item = findTodoById(questId, todoId);
+    return item ? todoRecordOf(item) : undefined;
+}
+
+/** {@link createTodo} from record fields; answers the todo as written. */
+export function createTodoRecord(questId: string, fields: TodoRecordFields, targetFile?: string): QuestTodoRecord {
+    return todoRecordOf(createTodo(questId, todoItemOfFields(fields), targetFile));
+}
+
+/** {@link createTodoInFile} from record fields; answers the todo as written. */
+export function createTodoRecordInFile(filePath: string, fields: TodoRecordFields, header?: Record<string, unknown>): QuestTodoRecord {
+    return todoRecordOf(createTodoInFile(filePath, todoItemOfFields(fields), header));
+}
+
+/** {@link fileTodo} from record fields (`filed_by` written from the context). */
+export function fileTodoRecord(questId: string, fields: TodoRecordFields, targetFile?: string): QuestTodoRecord {
+    return todoRecordOf(fileTodo(questId, todoItemOfFields(fields), targetFile));
+}
+
+/** {@link updateTodo} by record field changes; answers the todo after the write, or undefined when there is none. */
+export function updateTodoRecord(questId: string, todoId: string, changes: TodoRecordChanges): QuestTodoRecord | undefined {
+    const after = updateTodo(questId, todoId, todoUpdatesOf(changes));
+    return after ? todoRecordOf(after) : undefined;
+}
+
+/** {@link updateTodoInFile} by record field changes. */
+export function updateTodoRecordInFile(filePath: string, todoId: string, changes: TodoRecordChanges): QuestTodoRecord | undefined {
+    const after = updateTodoInFile(filePath, todoId, todoUpdatesOf(changes));
+    return after ? todoRecordOf(after) : undefined;
+}
+
+/** A todo record's file form (the keys as the file writes them), the keys the definition does not know included. */
+export function todoJsonOf(todo: QuestTodoRecord): Record<string, unknown> {
+    return { ...todo.extra, ...todo.toJson() };
 }

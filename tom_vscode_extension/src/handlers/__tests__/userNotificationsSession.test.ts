@@ -53,7 +53,7 @@ stub.workspace.workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`
 
 import { configureNotificationLog, emitNotifications, notificationLogFile } from '../../services/notificationLog.js';
 import { configureWindowRequests, publishInteractions, takeWindowRequests } from '../../services/windowRequests.js';
-import { createTodoInFile, findTodoById } from '../../managers/questTodoManager.js';
+import { createTodoInFile, findTodoById, findTodoRecordById } from '../../managers/questTodoManager.js';
 import { UserNotificationsSession, DESK_USER_NOTIFICATIONS_ENV, REMOTE_USER_NOTIFICATIONS_ENV, currentUnreadCount, registerUserNotificationsRemote, userDismissedFile, userSeenFile } from '../userNotifications-handler.js';
 import { remotePageRegistration } from '../remoteBridge-handler.js';
 import { USER_NOTIFICATIONS_REMOTE_MESSAGES, readDismissed, readSeen } from '../../utils/userNotifications.js';
@@ -205,7 +205,7 @@ describe('the USER NOTIFICATIONS page session', () => {
         await s.onMessage({ type: 'answerDecisions', id: rowOf('Decide d1_alrn-one').id, answers: { 0: '(a)' } });
         assert.equal(findTodoById(QUEST, 'd1_alrn-one')!.decisions![0].decision, '(a)');
         await s.onMessage({ type: 'decisionsDone', id: rowOf('Decide d1_alrn-one').id, answers: {} });
-        assert.equal(findTodoById(QUEST, 'd1_alrn-one')!.status, 'not-started');
+        assert.equal(findTodoRecordById(QUEST, 'd1_alrn-one')!.status, 'not-started');
         assert.deepEqual(f.notes.at(-1), ['status', 'd1_alrn-one is not-started now.']);
         await s.onMessage({ type: 'skipDecisions', id: rowOf('Decide d2_alrn-two').id });
         assert.equal(rowOf('Decide d2_alrn-two'), undefined, 'skipped: its row dismissed');

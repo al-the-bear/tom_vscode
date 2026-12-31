@@ -66,7 +66,7 @@ import { WsPaths } from '../../utils/workspacePaths.js';
 import { configureAnswersStore, answersDir } from '../../services/userAnswersStore.js';
 import { QaPageSession, deleteTodoConfirmation, qaPanelOpen, qaState, registerQaPanelRemote, setAnswerPromptTarget, resetQueuedFromAnswers } from '../qaPanel-handler.js';
 import { readAnswer, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
-import { findTodoById, readAllTodos } from '../../managers/questTodoManager.js';
+import { findTodoById, findTodoRecordById, readAllTodos } from '../../managers/questTodoManager.js';
 import * as questTodo from '../../managers/questTodoManager.js';
 import { fileSuggestedTodo, listSuggestedTodos } from '../../managers/suggestedTodoStore.js';
 import { setLiveAsksSource } from '../../services/qaPageData.js';
@@ -249,7 +249,7 @@ describe('the Q&A page session on the remote', () => {
         await s.onMessage({ type: 'writeDecision', quest: QUEST, todoId: 'd1_alrn-one', index: 0, text: '(a)' });
         assert.equal(findTodoById(QUEST, 'd1_alrn-one')!.decisions![0].decision, '(a)');
         await s.onMessage({ type: 'releaseDecisions', quest: QUEST, todoId: 'd1_alrn-one' });
-        assert.equal(findTodoById(QUEST, 'd1_alrn-one')!.status, 'not-started');
+        assert.equal(findTodoRecordById(QUEST, 'd1_alrn-one')!.status, 'not-started');
         assert.deepEqual(f.notes.at(-1), ['status', 'd1_alrn-one is not-started now.']);
         await s.onMessage({ type: 'skipDecisions', quest: QUEST, todoId: 'd3_alrn-three' });
         assert.ok(!f.state().decisions.some((d: Json) => d.todoId === 'd3_alrn-three'), 'skipped off the list');

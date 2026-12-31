@@ -133,7 +133,7 @@ describe('Add todo of a suggested todo', () => {
         assert.equal(t._sourceFile, `todos.${Q}.todo.yaml`);
         assert.deepEqual(t.filed_by, ORIGIN);
         assert.equal(t.notes, 'from a walk\n[suggested by qb/qb1_alaa-origin]');
-        assert.match(String(questTodo.findTodoById(O, 'qb1_alaa-origin')!.notes), /\[suggested todo added to qa as sug2_alnv-x\]/);
+        assert.match(String(questTodo.findTodoRecordById(O, 'qb1_alaa-origin')!.notes), /\[suggested todo added to qa as sug2_alnv-x\]/);
     });
 
     test('SGA-3: into an id group', async () => {
@@ -149,7 +149,7 @@ describe('Add todo of a suggested todo', () => {
         picks('groupTodo', (items) => items.find((i) => i.groupId === 'gtodo_alaa'));
         const r = await add(record('sug4_alaa-member'));
         assert.equal(r.ok, true, JSON.stringify(r));
-        assert.deepEqual(questTodo.findTodoById(Q, 'gtodo_alaa')!.comprised_of, ['grp1_alaa-one', 'sug4_alaa-member']);
+        assert.deepEqual(questTodo.findTodoRecordById(Q, 'gtodo_alaa')!.comprisedOf, ['grp1_alaa-one', 'sug4_alaa-member']);
     });
 
     test('SGA-5: into a new group todo', async () => {
