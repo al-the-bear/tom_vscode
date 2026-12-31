@@ -35,12 +35,13 @@ installVscodeStub();
 
 import { argOf, argsOf, releaseFixture } from './_releaseFixture.js';
 import { loadDocument } from '../spec-tool-common.js';
-import { specReleaseOfPrm } from 'tom_som_typescript_runtime';
+import { SomModelService } from '../../services/som-model-service.js';
+import { SpecDocument, specReleaseOfPrm } from 'tom_som_typescript_runtime';
 import { withTiming } from './_timing.js';
 import { fakesWithQuests, fullPlan } from '../../services/__tests__/_depApplyFakes.js';
 import {
     RELEASE_DEPENDENCY_TOOLS, addDependencyChangeImpl, entriesAfter, fileDependencyChangesImpl, liveDependencyProposalPorts,
-    replaceSubtreeJson, syncDependenciesImpl, type DependencyToolDeps,
+    adoptedFragmentJson, replaceSubtreeJson, syncDependenciesImpl, type DependencyToolDeps,
 } from '../release-dependency-tools.js';
 import { resolveRelease } from '../spec-release-tools.js';
 import type { ProposalPorts } from '../../services/dependencyProposals.js';
@@ -302,5 +303,37 @@ describe('the dependency tools', () => {
             assert.match(doc, new RegExp(`\\| \`${n}\` \\|`), `${n} in the tools' table`);
             assert.match(doc, new RegExp(`### \`${n}\``), `${n} has its section`);
         }
+    });
+
+    test('RDT-9: adopting a body whose section is a scalar list item taken before extracts kept its predecessors '
+        + 'writes its text at the interface, never an empty value (tom_specs checksplit14)', () => {
+        const model = SomModelService.instance.model;
+        const tree = SomModelService.instance.metaTree('D07IntegrationInterfaceSpecification');
+        const list = 'IIS/externalInterfaces/EIE-INTE-LST';
+        const iis = new SpecDocument();
+        iis.addListItem(list, 'EIE-INTE-OIDC-PROVIDER');
+        const json = iis.addListItem(list, 'EIE-INTE-JSON-IMPORT');
+        let at = '';
+        for (let i = 1; i <= 4; i++) {
+            at = iis.addListItem(`${json}/dataSpec/INDASP-VALI-LST`, `INDASP-VALI-JSON-${i}`);
+            iis.setContent(at, i === 4 ? 'Rule 4 as we hold it.' : `Rule ${i}.`);
+        }
+        const theirs = [
+            'version: 2',
+            'document:',
+            '  IIS D07IntegrationInterfaceSpecification:',
+            '    EXIN externalInterfaces:',
+            '      EIE-INTE-LST interfaces:',
+            '        EIE-INTE-OIDC-PROVIDER: {}',
+            '        EIE-INTE-JSON-IMPORT:',
+            '          INDASP dataSpec:',
+            '            INDASP-VALI-LST validationRules:',
+            '              INDASP-VALI-JSON-4: Rule 4 as the provider wrote it.',
+            '',
+        ].join('\n');
+        const after = new SpecDocument();
+        after.loadJson(replaceSubtreeJson(iis.toJson() as Record<string, unknown>, adoptedFragmentJson(model, tree, theirs, iis, at), at));
+        assert.equal(after.content(at), 'Rule 4 as the provider wrote it.');
+        assert.equal(after.content(at.replace(/\d+$/, '1')), 'Rule 1.');
     });
 });

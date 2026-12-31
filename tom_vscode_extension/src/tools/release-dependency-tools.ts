@@ -20,7 +20,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { SpecChangeContext, SpecChangeMode, SpecChangeWriter, embedded, specChangeMode, specReleaseOfPrm, type SpecRelease } from 'tom_som_typescript_runtime';
+import { SpecChangeContext, SpecChangeMode, SpecChangeWriter, alignExtract, embedded, specChangeMode, specReleaseOfPrm, yamlDecode, type SomMetaTree, type SpecDocument as SpecDocumentType, type SpecModel, type SpecRelease } from 'tom_som_typescript_runtime';
 
 import type { SharedToolDefinition } from './shared-tool-registry';
 import { CHANGE_ITEMS_PARAM, changeItemsFor } from './spec-release-marks';
@@ -477,6 +477,17 @@ const PATH_KEYED = ['content', 'forms', 'lists', 'headlines', 'codeSpecs', 'unit
 const under = (key: string, at: string): boolean => key === at || key.startsWith(`${at}/`);
 
 /**
+ * The JSON form of the provider's interface extract `theirs` (a fragment body), its section at `at` placed where
+ * `reference` holds it: a body taken before extracts kept the items ahead of a kept one holds an item of a scalar
+ * list at an earlier position, and read as it is it would write an empty value at `at` (tom_specs checksplit14).
+ */
+export function adoptedFragmentJson(model: SpecModel, tree: SomMetaTree, theirs: string, reference: SpecDocumentType, at: string): Record<string, unknown> {
+    const fragment = yamlDecode(theirs, tree).document;
+    alignExtract(model, fragment, reference, at);
+    return fragment.toJson() as Record<string, unknown>;
+}
+
+/**
  * `view` (a document's JSON form) with the subtree at `at` taken from `fragment`: every value at or below `at` dropped,
  * then the fragment's values at or below it written. The list holding `at` keeps its items.
  */
@@ -629,13 +640,13 @@ export function liveDependencyProposalPorts(deps: DependencyToolDeps, r: Resolve
                 if (!iis) { return { ok: false, error: `${release} has no integration specification` }; }
                 if (!d.interface) { return { ok: false, error: `${p.entry} names no interface section` }; }
                 if (!p.theirs?.trim()) { return { ok: false, error: 'the proposal carries no interface of the provider' }; }
-                const { yamlDecode, SpecDocument } = require('tom_som_typescript_runtime') as typeof import('tom_som_typescript_runtime');
+                const { SpecDocument } = require('tom_som_typescript_runtime') as typeof import('tom_som_typescript_runtime');
                 const loaded = loadDocument(deps, iis);
                 if (loaded.readOnlyReason) { return { ok: false, error: loaded.readOnlyReason }; }
-                const fragment = yamlDecode(p.theirs, deps.service.metaTree(loaded.root.type)).document;
                 const view = SpecChangeWriter.releaseView(loaded.document, { model });
+                const fragment = adoptedFragmentJson(model, deps.service.metaTree(loaded.root.type), p.theirs, view, d.interface);
                 const after = new SpecDocument();
-                after.loadJson(replaceSubtreeJson(view.toJson() as Record<string, unknown>, fragment.toJson() as Record<string, unknown>, d.interface));
+                after.loadJson(replaceSubtreeJson(view.toJson() as Record<string, unknown>, fragment, d.interface));
                 const items = localItems(d.neededByChangeItems);
                 const { rel } = readPrm();
                 if (specChangeMode(rel) === SpecChangeMode.MARKED) {
