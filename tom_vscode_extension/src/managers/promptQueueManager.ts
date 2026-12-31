@@ -25,9 +25,9 @@ import { inheritedProcessRun, parseProcessRun, runInProcessPosition, type Proces
 import { livePromptRole, runWithQueueRole } from '../services/queueRoleContext';
 import { RoleOverrides, queueItemRoleView, rolesShownInChatVariable, type QueueItemRoleView, type QueueRoleSource } from '../utils/promptRole';
 import { markerInsertIndex, openMarkerIds, stepRunProgress, type ProcessMoveSpec, type StepRunProgress, type TodoProcessScope } from '../utils/processMoveMarker';
-import { positionKey } from '../utils/queuedProcessRunner';
+import { positionKey, type RunnerAction } from '../utils/queuedProcessRunner';
 import {
-    orderForSlot, withChildInHistory, withHistory, type ProcessHistoryEntry, parseProcessChild, parseAppliedProcessSettings, type AppliedProcessSettings, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf,
+    orderForSlot, withChildInHistory, withHistory, type ProcessHistoryEntry, parseProcessChild, parseAppliedProcessSettings, type AppliedProcessSettings, parseProcessHold, parseProcessProgress, parseQueuedProcess, processSlot, processTodoOf, runBusyBy,
     type ProcessChild, type ProcessHold, type ProcessProgress, type QueuedProcess,
 } from '../utils/processItem';
 import { PHASE_HOLD_INCONSISTENT, type QueuedProcessService } from '../services/queuedProcessService';
@@ -169,7 +169,7 @@ import { describeQueueSendTarget } from '../utils/queueSendTarget';
 import { buildTodoContext, runWithTodoContext, type TodoContext } from '../utils/todoFieldPlaceholders';
 import { TodoResolver } from '../utils/todoResolver';
 import { groupEndText, groupStartText, parseWalkStage, parseWalkStageRuns, parseWalkStagesDone, promptStageOf, todoFinishedText, walkStageLabel, walkStageRunsToYaml, type PromptStage, type StageTodo, type WalkStage, type WalkStageRun, type WalkStageRunKind, type WalkStagesDone } from '../utils/groupWalkStages';
-import { applyQueueDefaultTransportToItem, collectWalkTodos, applyRepeatEditToItem, applyRepetitionAffixes, buildNextTemplateIterationParams, computeRemovalEffect, computeRepeatEditability, convertStagedToPending, decideAdvanceAfterCompletion, emptyTodoIterationReason, isEmptyTodoIterationError, parseTodoWalk, pickNextTodoForIteration, planMainStageDispatch, todoPrefixPatternError, walkableRepeatIds, releaseResolvedDecisionItems, releaseUnblockedTodos, needsAttentionStatus, blockHoldingWalk, resolveResendText, resolveTodoPrefixRepeatCount, shouldAutoPauseOnEmpty, type TodoIterationSource, type TodoUnblockPort } from '../utils/queueStep3Utils';
+import { applyQueueDefaultTransportToItem, collectWalkTodos, applyRepeatEditToItem, applyRepetitionAffixes, buildNextTemplateIterationParams, computeRemovalEffect, computeRepeatEditability, convertStagedToPending, decideAdvanceAfterCompletion, emptyTodoIterationReason, isEmptyTodoIterationError, parseTodoWalk, pickNextTodoForIteration, planMainStageDispatch, todoPrefixPatternError, walkableRepeatIds, releaseResolvedDecisionItems, releaseUnblockedTodos, needsAttentionStatus, blockHoldingWalk, resolveResendText, resolveTodoPrefixRepeatCount, shouldAutoPauseOnEmpty, type TodoIterationEntry, type TodoIterationSource, type TodoUnblockPort } from '../utils/queueStep3Utils';
 import { todoForStage, todoYamlBlock, withTodoYaml, type IterationStage } from '../utils/todoIterationRecord';
 import { applyCrashRecovery } from '../utils/queueCrashRecoveryUtils';
 import { mergeQueueReload } from '../utils/queueReloadMergeUtils';
@@ -177,7 +177,11 @@ import { applyErrorTransition, applyInterruptForContinuation, applyResetToPendin
 import { canSendNow, pausesBeforeNextDispatch, resetItemRunState } from '../utils/queueSendNow';
 import { addStageUsage, type ItemSendUsage } from '../utils/usageCost';
 import type { LiveTrailTokenCounts } from '../services/live-trail';
-import { applyBudgetFallback, decideOutOfBudget, isOutOfBudgetFailure, outOfBudgetPrompt, type BudgetFallback, type OutOfBudgetMark } from '../utils/outOfBudget';
+import {
+    applyBudgetFallback, decideOutOfBudget, isOutOfBudgetFailure, LIMIT_RESUME_NOTE, limitTypeLabel, localResetLabel, outOfBudgetPrompt, subscriptionLimitFromYaml, subscriptionLimitOfText, subscriptionLimitToYaml, UNKNOWN_RESET_WAIT_MS,
+    type BudgetFallback, type OutOfBudgetMark, type SubscriptionLimitInfo, type SubscriptionLimitMark,
+} from '../utils/outOfBudget';
+import { RATE_LIMIT_RESET_SKEW_MS } from '../services/agent-sdk-retry';
 import { applyRetryScheduling, applyStopRetrying, clearRetryBookkeeping, computeRetryDecision, fireRetry, isPreviousMessageIdError, isRetryDue, isUnretryableRequestError, rollbackInFlightRepetition, type InFlightRepetition } from '../utils/queueRetryTransitions';
 import { parseResetClause } from '../utils/queueResetClause';
 import { apiRateLimitClause, readRetryNotBefore } from '../utils/rateLimitHeaders';
@@ -194,7 +198,10 @@ import { recordTodoAnswer, type TodoAnswerPort } from '../utils/todoLastAnswer';
 import { itemToSendBetween, isLoopItem, orderForBetween, toggleSendBetween, nextQueuePosition, runningLoopAbove, topQueuePosition } from '../utils/queueSendBetween';
 import { ACTIVE_QUEUE_STATUSES, PARKED_QUEUE_STATUSES, canRelocateQueueItem, laneInsertIndex, queueStatusChoices, type LaneItem, type LanePlace, type ManualQueueStatus } from '../utils/queueStatusChange';
 import { orderForYield, yieldTarget, yieldUnavailableReason } from '../utils/queueYield';
-import { groupItemMembers, parseGroupSelection, selectionOf, withMemberChoice, withSelectionFlags, type GroupMemberView, type GroupSelection } from '../utils/groupItemSelection';
+import { groupItemMembers, memberDetailsOf, parseGroupSelection, selectionOf, withMemberChoice, withSelectionFlags, type GroupMemberView, type GroupSelection, type MemberDetails, type MemberDetailsSource } from '../utils/groupItemSelection';
+import { todayLocalDate } from '../utils/todoDates';
+import { groupOpenAcceptedNote, groupOpenHoldText, memberDone, openMemberText, openWalkMembers, userActionGate, type OpenMember, type WalkMemberState } from '../utils/groupOpenMembers';
+import { closeGroupOpenAttention, reportGroupOpen } from '../services/groupOpenAttention';
 import { claimTodo, reclaimForResend, releaseTodoClaim, settleGroupClaim, todoClaimFromYaml, todoClaimToYaml, type TodoClaim, type TodoStatusPort } from '../utils/queueTodoClaim';
 import { resolveVariables } from '../utils/variableResolver.js';
 import { computeHealthCheckDecisions } from '../utils/queueStep4Utils';
@@ -226,7 +233,7 @@ import { queueItemKindFromYaml } from '../utils/timedQueueItems';
 import { queueMoveTarget } from '../utils/queueMove';
 import { CHAT_SENT_STATUS, CHAT_STATUS, appendChatItemNote, finishChatItem, isChatStatus, newChatItem, settleRunningChatItems, type ChatQueueItem } from '../utils/chatQueueItems';
 import { sessionHolderOf, type SessionBusyItem, type SessionHolder } from '../utils/sessionBusy';
-import { abandonChatSend, isChatSendActive } from '../handlers/chatQueueTracking';
+import { abandonChatSend, interruptChatSend, isChatSendActive } from '../handlers/chatQueueTracking';
 import { WsPaths } from '../utils/workspacePaths';
 import { normalizeResponseValues, splitResponseValues } from '../utils/answerResponseValues';
 import { extractResponseValuesFromText } from '../utils/responseValues';
@@ -273,7 +280,7 @@ import {
 } from '../utils/branchPlan';
 import { BranchesError, queueBranchCreator } from '../services/queueBranches';
 import { logResource } from '../services/resourceLog';
-import { acquireLeases, leaseSummary, parseLeaseWork, queueLeasePorts, releaseLeases, type HeldLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
+import { DEFAULT_MEMBER_WAIT, acquireLeases, leaseSummary, memberSkipAfterWait, memberSkipStart, parseLeaseWork, queueLeasePorts, releaseLeases, type HeldLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
 import { LEASES_ASPECT, LEASES_ASPECT_CHOICE, addedResources, leaseAction, type LeaseAction } from '../utils/leasePolicy';
 import { leaseRetryDelayMs, resourcesOverlap, type LeaseHolder } from '../utils/leaseTable';
 import { switchValue } from '../utils/processSettings';
@@ -583,6 +590,16 @@ export interface QueuedPrompt {
     /** While the item is `todo-blocked`: the id of the todo it is held at. Persisted as `blocked-todo`. */
     blockedTodo?: string;
     /**
+     * Held at its end with open members (groupopen1, utils/groupOpenMembers.ts): a walk over a group (a GROUP item, a
+     * `<prefix>*` walk of group members) or a process item over a group has nothing left to send while members are
+     * neither completed nor cancelled. The item is `todo-blocked`; `members` the open ones with the reason each was
+     * passed, `groups` the groups (`<quest>/<id>`) whose notes an acceptance writes, `attention` its Needs attention
+     * entry. Persisted as `group-open`.
+     */
+    groupOpen?: { group: string; groups: string[]; members: OpenMember[]; since: string; attention?: string };
+    /** The user accepted the open members (groupopen1): the walk or process finishes. Persisted as `group-open-accepted`. */
+    groupOpenAccepted?: boolean;
+    /**
      * The item's hold (`todo-blocked` or `decision-needed`) switched its run's auto-send off: once the hold is
      * over (the blocker completed, the todo out of decision-needed), the queue switches it on again by itself, unless the
      * run's `autoResumeHeld` is off or the run's auto-send was set since (by the user or a tool). Persisted as
@@ -732,6 +749,21 @@ export interface QueuedPrompt {
      * profile" and "Resend"; cleared when either starts (src/utils/outOfBudget.ts).
      */
     outOfBudget?: OutOfBudgetMark;
+    /**
+     * A stage stopped because the profile's subscription limit (weekly / 5-hour) was rejected (rmcfollow9): which
+     * profile, which limit, when it resets. The queue editor offers "Continue on profile" and "Resume at reset";
+     * cleared when the stage is sent again.
+     */
+    subscriptionLimit?: SubscriptionLimitMark;
+    /**
+     * When `status === 'waiting'`: the profile whose limit parked it (and the limit), so only items that would run
+     * on that profile are held, and a turn that succeeds on it releases the item. Unset on items parked before it
+     * was recorded: they hold every send, and Retry all waiting releases them.
+     */
+    waitingProfileId?: string;
+    waitingLimitType?: string;
+    /** Sent again after a subscription limit: its next send resends its stopped stage with LIMIT_RESUME_NOTE. */
+    resumeAfterLimit?: boolean;
     /**
      * The item continues on another profile after running out of credit:
      * every later stage that would run on `fromProfileId` runs on
@@ -1187,6 +1219,12 @@ export class PromptQueueManager {
     private readonly _backgroundControls = new Map<string, BackgroundWaitControl>();
     /** The sending items whose wait (tomAi_waitFor) the user interrupted: they step back when their turn ends. */
     private readonly _waitInterrupted = new Set<string>();
+    /**
+     * The subscription limits in force, by profile (rmcfollow9): until when (the reset plus the skew), which limit,
+     * and the fallback the profile switches to by itself. An item that would run on such a profile is not started
+     * before the reset — or runs on the fallback when the profile switches. A turn that succeeds on it clears it.
+     */
+    private readonly _profileLimits = new Map<string, { untilMs: number; limitType: string; switchTo?: string }>();
 
 
     /** Maps QueuedPrompt.id → entry filename on disk. */
@@ -2145,7 +2183,9 @@ export class PromptQueueManager {
         // parked item keeps its queue position at the top and the queue stays
         // visibly stopped rather than draining past the stuck prompt. The
         // health-check above resumes the parked item when its instant arrives.
-        const hasBlockingWaiting = this._items.some(i => i.status === 'waiting' || i.status === 'retry');
+        // An item parked for its profile's limit (`waitingProfileId`, rmcfollow9) holds only the items that would
+        // run on that profile (`_limitHoldOf`); one parked before the profile was recorded holds every send.
+        const hasBlockingWaiting = this._items.some(i => (i.status === 'waiting' && !i.waitingProfileId) || i.status === 'retry');
 
         const pendingCount = this._items.filter(i => i.status === 'pending').length;
         const interruptedCount = this._items.filter(i => i.status === 'interrupted').length;
@@ -2469,6 +2509,22 @@ export class PromptQueueManager {
             // A process item (04_cex4) is looked at again by its runner; an open ask waits for its decision.
             if (item.processHold) {
                 if (item.processHold.kind === 'ask-user') { continue; }
+                // Run-busy (qslotloop1): not released while the process item it waits for is still open — one that only
+                // steps aside for its slot has not finished; released, the two would swap without end.
+                if (item.processHold.kind === 'run-busy' && runBusyBy(this._items, item)) { continue; }
+            } else if (item.groupOpen && questId) {
+                // Held at its end with open members (groupopen1): released once a member can be sent again or none is open.
+                const still = this._groupOpenStill(item, questId);
+                if (still) {
+                    const why = groupOpenHoldText(still.group, still.open);
+                    if (item.blockedOn !== why) {
+                        item.blockedOn = why;
+                        item.groupOpen = { ...item.groupOpen, members: still.open };
+                        textChanged = true;
+                    }
+                    continue;
+                }
+                this._endGroupOpen(item);
             } else if (item.leaseWork?.wait) {
                 // Why: a lease wait is retried by its own timer, with its back-off. Released here, every todo-file
                 // change (its own claim's among them) would send it again at once (heldlease1).
@@ -2511,8 +2567,12 @@ export class PromptQueueManager {
     private _todoBlockOf(item: QueuedPrompt, questId: string): { id: string; why: string } | undefined {
         if (parseTodoWalk(item.repeatCount) !== undefined) {
             releaseUnblockedTodos(item.repeatCount, questId, QUEST_TODO_UNBLOCK_PORT);
-            const blocked = blockHoldingWalk(item.repeatCount, walkEntriesOf(item, questId));
-            return blocked.length ? { id: blocked[0].id, why: `todo ${blocked[0].id} ${blocked[0].blockedReason}` } : undefined;
+            const entries = walkEntriesOf(item, questId);
+            const blocked = blockHoldingWalk(item.repeatCount, entries);
+            if (blocked.length) { return { id: blocked[0].id, why: `todo ${blocked[0].id} ${blocked[0].blockedReason}` }; }
+            // The user's todo a later member depends on (groupopen1) holds it until it is done.
+            const plan = planMainStageDispatch(item.repeatCount, item.repeatIndex || 0, item.resolvedRepeatCount ?? 0, entries);
+            return plan.mode === 'todo' ? this._userActionGateOf(item, questId, entries, plan.todo.id) : undefined;
         }
         const ids = (item.todoIdPattern ?? '').split(',').map((p) => p.trim()).filter((p) => p && !p.endsWith('*'));
         if (!ids.length) { return undefined; }
@@ -2582,8 +2642,8 @@ export class PromptQueueManager {
      * What the walk view (utils/walkBlockView.ts) reads of the queue for `item`:
      * the todos the items ahead of it run — the single todos they name, the open
      * todos of their walks and groups — and the todos another running item holds
-     * a claim on. Ahead: before it in the queue and not finished (sent, failed
-     * and chat sends do not count).
+     * a claim on. Ahead: before it in the queue, in its own lane, and not finished (sent, failed and chat sends do
+     * not count). Lanes run side by side, so an item of another lane never runs first (walkahead1).
      */
     private _walkQueueFacts(item: QueuedPrompt, questId: string): { queuedAhead(quest: string, id: string): boolean; claimedElsewhere(id: string): boolean } {
         let ahead: Set<string> | undefined;
@@ -2591,7 +2651,8 @@ export class PromptQueueManager {
             if (ahead) { return ahead; }
             ahead = new Set<string>();
             const at = this._items.indexOf(item);
-            const before = at < 0 ? [] : this._items.slice(0, at).filter((i) => !['sent', 'error', 'chat', 'chat-sent'].includes(i.status));
+            const lane = itemRun(item);
+            const before = at < 0 ? [] : this._items.slice(0, at).filter((i) => itemRun(i) === lane && !['sent', 'error', 'chat', 'chat-sent'].includes(i.status));
             let entries: TodoIterationSource[] | undefined;
             for (const i of before) {
                 for (const id of (i.todoIdPattern ?? '').split(',').map((p) => p.trim()).filter((p) => p && !p.endsWith('*'))) { ahead.add(id); }
@@ -2619,10 +2680,162 @@ export class PromptQueueManager {
     }
 
     /** Which actions a held item offers (the queue editor's buttons): Continue only for a walk or a GROUP item. */
-    blockedItemActions(id: string): { canSkip: boolean; canRunAnyway: boolean } {
+    blockedItemActions(id: string): { canSkip: boolean; canRunAnyway: boolean; canAcceptOpen?: boolean } {
         const item = this._items.find((i) => i.id === id);
         if (!item || item.status !== 'todo-blocked') { return { canSkip: false, canRunAnyway: false }; }
+        // Held at its end with open members: the one way on by hand is Accept with open members (groupopen1).
+        if (item.groupOpen) { return { canSkip: false, canRunAnyway: false, canAcceptOpen: true }; }
         return { canSkip: parseTodoWalk(item.repeatCount) !== undefined && parseTodoWalk(item.repeatCount)?.kind !== 'todo', canRunAnyway: !!this._blockedTodoOf(item) };
+    }
+
+    /**
+     * **Accept with open members** (groupopen1): the user's, after a confirmation naming them (the queue editor) or the
+     * click on the Needs attention entry that lists them; never a deputy's. The item held at its end with open members
+     * finishes: the open members, the reason each was passed and the date are written into its groups' notes, and the
+     * groups stay open (a group completes only once every member is done), so what waits for them still waits.
+     */
+    acceptGroupOpen(id: string): { ok: boolean; reason?: string; open?: OpenMember[] } {
+        const item = this._items.find((i) => i.id === id);
+        if (!item?.groupOpen || item.status !== 'todo-blocked') { return { ok: false, reason: `${id} is not held with open members` }; }
+        const open = item.groupOpen.members;
+        const line = groupOpenAcceptedNote(todayLocalDate(), item.id, open);
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+            const store = require('./questTodoManager') as typeof import('./questTodoManager');
+            for (const ref of item.groupOpen.groups) {
+                const slash = ref.indexOf('/');
+                const [quest, groupId] = slash > 0 ? [ref.slice(0, slash), ref.slice(slash + 1)] : [this.activeQuestId() ?? '', ref];
+                const group = store.findTodoById(quest, groupId);
+                if (!group) { continue; }
+                const notes = typeof group.notes === 'string' && group.notes.trim() ? `${group.notes.trimEnd()}\n\n${line}` : line;
+                store.updateTodo(quest, groupId, { notes });
+            }
+        } catch (err) { logQueueError(`writing the acceptance of ${item.id} into its groups' notes`, err); }
+        logQueue(`Item ${item.id}: accepted with open members by the user — ${open.map(openMemberText).join(', ')}`);
+        item.groupOpenAccepted = true;
+        this._endGroupOpen(item);
+        delete item.processHold;
+        this._releaseHeldByUser(item);
+        return { ok: true, open };
+    }
+
+    /**
+     * The open members of walk `item` at its end (groupopen1), or undefined when none is open: a GROUP walk's group
+     * members (its own walked ones with the reason each was passed, another quest's or a partner's as run elsewhere, a
+     * reference whose record is gone); a `<prefix>*` walk's todos that are members of a group.
+     */
+    private _walkGroupOpen(item: QueuedPrompt, questId: string, entries: readonly TodoIterationSource[]): { group: string; groups: string[]; open: OpenMember[] } | undefined {
+        const walk = parseTodoWalk(item.repeatCount);
+        if (!walk || walk.kind === 'todo') { return undefined; }
+        const walked = collectWalkTodos(walk, entries);
+        const state = (e: TodoIterationEntry): WalkMemberState => ({ id: e.id, status: e.status, ...(e.userAction ? { userAction: true } : {}), ...(e.blockedReason ? { blockedReason: e.blockedReason } : {}) });
+        const ctx = { unchecked: item.groupSelection?.unchecked, skipped: item.skippedTodos, sent: walkableRepeatIds(item) };
+        if (walk.kind === 'group') {
+            const group = entries.find((e) => e.id === walk.id && (e.quest === undefined || e.quest === walk.quest));
+            if (!group?.comprisedOf?.length) { return undefined; }
+            const byId = new Map(walked.map((e) => [e.id, e]));
+            const members = group.comprisedOf.map((ref): WalkMemberState => {
+                const own = byId.get(ref);
+                if (own) { return state(own); }
+                const slash = ref.indexOf('/');
+                const found = slash > 0
+                    ? entries.find((e) => e.id === ref || (e.quest === ref.slice(0, slash) && e.id === ref.slice(slash + 1)))
+                    : entries.find((e) => e.id === ref && e.quest === undefined);
+                return found ? { id: ref, status: found.status, elsewhere: true } : { id: ref, missing: true };
+            });
+            const open = openWalkMembers(members, ctx);
+            return open.length ? { group: walk.id, groups: [`${group.recordQuest ?? walk.quest}/${walk.id}`], open } : undefined;
+        }
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+        const { todoPartOf } = require('./questTodoManager') as typeof import('./questTodoManager');
+        const inGroup = walked.filter((e) => todoPartOf(questId, e.id).length > 0);
+        const open = openWalkMembers(inGroup.map(state), ctx);
+        if (!open.length) { return undefined; }
+        const groups = [...new Set(inGroup.filter((e) => open.some((o) => o.id === e.id)).flatMap((e) => todoPartOf(questId, e.id)).map((g) => (g.includes('/') ? g : `${questId}/${g}`)))];
+        return { group: `${walk.kind === 'prefix' ? walk.prefix : ''}*`, groups, open };
+    }
+
+    /** Hold walk `item` at its end with `open` members (groupopen1): `todo-blocked`, and its Needs attention entry once. */
+    private _holdGroupOpen(item: QueuedPrompt, questId: string, open: { group: string; groups: string[]; open: OpenMember[] }): void {
+        this._recordGroupOpen(item, questId, open);
+        this._holdTodoBlocked(item, groupOpenHoldText(open.group, open.open));
+    }
+
+    /** Record the open members on `item` and post its Needs attention entry, unless the same members are recorded. */
+    private _recordGroupOpen(item: QueuedPrompt, questId: string, open: { group: string; groups: string[]; open: OpenMember[] }): void {
+        const prev = item.groupOpen;
+        const same = !!prev && JSON.stringify(prev.members) === JSON.stringify(open.open);
+        item.groupOpen = { group: open.group, groups: open.groups, members: open.open, since: same ? prev!.since : new Date().toISOString(), ...(same && prev!.attention ? { attention: prev!.attention } : {}) };
+        if (same && prev!.attention) { return; }
+        if (prev?.attention) { closeGroupOpenAttention(prev.attention); }
+        try {
+            const attention = reportGroupOpen({ itemId: item.id, quest: questId, run: itemRun(item), group: open.group, open: open.open }, this);
+            if (attention) { item.groupOpen.attention = attention; }
+        } catch (err) { logQueueError(`posting the open members of ${item.id}`, err); }
+        logQueue(`Item ${item.id}: holds at its end — ${groupOpenHoldText(open.group, open.open)}`);
+    }
+
+    /** The hold with open members is over: its Needs attention entry closed, its record gone. */
+    private _endGroupOpen(item: QueuedPrompt): void {
+        if (!item.groupOpen) { return; }
+        closeGroupOpenAttention(item.groupOpen.attention);
+        delete item.groupOpen;
+    }
+
+    /** A walk held with open members, looked at again: still held (its open members), or undefined to release it. */
+    private _groupOpenStill(item: QueuedPrompt, questId: string): { group: string; groups: string[]; open: OpenMember[] } | undefined {
+        if (item.process) { return undefined; }
+        const entries = walkEntriesOf(item, questId);
+        const plan = planMainStageDispatch(item.repeatCount, item.repeatIndex || 0, item.resolvedRepeatCount ?? 0, entries);
+        // A member it can send again (unblocked, decided, checked by hand): released, the walk sends it.
+        if (plan.mode !== 'exhausted') { return undefined; }
+        return this._walkGroupOpen(item, questId, entries);
+    }
+
+    /**
+     * The user's todo walk `item` may not pass before `target` (groupopen1, utils/groupOpenMembers.ts userActionGate):
+     * an open user-action member that a later open member depends on. Members the user skipped or ran anyway on
+     * this item are passed.
+     */
+    private _userActionGateOf(item: QueuedPrompt, questId: string, entries: readonly TodoIterationSource[], target: string): { id: string; why: string } | undefined {
+        const walk = parseTodoWalk(item.repeatCount);
+        if (!walk || walk.kind === 'todo') { return undefined; }
+        const passed = new Set([...(item.skippedTodos ?? []), ...(item.ignoreBlockTodos ?? [])]);
+        const walked = collectWalkTodos(walk, entries).filter((e) => !passed.has(e.id));
+        if (!walked.some((e) => e.userAction && !memberDone(e.status))) { return undefined; }
+        const waitsFor = new Map<string, string[]>();
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+            const { readAllTodos } = require('./questTodoManager') as typeof import('./questTodoManager');
+            for (const t of readAllTodos(questId)) { waitsFor.set(t.id, [...(t.dependencies ?? []), ...(t.blockedBy ?? [])]); }
+        } catch { return undefined; }
+        const gate = userActionGate(walked.map((e) => ({ id: e.id, status: e.status, ...(e.userAction ? { userAction: true } : {}), waitsFor: waitsFor.get(e.id) ?? [] })), target);
+        if (!gate) { return undefined; }
+        return { id: gate.id, why: `todo ${gate.id} is the user's own (user action) and ${gate.dependents.join(', ')} ${gate.dependents.length === 1 ? 'depends' : 'depend'} on it: the walk waits until it is done` };
+    }
+
+    /** The open members of process item `item`'s group at its end (groupopen1), or undefined: no group (a release kind counts as none), or none open. */
+    private _processGroupOpen(item: QueuedPrompt, quest: string): { group: string; groups: string[]; open: OpenMember[] } | undefined {
+        const [todoQuest, todoId] = processTodoOf(item.process!, quest);
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+            const store = require('./questTodoManager') as typeof import('./questTodoManager');
+            const group = store.findTodoById(todoQuest, todoId);
+            const members = group?.comprisedOf ?? [];
+            if (!group || !members.length) { return undefined; }
+            // Release todos, release phase todos and candidates groups finish by their own rules (releaseTodoControl:
+            // phase holds, Proceed anyway, a deleted record counts as cancelled).
+            if (['release', 'release_phase', 'candidates'].includes(group.groupKind ?? '')) { return undefined; }
+            const states = members.map((ref): WalkMemberState => {
+                const slash = ref.indexOf('/');
+                const [q, id] = slash > 0 ? [ref.slice(0, slash), ref.slice(slash + 1)] : [todoQuest, ref];
+                const t = store.findTodoById(q, id);
+                if (!t) { return { id: ref, missing: true }; }
+                return { id: ref, status: t.status, ...(t.userAction === true ? { userAction: true } : {}), ...(q !== todoQuest ? { elsewhere: true } : {}) };
+            });
+            const open = openWalkMembers(states, {});
+            return open.length ? { group: todoId, groups: [`${todoQuest}/${todoId}`], open } : undefined;
+        } catch { return undefined; }
     }
 
     /**
@@ -2869,10 +3082,10 @@ export class PromptQueueManager {
             assertValidRepeatCount(value);
         }
         const parsedSession = this.parseItemSession(opts.session);
-        // The item's process run: its Proceed's (also inherited while one runs), else the one named,
-        // else the window's. It uses the run's own sessions: a named session becomes `<session>@<run>`
+        // The item's process run: the one named, else its Proceed's (also inherited while one runs), else the
+        // window's (inheritedRunOf). It uses the run's own sessions: a named session becomes `<session>@<run>`
         // (src/utils/runSessions.ts).
-        const inherited = opts.runIsExplicit ? opts.processRun : inheritedProcessRun(opts.processRun);
+        const inherited = this.inheritedRunOf(opts);
         const itemRun = this.runOfNewItem(opts);
         const sessionSpec = parsedSession ? { ...parsedSession, name: runSessionName(parsedSession.name, itemRun) } : parsedSession;
         // A message item (07_cex2): its text says who sends it and how to answer; an event joins the waiting event of its release.
@@ -3223,34 +3436,40 @@ export class PromptQueueManager {
     }
 
     /**
-     * Move item up (index - 1), down (index + 1), or to the front of the pending
-     * queue (`'front'`).
+     * Move a pending or held (todo-blocked, decision-needed) item one place up
+     * or down, or to the top (`'front'`), within the pending-or-held items of
+     * its lane (queueMove.ts; rmcfollow17). Its status, walk position and hold
+     * notices stay; the held-lane review then sends what now stands in front of
+     * a held item, or holds the lane again when a held item is the head.
      *
-     * `'front'` only applies to pending items: it relocates the item to the index
-     * of the first *other* pending item, so it becomes the next one `sendNext()`
-     * will dispatch (sendNext picks the first item with status === 'pending').
+     * `'front'` places it before the first other pending or held item of its
+     * lane: next to be sent (or to hold the lane), right after the item running
+     * — an item sending, also one waiting in an ask, is never overtaken.
      */
     move(id: string, direction: 'up' | 'down' | 'front'): void {
         const idx = this._items.findIndex(i => i.id === id);
         if (idx < 0) { return; }
+        const item = this._items[idx];
+        if (item.status !== 'pending' && !HELD_LANE_STATUSES.includes(item.status)) { return; }
 
         if (direction === 'front') {
-            const item = this._items[idx];
-            if (item.status !== 'pending') { return; }
-            // In front of the first pending item — or of a held one (todo-blocked, decision-needed): it runs first,
-            // the held item goes on after it (pefix2a). An item sending, also one waiting in an ask, is not overtaken.
-            const firstPendingIdx = this._items.findIndex(i => (i.status === 'pending' || HELD_LANE_STATUSES.includes(i.status)) && i.id !== id);
-            if (firstPendingIdx < 0 || firstPendingIdx >= idx) { return; }
-            this._items.splice(idx, 1);
-            this._items.splice(firstPendingIdx, 0, item);
+            const lane = laneOf(item);
+            const inLane = (i: QueuedPrompt): boolean => i !== item && laneOf(i) === lane;
+            const firstWaiting = this._items.findIndex(i => inLane(i) && (i.status === 'pending' || HELD_LANE_STATUSES.includes(i.status)));
+            if (firstWaiting < 0 || firstWaiting >= idx) { return; }
+            const rest = this._items.filter(i => i !== item);
+            const afterRunning = rest.reduce((at, i, k) => (inLane(i) && i.status === 'sending' ? k + 1 : at), 0);
+            const at = Math.max(rest.indexOf(this._items[firstWaiting]), afterRunning);
+            rest.splice(at, 0, item);
+            this._items = rest;
             this.persist();
             this._onDidChange.fire();
             return;
         }
 
-        // One place as the editor shows it: past the nearest item of the same status (queueMove.ts),
+        // One place as the editor shows it: past the nearest item of the same move group in its lane (queueMove.ts),
         // not the array neighbour — often a sent item, so the swap changed nothing visible.
-        const swap = queueMoveTarget(this._items, idx, direction);
+        const swap = queueMoveTarget(this._items, idx, direction, laneOf);
         if (swap < 0) { return; }
         [this._items[idx], this._items[swap]] = [this._items[swap], this._items[idx]];
         this.persist();
@@ -3474,8 +3693,8 @@ export class PromptQueueManager {
 
     /**
      * "Let the next item go first" (src/utils/queueYield.ts): a pending
-     * iteration item moves at once behind the next pending item of its lane
-     * (`moved`); a sending one is armed and yields after its running
+     * iteration item, or a held one (rmcfollow17), moves at once behind the
+     * next pending item of its lane (`moved`); a sending one is armed and yields after its running
      * iteration (`armed`); pressed again while armed, it is cancelled
      * (`cancelled`). Refused (`{ok: false, reason}`) without a following
      * pending item in its lane, or on an item that does not iterate.
@@ -3494,9 +3713,9 @@ export class PromptQueueManager {
         const reason = yieldUnavailableReason(lane, item);
         if (reason) { return { ok: false, reason }; }
         const target = yieldTarget(lane, item)!;
-        if (item.status === 'pending') {
+        if (item.status === 'pending' || HELD_LANE_STATUSES.includes(item.status)) {
             this._items = orderForYield(this._items, item, target);
-            logQueue(`Let the next item go first: pending ${id} moved behind ${target.id}`);
+            logQueue(`Let the next item go first: ${item.status} ${id} moved behind ${target.id}`);
             this.persist();
             this._onDidChange.fire();
             return { ok: true, mode: 'moved', behind: target.id };
@@ -3600,7 +3819,25 @@ export class PromptQueueManager {
         const sent = walkableRepeatIds(item);
         const sendingId = item.status === 'sending' && item.todoClaim && !item.todoClaim.released ? item.todoClaim.todoId : undefined;
         if (sendingId) { sent.delete(sendingId); }
-        return groupItemMembers({ walk, todos: readQuestTodoEntries(questId), selection: item.groupSelection, sent, sendingId });
+        // The rows' details (qmeminfo1) from the records the walk's read reads anyway: no second read.
+        const details = new Map<string, MemberDetails>();
+        const todos = readQuestTodoEntries(questId, undefined, (t) => { details.set(t.id, memberDetailsOf(t)); });
+        // Its leases (qmemicons1): the member it waits at, and the one working unprotected after Proceed anyway.
+        const work = item.leaseWork;
+        const lease = work ? {
+            ...(item.status === 'todo-blocked' && work.wait ? {
+                member: work.wait.todo ?? work.skip?.trying,
+                wait: {
+                    text: work.wait.text, resources: work.wait.resources ?? [],
+                    holders: (work.wait.holders ?? []).map((h) => ({ resource: h.resource, quest: h.quest, run: h.run, machine: h.machine, ...(h.todo ? { todo: h.todo } : {}), ...(h.since ? { since: h.since } : {}), ...(h.stale ? { stale: true } : {}) })),
+                },
+            } : {}),
+            ...(work.notProtected?.length && work.currentTodo ? { unprotectedMember: work.currentTodo, unprotected: work.notProtected } : {}),
+        } : undefined;
+        return groupItemMembers({
+            walk, todos, selection: item.groupSelection, sent, sendingId, details, today: todayLocalDate(),
+            itemProfile: item.anthropicProfileId, itemRole: item.role, ...(lease ? { lease } : {}),
+        });
     }
 
     /**
@@ -3613,7 +3850,8 @@ export class PromptQueueManager {
     setGroupSelection(id: string, change: { member: string; checked: boolean } | { all: true } | { rules: true } | { checked: readonly string[] }): boolean {
         const item = this.getById(id);
         // An item held because its walk had nothing to send may change too: checking a member gives it work.
-        if (!item || !(['staged', 'pending', 'sending'].includes(item.status) || this.isEmptyIterationItem(item))) { return false; }
+        // Held at its end with open members (groupopen1): checking a member gives it work again.
+        if (!item || !(['staged', 'pending', 'sending'].includes(item.status) || this.isEmptyIterationItem(item) || (item.status === 'todo-blocked' && !!item.groupOpen))) { return false; }
         const members = this.groupMembers(id);
         if (!members) { return false; }
         const open = members.filter((m) => m.marker === 'todo').map((m) => m.id);
@@ -4022,7 +4260,7 @@ export class PromptQueueManager {
                 // The turn's last text, marked: the stage did not finish, the user moved past it.
                 const kept = byContinue ? `${answer}${CONTINUE_ANSWER_MARK}` : answer;
                 container.answerText = kept;
-                if (container === sending) { recordRepetitionAnswer(sending, kept, resolveRepeatCount, new Date(), false, this._walkTodoProfile(sending)); }
+                if (container === sending) { recordRepetitionAnswer(sending, kept, resolveRepeatCount, new Date(), false, this._walkTodoProfile(sending), sending.todoClaim?.claimedAt); }
                 logQueue(`Captured most-recent LLM answer (${answer.length} chars) for ${sending.id} stage=${last.kind}`);
             }
         } catch (err) {
@@ -4130,6 +4368,10 @@ export class PromptQueueManager {
             item.waitingResetLabel = undefined;
             clearRetryBookkeeping(item);
             item.outOfBudget = undefined;
+            item.subscriptionLimit = undefined;
+            delete item.waitingProfileId;
+            delete item.waitingLimitType;
+            delete item.resumeAfterLimit;
             item.warning = undefined;
             item.error = undefined;
             item.status = 'staged';
@@ -4379,6 +4621,9 @@ export class PromptQueueManager {
                 logQueue(`interruptActiveItemForContinuation: ${held.id} was held at a blocked todo — back to staged`);
                 return this.setStatus(held.id, 'staged');
             }
+            // A chat send running in this window: its turn is interrupted the same way, without a run to pause.
+            const chat = id ? this._runningChatItem(id) : this._items.find(i => i.status === CHAT_STATUS && this._inRun(i, run) && isChatSendActive(i.id));
+            if (chat) { return this._interruptChatSend(chat, opts); }
             logQueue(`interruptActiveItemForContinuation: no sending item${id ? ` with id ${id}` : ''}`);
             return false;
         }
@@ -4414,6 +4659,60 @@ export class PromptQueueManager {
         return true;
     }
 
+    /**
+     * Interrupt the running chat send `chat` (rmcfollow7), as a sending item's turn is interrupted: the first press
+     * asks its turn to hold at its next tool result (a turn waiting for the user, in tomAi_waitFor or for its
+     * background work counts as held), a second press while it waits for its hold point waits without a limit, a
+     * third press — or a press once held, or `hard` — stops the send (it ends with CHAT_INTERRUPTED_ERROR). A chat
+     * send has no run to pause and is never resent: Cancel interruption lets a held turn go on.
+     */
+    private _interruptChatSend(chat: QueuedPrompt, opts?: { hard?: boolean }): boolean {
+        const soft = SoftInterruptRegistry.instance.stateOf(chat.id);
+        if (!opts?.hard && soft && soft.heldAt === undefined && !soft.unlimited && SoftInterruptRegistry.instance.waitWithoutLimit(chat.id)) {
+            this._onDidChange.fire();
+            logQueue(`interruptActiveItemForContinuation: chat send ${chat.id} waits for its hold point without a limit (second click)`);
+            return true;
+        }
+        if (opts?.hard || soft) {
+            this._hardInterruptChat(chat, opts?.hard ? 'hard interrupt' : soft?.unlimited ? 'third click' : 'click while held');
+            return true;
+        }
+        SoftInterruptRegistry.instance.request(chat.id, () => this._softInterruptTimedOut(chat.id));
+        this._markHeldIfWaiting(chat);
+        this._onDidChange.fire();
+        logQueue(`interruptActiveItemForContinuation: chat send ${chat.id} soft interrupt requested — its next tool result is held; hard interrupt in 15 s unless held`);
+        return true;
+    }
+
+    /** The hard interrupt of a running chat send: its hold released and the send stopped (it ends `chat-sent` with the error). */
+    private _hardInterruptChat(chat: QueuedPrompt, why: string): void {
+        SoftInterruptRegistry.instance.clear(chat.id);
+        const stopped = interruptChatSend(chat.id);
+        this._onDidChange.fire();
+        logQueue(`interruptActiveItemForContinuation: chat send ${chat.id} hard-interrupted (${why})${stopped ? '' : ' — it had already ended'}`);
+    }
+
+    /** The chat item `id` whose send runs in this window; undefined otherwise. */
+    private _runningChatItem(id: string): QueuedPrompt | undefined {
+        const item = this._items.find(i => i.id === id);
+        return item?.status === CHAT_STATUS && isChatSendActive(id) ? item : undefined;
+    }
+
+    /** The item `id` with a running turn: a sending item, or a chat send running in this window (rmcfollow7). */
+    private _runningTurnItem(id: string): QueuedPrompt | undefined {
+        const item = this._items.find(i => i.id === id);
+        if (item?.status === 'sending') { return item; }
+        return this._runningChatItem(id);
+    }
+
+    /**
+     * Whether item `id` has a running turn: a sending item, or a chat send running in this window. Its turn's
+     * controls — interrupt, the waits, the messages — work on both (rmcfollow7).
+     */
+    hasRunningTurn(id: string): boolean {
+        return this._runningTurnItem(id) !== undefined;
+    }
+
     /** The item held at a blocked todo: `id`'s, else the first of `run`. */
     private _heldTodoBlockedItem(id: string | undefined, run: string | undefined): QueuedPrompt | undefined {
         return id
@@ -4444,9 +4743,10 @@ export class PromptQueueManager {
 
     /** No hold point within the wait: a turn waiting for the user, in tomAi_waitFor or for its background work counts as held, any other is hard-interrupted. */
     private _softInterruptTimedOut(id: string): void {
-        const item = this._items.find(i => i.id === id && i.status === 'sending');
+        const item = this._runningTurnItem(id);
         if (!item) { SoftInterruptRegistry.instance.clear(id); return; }
         if (this._markHeldIfWaiting(item)) { return; }
+        if (item.status === CHAT_STATUS) { this._hardInterruptChat(item, 'no tool result to hold within 15 s'); return; }
         this._hardInterrupt(item, 'no tool result to hold within 15 s');
     }
 
@@ -4569,7 +4869,7 @@ export class PromptQueueManager {
      * Resume does), else it stays off. Answers whether there was one.
      */
     cancelSoftInterrupt(id: string): boolean {
-        const item = this._items.find(i => i.id === id && i.status === 'sending');
+        const item = this._runningTurnItem(id);
         const state = SoftInterruptRegistry.instance.stateOf(id);
         if (!item || !state) { return false; }
         if (state.pausedAutoSend) { return this.resumeHeldItem(id); }
@@ -4578,7 +4878,9 @@ export class PromptQueueManager {
         this._dropHeldConversation(item);
         this.persist();
         this._onDidChange.fire();
-        logQueue(`Item ${id}: interruption cancelled — its turn goes on; the run's auto-send stays off`);
+        logQueue(item.status === CHAT_STATUS
+            ? `Chat send ${id}: interruption cancelled — its turn goes on`
+            : `Item ${id}: interruption cancelled — its turn goes on; the run's auto-send stays off`);
         return true;
     }
 
@@ -4716,6 +5018,23 @@ export class PromptQueueManager {
         return item.id;
     }
 
+    /**
+     * The hooks a chat send's turn reports its background wait through (rmcfollow7): shown on its chat entry, its
+     * choices (Wait without limit, Keep waiting, Stop waiting, Message) working on the send's turn as on a sending
+     * item's. Undefined unless `id` is a running chat entry. AnthropicHandler.sendMessage takes them for a send that
+     * runs as its chat entry and brings none of its own.
+     */
+    chatTurnHooks(id: string): { onBackgroundWait: (state: BackgroundWaitState | undefined) => void; onBackgroundWaitControl: (control: BackgroundWaitControl | undefined) => void } | undefined {
+        const item = this._items.find(i => i.id === id);
+        if (item?.status !== CHAT_STATUS) { return undefined; }
+        return {
+            onBackgroundWait: (state) => this._showBackgroundWait(item, state),
+            onBackgroundWaitControl: (control) => {
+                if (control) { this._backgroundControls.set(id, control); } else { this._backgroundControls.delete(id); }
+            },
+        };
+    }
+
     /** A chat send's prompt as sent (the Recent Prompts panel's As sent view, utils/sentPrompts.ts). */
     recordChatPrompt(id: string, sent: { systemPrompt: string; userMessage: string }): void {
         const item = this._items.find(i => i.id === id);
@@ -4738,7 +5057,13 @@ export class PromptQueueManager {
 
     completeChatItem(id: string, result: { answerText?: string; error?: string; usage?: LiveTrailTokenCounts }): void {
         const item = this._items.find(i => i.id === id);
+        // Its turn is over: an interruption, a wait and the controls of a background wait go with it.
+        SoftInterruptRegistry.instance.clear(id);
+        this._backgroundControls.delete(id);
         if (item) {
+            delete item.softInterrupt;
+            delete item.waitingFor;
+            delete item.backgroundWait;
             finishChatItem(item as unknown as ChatQueueItem, result);
             if (result.usage) { this._addItemSendUsage(item, result.usage); }
             this.persist();
@@ -4972,8 +5297,21 @@ export class PromptQueueManager {
      * else the one named, else the window's. Queue next, on top and after the current item place it in that run.
      */
     private runOfNewItem(opts: Pick<Parameters<PromptQueueManager['enqueue']>[0], 'run' | 'processRun' | 'runIsExplicit'>): string {
-        const inherited = opts.runIsExplicit ? opts.processRun : inheritedProcessRun(opts.processRun);
+        const inherited = this.inheritedRunOf(opts);
         return normalizeRun(inherited?.run ?? opts.run ?? windowProcessRun());
+    }
+
+    /**
+     * The Proceed position a new item carries (queuerun1): the one it names (`processRun`); else, while a Proceed's
+     * prompt runs, that Proceed's — unless the item names another run (`run`): an item queued on purpose into another
+     * run is not that Proceed's work, so it neither lands in the Proceed's run nor holds its process-move marker.
+     * Naming the Proceed's own run keeps it the Proceed's work. `runIsExplicit` takes `run` as named, never inheriting.
+     */
+    private inheritedRunOf(opts: Pick<Parameters<PromptQueueManager['enqueue']>[0], 'run' | 'processRun' | 'runIsExplicit'>): ProcessRun | undefined {
+        if (opts.runIsExplicit || opts.processRun) { return opts.processRun; }
+        const running = inheritedProcessRun(undefined);
+        if (running && opts.run?.trim() && normalizeRun(opts.run) !== normalizeRun(running.run ?? DEFAULT_RUN)) { return undefined; }
+        return running;
     }
 
     clearByStatus(status: QueuedPromptStatus, run?: string): void {
@@ -5038,7 +5376,7 @@ export class PromptQueueManager {
     /** The items that may start now, one per free lane. */
     private _laneStarts(force?: ReadonlySet<string>): QueuedPrompt[] {
         return pickLaneStarts(this._items, this._laneOptions(force), (i) => this._laneTarget(i))
-            .filter((i) => !this._textEdits.has(i.id) && !this.chatHoldingSessionOf(i) && !this.sendGateOf(i));
+            .filter((i) => !this._textEdits.has(i.id) && !this.chatHoldingSessionOf(i) && !this.sendGateOf(i) && !this._limitHoldOf(i));
     }
 
     /** `sendNext`: every free lane of a run that sends takes its next item; they send in parallel. */
@@ -6220,6 +6558,19 @@ export class PromptQueueManager {
             await this._runControlItem(item);
             return;
         }
+        // A subscription limit stopped it (rmcfollow9): its stopped stage is sent again on its profile, with a note.
+        if (item.resumeAfterLimit) {
+            item.resumeAfterLimit = undefined;
+            if (item.lastDispatched) {
+                logQueue(`sendItem: item ${item.id} resumes after its subscription limit — its stopped stage is sent again`);
+                try {
+                    await this.resendLastPrompt(item.id, undefined, { note: LIMIT_RESUME_NOTE });
+                } catch (err) {
+                    this._markItemError(item, err, `sendItem(${item.id}) after a subscription limit`, readInterruptionFromError(err));
+                }
+                return;
+            }
+        }
         // Its wait was interrupted (vscimpb82): the stage it waited in is sent again, with a note.
         if (item.resumeAfterWait) {
             item.resumeAfterWait = undefined;
@@ -6381,6 +6732,7 @@ export class PromptQueueManager {
         item.error = undefined;
         item.warning = undefined;
         item.outOfBudget = undefined;
+        item.subscriptionLimit = undefined;
         // A resend is a fresh dispatch attempt that advances no counter, so any
         // snapshot still hanging off the item belongs to an earlier dispatch and
         // is moot — same rule as the top of `dispatchNextStageForSendingItem`.
@@ -6587,9 +6939,24 @@ export class PromptQueueManager {
         // status the claim overwrote, and only while the todo still holds the
         // runner's `in-progress` (see utils/queueTodoClaim.ts). Rolling the
         // counter back without releasing the todo would lose it silently.
-        rollbackInFlightRepetition(item);
-        this.releaseQuestTodoClaim(item, `error in ${scope}`);
         const searchText = this._errorSearchText(err, interruption);
+        // A rejected subscription limit (rmcfollow9): stopped as running out of credit is — the fallback profile,
+        // Continue on profile, or a resume at the reset — not a busy retry.
+        const subscriptionLimit = (err as { subscriptionLimit?: SubscriptionLimitInfo } | undefined)?.subscriptionLimit
+            ?? subscriptionLimitOfText(searchText, (t) => parseResetClause(t));
+        // A stop that goes on through a resend of the stopped stage (a subscription limit, running out of credit:
+        // Continue on profile, the resume at the reset, Resend) keeps its counters advanced, as a hard interrupt
+        // does: the resend replays the stage, and a rolled-back counter would send it a second time after it.
+        if ((subscriptionLimit || isOutOfBudgetFailure(searchText)) && item.lastDispatched) {
+            item.inFlightRepetition = undefined;
+        } else {
+            rollbackInFlightRepetition(item);
+        }
+        this.releaseQuestTodoClaim(item, `error in ${scope}`);
+        if (subscriptionLimit) {
+            this._handleSubscriptionLimit(item, err, scope, subscriptionLimit);
+            return;
+        }
         // A direct send rate limited past its retry budget stamps the reset
         // instant the API stated (rateLimitHeaders); that is exact, so the
         // item resumes right after it rather than five minutes later.
@@ -6600,6 +6967,10 @@ export class PromptQueueManager {
                 retryBufferMs: notBefore !== undefined ? 0 : RESET_RETRY_BUFFER_MS,
                 kind: interruption?.kind ?? 'rate_limit',
             });
+            // The limit is the profile's: only its items are held, and a turn that succeeds on it releases the item.
+            const parkedOn = this._stoppedProfileOf(item);
+            if (parkedOn) { item.waitingProfileId = parkedOn; } else { delete item.waitingProfileId; }
+            delete item.waitingLimitType;
             logQueue(`Item ${item.id} hit a usage limit (${scope}); waiting for ${item.waitingResetLabel}, auto-retry at ${item.waitingUntil}`);
             this.persist();
             this._onDidChange.fire();
@@ -6765,6 +7136,187 @@ export class PromptQueueManager {
         } catch { /* the notice is best-effort; the item carries the reason */ }
     }
 
+    /** The profile the item's last stage ran on (its stop is that profile's). */
+    private _stoppedProfileOf(item: QueuedPrompt): string | undefined {
+        return item.lastDispatched?.anthropicProfileId ?? this.resolveStageTransport(item).anthropicProfileId ?? undefined;
+    }
+
+    /**
+     * A stage stopped by a rejected subscription limit (rmcfollow9), as one out of credit stops: the mark (profile,
+     * limit, reset, message), a notice (USER NOTIFICATIONS, Telegram per the quest's settings), the profile held
+     * until the reset; then the profile's policy — its fallback by itself (`outOfBudget.autoSwitch`) — else the item
+     * parks in `waiting` for its profile: the editor offers Continue on profile and Resume at reset, and without an
+     * answer it resumes by itself at the reset plus the skew, its stopped stage sent again in its session with
+     * LIMIT_RESUME_NOTE. No turn sleeps meanwhile, and the run is not paused: items on other profiles go on.
+     */
+    private _handleSubscriptionLimit(item: QueuedPrompt, err: unknown, scope: string, limit: SubscriptionLimitInfo): void {
+        clearRetryBookkeeping(item);
+        const section = loadSendToChatConfig()?.anthropic;
+        const profiles = (section?.profiles ?? []) as Array<{ id: string; name?: string; configurationId?: string; outOfBudget?: { fallbackProfileId?: string; autoSwitch?: boolean } }>;
+        const resolved = this.resolveStageTransport(item);
+        const profileId = this._stoppedProfileOf(item) ?? '';
+        const profile = profiles.find((p) => p?.id === profileId);
+        const model = (section?.configurations ?? []).find((c) => c?.id === profile?.configurationId)?.model;
+        let decision = decideOutOfBudget(profileId, profiles);
+        // Switch by itself once per item, as for credit: two profiles naming each other cannot pass it back and forth.
+        if (decision.kind === 'switch' && item.budgetFallback) { decision = { kind: 'ask', suggestedProfileId: decision.profileId }; }
+        const nowMs = Date.now();
+        const resetLabel = limit.resetLabel ?? (limit.resetAtMs !== undefined ? localResetLabel(limit.resetAtMs, nowMs) : 'unknown');
+        const what = limitTypeLabel(limit.limitType);
+        const profileName = profile?.name ?? profileId;
+        item.subscriptionLimit = {
+            profileId,
+            ...(profile?.name ? { profileName: profile.name } : {}),
+            ...(model ? { model } : {}),
+            session: canonicalSessionName(resolved.session ?? DEFAULT_RUN_SESSION),
+            message: limit.message,
+            at: new Date(nowMs).toISOString(),
+            limitType: limit.limitType,
+            ...(limit.resetAtMs !== undefined ? { resetsAt: new Date(limit.resetAtMs).toISOString() } : {}),
+            resetLabel,
+            ...(decision.kind === 'ask' && decision.suggestedProfileId ? { suggestedProfileId: decision.suggestedProfileId } : {}),
+        };
+        delete item.outOfBudget;
+        const resumeAtMs = limit.resetAtMs !== undefined ? limit.resetAtMs + RATE_LIMIT_RESET_SKEW_MS : nowMs + UNKNOWN_RESET_WAIT_MS;
+        if (profileId) {
+            this._profileLimits.set(profileId, { untilMs: resumeAtMs, limitType: limit.limitType, ...(decision.kind === 'switch' ? { switchTo: decision.profileId } : {}) });
+        }
+        logQueueError(scope, err);
+        const notice = (tail: string, urgency: 'warning' | 'info'): void => {
+            try {
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                const { notifyUserLive } = require('../tools/chat-enhancement-tools') as typeof import('../tools/chat-enhancement-tools');
+                void notifyUserLive({ title: `Subscription limit: profile "${profileName}"`, message: `Profile "${profileName}" hit its ${what} (resets ${resetLabel}). ${tail}`, urgency }).catch(() => undefined);
+            } catch { /* the notice is best-effort; the item carries the reason */ }
+        };
+        if (decision.kind === 'switch') {
+            applyErrorTransition(item, err, { interruption: { kind: 'rate_limit', message: limit.message } });
+            logQueue(`Item ${item.id} hit the ${what} of profile ${profileId} (${scope}; resets ${resetLabel}); continuing on ${decision.profileId}`);
+            this.persist();
+            this._onDidChange.fire();
+            notice(`Item ${item.id} continues on profile "${decision.profileId}"; the other items of "${profileName}" run there until the reset.`, 'info');
+            void this.continueOnProfile(item.id, decision.profileId, { automatic: true })
+                .catch((e) => logQueueError(`continueOnProfile(${item.id})`, e));
+            return;
+        }
+        applyWaitingTransition(item, { resetAtMs: resumeAtMs - RATE_LIMIT_RESET_SKEW_MS, displayLabel: resetLabel }, { retryBufferMs: RATE_LIMIT_RESET_SKEW_MS, kind: 'rate_limit' });
+        item.warning = {
+            kind: 'rate_limit',
+            message: `Subscription ${what} of profile "${profileName}" reached — resumes at ${localResetLabel(resumeAtMs, nowMs)} (the reset ${resetLabel} plus ${Math.round(RATE_LIMIT_RESET_SKEW_MS / 60_000)} min), or Continue on profile`,
+            at: new Date(nowMs).toISOString(),
+        };
+        if (profileId) { item.waitingProfileId = profileId; } else { delete item.waitingProfileId; }
+        item.waitingLimitType = limit.limitType;
+        item.resumeAfterLimit = true;
+        logQueue(`Item ${item.id} hit the ${what} of profile ${profileId} (${scope}); parked until ${item.waitingUntil} (resets ${resetLabel}) — continue on a profile, or it resumes at the reset`);
+        this.persist();
+        this._onDidChange.fire();
+        notice(`Item ${item.id} stopped: it resumes by itself at the reset, or continue it on another profile in the queue editor${decision.kind === 'ask' && decision.suggestedProfileId ? ` (its fallback: ${decision.suggestedProfileId})` : ''}.`, 'warning');
+    }
+
+    /** The subscription limit in force on `profileId`, if its reset has not come yet. */
+    private _activeProfileLimit(profileId: string, nowMs = Date.now()): { untilMs: number; limitType: string; switchTo?: string } | undefined {
+        const limit = this._profileLimits.get(profileId);
+        if (limit && limit.untilMs > nowMs) { return limit; }
+        if (limit) { this._profileLimits.delete(profileId); }
+        // After a reload: an item still parked for the profile's limit holds it.
+        const parked = this._items.find((i) => i.status === 'waiting' && i.waitingProfileId === profileId && !isWaitingDue(i.waitingUntil, nowMs));
+        return parked ? { untilMs: Date.parse(parked.waitingUntil ?? '') || nowMs, limitType: parked.waitingLimitType ?? 'rate_limit' } : undefined;
+    }
+
+    /**
+     * Why `item` may not start now: it would run on a profile whose limit holds (rmcfollow9). A profile that
+     * switches to its fallback by itself sends the item there instead (its `budgetFallback`), so it starts.
+     */
+    private _limitHoldOf(item: QueuedPrompt): string | undefined {
+        if (item.status !== 'pending') { return undefined; }
+        const profileId = this.resolveStageTransport(item).anthropicProfileId;
+        if (!profileId) { return undefined; }
+        const limit = this._activeProfileLimit(profileId);
+        if (!limit) { return undefined; }
+        if (limit.switchTo && !item.budgetFallback) {
+            item.budgetFallback = { fromProfileId: profileId, toProfileId: limit.switchTo };
+            logQueue(`Item ${item.id}: profile ${profileId} is at its ${limitTypeLabel(limit.limitType)} — it runs on ${limit.switchTo} until the reset`);
+            this.persist();
+            return undefined;
+        }
+        return `profile ${profileId} is at its ${limitTypeLabel(limit.limitType)} until ${new Date(limit.untilMs).toISOString()}`;
+    }
+
+    /**
+     * A turn succeeded on `profileId` (rmcfollow9): its limit no longer holds — it was lifted early, or another
+     * account signed in behind the profile. Every item parked for it goes back to `pending` in its place, and the
+     * user gets a USER NOTIFICATIONS line. Answers the items released.
+     */
+    private _releaseLimitParkedFor(profileId: string | undefined): string[] {
+        if (!profileId) { return []; }
+        this._profileLimits.delete(profileId);
+        const parked = this._items.filter((i) => i.status === 'waiting' && i.waitingProfileId === profileId);
+        if (!parked.length) { return []; }
+        for (const item of parked) { this._releaseWaiting(item); }
+        logQueue(`A turn succeeded on profile ${profileId}: its limit no longer holds — released ${parked.map((i) => i.id).join(', ')}`);
+        this.persist();
+        this._onDidChange.fire();
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { notifyUserLive } = require('../tools/chat-enhancement-tools') as typeof import('../tools/chat-enhancement-tools');
+            void notifyUserLive({
+                title: `Limit lifted: profile "${profileId}"`,
+                message: `A turn succeeded on profile "${profileId}": ${parked.length} item${parked.length === 1 ? '' : 's'} parked for its limit ${parked.length === 1 ? 'goes' : 'go'} on (${parked.map((i) => i.id).join(', ')}).`,
+                urgency: 'info',
+                channel: 'vscode',
+            }).catch(() => undefined);
+        } catch { /* the notice is best-effort */ }
+        setTimeout(() => { void this.sendNext(new Set(parked.map((i) => itemRun(i)))); }, 0);
+        return parked.map((i) => i.id);
+    }
+
+    /** A parked (`waiting`) item back to `pending` in its place; its profile record goes with the wait. */
+    private _releaseWaiting(item: QueuedPrompt): void {
+        clearWaitingState(item);
+        delete item.waitingProfileId;
+        delete item.waitingLimitType;
+    }
+
+    /**
+     * Retry all waiting (rmcfollow9): every item parked in `waiting` — of `run` and of `profileId` when given (an
+     * item parked before its profile was recorded counts for every profile) — back to `pending` in its order, then
+     * sent as the queue sends. The queue editor's button (per run, per profile), tomAi_resendQueueItem `allWaiting`
+     * and the remote page call it. Answers the ids released, in queue order.
+     */
+    // eslint-disable-next-line @typescript-eslint/require-await -- async for the callers' one shape (the tool, the editor)
+    async retryAllWaiting(opts: { run?: string; profileId?: string } = {}): Promise<string[]> {
+        const run = opts.run !== undefined ? normalizeRun(opts.run) : undefined;
+        const released = this._items.filter((i) => i.status === 'waiting'
+            && (run === undefined || itemRun(i) === run)
+            && (!opts.profileId || !i.waitingProfileId || i.waitingProfileId === opts.profileId));
+        if (!released.length) { return []; }
+        for (const item of released) { this._releaseWaiting(item); }
+        if (opts.profileId) { this._profileLimits.delete(opts.profileId); } else {
+            for (const p of new Set(released.map((i) => i.subscriptionLimit?.profileId).filter((x): x is string => !!x))) { this._profileLimits.delete(p); }
+        }
+        logQueue(`retryAllWaiting(${run ?? 'every run'}${opts.profileId ? `, profile ${opts.profileId}` : ''}): released ${released.map((i) => i.id).join(', ')}`);
+        this.persist();
+        this._onDidChange.fire();
+        // Started, not waited for: the caller (a button, a tool call) answers at once while the items run.
+        if (this._mayDrain()) { void this.sendNext(new Set(released.map((i) => itemRun(i)))); }
+        return released.map((i) => i.id);
+    }
+
+    /**
+     * Resume at reset (rmcfollow9): the user keeps the item parked for its subscription limit; it resumes by itself
+     * at the reset plus the skew, and its panel no longer asks. Answers whether it was such an item.
+     */
+    resumeAtReset(id: string): boolean {
+        const item = this._items.find((i) => i.id === id);
+        if (!item?.subscriptionLimit || item.status !== 'waiting') { return false; }
+        item.subscriptionLimit = { ...item.subscriptionLimit, atReset: true };
+        logQueue(`Item ${id}: resumes at the reset of its ${limitTypeLabel(item.subscriptionLimit.limitType)} (${item.waitingUntil})`);
+        this.persist();
+        this._onDidChange.fire();
+        return true;
+    }
+
     /**
      * Send the stage an item stopped at (out of credit) again on another
      * profile, as the out-of-budget prompt: what stopped where, the session's
@@ -6782,7 +7334,8 @@ export class PromptQueueManager {
         const target = (section?.profiles ?? []).find((p) => p?.id === profileId) as { id?: string; name?: string } | undefined;
         if (!target) { throw new Error(`There is no Anthropic profile "${profileId}"`); }
         const resolved = this.resolveStageTransport(item);
-        const mark: OutOfBudgetMark = item.outOfBudget ?? {
+        // Out of credit, or a subscription limit (rmcfollow9): the same prompt, naming what stopped where.
+        const mark: OutOfBudgetMark = item.outOfBudget ?? item.subscriptionLimit ?? {
             profileId: last.anthropicProfileId ?? resolved.anthropicProfileId ?? '',
             session: canonicalSessionName(resolved.session ?? DEFAULT_RUN_SESSION),
             message: item.error ?? 'The API credit balance is too low.',
@@ -6802,7 +7355,10 @@ export class PromptQueueManager {
             toProfileId: profileId,
             ...(runsInSession !== session ? { session: runsInSession } : {}),
         };
-        logQueue(`${opts.automatic ? 'Automatically continuing' : 'Continuing'} item ${id} on profile ${profileId} (out of credit on ${mark.profileId}, session ${session}${runsInSession !== session ? ` → ${runsInSession}` : ''})`);
+        logQueue(`${opts.automatic ? 'Automatically continuing' : 'Continuing'} item ${id} on profile ${profileId} (${item.subscriptionLimit ? `${limitTypeLabel(item.subscriptionLimit.limitType)}` : 'out of credit'} on ${mark.profileId}, session ${session}${runsInSession !== session ? ` → ${runsInSession}` : ''})`);
+        // A parked item leaves its wait: it is sent now, on the other profile.
+        if (item.status === 'waiting') { this._releaseWaiting(item); }
+        delete item.resumeAfterLimit;
         await this.resendLastPrompt(id, { text, anthropicProfileId: profileId, session: runsInSession });
     }
 
@@ -6888,7 +7444,7 @@ export class PromptQueueManager {
             logQueue(`retryWaitingNow(${id}): no-op (status was ${item.status})`);
             return false;
         }
-        clearWaitingState(item);
+        this._releaseWaiting(item);
         logQueue(`retryWaitingNow(${id}): waiting → pending (manual retry)`);
         this.persist();
         this._onDidChange.fire();
@@ -7305,7 +7861,7 @@ export class PromptQueueManager {
                 if (waitItem && stageForAnswer === waitItem) {
                     // A turn that ended with background work still running: its answer (the hint in it) shows red.
                     // The todo's own profile, when it named one: the answer chip names it (vscimpb174).
-                    recordRepetitionAnswer(waitItem, result.text, resolveRepeatCount, new Date(), result.backgroundLeft === true, this._walkTodoProfile(waitItem));
+                    recordRepetitionAnswer(waitItem, result.text, resolveRepeatCount, new Date(), result.backgroundLeft === true, this._walkTodoProfile(waitItem), waitItem.todoClaim?.claimedAt);
                     if (result.backgroundLeft) { waitItem.answerBackgroundLeft = true; } else { delete waitItem.answerBackgroundLeft; }
                 }
             }
@@ -7315,6 +7871,8 @@ export class PromptQueueManager {
             // TODO analysis run on all final answers, not only the last stage.
             this._propagateDirectAnswer(result.text, waitItem);
             this._clearRetryOnDispatchSuccess(waitItem);
+            // A turn that succeeds on the profile: a limit parked for it no longer holds (rmcfollow9).
+            this._releaseLimitParkedFor(profile.id);
             return { answerText: result.text };
         } finally {
             this._showSendWait(waitItem, null);
@@ -7392,8 +7950,8 @@ export class PromptQueueManager {
 
     /** The controls of the background wait of the sending item `id`, while it waits. */
     private _backgroundControlOf(id: string): BackgroundWaitControl | undefined {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending' || !item.backgroundWait) { return undefined; }
+        const item = this._runningTurnItem(id);
+        if (!item || !item.backgroundWait) { return undefined; }
         return this._backgroundControls.get(id);
     }
 
@@ -7434,12 +7992,16 @@ export class PromptQueueManager {
         return this._items.find(i => i.id === id)?.waitMessages ?? [];
     }
 
-    /** Whether a message can be written to item `id` now: its turn waits in tomAi_waitFor or for its background work. */
-    /** The session the sending item `id` runs its prompt in; undefined when it does not run. */
+    /** The session item `id`'s running turn runs in (a sending item, a running chat send); undefined when none runs. */
     runningSessionOf(id: string): string | undefined {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending') { return undefined; }
-        return this.anthropicSessionOf(item);
+        const item = this._runningTurnItem(id);
+        if (!item) { return undefined; }
+        return this._turnSessionOf(item);
+    }
+
+    /** The session a running turn runs in: a chat send's own, a queue item's resolved one. */
+    private _turnSessionOf(item: QueuedPrompt): string {
+        return item.status === CHAT_STATUS ? canonicalSessionName(item.session ?? 'chat') : this.anthropicSessionOf(item);
     }
 
     /** Whether a message can go into the running prompt of item `id`: an Agent SDK query runs in its session. */
@@ -7538,11 +8100,11 @@ export class PromptQueueManager {
      * Answers the session and the answer to come (the caller shows it as a chat send of source `update`).
      */
     messageRunningItem(id: string, text: string): { ok: true; session: string; answer: Promise<string> } | { ok: false; reason: string } {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending') { return { ok: false, reason: 'The item is not running.' }; }
+        const item = this._runningTurnItem(id);
+        if (!item) { return { ok: false, reason: 'The item is not running.' }; }
         const problem = waitMessageProblem(text);
         if (problem) { return { ok: false, reason: problem }; }
-        const session = this.anthropicSessionOf(item);
+        const session = this._turnSessionOf(item);
         const pushed = sendUpdateToRunningPrompt(session, text.trim());
         if (!pushed) { return { ok: false, reason: `No Agent SDK prompt runs in session ${session} now: only an Agent SDK prompt takes a message while it runs.` }; }
         const message: ItemWaitMessage = { at: new Date().toISOString(), into: 'running', text: text.trim() };
@@ -7572,9 +8134,10 @@ export class PromptQueueManager {
         return { ok: true, session, answer: pushed.answer };
     }
 
+    /** Whether a message can be written to item `id` now: its turn waits in tomAi_waitFor or for its background work. */
     canMessageWaitingItem(id: string): boolean {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending') { return false; }
+        const item = this._runningTurnItem(id);
+        if (!item) { return false; }
         return item.waitingFor !== undefined || (item.backgroundWait !== undefined && this._backgroundControls.get(id)?.message !== undefined);
     }
 
@@ -7585,8 +8148,8 @@ export class PromptQueueManager {
      * after its answer. The message is kept on the item, logged to the Q&A journal and to NOTIFICATIONS.
      */
     messageWaitingItem(id: string, text: string): { ok: true; into: ItemWaitMessage['into'] } | { ok: false; reason: string } {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending') { return { ok: false, reason: 'The item is not running.' }; }
+        const item = this._runningTurnItem(id);
+        if (!item) { return { ok: false, reason: 'The item is not running.' }; }
         const problem = waitMessageProblem(text);
         if (problem) { return { ok: false, reason: problem }; }
         const message: ItemWaitMessage = { at: new Date().toISOString(), into: item.waitingFor ? 'waitFor' : 'background', text: text.trim() };
@@ -7671,8 +8234,7 @@ export class PromptQueueManager {
 
     /** What a turn of item `id` waits for in tomAi_waitFor, while it waits. */
     waitForOf(id: string): WaitForState | undefined {
-        const item = this._items.find(i => i.id === id);
-        return item?.status === 'sending' ? item.waitingFor : undefined;
+        return this._runningTurnItem(id)?.waitingFor;
     }
 
     /**
@@ -7682,8 +8244,14 @@ export class PromptQueueManager {
      * the next item of its lane. Answers whether it waited.
      */
     interruptWaitFor(id: string): boolean {
-        const item = this._items.find(i => i.id === id);
-        if (!item || item.status !== 'sending') { return false; }
+        const item = this._runningTurnItem(id);
+        if (!item) { return false; }
+        // A chat send ends with its turn: there is no queue place to step back to.
+        if (item.status === CHAT_STATUS) {
+            if (!WaitForRegistry.instance.interrupt(id)) { return false; }
+            logQueue(`Chat send ${id}: the user interrupted its wait — the agent ends its turn with a note`);
+            return true;
+        }
         this._waitInterrupted.add(id);
         if (!WaitForRegistry.instance.interrupt(id)) {
             this._waitInterrupted.delete(id);
@@ -8517,12 +9085,30 @@ export class PromptQueueManager {
             }
         }
         const walkEntries = iterationQuestId ? walkEntriesOf(item, iterationQuestId) : [];
-        const plan = planMainStageDispatch(
+        let plan = planMainStageDispatch(
             item.repeatCount,
             mainSentCount,
             mainRepeatCount,
             walkEntries,
         );
+        // The user's todo the walk may not pass (groupopen1): a later member depends on it.
+        if (plan.mode === 'todo' && iterationQuestId) {
+            const gate = this._userActionGateOf(item, iterationQuestId, walkEntries, plan.todo.id);
+            if (gate) {
+                this._holdTodoBlocked(item, gate.why, gate.id);
+                return 'paused';
+            }
+        }
+        // Nothing left to send while members are open (groupopen1): the walk holds instead of finishing — no group
+        // end, nothing waiting for it released — until they are done or the user accepts them.
+        if (plan.mode === 'exhausted' && iterationQuestId && !item.groupOpenAccepted) {
+            const open = this._walkGroupOpen(item, iterationQuestId, walkEntries);
+            if (open) {
+                this._holdGroupOpen(item, iterationQuestId, open);
+                return 'paused';
+            }
+        }
+        if (plan.mode === 'exhausted' && item.groupOpen) { this._endGroupOpen(item); }
         if (plan.mode === 'exhausted' && iterationQuestId) { this._settleWalkGroups(item, iterationQuestId, walkEntries); }
         if (plan.mode === 'todo-blocked') {
             // The todo the walk would take next waits for a todo that is not completed: hold the item there
@@ -8628,9 +9214,18 @@ export class PromptQueueManager {
         // lane that waits for them leaves the todo's status alone and retries with its back-off. A TODO item took its
         // todo's at its start; a todo the walk runs as a process item claims nothing here.
         const leaseQuest = this.activeQuestId() ?? '';
-        const leaseTodo = plan.mode === 'todo' && workTypeUnitOf(item).kind !== 'todo' && !item.processRun && !item.processChild && !item.processItem
+        let leaseTodo = plan.mode === 'todo' && workTypeUnitOf(item).kind !== 'todo' && !item.processRun && !item.processChild && !item.processItem
             && !this._walkTodoProcess(item, plan.todo.id) ? plan.todo : undefined;
-        if (leaseTodo && !(await this._leasesForTodo(item, leaseQuest, leaseTodo.id))) { return 'paused'; }
+        if (leaseTodo && plan.mode === 'todo') {
+            // A GROUP walk whose member waits for a lease may run another member first (rmcfollow21).
+            const chosen = await this._leaseTodoOfWalk(item, leaseQuest, leaseTodo, walkEntries);
+            if (!chosen) { return 'paused'; }
+            if (chosen.id !== leaseTodo.id) {
+                logQueue(`MP dispatch: ${item.id} runs ${chosen.id} while ${leaseTodo.id} waits for a lease`);
+                plan = { ...plan, todo: chosen };
+                leaseTodo = chosen;
+            }
+        }
         const iterationTodo = plan.mode === 'todo' && this.claimQuestTodo(item, plan.todo)
             ? plan.todo
             : undefined;
@@ -9334,9 +9929,14 @@ export class PromptQueueManager {
         if (!p) { return true; }
         const action = item.leaseWork?.action ?? this._leaseActionOf(item, quest, { kind, id });
         const needs = await p.needs(quest, id);
+        // A group holds for the whole walk only what it names itself (its packages and resources), unless it holds the
+        // whole group (`leases: whole-group`): then what its needs give, their fallbacks included (rmcfollow21).
+        const wholeGroup = kind === 'group' && p.flags(quest, id).wholeGroup === true;
+        if (kind === 'group' && item.leaseWork) { if (wholeGroup) { item.leaseWork.wholeGroup = true; } else { delete item.leaseWork.wholeGroup; } }
+        const resources = kind === 'group' && !wholeGroup && needs.source !== 'todo' ? [] : needs.resources;
         return this._takeLeases(item, p, {
             scope: kind === 'group' ? 'group' : 'item', key: kind === 'group' ? `group:${id}` : 'item', action,
-            resources: needs.resources, unknownPackages: needs.unknownPackages,
+            resources, unknownPackages: needs.unknownPackages,
             holder: this._leaseHolder(item, p, quest, kind === 'group' ? { group: id } : { todo: id }),
         });
     }
@@ -9346,7 +9946,7 @@ export class PromptQueueManager {
      * added (and, after a `claim_free` todo, the group's or the walk's hold goes too); this todo claims what it adds
      * to the group's or hold's leases (a prefix walk's `claim_hold` todo starts a hold). False: it waits.
      */
-    private async _leasesForTodo(item: QueuedPrompt, quest: string, todoId: string): Promise<boolean> {
+    private async _leasesForTodo(item: QueuedPrompt, quest: string, todoId: string, opts: { report?: boolean } = {}): Promise<boolean> {
         const p = queueLeasePorts();
         if (!p) { return true; }
         const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
@@ -9368,15 +9968,16 @@ export class PromptQueueManager {
         if (!work.group) { this._setLeasesAspect(item, action); }
         const flags = p.flags(quest, todoId);
         const needs = await p.needs(quest, todoId);
-        if (flags.claimHold && !work.group && !work.held.some((h) => h.scope === 'hold')) {
-            const held = await this._takeLeases(item, p, { scope: 'hold', key: 'hold', action, resources: needs.resources, unknownPackages: needs.unknownPackages, holder: this._leaseHolder(item, p, quest, {}) });
+        // A `claim_hold` todo starts a hold: in a walk, and in a group that does not hold the whole group (rmcfollow21).
+        if (flags.claimHold && !(work.group && work.wholeGroup) && !work.held.some((h) => h.scope === 'hold')) {
+            const held = await this._takeLeases(item, p, { scope: 'hold', key: 'hold', action, resources: needs.resources, unknownPackages: needs.unknownPackages, holder: this._leaseHolder(item, p, quest, {}) }, opts);
             if (!held) { return false; }
         }
         const already = work.held.filter((h) => h.scope === 'group' || h.scope === 'hold').flatMap((h) => h.resources);
         const go = await this._takeLeases(item, p, {
             scope: 'todo', key: `todo:${todoId}`, action, resources: addedResources(needs.resources, already, resourcesOverlap), unknownPackages: needs.unknownPackages,
             holder: this._leaseHolder(item, p, quest, { todo: todoId, ...(work.group ? { group: work.group } : {}) }),
-        });
+        }, opts);
         if (!go) { return false; }
         work.currentTodo = todoId;
         if (flags.claimFree) { work.freeAfter = todoId; }
@@ -9385,7 +9986,7 @@ export class PromptQueueManager {
     }
 
     /** Claim or check through the ports; a wait holds the item (a process item with its `lease-wait` hold) and retries. */
-    private async _takeLeases(item: QueuedPrompt, p: QueueLeasePorts, req: Parameters<typeof acquireLeases>[2]): Promise<boolean> {
+    private async _takeLeases(item: QueuedPrompt, p: QueueLeasePorts, req: Parameters<typeof acquireLeases>[2], opts: { report?: boolean } = {}): Promise<boolean> {
         const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
         item.leaseWork = work;
         const outcome = await acquireLeases(p, work, req);
@@ -9397,22 +9998,161 @@ export class PromptQueueManager {
             this.persist();
             return true;
         }
+        // Asked to report only (a group walk trying its members, rmcfollow21): the caller decides how long to wait.
+        if (opts.report) { return false; }
+        this._holdForLeaseWait(item, p, outcome.wait);
+        return false;
+    }
+
+    /** Hold `item` while it waits for leases (`text`), its next attempt after `ms` (default: the back-off of its attempt). */
+    private _holdForLeaseWait(item: QueuedPrompt, p: QueueLeasePorts, text: string, ms?: number): void {
         if (item.process) {
-            this._holdProcess(item, { kind: 'lease-wait', text: outcome.wait });
+            this._holdProcess(item, { kind: 'lease-wait', text });
         } else {
-            logQueue(`Item ${item.id}: ⏳ ${outcome.wait}`);
+            logQueue(`Item ${item.id}: ⏳ ${text}`);
             item.status = 'todo-blocked';
-            item.blockedOn = `⏳ ${outcome.wait}`;
+            item.blockedOn = `⏳ ${text}`;
             delete item.blockedTodo;
             item.awaitingAnswer = false;
             item.inFlightRepetition = undefined;
             this.persist();
             this._onDidChange.fire();
         }
-        const attempt = work.wait?.attempt ?? 1;
-        const timer = setTimeout(() => { this._retryLeaseWait(item.id); }, p.retryDelayMs?.(attempt) ?? leaseRetryDelayMs(attempt - 1));
+        const attempt = item.leaseWork?.wait?.attempt ?? 1;
+        const backOff = p.retryDelayMs?.(attempt) ?? leaseRetryDelayMs(attempt - 1);
+        const timer = setTimeout(() => { this._retryLeaseWait(item.id); }, ms === undefined ? backOff : Math.max(10, Math.min(ms, backOff)));
         (timer as { unref?: () => void }).unref?.();
-        return false;
+    }
+
+    /**
+     * The member a walk works on next, its leases taken (rmcfollow21); undefined: it waits (held, retried). A GROUP
+     * walk not `ordered: true` tries, while the member its order reaches waits for a lease another run holds, the next
+     * member whose resources are free (memberSkipAfterWait: the first member's first wait, then the following ones',
+     * then a rest) and comes back to the waiting one before the group ends. Any other walk waits for its todo.
+     */
+    private async _leaseTodoOfWalk(item: QueuedPrompt, quest: string, head: TodoIterationEntry, entries: readonly TodoIterationSource[]): Promise<TodoIterationEntry | undefined> {
+        const p = queueLeasePorts();
+        if (!p) { return head; }
+        const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
+        item.leaseWork = work;
+        const groupId = parseTodoWalk(item.repeatCount)?.kind === 'group' ? work.group : undefined;
+        const order = groupId && p.flags(quest, groupId).ordered !== true ? this._walkLeaseOrder(item, quest, groupId, head, entries) : [head];
+        if (order.length < 2) {
+            delete work.skip;
+            return (await this._leasesForTodo(item, quest, head.id)) ? head : undefined;
+        }
+        const chosen = await this._leaseFirstFree(item, p, order.map((e) => e.id), groupId!, (id) => this._leasesForTodo(item, quest, id, { report: true }));
+        return chosen === undefined ? undefined : order.find((e) => e.id === chosen);
+    }
+
+    /**
+     * Skip ahead (rmcfollow21): try `ids` (the member a group's walk or loop reached first, then the ones it may run
+     * ahead of it) with `tryLease`, as memberSkipAfterWait says — the first member's first wait, then the following
+     * ones', then a rest — and answer the first whose leases were taken; undefined: the item is held and retried.
+     */
+    private async _leaseFirstFree(item: QueuedPrompt, p: QueueLeasePorts, ids: readonly string[], group: string, tryLease: (id: string) => Promise<boolean>): Promise<string | undefined> {
+        const work: ItemLeaseWork = item.leaseWork ?? { held: [] };
+        item.leaseWork = work;
+        const times = p.memberWaitMs?.() ?? DEFAULT_MEMBER_WAIT;
+        let skip = memberSkipStart(work.skip, ids, p.now());
+        if (skip.restUntil && p.now().getTime() < Date.parse(skip.restUntil)) {
+            work.skip = skip;
+            this._holdForLeaseWait(item, p, `${work.wait?.text ?? 'waiting for leases'} — no member of ${group} can run: trying again at ${skip.restUntil}`, Date.parse(skip.restUntil) - p.now().getTime());
+            return undefined;
+        }
+        for (;;) {
+            if (await tryLease(skip.trying)) {
+                // Its next round starts at the first open member again; a member's first wait is had once.
+                work.skip = { ...skip, since: p.now().toISOString() };
+                delete work.skip.restUntil;
+                this.persist();
+                return skip.trying;
+            }
+            const r = memberSkipAfterWait(skip, ids, p.now(), times);
+            skip = r.skip;
+            work.skip = skip;
+            if (r.step.kind === 'try') { continue; }
+            const text = work.wait?.text ?? 'waiting for leases';
+            this._holdForLeaseWait(item, p, r.step.kind === 'rest'
+                ? `${text} — no member of ${group} can run: trying again at ${skip.restUntil}`
+                : `${text} (${skip.trying}${skip.trying === ids[0] ? '' : `, while ${ids[0]} waits`})`, r.step.ms);
+            return undefined;
+        }
+    }
+
+    /**
+     * The member a group process's loop over todos starts (rmcfollow23), its leases taken: while the member the loop
+     * reached waits for a lease another run holds, the next member it may start whose resources are free (the same
+     * waits as a GROUP walk, _leaseFirstFree), never into the next phase, never ahead of a member it waits for; the
+     * waiting one before the loop ends. A group `ordered: true`, a group holding its whole group's leases (its members
+     * claim only what they add) and a loop with one member to start leave it to the first prompt's claim, as before.
+     * Undefined: the item is held and retried.
+     */
+    private async _leaseLoopMember(item: QueuedPrompt, quest: string, action: Extract<RunnerAction, { kind: 'move' }>): Promise<Extract<RunnerAction, { kind: 'move' }> | undefined> {
+        const p = queueLeasePorts();
+        const started = action.member;
+        const work = item.leaseWork;
+        if (!p || !started || !work?.group || started.pseudoGroup || started.member.state === 'group') { return action; }
+        const service = this.processService;
+        const [groupQuest, groupId] = processTodoOf(item.process!, quest);
+        const order = p.flags(groupQuest, groupId).ordered === true ? [] : service.loopLeaseOrder(item, quest, (m, earlier) => this._waitsForEarlier(m.quest, m.id, earlier));
+        const ids = order.filter((e) => e.candidate).map((e) => e.ref);
+        if (ids.length < 2 || ids[0] !== started.member.ref) {
+            delete work.skip;
+            return action;
+        }
+        // Another quest's member claims nothing here (its first prompt does not either): it is free.
+        const chosen = await this._leaseFirstFree(item, p, ids, groupId, async (ref) => {
+            const id = this._processTodoIdHere(ref);
+            return id ? this._leasesForTodo(item, quest, id, { report: true }) : true;
+        });
+        if (chosen === undefined) { return undefined; }
+        if (chosen === ids[0]) { return action; }
+        const deferred = order.slice(0, order.findIndex((e) => e.ref === chosen)).map((e) => e.ref);
+        const ahead = service.next(item, quest, this._items, this.anthropicSessionOf(item), { deferred });
+        if (ahead.kind !== 'move' || ahead.member?.member.ref !== chosen) { throw new Error(`Process item: the loop did not start ${chosen} ahead of ${deferred.join(', ')}`); }
+        logQueue(`Process item ${item.id}: ${chosen} starts ahead of ${deferred.join(', ')}, which wait${deferred.length === 1 ? 's' : ''} for leases`);
+        return ahead;
+    }
+
+    /** Whether todo `id` of `quest` waits for one of `earlier` (`<quest>/<id>` or plain ids): its `blocked_by` or `dependencies`. */
+    private _waitsForEarlier(quest: string, id: string, earlier: readonly string[]): boolean {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+        const store = require('./questTodoManager') as typeof import('./questTodoManager');
+        const raw = store.findTodoById(quest, id);
+        const bare = (ref: string): string => ref.replace(/^[^/]+\//, '');
+        const waitsFor = [...(raw?.blockedBy ?? []), ...(raw?.dependencies ?? [])].map(bare);
+        const before = earlier.map(bare);
+        return waitsFor.some((b) => before.includes(b));
+    }
+
+    /**
+     * The members a GROUP walk may run now, in its order (rmcfollow21): `head` (the one its order reaches), then the
+     * next ones it would reach — not past a member the walk holds at (a decision, a block) —, in `head`'s phase when the
+     * group has phases, never a member whose `blocked_by` or `dependencies` name an earlier open member.
+     */
+    private _walkLeaseOrder(item: QueuedPrompt, quest: string, groupId: string, head: TodoIterationEntry, entries: readonly TodoIterationSource[]): TodoIterationEntry[] {
+        const order: TodoIterationEntry[] = [head];
+        const taken = new Set([head.id]);
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+        const store = require('./questTodoManager') as typeof import('./questTodoManager');
+        const group = store.findTodoById(quest, groupId);
+        const phases = group?.phases?.map((ph) => ph.value);
+        const phase = phases?.find((ph) => ph.includes(head.id));
+        for (let guard = 0; guard < entries.length; guard++) {
+            const rest = entries.map((e) => (taken.has(e.id) ? { ...e, excluded: true } : e));
+            const next = planMainStageDispatch(item.repeatCount, 0, 0, rest);
+            if (next.mode !== 'todo' || taken.has(next.todo.id)) { break; }
+            taken.add(next.todo.id);
+            if (phase && !phase.includes(next.todo.id)) { break; }
+            const slash = next.todo.id.indexOf('/');
+            const waits = slash > 0
+                ? this._waitsForEarlier(next.todo.id.slice(0, slash), next.todo.id.slice(slash + 1), order.map((e) => e.id))
+                : this._waitsForEarlier(quest, next.todo.id, order.map((e) => e.id));
+            if (waits) { continue; }
+            order.push(next.todo);
+        }
+        return order;
     }
 
     /** A lease wait's next attempt: the held item back to pending, the queue looks at it again. */
@@ -9730,9 +10470,12 @@ export class PromptQueueManager {
                     continue;
                 }
                 case 'move': {
-                    const applied = service.applyMove(item, quest, action);
+                    // A loop over a group's todos starting a member: the next free member first while it waits for a lease (rmcfollow23).
+                    const move = action.member ? await this._leaseLoopMember(item, quest, action) : action;
+                    if (!move) { return 'paused'; }
+                    const applied = service.applyMove(item, quest, move);
                     if (!applied.ok) { throw new Error(`Process item: ${applied.reason}`); }
-                    logQueue(`Process item ${item.id}: ${action.why}${action.notes?.length ? ` (${action.notes.join('; ')})` : ''}`);
+                    logQueue(`Process item ${item.id}: ${move.why}${move.notes?.length ? ` (${move.notes.join('; ')})` : ''}`);
                     this.persist();
                     this._onDidChange.fire();
                     continue;
@@ -9741,6 +10484,16 @@ export class PromptQueueManager {
                     this._holdProcess(item, { kind: action.hold, text: action.text });
                     return 'paused';
                 case 'finished':
+                    // Not while its group has open members (groupopen1): it holds at its end until they are done or accepted.
+                    if (!item.groupOpenAccepted) {
+                        const open = this._processGroupOpen(item, quest);
+                        if (open) {
+                            this._recordGroupOpen(item, quest, open);
+                            this._holdProcess(item, { kind: 'group-open', text: groupOpenHoldText(open.group, open.open) });
+                            return 'paused';
+                        }
+                    }
+                    this._endGroupOpen(item);
                     service.finish(item, quest);
                     this._erasePromptTodo(item);
                     this._restoreProcessSettings(item, 'ended');
@@ -10937,6 +11690,7 @@ export class PromptQueueManager {
                 sendBetween: meta['send-between'] === true ? true : undefined,
                 yieldAfterIteration: meta['yield-after-iteration'] === true ? true : undefined,
                 resumeAfterWait: meta['resume-after-wait'] === true ? true : undefined,
+                resumeAfterLimit: meta['resume-after-limit'] === true ? true : undefined,
                 type: kind.type,
                 ...(kind.timedEntryId ? { timedEntryId: kind.timedEntryId } : {}),
                 createdAt: (meta.created as string) || new Date().toISOString(),
@@ -11022,6 +11776,8 @@ export class PromptQueueManager {
                 ...(typeof main['needs-attention'] === 'string' && main['needs-attention'] ? { needsAttention: main['needs-attention'] } : {}),
                 ...(typeof main['blocked-on'] === 'string' && main['blocked-on'] ? { blockedOn: main['blocked-on'] } : {}),
                 ...(typeof main['blocked-todo'] === 'string' && main['blocked-todo'] ? { blockedTodo: main['blocked-todo'] } : {}),
+                ...(parseGroupOpen(main['group-open']) ? { groupOpen: parseGroupOpen(main['group-open']) } : {}),
+                ...(main['group-open-accepted'] === true ? { groupOpenAccepted: true } : {}),
                 ...(main['hold-paused-run'] === true ? { holdPausedRun: true } : {}),
                 ...(main['hold-lent-auto-send'] === true ? { holdLentAutoSend: true } : {}),
                 ...(Array.isArray(main['skipped-todos']) ? { skippedTodos: main['skipped-todos'].filter((t): t is string => typeof t === 'string') } : {}),
@@ -11066,6 +11822,11 @@ export class PromptQueueManager {
             if (typeof main.execution?.['waiting-reset-label'] === 'string') {
                 prompt.waitingResetLabel = main.execution['waiting-reset-label'];
             }
+            // The profile (and limit) a parked item waits for (rmcfollow9).
+            if (typeof main.execution?.['waiting-profile'] === 'string') { prompt.waitingProfileId = main.execution['waiting-profile']; }
+            if (typeof main.execution?.['waiting-limit-type'] === 'string') { prompt.waitingLimitType = main.execution['waiting-limit-type']; }
+            const limitMark = subscriptionLimitFromYaml(main.execution?.['subscription-limit']);
+            if (limitMark) { prompt.subscriptionLimit = limitMark; }
 
             // Retry "backoff" state — restored so the health-check auto-fire
             // resumes at the right instant and continues the backoff cascade
@@ -11220,12 +11981,15 @@ export class PromptQueueManager {
                 ...(a.backgroundLeft ? { 'background-left': true } : {}),
                 ...(a.continuations ? { continuations: a.continuations, ...(a.earlier?.length ? { earlier: a.earlier } : {}) } : {}),
                 ...(a.profile ? { profile: a.profile } : {}),
+                ...(a.startedAt ? { 'started-at': a.startedAt } : {}),
             })) } : {}),
             ...(item.answerBackgroundLeft ? { 'answer-background-left': true } : {}),
             ...(item.walkContinuations !== undefined ? { 'walk-continuations': item.walkContinuations } : {}),
             ...(item.needsAttention ? { 'needs-attention': item.needsAttention } : {}),
             ...(item.blockedOn ? { 'blocked-on': item.blockedOn } : {}),
             ...(item.blockedTodo ? { 'blocked-todo': item.blockedTodo } : {}),
+            ...(item.groupOpen ? { 'group-open': { ...item.groupOpen, members: item.groupOpen.members.map((m) => ({ ...m })) } } : {}),
+            ...(item.groupOpenAccepted ? { 'group-open-accepted': true } : {}),
             ...(item.holdPausedRun ? { 'hold-paused-run': true } : {}),
             ...(item.holdLentAutoSend ? { 'hold-lent-auto-send': true } : {}),
             ...(item.skippedTodos?.length ? { 'skipped-todos': [...item.skippedTodos] } : {}),
@@ -11239,6 +12003,7 @@ export class PromptQueueManager {
             || item.lastDispatched || item.warning
             || item.waitingUntil
             || item.retryUntil || item.retryAttempt
+            || item.subscriptionLimit
         ) {
             mainPrompt.execution = {
                 'sent-at': item.sentAt || null,
@@ -11248,6 +12013,9 @@ export class PromptQueueManager {
                 ...(item.iterationSeq ? { 'iteration-seq': item.iterationSeq } : {}),
                 ...(item.waitingUntil ? { 'waiting-until': item.waitingUntil } : {}),
                 ...(item.waitingResetLabel ? { 'waiting-reset-label': item.waitingResetLabel } : {}),
+                ...(item.waitingProfileId ? { 'waiting-profile': item.waitingProfileId } : {}),
+                ...(item.waitingLimitType ? { 'waiting-limit-type': item.waitingLimitType } : {}),
+                ...(item.subscriptionLimit ? { 'subscription-limit': subscriptionLimitToYaml(item.subscriptionLimit) } : {}),
                 ...(item.retryAttempt ? { 'retry-attempt': item.retryAttempt } : {}),
                 ...(item.retryUntil ? { 'retry-until': item.retryUntil } : {}),
                 ...(item.sentPrompts?.length ? { 'sent-prompts': sentRecordsToYaml(item.sentPrompts) } : {}),
@@ -11342,6 +12110,7 @@ export class PromptQueueManager {
                 ...(item.sendBetween ? { 'send-between': true } : {}),
                 ...(item.yieldAfterIteration ? { 'yield-after-iteration': true } : {}),
                 ...(item.resumeAfterWait ? { 'resume-after-wait': true } : {}),
+                ...(item.resumeAfterLimit ? { 'resume-after-limit': true } : {}),
                 ...(item.type === 'timed' ? { type: item.type } : {}),
                 // eslint-disable-next-line @typescript-eslint/naming-convention -- the entry file's YAML key
                 ...(item.timedEntryId ? { 'timed-entry-id': item.timedEntryId } : {}),
@@ -11408,35 +12177,81 @@ function await_import_ChatVariablesStore(): { quest: string } | undefined {
  * siblings are excluded by `readAllTodos`' default scope, so a retired todo
  * neither inflates the series count nor gets dispatched again.
  */
-function readQuestTodoEntries(questId: string, ran?: ReadonlySet<string>): TodoIterationSource[] {
+function readQuestTodoEntries(questId: string, ran?: ReadonlySet<string>, onRecord?: (todo: MemberDetailsSource) => void): TodoIterationSource[] {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { readAllTodos, resolveTodoPointer } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
         // A reference entry is walked as its record (tom_todo_model 7): its status, title and members; the walk's
         // reads and writes of it reach the record through the todo manager. One that does not resolve is passed.
         const todos = readAllTodos(questId).flatMap((t) => {
-            if (!t.ref) { return [{ id: t.id, todo: t, members: t.comprisedOf }]; }
+            if (!t.ref) { return [{ id: t.id, todo: t, members: t.comprisedOf, phases: t.phases?.map((ph) => [...ph.value]) }]; }
             const record = resolveTodoPointer(questId, t.id);
             if (!record) { return []; }
-            const members = record.todo.comprisedOf?.map((m) => (m.includes('/') ? m : `${record.quest}/${m}`));
-            return [{ id: t.id, todo: record.todo, members }];
+            const qualify = (m: string): string => (m.includes('/') ? m : `${record.quest}/${m}`);
+            const members = record.todo.comprisedOf?.map(qualify);
+            const phases = record.todo.phases?.map((ph) => ph.value.map(qualify));
+            // A reference to another quest's group: a walk over it walks the record's members in that quest.
+            const recordQuest = record.quest !== questId && (members?.length || phases?.length) ? record.quest : undefined;
+            return [{ id: t.id, todo: record.todo, members, phases, ...(recordQuest ? { recordQuest } : {}) }];
         });
         // A member placed in a todo-based partner quest is run there: a hold member of this walk (02b_rcy7).
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { readPartnerPlacements } = require('../services/partnerPlacementsLive') as typeof import('../services/partnerPlacementsLive');
         const placements = readPartnerPlacements(questId);
-        const own: TodoIterationSource[] = todos.map(({ id, todo: t, members }) => ({
+        if (onRecord) { for (const { id, todo } of todos) { onRecord({ ...todo, id }); } }
+        const own: TodoIterationSource[] = todos.map(({ id, todo: t, members, phases, recordQuest }) => ({
             id, title: t.title || t.description, status: t.status,
             ...(partnerOfMember(placements, id) ? { partnerQuest: partnerOfMember(placements, id) } : {}),
             ...(t.userAction === true ? { userAction: true } : {}),
             // A GROUP item walks these (vscimpb127), phase by phase when the group has phases (04_cex1).
             ...(members ? { comprisedOf: [...members] } : {}),
-            ...(t.phases ? { phases: t.phases.map((p) => [...p.value]) } : {}),
+            ...(phases ? { phases } : {}),
+            ...(recordQuest ? { recordQuest } : {}),
             // A manual repeated todo waiting to be repeated is walked, once per walk.
             ...(t.status === 'waiting-for-repeat' && t.repeat?.rule === 'manual' && !(ran?.has(id)) ? { walkableRepeat: true } : {}),
         }));
-        return [...own, ...foreignMemberEntries(questId, own)];
+        const referenced = referencedGroupMemberEntries(own, ran);
+        const covered = new Set(referenced.map((m) => m.id));
+        return [...own, ...referenced, ...foreignMemberEntries(questId, own).filter((f) => !covered.has(`${f.quest}/${f.id}`))];
     } catch { return []; }
+}
+
+/**
+ * The members a reference to another quest's group walks (utils/todoWalkOrder.ts): the members its record names in
+ * the record's quest, read in full from there, each as a source with the id `<quest>/<id>` — the id the walk sends,
+ * claims and writes it under (the todo manager reaches the member's own file through it). A member that quest has
+ * placed in a todo-based partner quest carries that partner (a hold member, run there).
+ */
+function referencedGroupMemberEntries(own: readonly TodoIterationSource[], ran?: ReadonlySet<string>): TodoIterationSource[] {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { readPartnerPlacements } = require('../services/partnerPlacementsLive') as typeof import('../services/partnerPlacementsLive');
+    const out: TodoIterationSource[] = [];
+    const seen = new Set<string>();
+    for (const group of own) {
+        const recordQuest = group.recordQuest;
+        if (!recordQuest) { continue; }
+        const placements = readPartnerPlacements(recordQuest);
+        for (const ref of [...(group.comprisedOf ?? []), ...(group.phases ?? []).flat()]) {
+            if (!ref.startsWith(`${recordQuest}/`) || seen.has(ref)) { continue; }
+            seen.add(ref);
+            const memberId = ref.slice(recordQuest.length + 1);
+            const t = findTodoById(recordQuest, memberId);
+            if (!t) { continue; }
+            const qualify = (m: string): string => (m.includes('/') ? m : `${recordQuest}/${m}`);
+            const partner = partnerOfMember(placements, memberId);
+            out.push({
+                id: ref, title: t.title || t.description, status: t.status,
+                ...(partner ? { partnerQuest: partner } : {}),
+                ...(t.userAction === true ? { userAction: true } : {}),
+                ...(t.comprisedOf ? { comprisedOf: t.comprisedOf.map(qualify) } : {}),
+                ...(t.phases ? { phases: t.phases.map((p) => p.value.map(qualify)) } : {}),
+                ...(t.status === 'waiting-for-repeat' && t.repeat?.rule === 'manual' && !(ran?.has(ref)) ? { walkableRepeat: true } : {}),
+            });
+        }
+    }
+    return out;
 }
 
 /**
@@ -11494,12 +12309,42 @@ function todoChatRestoreFromYaml(raw: unknown): QueuedPrompt['todoChatRestore'] 
     return { run: r.run, values: Object.fromEntries(Object.entries(r.values as Record<string, unknown>).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])) };
 }
 
+/** `group-open` read back (groupopen1); undefined when it is none. */
+function parseGroupOpen(raw: unknown): QueuedPrompt['groupOpen'] {
+    if (!raw || typeof raw !== 'object') { return undefined; }
+    const r = raw as Record<string, unknown>;
+    if (typeof r.group !== 'string' || !Array.isArray(r.members)) { return undefined; }
+    const members = r.members
+        .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object' && typeof (m as Record<string, unknown>).id === 'string' && typeof (m as Record<string, unknown>).reason === 'string')
+        .map((m) => ({ id: String(m.id), reason: m.reason as OpenMember['reason'], ...(typeof m.detail === 'string' ? { detail: m.detail } : {}) }));
+    return {
+        group: r.group, members, since: typeof r.since === 'string' ? r.since : '',
+        groups: Array.isArray(r.groups) ? r.groups.filter((g): g is string => typeof g === 'string') : [],
+        ...(typeof r.attention === 'string' ? { attention: r.attention } : {}),
+    };
+}
+
 function walkEntriesOf(item: QueuedPrompt, questId: string): TodoIterationSource[] {
     const ran = walkableRepeatIds(item);
     const entries = withSelectionFlags(readQuestTodoEntries(questId, ran), item.groupSelection, ran);
     // What blocks each todo now (utils/todoBlockState.ts), as the item sees it (utils/walkBlockView.ts): a blocker
     // the item or an item ahead runs first does not hold, stale in-progress todos run, the user's skips are passed.
     const { states, todos } = questTodoBlockData(questId);
+    // A member of a referenced group (`<quest>/<id>`): its blocks from its own record, its bare blockers qualified
+    // with its quest, so the view judges them where they live (utils/walkBlockView.ts).
+    for (const e of entries) {
+        const slash = e.id.indexOf('/');
+        if (e.quest !== undefined || slash <= 0) { continue; }
+        const recordQuest = e.id.slice(0, slash);
+        const member = questTodoBlockData(recordQuest, new Set([e.id.slice(slash + 1)]));
+        const raw = member.todos.get(e.id.slice(slash + 1));
+        if (!raw) { continue; }
+        const qualified = { ...raw, id: e.id, blocked_by: raw.blocked_by?.map((b) => (b.includes('/') ? b : `${recordQuest}/${b}`)) }; // eslint-disable-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+        todos.set(e.id, qualified);
+        const root = todoQuestsRoot() ?? WsPaths.ai('quests');
+        const index = root ? questStatusIndex(root) : { statusOf: () => undefined, quests: new Set<string>() };
+        states.set(e.id, todoBlockState(qualified, questId, index.statusOf, index.quests));
+    }
     const viewed: ViewTodo[] = entries.map((e) => {
         const raw = e.quest === undefined ? todos.get(e.id) : undefined;
         return raw ? { ...e, blockedBy: raw.blocked_by, blockedUntil: raw.blocked_until } : e;
@@ -11559,7 +12404,10 @@ function questTodoBlockData(questId: string, only?: ReadonlySet<string>): { stat
 function readQuestTodoBlock(questId: string, todoId: string): string | undefined {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { readAllTodos, resolveTodoPointer, todoJsonOf } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        const { readAllTodos, resolveTodoPointer, todoJsonOf, qualifiedTodoOfOtherQuest } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        // `<quest>/<id>` of another quest (a member of a referenced group): the todo's record from its own quest.
+        const other = qualifiedTodoOfOtherQuest(questId, todoId);
+        if (other) { return readQuestTodoBlock(other.quest, other.id); }
         const todo = readAllTodos(questId).find((t) => t.id === todoId);
         if (!todo) { return undefined; }
         // The block shows the todo as its file holds it. A reference entry's record, from the quest it lives in

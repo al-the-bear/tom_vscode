@@ -67,7 +67,8 @@ const TODOS = [
 ];
 
 const header = (w: any) => w.document.querySelector('#qt-list-pane .qt-todogroup-header');
-const memberIds = (w: any) => [...w.document.querySelectorAll('#qt-list-pane .qt-todogroup-members > *')]
+// The members, without the section's member order buttons on top (rmcfollow22).
+const memberIds = (w: any) => [...w.document.querySelectorAll('#qt-list-pane .qt-todogroup-members > :not(.qt-member-toolbar)')]
     .map((el: any) => el.getAttribute('data-qt-id') ?? `line:${el.getAttribute('data-qt-member-ref')}`);
 
 describe('todo groups in the todo panel', () => {

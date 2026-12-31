@@ -93,6 +93,7 @@ async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> 
     const end = Date.now() + ms;
     while (!ok()) {
         if (Date.now() > end) { throw new Error(`timed out waiting for ${what}`); }
+        // The poll interval of this file's wait-until loop (the condition is checked above).
         await new Promise((r) => setTimeout(r, 10));
     }
 }

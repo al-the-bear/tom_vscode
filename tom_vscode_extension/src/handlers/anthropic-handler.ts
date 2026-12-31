@@ -428,6 +428,24 @@ export async function disposeExternalMcp(): Promise<void> {
 }
 
 /**
+ * A chat send runs as its chat entry (handlers/chatQueueTracking.ts): its background wait is shown on that entry and
+ * its choices work on the send's turn, as a sending item's do (rmcfollow7). Added from the prompt queue when the send
+ * brings no hooks of its own; any other send is left as it is.
+ */
+export function withChatTurnHooks(options: AnthropicSendOptions): AnthropicSendOptions {
+    if (options.source === 'queue' || options.onBackgroundWait || options.onBackgroundWaitControl) { return options; }
+    const itemId = currentQueueItemId();
+    if (!itemId) { return options; }
+    let hooks: Pick<AnthropicSendOptions, 'onBackgroundWait' | 'onBackgroundWaitControl'> | undefined;
+    try {
+        // Loaded on use: the prompt queue imports this handler.
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        hooks = (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance.chatTurnHooks(itemId);
+    } catch { hooks = undefined; }
+    return hooks ? { ...options, ...hooks } : options;
+}
+
+/**
  * Retry budget of the direct client's one-shot calls (compaction, memory
  * extraction, the model list): the direct client does not retry itself, and
  * these have no profile budget; one minute rides out what the SDK's two
@@ -1644,6 +1662,8 @@ export class AnthropicHandler {
         // External MCP servers' tools join the direct and Local LLM loops (CC-16), before the plan.
         options = await this.withExternalMcpTools(options);
         options = withToolPlan(options);
+        // A chat send's background wait shows on its chat entry (rmcfollow7).
+        options = withChatTurnHooks(options);
         const { profile, tools, userText } = options;
         // Profile overrides configuration when set (non-null / non-empty /
         // positive). The profile carries persona-level runtime preferences

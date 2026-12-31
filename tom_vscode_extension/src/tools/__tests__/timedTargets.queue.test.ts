@@ -59,6 +59,7 @@ import {
     addTimedRequestImpl, listTimedRequestsImpl, removeTimedRequestImpl, setTimerEngineStateImpl, type TimerEngineAccess,
 } from '../timed-request-tools.js';
 import { createTimedQuestRouter, projectTimedEntry, takeTimedRequest, type TimedRouterPort } from '../timedQuestRouting.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -93,7 +94,6 @@ after(() => {
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const engine = (): TimerEngine => TimerEngine.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** The runs the tests fire into: auto-send off, so nothing is sent to a model. */
 const RUNS = ['default', 'quest-keeper', 'rel-tom_uam-1_1_0'];
 function clear(): void {
@@ -209,7 +209,7 @@ describe('timed requests with targets and timer groups', () => {
                 takeWindowRequests({ answerAsk: () => false, resumeRun: () => false, timedRequest: (t, i) => takeTimedRequest(engineAccess(), t, i) });
                 configureWindowRequests(dir, 'wA', QUEST);
                 for (let n = 0; n < 50; n++) {
-                    await wait(20);
+                    await settleQueue({ quietMs: 100 });
                     const reply = readRequestReply(handle);
                     if (reply) { return reply.ok && reply.detail ? { json: reply.detail } : { error: reply.error ?? '' }; }
                 }

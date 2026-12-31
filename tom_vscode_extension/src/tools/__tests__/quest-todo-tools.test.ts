@@ -507,6 +507,23 @@ describe('updateQuestTodoImpl', () => {
         assert.equal(title.ok, true, 'its other fields stay the general tools\'');
     });
 
+    test('GROUP_OPEN: a group set completed with members open is written, with a warning naming them (groupopen1)', async () => {
+        deps.store.create('q1', { id: 'grp-x', title: 'Group', status: 'group', comprised_of: ['m-done', 'm-open', 'q2/m-far', 'm-gone'] } as never);
+        deps.store.create('q1', { id: 'm-done', title: 'Done', status: 'completed' } as never);
+        deps.store.create('q1', { id: 'm-open', title: 'Open', status: 'in-progress' } as never);
+        deps.store.create('q2', { id: 'm-far', title: 'Far', status: 'cancelled' } as never);
+        const r = JSON.parse(await updateQuestTodoImpl(deps, { questId: 'q1', todoId: 'grp-x', updates: { status: 'completed' } }));
+        assert.equal(r.ok, true, 'written: completing by hand is allowed');
+        assert.equal(r.todo.status, 'completed');
+        assert.match(r.warning, /grp-x was set completed while 2 members are not done: m-open \(in-progress\), m-gone \(not found\)/);
+        deps.store.create('q1', { id: 'grp-y', title: 'Group', status: 'group', comprised_of: ['m-done'] } as never);
+        const clean = JSON.parse(await updateQuestTodoImpl(deps, { questId: 'q1', todoId: 'grp-y', updates: { status: 'completed' } }));
+        assert.equal(clean.warning, undefined, 'every member done: no warning');
+        deps.store.create('q1', { id: 'grp-z', title: 'Group', status: 'group', comprised_of: ['m-open'] } as never);
+        const cancelled = JSON.parse(await updateQuestTodoImpl(deps, { questId: 'q1', todoId: 'grp-z', updates: { status: 'cancelled', notes: 'dropped: superseded' } }));
+        assert.deepEqual([cancelled.ok, cancelled.warning], [true, undefined], 'cancelling a group stays allowed, no warning');
+    });
+
     test('LAST_ANSWER: an agent cannot set last_answer (the queue writes it)', async () => {
         await seedTwo();
         const update = JSON.parse(await updateQuestTodoImpl(deps, {

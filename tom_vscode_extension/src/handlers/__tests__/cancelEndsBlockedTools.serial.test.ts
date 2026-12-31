@@ -16,6 +16,8 @@
  *   CE-7 the direct transport through the real handler (a stub client): a turn blocked in tomAi_askUser ends within
  *        a second of the cancel, its question closes, no further model round is sent, and nothing more happens after
  *        it ended; the Agent SDK path is the same owner (sendMessage hands it the token)
+ *
+ * Runs in test:handlers-serial, one file at a time (testtiming11): a cancelled turn must end within a second of real time, which files running beside it would stretch.
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- the API's wire fields */

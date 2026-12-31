@@ -3,8 +3,13 @@
  * what an item claims or checks before its work is sent, what it holds while it runs, and what it gives back.
  *
  * - **Scopes** of an item's leases: `item` (a TODO item's todo), `group` (a GROUP item's or a group process's group,
- *   held from its first member to its last), `todo` (a walk's, a group member's or a process loop's current todo:
- *   what it adds), `hold` (a prefix walk from a `claim_hold` todo to its `claim_free` todo).
+ *   held from its first member to its last: only what the group names itself — its own packages and `resources` —,
+ *   or, with `leases: whole-group`, what its needs give, its fallbacks included), `todo` (a walk's, a group member's
+ *   or a process loop's current todo: what it adds, held from its start to the next todo's), `hold` (a walk from a
+ *   `claim_hold` todo to its `claim_free` todo; a group's members too, unless the group holds the whole group).
+ * - **Per member** (rmcfollow21): a group walk claims each member's resources while that member runs. A member waiting
+ *   for a lease another run holds does not stall the walk unless the group is `ordered: true`: the walk tries the next
+ *   member whose resources are free ({@link memberSkipAfterWait}) and comes back to it before the group ends.
  * - **Claim or check** ({@link acquireLeases}) by the action of the item's mode and switch: a conflict (or a remote
  *   that cannot be reached) makes the item wait, showing who holds what; **Proceed anyway** (the user's) claims what is
  *   free and shows the rest as not protected. Not coordinated resources are noted, never claimed.
@@ -42,7 +47,7 @@ export interface LeaseWork {
     /** Package names the listing does not know (not claimed). */
     unknownPackages?: string[];
     /** While it waits: since when, the attempt, what it waits for, and who holds it (RUNS opens the holder's run). */
-    wait?: { since: string; attempt: number; text: string; resources?: string[]; holders?: LeaseWaitHolder[] };
+    wait?: { since: string; attempt: number; text: string; resources?: string[]; holders?: LeaseWaitHolder[]; todo?: string };
     /**
      * What the item gave back when it was held before its work ran (a blocked todo, an open decision): the leases
      * are claimed again before it is sent once the hold ends.
@@ -54,6 +59,74 @@ export interface LeaseWork {
     currentTodo?: string;
     /** The group scope is released after this todo (its `claim_free`). */
     freeAfter?: string;
+    /** The group holds every member's resources for the whole walk (`leases: whole-group`). */
+    wholeGroup?: boolean;
+    /** A group walk trying another member while one waits for a lease (rmcfollow21). */
+    skip?: MemberSkip;
+}
+
+/**
+ * A group walk's state while its members wait for leases (rmcfollow21): the member it tries now and since when,
+ * the members that had their first (long) wait, and the end of its rest after a round in which no member could run.
+ */
+export interface MemberSkip {
+    trying: string;
+    since: string;
+    longWaited: string[];
+    restUntil?: string;
+}
+
+/** How long a group walk's members wait for their leases (the configuration's `leases.memberWait`). */
+export interface MemberWaitTimes {
+    /** The first open member's wait, once per member, before the next member is tried. */
+    firstMs: number;
+    /** Every other wait: the following members', and the first one's once it had its first wait. */
+    nextMs: number;
+    /** The rest after a round in which no member could run, before the walk tries again. */
+    retryMs: number;
+}
+
+/** 5 minutes, 15 seconds, 1 minute. */
+export const DEFAULT_MEMBER_WAIT: MemberWaitTimes = { firstMs: 300_000, nextMs: 15_000, retryMs: 60_000 };
+
+/** What a group walk does next while a member waits for a lease. */
+export type MemberSkipStep =
+    | { kind: 'wait'; ms: number }
+    | { kind: 'try'; todo: string }
+    | { kind: 'rest'; ms: number };
+
+/**
+ * The member a group walk tries now, among `order` (the members it may send now, in their order; the first is the
+ * one its order reaches): the one it tried before when it is still open, else the first. A rest that is over starts a
+ * new round at the first member. Pure.
+ */
+export function memberSkipStart(skip: MemberSkip | undefined, order: readonly string[], now: Date): MemberSkip {
+    const at = now.toISOString();
+    if (!skip) { return { trying: order[0], since: at, longWaited: [] }; }
+    if (skip.restUntil && now.getTime() >= Date.parse(skip.restUntil)) {
+        return { trying: order[0], since: skip.restUntil, longWaited: skip.longWaited };
+    }
+    if (!order.includes(skip.trying)) { return { trying: order[0], since: at, longWaited: skip.longWaited, ...(skip.restUntil ? { restUntil: skip.restUntil } : {}) }; }
+    return skip;
+}
+
+/**
+ * After member `skip.trying` found its lease taken (rmcfollow21): wait on for it while its wait lasts — the first
+ * member's first wait `firstMs` (once per member), every other `nextMs` —, else try the next member of `order`, else
+ * (the round is over) rest `retryMs` and start again at the first member, which then waits `nextMs`. Answers the
+ * step and the new state. Pure.
+ */
+export function memberSkipAfterWait(skip: MemberSkip, order: readonly string[], now: Date, times: MemberWaitTimes): { step: MemberSkipStep; skip: MemberSkip } {
+    const head = skip.trying === order[0];
+    const long = head && !skip.longWaited.includes(skip.trying);
+    const budget = long ? times.firstMs : times.nextMs;
+    const elapsed = now.getTime() - Date.parse(skip.since);
+    if (elapsed < budget) { return { step: { kind: 'wait', ms: budget - elapsed }, skip }; }
+    const longWaited = long ? [...skip.longWaited, skip.trying] : skip.longWaited;
+    const next = order[order.indexOf(skip.trying) + 1];
+    if (next) { return { step: { kind: 'try', todo: next }, skip: { trying: next, since: now.toISOString(), longWaited } }; }
+    const restUntil = new Date(now.getTime() + times.retryMs).toISOString();
+    return { step: { kind: 'rest', ms: times.retryMs }, skip: { trying: order[0], since: restUntil, longWaited, restUntil } };
 }
 
 /** Who holds a resource an item waits for: the lease's holder, as far as RUNS needs it. */
@@ -64,6 +137,12 @@ export interface LeaseWaitHolder {
     quest: string;
     run: string;
     item?: string;
+    /** The todo it holds the lease for, when its claim names one. */
+    todo?: string;
+    /** When the lease was claimed. */
+    since?: string;
+    /** No renewal for 30 minutes (it still holds). */
+    stale?: boolean;
 }
 
 export interface QueueLeasePorts {
@@ -72,8 +151,10 @@ export interface QueueLeasePorts {
     release(holder: LeaseHolder, repositories: readonly string[], resources?: readonly string[]): Promise<{ failures: LeaseFailure[] }>;
     /** A todo's needs (its packages and resources, else its group's, release's, the quest's defaults). */
     needs(quest: string, todoId: string): LeaseNeeds | Promise<LeaseNeeds>;
-    /** A todo's `claim_hold` / `claim_free`. */
-    flags(quest: string, todoId: string): { claimHold?: boolean; claimFree?: boolean };
+    /** A todo's `claim_hold` / `claim_free`; a group todo's `leases: whole-group` and `ordered: true`. */
+    flags(quest: string, todoId: string): { claimHold?: boolean; claimFree?: boolean; wholeGroup?: boolean; ordered?: boolean };
+    /** How long a group walk's members wait for their leases; default {@link DEFAULT_MEMBER_WAIT}. */
+    memberWaitMs?(): MemberWaitTimes;
     /** The lease switch of `run` in `quest` (a running process's setting first). */
     leaseSwitch(quest: string, run: string): LeaseSwitch;
     /** The effective revisioning mode of a queued todo or group. */
@@ -137,8 +218,15 @@ export async function acquireLeases(p: QueueLeasePorts, work: LeaseWork, req: Ac
         const holders = conflicts.map((c) => ({
             resource: c.held, machine: c.lease.holder.machine, window: c.lease.holder.window, quest: c.lease.holder.quest, run: c.lease.holder.run,
             ...(c.lease.holder.item ? { item: c.lease.holder.item } : {}),
+            ...(c.lease.holder.todo ? { todo: c.lease.holder.todo } : {}),
+            ...(c.lease.claimedAt ? { since: c.lease.claimedAt } : {}),
+            ...(c.stale ? { stale: true } : {}),
         }));
-        work.wait = { since: work.wait?.since ?? p.now().toISOString(), attempt, text, resources: [...req.resources], ...(holders.length ? { holders } : {}) };
+        // The todo the waiting claim is for (the member a walk is at): the member list marks it (qmemicons1).
+        work.wait = {
+            since: work.wait?.since ?? p.now().toISOString(), attempt, text, resources: [...req.resources], ...(holders.length ? { holders } : {}),
+            ...(req.holder.todo ? { todo: req.holder.todo } : {}),
+        };
         return { go: false, wait: text };
     };
     const conflictText = (conflicts: readonly LeaseConflict[]): string => waitingText(conflicts);

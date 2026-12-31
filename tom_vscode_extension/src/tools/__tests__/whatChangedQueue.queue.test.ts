@@ -47,6 +47,7 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
 import { KEEPER_SESSION } from '../../services/questKeeper.js';
 import { setWhatChangedEnabled, startWhatChanged, whatChangedSettings } from '../../handlers/whatChangedLive.js';
+import { settleQueue, wait } from './_queueWait.js';
 
 const HISTORY = path.join(WS, '_ai', 'quests', QUEST, 'history');
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -83,7 +84,6 @@ after(() => {
 });
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const whatChangedItems = (): QueuedPrompt[] => queue().items.filter((i) => i.keeperKind === 'what-changed');
 const complete = (id: string, status: string = 'completed'): void => { questTodo.updateTodoFromJson(QUEST, `${id}_x-t`, { status }); };
 /** Make `item` the one sending, its work begun. */
@@ -99,13 +99,14 @@ describe('what-changed prompts in the queue', () => {
     test('WCQ-1: a todo completed by hand', async () => {
         await queue().enqueue({ originalText: 'the keeper is busy', run: 'quest-keeper', initialStatus: 'pending' });
         complete('a1');
-        await wait(100);
+        await settleQueue({ quietMs: 100 });
         const [item] = whatChangedItems();
         assert.ok(item, 'a what-changed item');
         assert.deepEqual([item.run, item.session, item.role], ['quest-keeper', KEEPER_SESSION, 'quest_keeper']);
         assert.equal(queue().items.filter((i) => i.run === 'quest-keeper')[0].id, item.id, 'at the front of the lane');
         assert.match(item.originalText, /Todo completed:\*\* `a1_x-t` — Todo a1\n {2}- no commits recorded \(completed by hand\)/);
         complete('c1', 'cancelled');
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(100);
         assert.ok(!whatChangedItems()[0].originalText.includes('c1_x-t'), 'a cancelled todo sends nothing');
     });
@@ -113,7 +114,7 @@ describe('what-changed prompts in the queue', () => {
     test('WCQ-2: completed in an item\'s turn, combined', async () => {
         const worker = sending(await queue().enqueue({ originalText: 'work a2', run: 'default', initialStatus: 'pending' }));
         await runAsQueueItem(worker.id, async () => { complete('a2'); });
-        await wait(100);
+        await settleQueue({ quietMs: 100 });
         assert.equal(whatChangedItems().length, 1, 'combined into the waiting prompt');
         const text = whatChangedItems()[0].originalText;
         assert.match(text, /`a1_x-t`[\s\S]*`a2_x-t` — Todo a2\n {2}- no commits/);
@@ -125,12 +126,13 @@ describe('what-changed prompts in the queue', () => {
         sending(whatChangedItems()[0]);
         const walk = sending(await queue().enqueue({ originalText: 'the step\'s walk', run: 'default', initialStatus: 'pending', processItem: true }));
         await runAsQueueItem(walk.id, async () => { complete('p1'); complete('p2'); });
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(100);
         assert.equal(whatChangedItems().filter((i) => i.status === 'pending').length, 0, 'nothing one by one');
         walk.status = 'sent';
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         await (queue() as any)._itemFinished(walk, { kind: 'done' });
-        await wait(100);
+        await settleQueue({ quietMs: 100 });
         const pending = whatChangedItems().filter((i) => i.status === 'pending');
         assert.equal(pending.length, 1, 'one prompt');
         assert.match(pending[0].originalText, new RegExp(`the walk of the process item ${walk.id} ended[\\s\\S]*p1_x-t[\\s\\S]*p2_x-t`));
@@ -144,6 +146,7 @@ describe('what-changed prompts in the queue', () => {
         assert.match(file, /questKeeperNotifications:\n\s+enabled: false/, 'in the quest layer');
         const before = whatChangedItems().map((i) => i.originalText).join('\n');
         complete('z1');
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(100);
         assert.equal(whatChangedItems().map((i) => i.originalText).join('\n'), before, 'nothing sent');
         setWhatChangedEnabled(QUEST, true);

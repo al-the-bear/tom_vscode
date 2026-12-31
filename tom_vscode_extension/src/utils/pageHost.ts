@@ -74,6 +74,11 @@ export interface PageTextRequest {
     onButton?(id: string, value: string): string;
     /** Keep the input open when the focus leaves it (VS Code). */
     ignoreFocusOut?: boolean;
+    /**
+     * Several lines: a remote page shows a text area (Enter a new line, OK sends); VS Code's input box has one line,
+     * so at the desk the text is one line.
+     */
+    multiline?: boolean;
 }
 
 /** A confirmation: what the handler asks today as a modal warning. */

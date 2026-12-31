@@ -181,19 +181,16 @@ each test file in a separate process, the flush **merges with the existing
 on-disk report** before writing back — the in-process accumulator wins for
 name collisions, on-disk entries from sibling test files are preserved.
 That's how a single `node --test out/tools/__tests__/*.test.js` invocation
-produces a single combined report.
+produces a single combined report. The read, merge and write
+(`mergeIntoReport`) is held under a lock file beside the report, and the new
+report replaces the old by a rename: files flushing at the same moment (four
+run side by side) never write over each other's rows, and nobody reads half a
+report. `_helpers.serial.test.ts` has four processes merge into one report at
+once and finds every row.
 
 To clear stale rows (e.g., after renaming a tool), delete the report file
 before running the tests. `withTiming` also exports `resetTimings()` and
 `getTimings()` for tests of the helper itself.
-
-**Why `npm run test:tools` passes `--test-concurrency=1`**: when `node --test`
-runs files in parallel, each process does a read-then-write on the shared
-`tool_timings.md` — under contention the last writer wins and earlier
-entries can be lost. Forcing sequential execution eliminates the race at
-the cost of ~2-3× longer total runtime (acceptable until the suite gets
-much bigger). The proper fix is append-only logging + a final consolidator;
-deferred for now since the sequential workaround is one flag.
 
 ### `_fixtures.ts`
 
@@ -227,7 +224,12 @@ fixed time.
   most 200 ms. A wait for a time-based cache in the code under test (the
   process definitions' 2 s) says so in a comment.
 
-`queueWaitHelper.test.ts` (QWH-1 … QWH-5) holds the helper to that.
+`queueWaitHelper.serial.test.ts` (QWH-1 … QWH-5) holds the helper to that.
+
+The fixed waits left (a debounced reload, a debounced record, a page's search
+debounce) wait longer than the timer they outlast, which the code under test
+sets first: timers of one process fire in the order they are due, however late
+both run, so the files running beside them do not make these waits too short.
 
 ---
 
@@ -325,20 +327,71 @@ is enough: `scripts/run-test-stages.cjs` runs every `test:*` script of
 `package.json` in the order it lists them, between `lint:media` and
 `audit:tools`. The build steps `compile` and `typecheck:media` are its first
 stages (there is no `pretest`); a failed `compile` skips the stages after it.
-Each script runs its files with `--test-force-exit`: a file's process ends once
-its tests and hooks are done, even when a timer is still pending (a page
-script's timer in a jsdom window the test left open, a module's delayed check).
-Without it such a timer held every process to its end, up to 20 s past its last
-test. A module that starts a timer still clears it in its `dispose` and unrefs
-timers that serve nothing after start: the flag shortens test runs, it does not
-excuse a leak in the extension.
+Each script loads `scripts/test-preload.cjs` into every test process
+(`--require`). It closes every jsdom window once the file's tests and hooks are
+done: a window a test left open keeps its page scripts' timers running, and the
+file's process lived on until they ended (up to 20 s past its last test). Not
+`--test-force-exit`: that ends the process while its last results may still be
+on their way to the runner, and runs then reported fewer tests than they ran
+(`run-test-stages.serial.test.ts` RS-10 keeps it out). A module that starts a timer
+still clears it in its `dispose` and unrefs timers that serve nothing after
+start; the preload does not stand in for that.
+
+Four stages run four files at a time (`--test-concurrency=4`): `test:utils`,
+`test:services`, `test:tools` and `test:handlers`. Their files keep to their
+own sandboxes (`fs.mkdtempSync`; the stub gives each one a Tom root of its own),
+take free ports (port 0, or a free port probed at random), talk to the MCP
+server over an in-memory transport, and the timing checks among them (the
+Markdown Browser's linear-time checks) measure the process's CPU time, which
+other processes do not stretch. Measured on mbp (10 cores, 2026-12-29/30), four
+at a time took utils from 613 s to 188 s, services from 60 s to 24 s, tools
+from 259 s to 80–110 s (plus 3 s for its serial stage) and handlers from 178 s
+to 50–57 s (plus 24 s), at a load average of 25–70: a whole `npm test` in about
+5 minutes instead of 10.6. Twenty runs in a row, the last ten at a load average
+of up to 340, showed no failure that a run one at a time does not show.
+
+A file that measures real elapsed time with an upper bound (a timeout that must
+end something within a second, a page that must open in 500 ms, a working-time
+timer measured in steps of 20 ms) is named `*.serial.test.ts`. `test:tools` and
+`test:handlers` leave those files out (`"out/<dir>/__tests__/!(*.serial).test.js"`),
+and `test:tools-serial` and `test:handlers-serial`, right after them, run them
+one at a time (`run-test-stages.serial.test.ts` RS-11):
+
+| Stage | File | Why |
+| --- | --- | --- |
+| `test:tools-serial` | `_helpers.serial.test.ts` | `withTiming`'s own tests: a trivial call under 100 ms, a 50 ms sleep under 200 ms |
+| | `queueWaitHelper.serial.test.ts` | QWH-1, QWH-3, QWH-4: under 500 and 1000 ms |
+| | `run-command.serial.test.ts` | a command's timeout ends it within 3 s |
+| | `run-test-stages.serial.test.ts` | RS-10: a file ends long before its window's 20 s timer |
+| | `web-tools.serial.test.ts` | a fetch's timeout ends it within 2 s |
+| `test:handlers-serial` | `background-wait-direct.serial.test.ts` | a turn ends within 1.5 s |
+| | `cancelEndsBlockedTools.serial.test.ts` | a cancelled turn ends within a second |
+| | `chatSendTimeLimit.serial.test.ts` | CHSTL-2: working time in steps of 20 to 120 ms (failed at four) |
+| | `mdBrowserConformance.serial.test.ts` | MC-2: the host quiet for 120 ms |
+| | `qaPanel.dom.serial.test.ts` | QAPANEL-7: the page opens in under 500 ms |
+
+`test:managers` runs one at a time. A test added to any other stage must not
+write outside its own sandbox or open a fixed port, and must not bound real
+elapsed time from above; a lower bound (at least 150 ms passed) is safe. A file
+that cannot keep to that is named `*.serial.test.ts` (in `tools/` or
+`handlers/`), or belongs in a stage that runs one at a time.
+
+`test:timing-method` is no stage of `npm test`: the runner leaves it out
+(`ON_DEMAND` in `scripts/run-test-stages.cjs`), and its file,
+`utils/__tests__/mdBrowserTimingMethod.perf.ts`, is no `*.test.js` the stage
+globs take. It holds the self-tests of the Markdown Browser's linear-time check
+(`utils/__tests__/_mdBrowserTiming.ts`): MF-9-B (the ratio rule fails a render
+made quadratic on purpose) and MF-9-C (the rule holds with a CPU burner on every
+core), about 50 s with the compile. Run `npm run test:timing-method` after a
+change to `measureRatio`, `linearCheck`, `renderTimed` or `LINEAR_RATIO`; the
+renderer's own linear-time tests (MF-9, MF-12) stay in every `npm test`.
 
 **Every stage runs.** The runner does not stop at a failing stage: the output
 of each streams as it runs, and a summary at the end lists every stage with
 `ok` / `FAILED`, its time and node:test's counts, then names the failed stages;
 the exit code is 1 if any failed. (A `&&` chain used to stop at the first
 failure, so a failing `test:tools` silently skipped everything after it.)
-`run-test-stages.test.ts` (RS-1 … RS-9) holds the runner to that.
+`run-test-stages.serial.test.ts` (RS-1 … RS-9) holds the runner to that.
 
 **Reading the timings.** The runner adds a second reporter to every `node
 --test` stage (`scripts/test-timing-reporter.cjs`, one JSON line per test into
@@ -349,7 +402,9 @@ test count and status) and `tests` (every test with its nesting). The summary
 lists the 20 slowest files and, per stage, the time in its tests, the time
 outside them and its slowest file. The time outside is process start-up and
 module loading (node:test starts one process per file): a stage where it is
-large is slow by its file count, not by its tests. A file that crashed before
+large is slow by its file count, not by its tests. In a stage whose files run
+side by side (utils, services) the tests add up to more than the stage took, and
+the summary says the time outside is not measurable. A file that crashed before
 reporting a time has none and is left out of the slowest list. To find the
 slowest tests of a file:
 

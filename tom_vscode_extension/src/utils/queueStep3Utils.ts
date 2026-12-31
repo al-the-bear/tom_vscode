@@ -241,6 +241,19 @@ export interface TodoIterationSource {
     phases?: string[][];
     /** The todo-based partner quest the todo is placed in: it runs there, never in this walk. */
     partnerQuest?: string;
+    /**
+     * A reference entry to a group of another quest: the quest its record lives in. A walk over it walks the
+     * record's members in that quest (utils/todoWalkOrder.ts), given as sources with the id `<that quest>/<id>`.
+     */
+    recordQuest?: string;
+}
+
+/**
+ * A source id `<quest>/<id>` of another quest: a member of a referenced group the walk runs through its own quest
+ * (its reads and writes reach the member's own file through the todo manager). Never part of a `<prefix>*` series.
+ */
+function isQualifiedId(id: string): boolean {
+    return id.includes('/');
 }
 
 /** A quest todo that matched a `prefix*` pattern, with its parsed number. */
@@ -346,7 +359,9 @@ export function todoWalkLabel(walk: TodoWalk): string {
  * The todos a walk goes over, in walk order. A prefix: {@link collectPrefixTodos}.
  * A TODO item: the one todo (number 1). A GROUP item: the group's members of
  * the walk's quest in `comprised_of` order, numbered 1, 2, … (a member of
- * another quest is not walked: the walk runs in the window's quest).
+ * another quest is not walked: the walk runs in the window's quest). A GROUP
+ * item over a reference to another quest's group walks the record's members
+ * in that quest, each as `<quest>/<id>` (utils/todoWalkOrder.ts).
  */
 export function collectWalkTodos(walk: TodoWalk, todos: readonly TodoIterationSource[]): TodoIterationEntry[] {
     if (walk.kind === 'prefix') { return collectPrefixTodos(walk.prefix, todos); }
@@ -374,8 +389,9 @@ export function collectWalkTodos(walk: TodoWalk, todos: readonly TodoIterationSo
     if (!group) { return []; }
     // The one walk order (utils/todoWalkOrder.ts): phase by phase; members of other quests and partner members are
     // hold members — counted for their phase, never walked here.
+    // A source named `<quest>/<id>` is that todo, read through this quest (a member of a referenced group).
     const records = new Map<string, TodoIterationSource>();
-    for (const t of todos) { if (typeof t?.id === 'string') { records.set(`${t.quest ?? walk.quest}/${t.id}`, t); } }
+    for (const t of todos) { if (typeof t?.id === 'string') { records.set(isQualifiedId(t.id) ? t.id : `${t.quest ?? walk.quest}/${t.id}`, t); } }
     const order = groupWalkOrder(walkRecordOf(group, walk.quest), (quest, id) => {
         const t = records.get(`${quest}/${id}`);
         return t ? walkRecordOf(t, quest) : undefined;
@@ -383,7 +399,8 @@ export function collectWalkTodos(walk: TodoWalk, todos: readonly TodoIterationSo
     const out: TodoIterationEntry[] = [];
     for (const m of order.members) {
         if (m.where !== 'walked' || !m.record) { continue; }
-        const todo = byId.get(m.id);
+        // A walked member of a referenced group lives in the record's quest: its source is `<quest>/<id>`.
+        const todo = m.quest === walk.quest ? byId.get(m.id) : records.get(m.ref);
         if (todo) { out.push(entry(todo, out.length + 1, phaseWaitReason(order, m))); }
     }
     return out;
@@ -402,6 +419,7 @@ export function walkRecordOf(t: TodoIterationSource, quest: string): WalkRecord 
         ...(t.comprisedOf ? { comprisedOf: t.comprisedOf } : {}),
         ...(t.phases ? { phases: t.phases } : {}),
         ...(t.partnerQuest ? { partnerQuest: t.partnerQuest } : {}),
+        ...(t.recordQuest ? { recordQuest: t.recordQuest } : {}),
     };
 }
 
@@ -451,7 +469,7 @@ export function collectPrefixTodos(
         const id = todo?.id;
         // A todo of another quest (a hold member read for its phase), and a member a todo-based partner quest runs
         // (02b_rcy7), is never part of a prefix series.
-        if (typeof id !== 'string' || !id.startsWith(prefix) || todo.quest !== undefined || todo.partnerQuest !== undefined) {
+        if (typeof id !== 'string' || !id.startsWith(prefix) || todo.quest !== undefined || todo.partnerQuest !== undefined || isQualifiedId(id)) {
             continue;
         }
         const match = /(\d+)/.exec(id.slice(prefix.length));
@@ -583,12 +601,23 @@ export function emptyTodoIterationReason(
     if (series.length === 0) {
         if (walk.kind === 'todo') { return `${EMPTY_TODO_ITERATION_ERROR}: quest "${questId}" has no todo "${walk.id}".`; }
         if (walk.kind === 'group') {
-            return todos.some((t) => t.id === walk.id)
-                ? `${EMPTY_TODO_ITERATION_ERROR}: the group "${walk.id}" has no member in quest "${questId}".`
-                : `${EMPTY_TODO_ITERATION_ERROR}: quest "${questId}" has no todo "${walk.id}".`;
+            const group = todos.find((t) => t.id === walk.id && (t.quest === undefined || t.quest === questId));
+            if (!group) { return `${EMPTY_TODO_ITERATION_ERROR}: quest "${questId}" has no todo "${walk.id}".`; }
+            return group.recordQuest
+                ? `${EMPTY_TODO_ITERATION_ERROR}: the group "${walk.id}" (a reference to ${group.recordQuest}/${walk.id}) has no member in quest "${questId}" or "${group.recordQuest}" this walk runs; members in other quests and members placed in partner quests run there.`
+                : `${EMPTY_TODO_ITERATION_ERROR}: the group "${walk.id}" has no member in quest "${questId}".`;
         }
         const prefix = walk.kind === 'prefix' ? walk.prefix : '';
         return `${EMPTY_TODO_ITERATION_ERROR}: no todo of quest "${questId}" has an id starting with "${prefix}" followed by a number.`;
+    }
+    // A prefix series of nothing but groups (own groups, references to other quests' groups): a walk never opens a
+    // group, so it would send nothing. Each group is run as a GROUP item.
+    if (walk.kind === 'prefix' && series.every((e) => e.status === GROUP_STATUS)) {
+        const ids = series.map((e) => `\`${e.id}\``).join(', ');
+        const items = series.map((e) => `\`group:${questId}/${e.id}\``).join(', ');
+        return series.length === 1
+            ? `${EMPTY_TODO_ITERATION_ERROR}: ${label} in quest "${questId}" found only the group ${ids} (a group, run as a GROUP item): queue ${items} instead.`
+            : `${EMPTY_TODO_ITERATION_ERROR}: ${label} in quest "${questId}" found only the groups ${ids} (groups, each run as a GROUP item): queue ${items} instead.`;
     }
     // A todo whose blocker is not done counts too: the walk holds at it and runs it once it is released.
     const workable = series.some((e) => isWalkable(e) || isBlockedStop(e) || e.status === 'blocked' || needsAttentionStatus(e.status));

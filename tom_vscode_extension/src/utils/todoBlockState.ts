@@ -98,7 +98,8 @@ export interface OutsideBlocker {
  * there). A blocker earlier in the set runs first and is not listed. A group
  * todo the member waits for is no member: it is listed (it is completed only
  * after its members). `queuedAhead` says for a blocker outside the set whether
- * it is already in the queue (it will run first).
+ * an item of the lane the set is queued into already runs it (it will run
+ * first; an item of another lane does not, walkahead1).
  */
 export function outsideBlockers(
     members: readonly TodoForBlockState[],
@@ -129,7 +130,11 @@ export function outsideBlockers(
     return out;
 }
 
-/** The blockers the todo panel warns about: those that do not run first (not in the queue ahead, not earlier in the group). */
+/**
+ * The blockers the todo panel warns about: those that do not run first (not in the queue ahead in the lane the
+ * group is queued into, not earlier in the group). `queuedAhead` is the caller's: only an item of the same lane runs
+ * first (walkahead1).
+ */
 export function blockersNotAhead(blockers: readonly OutsideBlocker[]): OutsideBlocker[] {
     return blockers.filter((b) => !b.queuedAhead);
 }

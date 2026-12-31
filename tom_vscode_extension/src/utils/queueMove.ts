@@ -12,18 +12,30 @@
 
 /**
  * The index of the item `items[index]` changes places with when it moves one
- * step `direction`: the nearest item with the same status that way; -1 when
+ * step `direction`: the nearest item of the same move group that way; -1 when
  * there is none (it is first / last of its group already).
+ *
+ * With `laneOf`, only items of its own lane (its run) count, and moving up
+ * stops at an item of its lane that is sending: the running item is never
+ * overtaken (rmcfollow17).
  */
-export function queueMoveTarget(items: ReadonlyArray<{ status: string }>, index: number, direction: 'up' | 'down'): number {
-    const status = items[index]?.status;
-    if (status === undefined) { return -1; }
-    const group = moveGroup(status);
+export function queueMoveTarget<T extends { status: string }>(items: ReadonlyArray<T>, index: number, direction: 'up' | 'down', laneOf?: (item: T) => string): number {
+    const item = items[index];
+    if (item === undefined) { return -1; }
+    const group = moveGroup(item.status);
+    const lane = laneOf?.(item);
     const step = direction === 'up' ? -1 : 1;
     for (let i = index + step; i >= 0 && i < items.length; i += step) {
+        if (laneOf && laneOf(items[i]) !== lane) { continue; }
+        if (laneOf && direction === 'up' && isRunning(items[i].status)) { return -1; }
         if (moveGroup(items[i].status) === group) { return i; }
     }
     return -1;
+}
+
+/** An item running in its lane: sending a prompt, or a chat send. */
+function isRunning(status: string): boolean {
+    return status === 'sending' || status === 'chat';
 }
 
 /**

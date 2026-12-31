@@ -112,6 +112,7 @@ export function createRemotePageHost(deps: RemotePageHostDeps): RemotePageHost {
                     ...(request.prompt ? { prompt: request.prompt } : {}),
                     ...(request.placeholder ? { placeholder: request.placeholder } : {}),
                     value,
+                    ...(request.multiline ? { multiline: true } : {}),
                     ...(request.buttons?.length ? { buttons: request.buttons.map((b) => ({ id: b.id, tooltip: b.tooltip })) } : {}),
                     ...(error ? { error } : {}),
                 });

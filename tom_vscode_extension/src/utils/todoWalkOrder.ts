@@ -12,6 +12,11 @@
  *   another quest (`<quest>/<id>`, owned and run by that quest) and a member of the owning quest placed as a pointer
  *   in a todo-based partner quest (`partnerQuest`) are **hold members**: never walked here, reported with their quest
  *   and state, and counted for the phase.
+ * - **A group that is a reference entry** (its record lives in quest R, `recordQuest`) walks the members its record
+ *   names in R: they are **walked** members, run in the lane that queued the reference, their reads and writes going
+ *   to R's files through the todo manager (a member's id in the walk is `R/<id>`). A bare member of the record is one
+ *   of R. A member the record names in a third quest stays a hold member, and so does a member R has placed in a
+ *   todo-based partner quest.
  * - **The state of a walked member** (the walk's rules): completed and cancelled are done; a member the item's
  *   selection unchecked is excluded, a checked one runs whatever its status; a later phase's member waits; blocked,
  *   decision-needed and `failed` members hold; the user's own todos (`user_action`) are passed; `not-started` (and a
@@ -52,6 +57,11 @@ export interface WalkRecord {
     workType?: string;
     /** The todo-based partner quest it is placed in as a pointer: run there, a hold member here. */
     partnerQuest?: string;
+    /**
+     * A reference entry's record lives in this quest (not `quest`, where the reference stands): its members in this
+     * quest are walked members of a walk over the reference, and a bare member is one of this quest.
+     */
+    recordQuest?: string;
 }
 
 /** The record of `quest`/`id`, or undefined when there is none. */
@@ -118,9 +128,12 @@ function qualify(member: string, quest: string): [string, string] {
     return slash < 0 ? [quest, member] : [member.slice(0, slash), member.slice(slash + 1)];
 }
 
-/** A group's phases as member refs: its `phases`, else its `comprised_of` as one phase; a listed member no phase names goes into the last. */
-export function groupPhases(group: Pick<WalkRecord, 'quest' | 'comprisedOf' | 'phases'>): string[][] {
-    const ref = (m: string): string => qualify(m, group.quest).join('/');
+/**
+ * A group's phases as member refs: its `phases`, else its `comprised_of` as one phase; a listed member no phase names
+ * goes into the last. A bare member lives in the group's record's quest (`recordQuest`, else `quest`).
+ */
+export function groupPhases(group: Pick<WalkRecord, 'quest' | 'comprisedOf' | 'phases' | 'recordQuest'>): string[][] {
+    const ref = (m: string): string => qualify(m, group.recordQuest ?? group.quest).join('/');
     const listed = (group.phases ?? []).filter((p) => Array.isArray(p) && p.length > 0).map((p) => p.map(ref));
     const members = (group.comprisedOf ?? []).map(ref);
     if (!listed.length) { return members.length ? [members] : []; }
@@ -154,7 +167,9 @@ export function groupWalkOrder(group: WalkRecord, lookup: WalkLookup): GroupWalk
             const [quest, id] = qualify(ref, group.quest);
             const record = lookup(quest, id);
             const status = statusOf(record?.status);
-            const where: WalkMemberWhere = quest !== group.quest ? 'foreign' : record?.partnerQuest ? 'partner' : 'walked';
+            // The owning quest's members, and a referenced group's members in its record's quest, are walked here.
+            const home = quest === group.quest || (group.recordQuest !== undefined && quest === group.recordQuest);
+            const where: WalkMemberWhere = !home ? 'foreign' : record?.partnerQuest ? 'partner' : 'walked';
             const state: WalkMemberState = !record ? 'missing'
                 : DONE.has(status) ? 'done'
                     : where === 'walked' ? walkedState(record) : 'hold';
@@ -191,7 +206,9 @@ export function groupWalkOrder(group: WalkRecord, lookup: WalkLookup): GroupWalk
 export function phaseWaitReason(order: GroupWalkOrder, member: WalkMember): string | undefined {
     if (member.state !== 'waits' || order.currentPhase < 0) { return undefined; }
     const open = order.members.filter((m) => m.phase === order.currentPhase && m.state !== 'done' && m.state !== 'missing');
-    const names = open.map((m) => (m.where === 'walked' ? m.id : m.where === 'partner' ? `${m.ref} (run by ${m.partnerQuest})` : m.ref));
+    const groupQuest = order.group.slice(0, order.group.indexOf('/'));
+    // A walked member of a referenced group lives in its record's quest: named with it.
+    const names = open.map((m) => (m.where === 'walked' ? (m.quest === groupQuest ? m.id : m.ref) : m.where === 'partner' ? `${m.ref} (run by ${m.partnerQuest})` : m.ref));
     return `waits for phase ${order.currentPhase + 1} of ${order.group}: ${names.join(', ')} not completed`;
 }
 

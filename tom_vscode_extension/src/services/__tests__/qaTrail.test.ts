@@ -16,6 +16,9 @@
  *   QT-8 every file written validates against src/config/qa-trail.schema.json, and the reader lists them oldest first
  *   QT-9 the schema is in the generated `json-schema/ai` set, and activation configures the trail with the compact
  *        trail's key
+ *   QT-10 (qaschema1) the schema line names the root's schema (the folder of `.tom/tom_root.yaml`, not a `.tom` above
+ *        it such as `~/.tom`), relative to the real file: written through a symlinked `_ai` mount it is the path from
+ *        the real clone, and it resolves there; a `.tom` that marks no root is passed over
  */
 
 import { describe, test, after, afterEach } from 'node:test';
@@ -28,7 +31,7 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 installVscodeStub({});
 
 import {
-    QA_TRAIL_FOLDER, parseQaTrailRecord, pruneQaTrail, qaTrailFileName, qaTrailTimestamp, readQaTrail,
+    QA_TRAIL_FOLDER, parseQaTrailRecord, pruneQaTrail, qaTrailSchemaLine, qaTrailFileName, qaTrailTimestamp, readQaTrail,
     writeQaTrailRecord, type QaTrailRecord,
 } from '../../utils/qaTrail.js';
 import { appendAnswerGiven, appendQuestionAsked, appendQuestionLogEntry, configureQaTrail } from '../qaJournal.js';
@@ -213,5 +216,28 @@ describe('the Q&A trail', () => {
         const ext = fs.readFileSync(path.join(EXT, 'src', 'extension.ts'), 'utf8');
         assert.match(ext, /configureQaTrail\(\{\s*maxFiles: \(\) => compactTrailMaxEntries\(TomAiConfiguration\.instance\.getTrail\(\)\)/);
         assert.match(ext, /todo: \(\) => currentTodoFiledBy\(\)\.todo/);
+    });
+
+    test('QATR-10: the schema line resolves from the real file, to the root\'s schema', () => {
+        // home/.tom (a .tom above the root, as ~/.tom) › home/root/.tom/tom_root.yaml › home/root/_ai (the real clone),
+        // and home/root/ws/_ai a mount of it (a workspace folder's symlink).
+        const home = path.join(SANDBOX, 'home10');
+        const root = path.join(home, 'root');
+        fs.mkdirSync(path.join(home, '.tom'), { recursive: true });
+        fs.mkdirSync(path.join(root, '.tom', 'json-schema', 'ai'), { recursive: true });
+        fs.writeFileSync(path.join(root, '.tom', 'tom_root.yaml'), 'root: true\n');
+        fs.writeFileSync(path.join(root, '.tom', 'json-schema', 'ai', 'qa-trail.schema.json'), '{}\n');
+        fs.mkdirSync(path.join(root, '_ai', 'quests', 'qx'), { recursive: true });
+        fs.mkdirSync(path.join(root, 'ws'), { recursive: true });
+        fs.symlinkSync(path.join('..', '_ai'), path.join(root, 'ws', '_ai'));
+        const throughMount = path.join(root, 'ws', '_ai', 'quests', 'qx');
+        const file = writeQaTrailRecord(throughMount, { id: 'q-10', kind: 'question', quest: 'qx', host: 'h', run: 'default', tool: 't', time: new Date(ASKED).toISOString(), title: 'Ten' });
+        const line = fs.readFileSync(file, 'utf8').split('\n')[0];
+        assert.equal(line, '# yaml-language-server: $schema=../../../../.tom/json-schema/ai/qa-trail.schema.json');
+        const realDir = path.join(root, '_ai', 'quests', 'qx', QA_TRAIL_FOLDER);
+        assert.ok(fs.existsSync(path.resolve(realDir, line.replace(/^.*\$schema=/, ''))), 'it resolves from the real file');
+        // A `.tom` between the file and the root that marks no root (a quest's own) is passed over.
+        fs.mkdirSync(path.join(root, '_ai', 'quests', 'qx', '.tom'), { recursive: true });
+        assert.equal(qaTrailSchemaLine(path.join(throughMount, QA_TRAIL_FOLDER)), line);
     });
 });

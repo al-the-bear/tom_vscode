@@ -17,6 +17,9 @@
  *   WO-7 the stage texts: sent when there is text or an aspect, else nothing; prompt.stage; the entry file forms
  *   WO-8 a phase passed by hand (Proceed anyway, 08_cex12): its waiting own members take their walk state again, the
  *        hold members and later phases stay as they are
+ *   WO-9 a group that is a reference entry (its record in quest r): the members its record names in r — bare or
+ *        `r/<id>` — are walked; a member in a third quest and a member r placed in a partner quest stay hold members;
+ *        a waiting member is named with its quest
  */
 
 import test, { describe } from 'node:test';
@@ -147,5 +150,28 @@ describe('the walk order', () => {
         assert.deepEqual(states(order), ['g1:done', 'dep:hold', 'g2:waits', 'g3:waits']);
         assert.deepEqual(states(passPhasesUpTo(order, 1)), ['g1:done', 'dep:hold', 'g2:group', 'g3:waits']);
         assert.deepEqual(states(passPhasesUpTo(order, 2)), ['g1:done', 'dep:hold', 'g2:group', 'g3:run']);
+    });
+
+    test('WO-9: a reference to another quest\'s group', () => {
+        // The reference stands in quest a; its record (in r) names m1 bare, r/m2, t/x (a third quest) and m3 (placed by r in p).
+        const reference = rec('dep', 'group', { recordQuest: 'r', comprisedOf: ['m1', 'r/m2', 't/x', 'm3'] }, 'a');
+        const records = lookupOf([
+            rec('m1', 'not-started', {}, 'r'), rec('m2', 'blocked', { blockedReason: 'waits for r/y' }, 'r'),
+            rec('x', 'not-started', {}, 't'), rec('m3', 'not-started', { partnerQuest: 'p' }, 'r'),
+        ]);
+        const order = groupWalkOrder(reference, records);
+        assert.deepEqual(order.members.map((m) => `${m.ref}:${m.where}:${m.state}`), [
+            'r/m1:walked:run', 'r/m2:walked:hold', 't/x:foreign:hold', 'r/m3:partner:hold',
+        ]);
+        assert.deepEqual(order.holds.map((m) => m.ref), ['t/x', 'r/m3']);
+        assert.deepEqual(groupPhases(reference), [['r/m1', 'r/m2', 't/x', 'r/m3']], 'a bare member of the record is one of r');
+        // Without recordQuest the same members are another quest's: hold members, as before.
+        const plain = groupWalkOrder(rec('dep', 'group', { comprisedOf: ['r/m1'] }, 'a'), records);
+        assert.deepEqual(plain.members.map((m) => `${m.ref}:${m.where}`), ['r/m1:foreign']);
+        // Phases: a waiting member of the record's quest is named with it.
+        const phased = rec('dep', 'group', { recordQuest: 'r', comprisedOf: ['m1', 'm4'], phases: [['m1'], ['m4']] }, 'a');
+        const two = groupWalkOrder(phased, lookupOf([rec('m1', 'not-started', {}, 'r'), rec('m4', 'not-started', {}, 'r')]));
+        assert.deepEqual(states(two), ['m1:run', 'm4:waits']);
+        assert.equal(phaseWaitReason(two, two.members[1]), 'waits for phase 1 of a/dep: r/m1 not completed');
     });
 });

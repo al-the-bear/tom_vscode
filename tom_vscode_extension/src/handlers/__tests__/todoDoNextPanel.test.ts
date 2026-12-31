@@ -1,16 +1,14 @@
 /**
- * The todo panel's "Do next" on a group member (vscimpb159; handlers/questTodoPanel-handler.ts _doNext, the list's
- * flags, media/questTodoPanel/main.js qtDoNextButton), through the real host under the vscode stub and the real
- * webview script in JSDOM.
+ * The todo panel's "Do next" on a prefix group member (vscimpb159; handlers/questTodoPanel-handler.ts _doNext, the
+ * list's flags, media/questTodoPanel/main.js qtDoNextButton), through the real host under the vscode stub and the
+ * real webview script in JSDOM.
  *
- *   DP-1 the list: rows carry `do_next_prefix` where the button is offered, a group row `do_next_members`
- *   DP-2 the webview: the button (codicon-debug-step-out) on the offered rows of a prefix group and of a group todo's
- *        section, not on the others; a click posts qtDoNext (prefix: the todo; group: the group and the member's ref)
- *        and does not open the row
+ *   DP-1 the list: rows carry `do_next_prefix` where the button is offered
+ *   DP-2 the webview: the button (codicon-debug-step-out) on the offered rows of a prefix group, not on the others nor
+ *        in a group todo's section (its members have Move to top: groupMemberOrderPanel.test.ts); a click posts qtDoNext
+ *        with the todo and does not open the row
  *   DP-3 a prefix group: the confirmation names the new id; confirmed, the todo is renamed (a reference follows) and
  *        the walk takes it next; declined, nothing changes
- *   DP-4 a group todo: the member moves in `comprised_of` right after the member in progress (no rename), another
- *        quest's member the same way; the GROUP walk takes it next
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- field names are the todo schema's YAML keys (snake_case) */
@@ -73,7 +71,6 @@ describe('todo panel: Do next', () => {
         const rows = await listRows();
         const flagged = rows.filter((r) => r.do_next_prefix).map((r) => r.id).sort();
         assert.deepEqual(flagged, ['dn4_ad-later', 'mb3_c'], 'open, not in progress, not next already');
-        assert.deepEqual(rows.find((r) => r.id === 'grp1_g').do_next_members, ['mb3_c', 'other/ox1_x']);
 
         const dom = new JSDOM(`<body>${media('questTodoPanel', 'fragment.html')}</body>`, { runScripts: 'outside-only' });
         const w = dom.window as Json;
@@ -91,15 +88,11 @@ describe('todo panel: Do next', () => {
             assert.equal(prefixRow(id).querySelector('.qt-do-next-btn'), null, `not on ${id}`);
         }
         const section = pane.querySelector('.qt-todogroup-members');
-        const sectionButtons = [...section.querySelectorAll('.qt-do-next-btn')].map((b: Json) => b.getAttribute('data-qt-donext-ref'));
-        assert.deepEqual(sectionButtons, ['mb3_c', 'other/ox1_x'], 'in the group section: its movable members, the other quest\'s line too');
+        assert.equal(section.querySelectorAll('.qt-do-next-btn').length, 0, 'none in a group todo\'s section');
 
         posted.length = 0;
         prefixRow('dn4_ad-later').querySelector('.qt-do-next-btn').click();
         assert.deepEqual(posted, [{ type: 'qtDoNext', kind: 'prefix', questId: QUEST, todoId: 'dn4_ad-later' }], 'not opened: no detail request');
-        posted.length = 0;
-        section.querySelector('.qt-do-next-btn[data-qt-donext-ref="other/ox1_x"]').click();
-        assert.deepEqual(posted, [{ type: 'qtDoNext', kind: 'group', questId: QUEST, groupId: 'grp1_g', ref: 'other/ox1_x' }]);
     });
 
     test('TDNP-3: a prefix group', async () => {
@@ -120,19 +113,6 @@ describe('todo panel: Do next', () => {
         assert.deepEqual(questTodo.findTodoByIdInFile(main, 'mb3_c')!.blockedBy, ['dn2a_ad-later'], 'the reference follows');
         assert.deepEqual(posted.find((m) => m.type === 'qtRenamed'), { type: 'qtRenamed', oldId: 'dn4_ad-later', todoId: 'dn2a_ad-later', questId: QUEST });
         assert.equal(pickNextTodoForIteration('dn*', walkSources())?.id, 'dn2a_ad-later', 'the walk takes it next');
-    });
-
-    test('TDNP-4: a group todo', async () => {
-        stubWindow.showInformationMessage = async () => undefined;
-        const { webview } = fakeWebview();
-        await handleQuestTodoMessage({ type: 'qtDoNext', kind: 'group', questId: QUEST, groupId: 'grp1_g', ref: 'mb3_c' }, webview);
-        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grp1_g')!.comprisedOf, ['mb1_a', 'mb3_c', 'mb2_b', 'other/ox1_x']);
-        assert.ok(questTodo.findTodoByIdInFile(main, 'mb3_c'), 'no rename');
-        // mb3_c is blocked by dn2a_ad-later (open): the walk passes it; unblocked, it is next.
-        questTodo.updateTodoFromJsonInFile(main, 'mb3_c', { blocked_by: [] } as never);
-        assert.equal(pickNextTodoForIteration(`group:${QUEST}/grp1_g`, walkSources())?.id, 'mb3_c', 'the GROUP walk takes it next');
-        await handleQuestTodoMessage({ type: 'qtDoNext', kind: 'group', questId: QUEST, groupId: 'grp1_g', ref: 'other/ox1_x' }, webview);
-        assert.deepEqual(questTodo.findTodoByIdInFile(main, 'grp1_g')!.comprisedOf, ['mb1_a', 'other/ox1_x', 'mb3_c', 'mb2_b'], 'another quest\'s member the same way');
     });
 });
 

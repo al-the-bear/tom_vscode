@@ -9,6 +9,11 @@
  *        or GROUP walk never sends a group todo; completed, it is done
  *   TW-4 deriveQueueItemKind / parseQueueItemKind
  *   TW-5 todoQueueItemSpec: walk value, id pattern, refusals; the TODO item's text from the walk prompt
+ *   TW-7 a GROUP item over a reference to another quest's group lists the record's members in that quest as
+ *        `<quest>/<id>` (a third quest's member and a placed one are not walked); with no workable member its empty
+ *        reason names the reference; a `<prefix>*` that finds only groups (own or references) names the GROUP items
+ *        to queue; a prefix walk never takes a `<quest>/<id>` source; the item's todo id pattern names the reference
+ *        and the members its walk runs
  */
 
 import { describe, test } from 'node:test';
@@ -104,5 +109,51 @@ describe('TODO and GROUP walks', () => {
         assert.doesNotMatch(todoItemPromptText(BUILTIN_GROUP_PROMPT), /of this group walk/);
         assert.match(todoItemPromptText(BUILTIN_GROUP_PROMPT), /Do the quest todo \$\{repeatTodoId\} — \$\{repeatTodoTitle\}\. Its complete record/);
         assert.match(TODO_ITEM_TEXT, /\$\{repeatTodoId\}/);
+    });
+    test('TW-7: a reference to another quest\'s group', () => {
+        // In quest a: the reference dep (its record in r: m1, m2, a third quest's t/x, m3 placed by r in partner p).
+        const todos: TodoIterationSource[] = [
+            { id: 'dep', status: 'group', recordQuest: 'r', comprisedOf: ['r/m1', 'r/m2', 't/x', 'r/m3'] },
+            { id: 'r/m1', status: 'not-started', title: 'first' },
+            { id: 'r/m2', status: 'not-started', title: 'second' },
+            { id: 'r/m3', status: 'not-started', partnerQuest: 'p' },
+            { id: 'x', quest: 't', status: 'not-started' },
+            { id: 'dep7_own', status: 'not-started' },
+        ];
+        const walk = parseTodoWalk(todoWalkValue('group', 'a', 'dep'))!;
+        assert.deepEqual(collectWalkTodos(walk, todos).map((e) => `${e.index}:${e.id}:${e.status}`), ['1:r/m1:not-started', '2:r/m2:not-started']);
+        assert.equal(pickNextTodoForIteration(todoWalkValue('group', 'a', 'dep'), todos)?.id, 'r/m1');
+        assert.equal(emptyTodoIterationReason(todoWalkValue('group', 'a', 'dep'), todos, 'a'), undefined, 'it has work');
+
+        // No workable member: only the third quest's and the placed one.
+        const none: TodoIterationSource[] = [
+            { id: 'dep', status: 'group', recordQuest: 'r', comprisedOf: ['t/x', 'r/m3'] },
+            { id: 'r/m3', status: 'not-started', partnerQuest: 'p' },
+            { id: 'x', quest: 't', status: 'not-started' },
+        ];
+        assert.match(emptyTodoIterationReason(todoWalkValue('group', 'a', 'dep'), none, 'a') ?? '',
+            /the group "dep" \(a reference to r\/dep\) has no member in quest "a" or "r" this walk runs/);
+        const done: TodoIterationSource[] = [
+            { id: 'dep', status: 'group', recordQuest: 'r', comprisedOf: ['r/m1'] },
+            { id: 'r/m1', status: 'completed' },
+        ];
+        assert.match(emptyTodoIterationReason(todoWalkValue('group', 'a', 'dep'), done, 'a') ?? '', /none of the 1 todo of group dep in quest "a" is open \(1 completed\)/);
+
+        // The item's todo id pattern (the todo panel's queued marks): the reference and the members its walk runs.
+        const spec = todoQueueItemSpec('group', 'a', 'dep', { id: 'dep', status: 'group', comprised_of: ['m1', 't/x', 'r/m2', 'a/own'], recordQuest: 'r' }); // eslint-disable-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+        assert.deepEqual(spec.ok && [spec.repeatCount, spec.todoIdPattern], ['group:a/dep', 'dep,r/m1,r/m2,own']);
+
+        // A prefix walk: its own series only, never a `<quest>/<id>` source.
+        assert.deepEqual(collectWalkTodos(parseTodoWalk('r*')!, todos).map((e) => e.id), []);
+        // Found only groups: the reference dep7 and an own group dep8.
+        const groupsOnly: TodoIterationSource[] = [
+            { id: 'dep7_ref', status: 'group', recordQuest: 'r', comprisedOf: ['r/m1'] },
+            { id: 'r/m1', status: 'not-started' },
+        ];
+        assert.equal(emptyTodoIterationReason('dep*', groupsOnly, 'a'),
+            'Nothing to iterate over: "dep*" in quest "a" found only the group `dep7_ref` (a group, run as a GROUP item): queue `group:a/dep7_ref` instead.');
+        const twoGroups: TodoIterationSource[] = [...groupsOnly, { id: 'dep8_own', status: 'group', comprisedOf: ['y'] }];
+        assert.match(emptyTodoIterationReason('dep*', twoGroups, 'a') ?? '',
+            /found only the groups `dep7_ref`, `dep8_own` \(groups, each run as a GROUP item\): queue `group:a\/dep7_ref`, `group:a\/dep8_own` instead\./);
     });
 });

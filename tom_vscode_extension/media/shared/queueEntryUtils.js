@@ -128,6 +128,96 @@ function aheadOfHeldIds(items) {
 }
 
 /**
+ * For each pending or held item of `items` (one run, in queue order): `{first, last}` — no pending or held item before
+ * it up to the item running (it is never overtaken), none after it; Move up / Move to top and Move down are left out
+ * there (rmcfollow17; the manager's rule: utils/queueMove.ts queueMoveTarget). Answers a lookup by item.
+ */
+/* exported queueMoveEndsFn -- used by media/queueEditor/main.js */
+function queueMoveEndsFn(items) {
+  var movable = function(s) { return s === 'pending' || s === 'todo-blocked' || s === 'decision-needed'; };
+  var out = {};
+  var seenSinceRunning = false;
+  for (var i = 0; i < items.length; i++) {
+    var s = items[i].status;
+    if (s === 'sending' || s === 'chat') { seenSinceRunning = false; continue; }
+    if (!movable(s)) { continue; }
+    out[items[i].id] = { first: !seenSinceRunning, last: true };
+    seenSinceRunning = true;
+  }
+  var later = false;
+  for (var j = items.length - 1; j >= 0; j--) {
+    if (!movable(items[j].status)) { continue; }
+    out[items[j].id].last = !later;
+    later = true;
+  }
+  return function(item) { return out[item.id]; };
+}
+
+/**
+ * The call an inline handler makes (rmcfollow19), for the remote page, whose policy blocks inline handlers: `fn(args)`,
+ * optionally after `event.stopPropagation();` / `event.preventDefault();`, the arguments literals — quoted strings,
+ * numbers, true / false / null — or `this` / `event` (answered as `{ref: 'this'}` / `{ref: 'event'}`). Answers
+ * `{name, args}`, or null for any other shape (it is not run).
+ */
+/* exported queueInlineCall -- used by media/queueEditor/main.js and the tests */
+function queueInlineCall(code) {
+  var s = String(code || '').trim().replace(/^(?:event\.(?:stopPropagation|preventDefault)\(\)\s*;\s*)+/, '');
+  var m = /^([A-Za-z_$][\w$]*)\(([\s\S]*)\)\s*;?$/.exec(s);
+  if (!m) { return null; }
+  var rest = m[2].trim();
+  var args = [];
+  while (rest.length) {
+    var lit;
+    if ((lit = /^'((?:[^'\\]|\\.)*)'/.exec(rest)) || (lit = /^"((?:[^"\\]|\\.)*)"/.exec(rest))) {
+      args.push(lit[1].replace(/\\(.)/g, '$1'));
+    } else if ((lit = /^-?\d+(?:\.\d+)?(?![\w$])/.exec(rest))) {
+      args.push(Number(lit[0]));
+    } else if ((lit = /^(true|false|null|this|event)(?![\w$])/.exec(rest))) {
+      args.push(lit[1] === 'true' ? true : lit[1] === 'false' ? false : lit[1] === 'null' ? null : { ref: lit[1] });
+    } else {
+      return null;
+    }
+    rest = rest.slice(lit[0].length).trim();
+    if (!rest.length) { break; }
+    if (rest.charAt(0) !== ',') { return null; }
+    rest = rest.slice(1).trim();
+    if (!rest.length) { return null; }
+  }
+  return { name: m[1], args: args };
+}
+
+/** The rank of a parked item (`waiting`, `retry`, `error`) in a run that sends: after the sending item, before pending. */
+var PARKED_BEHIND_SENDING_RANK = 5.5;
+
+/**
+ * The rank each item is listed by in its run's list (rmcfollow13): statusSortRank, except that an item placed in front
+ * of a held item runs first (-1, aheadOfHeldIds), that a pending item behind its run's first held item ranks with the
+ * held items (0: the pending and held items are listed in their queue order, the order they run in; rmcfollow17) and
+ * that the parked items of a run with a sending (or chat) item stand after it (PARKED_BEHIND_SENDING_RANK). `items` are the queue's (any runs); answers the rank function. The
+ * extension's twin is utils/todoQueueMarks.ts `queueDisplayRank` (QM-9 holds them equal).
+ */
+function queueDisplayRankFn(items) {
+  var runOf = function(i) { return (i.processRun && i.processRun.run) || i.run || 'default'; };
+  var ahead = aheadOfHeldIds(items);
+  var sendingRuns = {};
+  var heldRuns = {};
+  var behindHeld = {};
+  for (var k = 0; k < items.length; k++) {
+    var st = items[k].status;
+    if (st === 'sending' || st === 'chat') { sendingRuns[runOf(items[k])] = true; }
+    if (st === 'todo-blocked' || st === 'decision-needed') { heldRuns[runOf(items[k])] = true; }
+    if (st === 'pending' && heldRuns[runOf(items[k])]) { behindHeld[items[k].id] = true; }
+  }
+  return function(item) {
+    if (ahead[item.id]) { return -1; }
+    if (behindHeld[item.id]) { return 0; }
+    var status = item.status || 'staged';
+    if ((status === 'waiting' || status === 'retry' || status === 'error') && sendingRuns[runOf(item)]) { return PARKED_BEHIND_SENDING_RANK; }
+    return statusSortRank(status);
+  };
+}
+
+/**
  * The header text of a held item's blocked badge from its `blockedOn` (pefix3): the todo is named in the header
  * already, so `todo <id> waits for <quest>/<id> (<status>), …` reads `blocked by: <quest>/<id> (<status>), …`;
  * another reason `todo <id> is blocked until …` reads `blocked until …`. A stored value in any other form keeps
@@ -144,16 +234,14 @@ function blockedHeaderLabel(blockedOn) {
 }
 
 function statusSortRank(status) {
-  // The states that STOP the queue cluster at the very top so a halted queue
-  // is immediately visible: a `decision-needed` block, an exhausted `error`, a
-  // backoff-parked `retry`, and a rate-limit-parked `waiting` all keep their
-  // place at the head rather than being demoted below the pending run. (In
-  // practice only one of these coexists with the live run, since a blocked head
-  // means nothing is sending.) `decision-needed` leads: it is the only one that
-  // cannot clear on its own — it waits on the user answering a todo. An
-  // `interrupted` item (held for continuation) sits just above the live run:
-  // it is the rep that resumes first when the queue is re-armed.
-  // `todo-blocked` (its todo waits for one not completed) stands with it.
+  // The status rank an item is listed by in its run (queueDisplayRankFn applies it with the run's state):
+  // `decision-needed` / `todo-blocked` lead — they hold their lane, as pickLaneStarts holds it, and say why nothing
+  // of it sends; `decision-needed` cannot clear on its own. Then the parked states — an exhausted `error`, a
+  // backoff-parked `retry`, a limit-parked `waiting` — at the head of a run that sends nothing, so a stopped run
+  // stays visibly stopped. A parked item no longer halts its run (Retry now on one item, another profile, a parked
+  // profile beside a free one): in a run with a sending (or chat) item it stands after that item, in queue order
+  // (queueDisplayRankFn, PARKED_BEHIND_SENDING_RANK). An `interrupted` item (held for continuation) sits just above
+  // the live run: the rep that resumes first when the queue is re-armed. Then pending, staged and the sent history.
   if (status === 'decision-needed' || status === 'todo-blocked') { return 0; }
   if (status === 'error') { return 1; }
   if (status === 'retry') { return 2; }

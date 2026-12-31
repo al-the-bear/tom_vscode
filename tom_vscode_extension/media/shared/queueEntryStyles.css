@@ -103,7 +103,19 @@
   .followup-item { border: 1px solid var(--border); border-radius: 3px; padding: 6px; }
   .followup-item-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.8em; opacity: 0.8; margin-bottom: 4px; }
   .followup-tools { display: flex; gap: 3px; align-items: center; }
-  .status-left { display:flex; align-items:center; gap:6px; }
+  /* The header fits its item: its right part's chips give way first (cut with …); when even then the row is too
+     narrow, the right part moves to a second row, right-aligned — never clipped. */
+  .status-bar { min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+  .status-left { display:flex; align-items:center; gap:6px; flex-shrink: 0; }
+  /* The header's right part: its chips give way (cut with …), never the position, time and live-trail button. */
+  .status-right { display: flex; align-items: center; gap: 6px; min-width: 0; flex-shrink: 1; margin-left: auto; padding-left: 6px; }
+  .status-pos { display: inline-flex; align-items: center; flex-shrink: 0; white-space: nowrap; }
+  /* Narrow (a phone, a slim editor): the left part wraps too, and the right part's chips take their own rows. */
+  @media (max-width: 600px) {
+    .status-bar { flex-wrap: wrap; }
+    .status-left { flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
+    .status-right { flex-wrap: wrap; justify-content: flex-end; }
+  }
   .status-icons { display:flex; align-items:center; gap:3px; }
   .details-hidden { display:none; }
   .mainprompt-content.is-active { font-weight: 700; }
@@ -165,6 +177,17 @@
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.15);
   font-size: 0.85em;
+}
+/* A header chip cut to its room (rmcfollow18): one line, an ellipsis, the full text in its tooltip. */
+.chip-ellipsis {
+  display: inline-block;
+  max-width: 22em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  flex-shrink: 1;
+  min-width: 3.5em;
 }
 
 /* The profile of an item, in its header: its own as a chip, none of its own as an icon button. */
@@ -264,14 +287,32 @@ body.queue-editor-page > .queue-scroll { flex: 1 1 auto; min-height: 0; overflow
 /* A GROUP item's members (vscimpb129): → being sent, ✓ sent, a checkbox for the others. */
 .group-members { margin: 4px 0; padding: 4px 6px; border: 1px solid var(--vscode-panel-border, #8884); border-radius: 3px; font-size: 0.85em; }
 .group-members .gm-head { font-weight: 600; margin-bottom: 2px; }
-.group-members .gm-row { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.group-members .gm-row { display: flex; align-items: center; gap: 6px; padding: 1px 0; white-space: nowrap; overflow: hidden; min-width: 0; }
 .group-members .gm-mark { min-width: 1.2em; }
 .group-members .gm-sending .gm-mark { color: var(--vscode-charts-blue, #3794ff); font-weight: 700; }
 .group-members .gm-sent .gm-mark { color: var(--vscode-charts-green, #89d185); white-space: nowrap; }
 .group-members .gm-sent .gm-mark.gm-attention { color: var(--vscode-charts-yellow, #cca700); }
 .group-members .gm-id { font-family: var(--vscode-editor-font-family, monospace); }
 .group-members .gm-status { opacity: 0.75; }
-.group-members .gm-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-members .gm-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+/* A member row's details (qmeminfo1): small, never wrapping; on a narrow page the title gives way first. */
+.group-members .gm-prio { font-size: 0.8em; flex: none; }
+.group-members .gm-prio-high { color: var(--vscode-charts-red, #f14c4c); }
+.group-members .gm-prio-medium { color: var(--vscode-charts-yellow, #cca700); }
+.group-members .gm-prio-low { color: var(--vscode-charts-blue, #3794ff); }
+.group-members .gm-prio-other { opacity: 0.6; }
+.group-members .gm-after, .group-members .gm-due, .group-members .gm-own, .group-members .gm-took { flex: none; opacity: 0.8; max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
+.group-members .gm-due.gm-overdue { color: var(--vscode-errorForeground, #f14c4c); opacity: 1; }
+.group-members .gm-own { border: 1px solid var(--vscode-panel-border, #8884); border-radius: 3px; padding: 0 3px; }
+.group-members .gm-legend { cursor: help; opacity: 0.7; font-weight: normal; }
+/* The state marks (qmemicons1): before the id, in a fixed-width slot, so the ids line up. */
+.group-members .gm-states { flex: none; min-width: 1.4em; display: inline-flex; gap: 1px; }
+.group-members .gm-state { cursor: help; }
+.group-members .gm-unprotected { opacity: 0.55; }
+.group-members .gm-blockers, .group-members .gm-blocks { flex: none; opacity: 0.8; max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 600px) {
+  .group-members .gm-after, .group-members .gm-own, .group-members .gm-due, .group-members .gm-blockers, .group-members .gm-blocks { max-width: 6em; }
+}
 .group-members .gm-chosen .gm-id { font-style: italic; }
 .group-members .gm-bar { display: flex; gap: 6px; margin-top: 4px; }
 

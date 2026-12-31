@@ -50,6 +50,7 @@ import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -87,7 +88,6 @@ after(() => {
 });
 
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const turns: Json[] = [];
 const ends: Array<() => void> = [];
 handler.sendMessage = (opts: Json) => new Promise((resolve) => {
@@ -101,24 +101,24 @@ describe('the queue session of a run', () => {
         await queue().enqueue({ originalText: 'default-run work', transport: 'anthropic', anthropicProfileId: 'sdk', run: 'default', deferSend: true, initialStatus: 'pending' } as never);
         await queue().enqueue({ originalText: 'collab-run work', transport: 'anthropic', anthropicProfileId: 'sdk', run: 'collab', deferSend: true, initialStatus: 'pending' } as never);
         queue().autoSendEnabled = true;
-        await wait(400);
+        await settleQueue();
         const byText = (t: string): Json => turns.find((o) => String(o.userText).includes(t));
         assert.ok(byText('default-run work'), 'the default run sends');
         assert.ok(byText('collab-run work'), 'the collab run sends at the same time, not waiting for session default');
         assert.equal(byText('collab-run work').sessionKey, 'default@collab');
         assert.notEqual(byText('default-run work').sessionKey, 'default@collab');
         for (const end of ends.splice(0)) { end(); }
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
     });
 
     test('QRSQ-2: a named session is kept', async () => {
         turns.length = 0;
         await queue().enqueue({ originalText: 'named work', transport: 'anthropic', anthropicProfileId: 'sdk', run: 'collab', session: 'idea@collab', deferSend: true, initialStatus: 'pending' } as never);
         queue().setRunAutoSend('collab', true, 'test'); // Auto-Pause stopped the run when RQ-1 emptied its lane
-        await wait(400);
+        await settleQueue();
         assert.equal(turns.find((o) => String(o.userText).includes('named work'))?.sessionKey, 'idea@collab');
         for (const end of ends.splice(0)) { end(); }
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         queue().autoSendEnabled = false;
     });
 });

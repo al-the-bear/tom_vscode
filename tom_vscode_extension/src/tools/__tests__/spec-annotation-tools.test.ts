@@ -110,6 +110,7 @@ import { specCommentChangeImpl, specEditMarkCommentImpl, specRemoveAllAnnotation
 import { SPEC_ANSWERS_TOOLS, answersLabel, specExtractAnswersImpl, specWriteAnswersImpl } from '../spec-answers-tools.js';
 import { specSetFormFieldImpl } from '../spec-edit-tools.js';
 import { READ_ONLY_TOOLS } from '../tool-executors.js';
+import { subtreeOf } from '../../services/som-spec-validation.js';
 
 const SAMPLES = path.resolve(__dirname, '..', '..', '..', '..', '..', 'ai_build', 'tom_som_dart_v0', 'documents');
 const MERIDIAN_YAML = fs.readFileSync(path.join(SAMPLES, 'meridian_order_management.tomspecs.yaml'), 'utf8');
@@ -136,6 +137,20 @@ const ANNOTATED = [
 const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-annot-'));
 const service = SomModelService.instance;
 const deps: SpecToolDeps = { wsRoot: ws, store: new SomDocumentStore(service), service };
+let meridianScopeText: string | undefined;
+/**
+ * Meridian's `introductionAndScope` alone (the requirements FR, the summary SYSCL), the text of every test that marks
+ * those places: a write there costs about a quarter of one on the whole sample. Made once per file (testtiming10).
+ */
+function meridianScope(): string {
+    if (meridianScopeText === undefined) {
+        const source = path.join(ws, 'meridian-source.tomspecs.yaml');
+        fs.writeFileSync(source, MERIDIAN_YAML);
+        const loaded = deps.store.load(source);
+        meridianScopeText = deps.store.render({ ...loaded, document: subtreeOf(loaded.document, 'SBP/introductionAndScope') }, { stamp: loaded.stamp });
+    }
+    return meridianScopeText;
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
@@ -408,7 +423,7 @@ describe('TomSpecs annotation tools', () => {
 
     test('SA-14: a marked write', async () => {
         const file = `m${++counter}.tomspecs.yaml`;
-        fs.writeFileSync(path.join(ws, file), MERIDIAN_YAML);
+        fs.writeFileSync(path.join(ws, file), meridianScope());
         assert.equal((await run(specSetContentImpl, { file, path: VALUE, text: 'Orders are kept two years.' })).ok, true);
         const r = JSON.parse(await withTiming('tomAi_specSetContent:marked', () =>
             specSetContentImpl(deps, { file, path: VALUE, text: 'Orders are kept three years.', marked: true })));
@@ -461,6 +476,7 @@ describe('TomSpecs annotation tools', () => {
 
     test('SA-23: typed and headline marks', async () => {
         const file = `m${++counter}.tomspecs.yaml`;
+        // The whole sample: the accepted marks leave it valid as a whole (validation.total 0), which the subtree is not.
         fs.writeFileSync(path.join(ws, file), MERIDIAN_YAML);
         const FR1 = 'SBP/introductionAndScope/requirements/functionalRequirements/FRE-REQU-LST-1';
         const SYSCL = 'SBP/introductionAndScope/summary/SYSCL';
@@ -567,7 +583,7 @@ describe('TomSpecs annotation tools', () => {
         assert.deepEqual(elsewhere.counts, { answered: 0, open: 0, comments: 0, marks: 0, threads: 0 });
 
         const threaded = `t${++counter}.tomspecs.yaml`;
-        fs.writeFileSync(path.join(ws, threaded), MERIDIAN_YAML);
+        fs.writeFileSync(path.join(ws, threaded), meridianScope());
         const setThread = await run(specSetContentImpl, {
             file: threaded, path: VALUE,
             text: 'Orders ship in {== two days ==}{>> Business days? <<}{@alice 2026-12-14T10:00+01:00}{>> Yes. <<}{@bob 2026-12-14T11:00+01:00} from {~~ Hamburg ~> Bremen ~~}.',
@@ -645,13 +661,13 @@ describe('TomSpecs annotation tools', () => {
             fs.writeFileSync(path.join(ws, dir, name), text);
             return `${dir}/${name}`;
         };
-        const a = put('a.tomspecs.yaml', MERIDIAN_YAML);
+        const a = put('a.tomspecs.yaml', meridianScope());
         assert.equal((await run(specSetContentImpl, { file: a, path: VALUE, text: ANNOTATED })).ok, true);
         await run(specSetAnswerImpl, { file: a, questionId: 'BQ-01', answer: '(b)' });
         const b = `${dir}/b.tomspecs.md`;
         assert.equal((await run(specCreateDocumentImpl, { file: b, root: 'SBP' })).ok, true);
         assert.equal((await run(specSetContentImpl, { file: b, path: VALUE, text: ANNOTATED })).ok, true);
-        put('c.tomspecs.yaml', MERIDIAN_YAML);
+        put('c.tomspecs.yaml', meridianScope());
         put('notes.md', '# Notes\n\nNot a spec.\n');
 
         const r = JSON.parse(await withTiming('tomAi_specAnnotations:dir', () => specAnnotationsImpl(deps, { dir } as never)));
@@ -808,7 +824,7 @@ describe('TomSpecs annotation tools', () => {
         // A marked change is the agent's: signed agent_<role> also when a member id is set.
         const agentAndMember: SpecToolDeps = { ...mine, agentAuthor: () => 'agent_spec_author' };
         const marked = `m${++counter}.tomspecs.yaml`;
-        fs.writeFileSync(path.join(ws, marked), MERIDIAN_YAML);
+        fs.writeFileSync(path.join(ws, marked), meridianScope());
         assert.equal((await run(specSetContentImpl, { file: marked, path: VALUE, text: 'Orders are kept two years.' })).ok, true);
         const m = JSON.parse(await specSetContentImpl(agentAndMember, { file: marked, path: VALUE, text: 'Orders are kept three years.', marked: true }));
         assert.equal(m.ok, true, JSON.stringify(m));
@@ -860,7 +876,7 @@ describe('TomSpecs annotation tools', () => {
         assert.ok(read(batchFile).includes(`**Answer (${T2}):** (b)`));
 
         const marked = `m${++counter}.tomspecs.yaml`;
-        fs.writeFileSync(path.join(ws, marked), MERIDIAN_YAML);
+        fs.writeFileSync(path.join(ws, marked), meridianScope());
         assert.equal((await run(specSetContentImpl, { file: marked, path: VALUE, text: 'Kept two years.' })).ok, true);
         const m = await run(specSetContentImpl, { file: marked, path: VALUE, text: 'Kept three years.', marked: true, author: 'carol', at: T1 });
         assert.equal(m.ok, true, JSON.stringify(m));
@@ -871,7 +887,7 @@ describe('TomSpecs annotation tools', () => {
         const agent: SpecToolDeps = { ...deps, memberAuthor: () => 'alexis', agentAuthor: () => 'agent_spec_author' };
         const FR1 = 'SBP/introductionAndScope/requirements/functionalRequirements/FRE-REQU-LST-1';
         const file = `m${++counter}.tomspecs.yaml`;
-        fs.writeFileSync(path.join(ws, file), MERIDIAN_YAML);
+        fs.writeFileSync(path.join(ws, file), meridianScope());
         const code = (v: string): string => ['Before the code.', '', '```text', `limit = ${v}`, '```', '', 'After the code.'].join('\n');
         assert.equal((await run(specSetContentImpl, { file, path: VALUE, text: code('10') })).ok, true);
         const before = read(file);
@@ -900,7 +916,7 @@ describe('TomSpecs annotation tools', () => {
     test('SA-26: marks stay outside the reading notation', async () => {
         const agent: SpecToolDeps = { ...deps, agentAuthor: () => 'agent_spec_author' };
         const file = `m${++counter}.tomspecs.yaml`;
-        fs.writeFileSync(path.join(ws, file), MERIDIAN_YAML);
+        fs.writeFileSync(path.join(ws, file), meridianScope());
         const old = ['Error handling:', '', '- Rows are kept (-> FR-64) for audits.', '- Other rows go.'].join('\n');
         const neu = old.replace('FR-64', 'FR-65');
         assert.equal((await run(specSetContentImpl, { file, path: VALUE, text: old })).ok, true);
@@ -913,7 +929,7 @@ describe('TomSpecs annotation tools', () => {
         assert.equal(applyInlineMarksText(r.value, { accept: true }), neu);
         assert.equal(applyInlineMarksText(r.value, { accept: false }), old);
         // A change outside a citation keeps its word marks.
-        const words = JSON.parse(await specSetContentImpl(agent, { file: (fs.writeFileSync(path.join(ws, `w${counter}.tomspecs.yaml`), MERIDIAN_YAML), `w${counter}.tomspecs.yaml`), path: VALUE, text: 'Orders are kept three years.', marked: true }));
+        const words = JSON.parse(await specSetContentImpl(agent, { file: (fs.writeFileSync(path.join(ws, `w${counter}.tomspecs.yaml`), meridianScope()), `w${counter}.tomspecs.yaml`), path: VALUE, text: 'Orders are kept three years.', marked: true }));
         assert.equal(words.ok, true);
     });
 

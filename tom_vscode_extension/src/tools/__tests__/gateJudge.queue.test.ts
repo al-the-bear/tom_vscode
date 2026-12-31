@@ -62,6 +62,7 @@ import { startQuestKeeper } from '../../services/questKeeperLive.js';
 import { liveDecideGateDeps, startGateJudge } from '../../services/gateJudgeLive.js';
 import { decideGateImpl } from '../../services/gateJudge.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
+import { settleQueue } from './_queueWait.js';
 
 const HISTORY = path.join(WS, '_ai', 'quests', QUEST, 'history');
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -103,7 +104,6 @@ after(() => {
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const stateOf = (run: string) => laneState(QUEST, run);
 const ofRun = (run: string): QueuedPrompt[] => queue().items.filter((i) => i.processRun?.run === run);
 const markerOf = (run: string): QueuedPrompt | undefined => ofRun(run).find((i) => i.processMove && i.status !== 'sent');
@@ -112,7 +112,7 @@ async function finish(item: QueuedPrompt, outcome: { kind: 'done' } | { kind: 'e
     const live = (queue() as Json)._items.find((i: QueuedPrompt) => i.id === item.id) as QueuedPrompt;
     live.status = outcome.kind === 'done' ? 'sent' : 'error';
     await (queue() as Json)._itemFinished(live, outcome);
-    await wait(50);
+    await settleQueue({ quietMs: 100 });
 }
 /** A run at the gate step `step` of phase `phase`, its gate prompt queued by Proceed and finished: answers the prompt. */
 async function proceedAtGate(run: string, phase: string, step: string): Promise<QueuedPrompt> {

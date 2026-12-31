@@ -7,7 +7,8 @@
  *   QRD-2 on the remote: the body's remote class; a list row posts `select` and shows the entry instead of the list
  *         (one column), Back shows the list again; no `other window` link; Copy copies on the device from the state's
  *         copy texts and posts nothing; a copy entry action copies its text and still posts `entryAction`; the stylesheet
- *         has the one-column layout under 600 px and touch-sized controls
+ *         has the one-column layout under 600 px, touch-sized controls on a wider screen and, on a phone, the buttons of
+ *         the askInMdBrowser bar's size (rmcfollow19: padding 1px 5px, min-height 17px, 0.75em; the tabs as they are)
  *   QRD-3 on the remote: an open approval's and a plan's card post their answers with every button the desk has; a
  *         decision todo named by the URL is opened and scrolled to
  *   QRD-4 on the remote: a Needs attention run under its item (state, the end of its output, Stop posting
@@ -102,6 +103,14 @@ describe('the Q&A page in VS Code and on the remote', () => {
         assert.match(css, /@media \(max-width: 600px\)[\s\S]*body\.remote \.page\.show-detail \.side \{ display: none; \}/);
         assert.match(css, /body\.remote button\.btn, body\.remote button\.icon \{ min-height: 40px;/);
         assert.match(src('media', 'shared', 'interactionCards.css'), /body\.remote \.ui-card button \{ min-height: 44px;/);
+        const phone = /@media \(max-width: 600px\)\s*\{\s*\/\* The buttons of a phone[^]*?\{([^}]*)\}/.exec(css);
+        assert.ok(phone, 'the phone\'s button rule');
+        for (const decl of [/padding: 1px 5px/, /min-height: 17px/, /font-size: 0\.75em/, /line-height: 1\.2/]) { assert.match(phone[1], decl); }
+        assert.match(phone[0], /body\.remote button\.btn/);
+        assert.match(phone[0], /body\.remote \.ui-card button/);
+        assert.doesNotMatch(phone[0], /\.tab\b/, 'the tabs keep their size');
+        const ask = src('media', 'markdownBrowser', 'style.css');
+        assert.match(ask, /\.ask-bar-btn \{ padding: 1px 5px; min-height: 17px; font-size: 0\.75em; line-height: 1\.2; \}/, 'the size it matches');
     });
 
     test('QRD-3: cards and a decision named by the URL on the remote', (t) => {

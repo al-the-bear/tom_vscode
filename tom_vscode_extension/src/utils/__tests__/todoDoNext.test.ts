@@ -1,5 +1,5 @@
 /**
- * "Do next" on a member of a todo group (vscimpb159; src/utils/todoDoNext.ts).
+ * "Do next" on a member of a prefix group (vscimpb159; src/utils/todoDoNext.ts).
  *
  *   DN-1 a prefix group, after the todo in progress: `<prefix>N<letter><rest>`, the first free letter (taken ones —
  *        archived included — passed), after an in-progress todo that has a letter itself; an open `Na` the letters
@@ -9,19 +9,16 @@
  *        ids with a letter already (`ww_a_collab-2b`, `vscimpb66a_x`); number 0 refused
  *   DN-3 not offered: completed, cancelled, in progress, already next (after the in-progress one; first when none
  *        is), outside the prefix
- *   DN-4 a group todo: the member moves right after the first in-progress member, or before the first open member;
- *        another quest's member the same; not-found members count as closed; not offered as for a prefix
- *   DN-5 a running GROUP item picks the moved member next, its selection (checked set) kept
- *   DN-6 the list rows' flags: `do_next_prefix`, `do_next_members`; none on archived rows or other quests' lists
+ *   DN-6 the list rows' flag `do_next_prefix` (none on a group row: its members move with Move to top,
+ *        groupMemberOrder.test.ts); none on archived rows or other quests' lists
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- the rows' snake_case fields */
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { groupDoNextOrder, prefixDoNextOffered, prefixDoNextPlan, withDoNext, type DoNextSource } from '../todoDoNext.js';
-import { collectPrefixTodos, pickNextTodoForIteration, type TodoIterationSource } from '../queueStep3Utils.js';
-import { withSelectionFlags } from '../groupItemSelection.js';
+import { prefixDoNextOffered, prefixDoNextPlan, withDoNext, type DoNextSource } from '../todoDoNext.js';
+import { collectPrefixTodos, pickNextTodoForIteration } from '../queueStep3Utils.js';
 
 const free = (taken: string[] = []) => (id: string): boolean => !taken.includes(id);
 const rename = (todos: DoNextSource[], from: string, to: string): DoNextSource[] => todos.map((t) => (t.id === from ? { ...t, id: to } : t));
@@ -93,39 +90,6 @@ describe('Do next', () => {
         assert.equal(prefixDoNextPlan('p', 'p3_c', todos, free()), undefined);
     });
 
-    test('TDN-4: a group todo', () => {
-        const members = [
-            { ref: 'a', status: 'completed' },
-            { ref: 'b', status: 'in-progress' },
-            { ref: 'c', status: 'not-started' },
-            { ref: 'other/d', status: 'not-started' },
-            { ref: 'gone' },
-            { ref: 'e', status: 'decision-needed' },
-        ];
-        assert.deepEqual(groupDoNextOrder(members, 'e'), ['a', 'b', 'e', 'c', 'other/d', 'gone']);
-        assert.deepEqual(groupDoNextOrder(members, 'other/d'), ['a', 'b', 'other/d', 'c', 'gone', 'e'], 'another quest\'s member the same');
-        assert.equal(groupDoNextOrder(members, 'c'), undefined, 'already next');
-        assert.equal(groupDoNextOrder(members, 'b'), undefined, 'in progress');
-        assert.equal(groupDoNextOrder(members, 'a'), undefined, 'completed');
-        assert.equal(groupDoNextOrder(members, 'gone'), undefined, 'not found');
-        const idle = members.map((m) => (m.status === 'in-progress' ? { ...m, status: 'completed' } : m));
-        assert.deepEqual(groupDoNextOrder(idle, 'e'), ['a', 'b', 'e', 'c', 'other/d', 'gone'], 'none in progress: before the first open member');
-    });
-
-    test('TDN-5: a running GROUP item takes the moved member next', () => {
-        const todos = (order: string[]): TodoIterationSource[] => [
-            { id: 'g', status: 'group', comprisedOf: order },
-            { id: 'a', status: 'completed' }, { id: 'b', status: 'in-progress' }, { id: 'c', status: 'not-started' }, { id: 'e', status: 'not-started' },
-        ];
-        const selection = { checked: ['c', 'e'], unchecked: [] };
-        const before = ['a', 'b', 'c', 'e'];
-        assert.equal(pickNextTodoForIteration('group:q/g', withSelectionFlags(todos(before), selection, new Set(['a'])))?.id, 'c', 'before: c');
-        const after = groupDoNextOrder(before.map((ref) => ({ ref, status: todos(before).find((t) => t.id === ref)!.status })), 'e')!;
-        assert.deepEqual(after, ['a', 'b', 'e', 'c']);
-        assert.equal(pickNextTodoForIteration('group:q/g', withSelectionFlags(todos(after), selection, new Set(['a'])))?.id, 'e', 'the next pick reads the new order');
-        assert.deepEqual(selection, { checked: ['c', 'e'], unchecked: [] }, 'the selection is untouched');
-    });
-
     test('TDN-6: the list rows\' flags', () => {
         const live: DoNextSource[] = [{ id: 'p1_a', status: 'in-progress' }, { id: 'p2_b', status: 'not-started' }, { id: 'p3_c', status: 'not-started' }];
         const rows = [
@@ -139,7 +103,7 @@ describe('Do next', () => {
         ];
         const out = withDoNext(rows, () => 'q', () => live);
         assert.deepEqual(out.map((r) => r.do_next_prefix === true), [false, false, true, false, false]);
-        assert.deepEqual(out[4].do_next_members, ['p3_c']);
-        assert.deepEqual(withDoNext(rows, () => undefined, () => live).map((r) => 'do_next_prefix' in r || 'do_next_members' in r), [false, false, false, false, false], 'no quest: none');
+        assert.equal('do_next_members' in out[4], false, 'a group row names no members: they move with Move to top');
+        assert.deepEqual(withDoNext(rows, () => undefined, () => live).map((r) => 'do_next_prefix' in r), [false, false, false, false, false], 'no quest: none');
     });
 });

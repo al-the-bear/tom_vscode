@@ -54,6 +54,7 @@ Every file is written **atomically**: write a temporary file in the same folder 
 | `mode` | no | `notify` (the default): for later review, in the Needs attention tab. `wait`: a program waits for the answer — a question of the Questions tab, its run waiting for the user. |
 | `actions` | no | The buttons, in order (see below). Dismiss is always there and is not listed. |
 | `closed` | no | `true`: the item is closed. A reader treats it as closed wherever it lies. |
+| `todos` | no | The ids of the todos the user created from the item with the Q&A editor's **Create todo…**, written by the window: the item was taken up (an open item shows them, a closed one keeps them). A program does not write it. |
 
 A reader ignores keys it does not know, so a newer writer may add some. A file that does not read as an item is skipped. It is not deleted while it is younger than 30 days.
 

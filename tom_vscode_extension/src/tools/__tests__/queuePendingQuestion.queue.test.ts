@@ -68,7 +68,7 @@ import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { initPendingQuestionUi, openQuestionIds, showPendingQuestion, SHOW_PENDING_QUESTION_COMMAND } from '../../handlers/askUser-handler.js';
 import { continueWithChoice } from '../../handlers/queueEditor-handler.js';
 import { QUESTION_CLOSED_BY_RESEND, QUESTION_CLOSED_BY_SKIP, QUESTION_CLOSED_BY_STOP, RESEND_INTERRUPTED_NOTE } from '../../utils/pendingQuestion.js';
-import { settleQueue, wait } from './_queueWait.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -153,7 +153,7 @@ async function finishTurn(): Promise<void> {
     const next = running.shift();
     assert.ok(next, 'a turn is running');
     next();
-    await wait(150);
+    await settleQueue({ quietMs: 100 });
 }
 function reset(): void {
     queue().autoSendEnabled = false;
@@ -174,7 +174,7 @@ async function startWalk(prefix: string, asking: string[]): Promise<QueuedPrompt
     for (const a of asking) { asks.add(a); }
     const item = await queue().enqueue({ originalText: 'work on ${repeatTodoId}', repeatCount: `${prefix}*`, transport: 'anthropic', anthropicProfileId: 'sdk', session: `s-${prefix}`, deferSend: true, initialStatus: 'pending' } as never);
     queue().autoSendEnabled = true;
-    await wait(200);
+    await settleQueue({ quietMs: 100 });
     return item;
 }
 
@@ -210,7 +210,7 @@ describe('a queue item waiting for an answer', () => {
         assert.equal(status.visible, true, 'a question waits');
         assert.match(String(status.tooltip), /run default: 1/);
         assert.equal(registry().submit(registry().getPending()!.requestId, 'ok', 'vscode'), true);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(status.visible, false, 'answered');
         for (const d of ctx.subscriptions) { d.dispose(); }
         queue().remove(item.id);
@@ -240,7 +240,7 @@ describe('a queue item waiting for an answer', () => {
         assert.equal(panels.length, 1, 'no second panel');
         // The answer given there (the panel's submit goes to the registry) reaches the turn.
         assert.equal(registry().submit(question.requestId, 'B before A', 'vscode'), true);
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual(toolAnswers, ['B before A']);
         assert.equal(queue().pendingQuestionOf(item.id), undefined, 'no longer waiting');
         assert.deepEqual(todoIds(), ['qa1_x', 'qa2_x'], 'the turn went on with the answer, then the next todo');
@@ -308,7 +308,7 @@ describe('a queue item waiting for an answer', () => {
     test('QPQQ-5: Stop closes the question', async () => {
         const item = await startWalk('qe', ['qe1_x']);
         assert.equal(queue().stopActiveItem(item.id), true);
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual(toolAnswers, [QUESTION_CLOSED_BY_STOP]);
         assert.equal(live(item).status, 'staged');
         assert.equal(sent.length, 1);

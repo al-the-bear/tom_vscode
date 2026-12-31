@@ -84,8 +84,16 @@ export const HISTORY_LIMIT = 80;
 
 const cut = (text: string | undefined): string | undefined => (text === undefined ? undefined : text.length > HISTORY_TEXT_LIMIT ? `${text.slice(0, HISTORY_TEXT_LIMIT)}\n\n_(cut at ${HISTORY_TEXT_LIMIT} characters)_` : text);
 
+/** The items of a slot record, as one key (their ids and why, in order). */
+function slotKey(entry: ProcessHistoryEntry): string {
+    return (entry.items ?? []).map((x) => `${x.id}:${x.why}`).join(',');
+}
+
 /** `history` with `entry` appended (texts cut, the oldest dropped beyond the limit). */
 export function withHistory(history: readonly ProcessHistoryEntry[] | undefined, entry: ProcessHistoryEntry): ProcessHistoryEntry[] {
+    // The same slot again (the same items at the same position, nothing between): one record, not one per attempt (qslotloop1).
+    const last = history?.[history.length - 1];
+    if (entry.kind === 'slot' && last?.kind === 'slot' && last.position === entry.position && slotKey(last) === slotKey(entry)) { return [...history!]; }
     const kept: ProcessHistoryEntry = { ...entry, ...(entry.prompt !== undefined ? { prompt: cut(entry.prompt) } : {}), ...(entry.answer !== undefined ? { answer: cut(entry.answer) } : {}) };
     return [...(history ?? []), kept].slice(-HISTORY_LIMIT);
 }
@@ -133,7 +141,8 @@ export interface ProcessProgress {
 }
 
 /** Why a process item is held. */
-export type ProcessHoldKind = RunnerHold | 'ask-user' | 'child-failed';
+/** `group-open` (groupopen1): the process over a group ended with members open; it holds at its end. */
+export type ProcessHoldKind = RunnerHold | 'ask-user' | 'child-failed' | 'group-open';
 
 export interface ProcessHold {
     kind: ProcessHoldKind;
@@ -264,7 +273,7 @@ export function parseProcessProgress(raw: unknown): ProcessProgress | undefined 
     };
 }
 
-const HOLD_KINDS: readonly ProcessHoldKind[] = ['run-busy', 'todo-blocked', 'decision-needed', 'lease-wait', 'phase-hold', 'wait', 'needs-attention', 'ask-user', 'child-failed'];
+const HOLD_KINDS: readonly ProcessHoldKind[] = ['run-busy', 'todo-blocked', 'decision-needed', 'lease-wait', 'phase-hold', 'wait', 'needs-attention', 'ask-user', 'child-failed', 'group-open'];
 
 /** `process-hold` read back; undefined when it is none. */
 export function parseProcessHold(raw: unknown): ProcessHold | undefined {
@@ -412,6 +421,8 @@ export interface SlotItem {
     processChild?: ProcessChild;
     message?: boolean;
     sendBetween?: boolean;
+    /** A process item: it runs a process of its own. */
+    process?: unknown;
 }
 
 const OPEN: readonly string[] = ['pending', 'staged', 'sending', 'todo-blocked', 'decision-needed', 'interrupted', 'waiting', 'retry'];
@@ -432,7 +443,9 @@ export function failedChildren<T extends SlotItem>(items: readonly T[], item: Pi
  */
 export function processSlot<T extends SlotItem>(items: readonly T[], item: T): Array<{ item: T; why: 'child' | 'message' | 'next' }> {
     const lane = normalizeRun(item.run ?? DEFAULT_RUN);
-    const inLane = (i: T) => i !== item && normalizeRun(i.run ?? DEFAULT_RUN) === lane;
+    // Another process item of the lane never takes the slot (qslotloop1): the running one holds it run-busy at once
+    // (runBusyBy), so it would come straight back and the two would swap without end. It runs after this one.
+    const inLane = (i: T) => i !== item && !i.process && normalizeRun(i.run ?? DEFAULT_RUN) === lane;
     const children = items.filter((i) => inLane(i) && i.processChild?.item === item.id && i.status === 'pending');
     const messages = items.filter((i) => inLane(i) && i.message && i.status === 'pending' && !children.includes(i));
     const next = items.find((i) => inLane(i) && i.sendBetween === true && i.status === 'pending' && !children.includes(i) && !messages.includes(i));

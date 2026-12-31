@@ -795,6 +795,10 @@ export const livePromptQueueAccess: PromptQueueAccess = {
         return projectItem(item);
     },
     callerQueuedBy: liveCallerQueuedBy,
+    moveItemToRun(id, run) {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        return (require('../managers/promptQueueManager.js').PromptQueueManager.instance as import('../managers/promptQueueManager').PromptQueueManager).moveItemToRun(id, run);
+    },
     runs() {
         // The quest's process runs: a named run must be one of them.
         // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -930,6 +934,7 @@ export const livePromptQueueAccess: PromptQueueAccess = {
     },
     async resendLastPrompt(id) { await (await getQueueManager()).resendLastPrompt(id); },
     async continueOnProfile(id, profileId) { await (await getQueueManager()).continueOnProfile(id, profileId); },
+    async retryAllWaiting(opts) { return (await getQueueManager()).retryAllWaiting(opts); },
     missingApiKeyWarnings(id) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         return require('../managers/promptQueueManager.js').PromptQueueManager.instance.missingApiKeyWarnings(id);

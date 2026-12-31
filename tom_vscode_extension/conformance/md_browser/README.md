@@ -1,6 +1,6 @@
 # MD Browser page: host conformance fixtures
 
-The fixture set every host of the MD Browser page runs to show it answers the page as the protocol says (`doc/md_browser_page_protocol.md` § 8). The VS Code extension runs it in its test suite (`src/handlers/__tests__/mdBrowserConformance.test.ts`); Webwork's `tom_md_browser` host runs the same files.
+The fixture set every host of the MD Browser page runs to show it answers the page as the protocol says (`doc/md_browser_page_protocol.md` § 8). The VS Code extension runs it in its test suite (`src/handlers/__tests__/mdBrowserConformance.serial.test.ts`); Webwork's `tom_md_browser` host runs the same files.
 
 ## Layout
 

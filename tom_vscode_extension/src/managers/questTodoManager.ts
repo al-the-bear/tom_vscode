@@ -13,6 +13,7 @@
  * and writes YAML that conforms to it.
  */
 
+import { groupCompletionWarning, memberDone } from '../utils/groupOpenMembers';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -549,7 +550,7 @@ const VERIFIED_TODO_FIELDS = new Set<string>([
     'tags', 'dependencies', 'blocked_by', 'comprised_of', 'blocked_until', 'references',
     'decisions', 'scope', 'user_action', 'repeat', 'next_repeat', 'repeat_count', 'on_done', 'filed_by',
     'remind', 'next_remind', 'remind_count', 'reminders', 'guidelines', 'chat_variables',
-    'estimate', 'author', 'claim_hold', 'claim_free',
+    'estimate', 'author', 'claim_hold', 'claim_free', 'leases', 'ordered',
     ...TODO_ORCHESTRATION_FIELDS,
     ...TODO_RELEASE_MODEL_KEYS,
 ]);
@@ -693,6 +694,9 @@ function mapToTodo(node: Readonly<Record<string, unknown>>, sourceFile?: string)
     if (author) { item.author = author; }
     if (get('claim_hold') === true) { item.claim_hold = true; }
     if (get('claim_free') === true) { item.claim_free = true; }
+    const leases = getStr('leases');
+    if (leases === 'whole-group' || leases === 'per-member') { item.leases = leases; }
+    if (get('ordered') === true) { item.ordered = true; }
     const repeat = getMap('repeat');
     if (repeat) { item.repeat = structuredClone(repeat) as unknown as TodoRepeat; }
     const nextRepeat = getStr('next_repeat');
@@ -953,7 +957,7 @@ const BUILT_TODO_KEYS = new Set<string>([
     'completed_by', 'last_answer', 'scope', 'decisions', 'created', '_sourceFile', '_extra',
     'user_action', 'repeat', 'next_repeat', 'repeat_count', 'on_done', 'filed_by', 'due', 'due_reminded',
     'remind', 'next_remind', 'remind_count', 'reminders', 'guidelines', 'chat_variables',
-    'estimate', 'author', 'claim_hold', 'claim_free',
+    'estimate', 'author', 'claim_hold', 'claim_free', 'leases', 'ordered',
     ...TODO_ORCHESTRATION_FIELDS,
     ...TODO_RELEASE_MODEL_KEYS,
 ]);
@@ -1018,6 +1022,8 @@ function buildTodoPlain(todo: TodoJson): Record<string, unknown> {
     if (todo.author) { plain.author = todo.author; }
     if (todo.claim_hold === true) { plain.claim_hold = true; }
     if (todo.claim_free === true) { plain.claim_free = true; }
+    if (todo.leases) { plain.leases = todo.leases; }
+    if (todo.ordered === true) { plain.ordered = true; }
     if (todo.repeat) { plain.repeat = todo.repeat; }
     if (todo.next_repeat) { plain.next_repeat = todo.next_repeat; }
     if (todo.repeat_count !== undefined) { plain.repeat_count = todo.repeat_count; }
@@ -1173,12 +1179,13 @@ function applyTodoUpdates(
         applied.user_action = userAction;
     }
     // The flags are written only as `true`; false removes the key (like user_action).
-    for (const flag of ['claim_hold', 'claim_free'] as const) {
+    for (const flag of ['claim_hold', 'claim_free', 'ordered'] as const) {
         if (updates[flag] === undefined) { continue; }
         const on = updates[flag] === true ? true : undefined;
         setOrDelete(item, flag, on);
         applied[flag] = on;
     }
+    if (updates.leases !== undefined) { setOrDelete(item, 'leases', updates.leases || undefined); applied.leases = updates.leases || undefined; }
     if (updates.estimate !== undefined) { setOrDelete(item, 'estimate', updates.estimate || undefined); applied.estimate = updates.estimate || undefined; }
     if (updates.author !== undefined) { setOrDelete(item, 'author', updates.author || undefined); applied.author = updates.author || undefined; }
     if (updates.scope !== undefined) {
@@ -1576,10 +1583,31 @@ export function listWorkspaceTodoFiles(): string[] {
 }
 
 /**
+ * A todo of another quest named in quest `questId` as `<quest>/<id>`: its quest and id; undefined for a plain id, an
+ * id naming `questId` itself, or a malformed one. A walk over a reference to another quest's group runs the record's
+ * members through its own quest under such ids (utils/todoWalkOrder.ts): reads answer the member as a reference
+ * entry's record (`ref`, `recordQuest`), writes reach the member's own file.
+ */
+export function qualifiedTodoOfOtherQuest(questId: string, todoId: string): { quest: string; id: string } | undefined {
+    const slash = todoId.indexOf('/');
+    if (slash <= 0) { return undefined; }
+    const quest = todoId.slice(0, slash);
+    const id = todoId.slice(slash + 1);
+    return quest !== questId && id !== '' && !id.includes('/') ? { quest, id } : undefined;
+}
+
+/**
  * Find a single todo by ID across all files in a quest.
  * Returns the item with `_sourceFile` set, or undefined.
  */
 function findTodoByIdJson(questId: string, todoId: string): TodoJson | undefined {
+    // A todo of another quest named `<quest>/<id>` (a member of a referenced group a walk runs here): answered as a
+    // reference entry's record, as the walk reads it.
+    const other = qualifiedTodoOfOtherQuest(questId, todoId);
+    if (other) {
+        const record = findTodoByIdJson(other.quest, other.id);
+        return record ? { ...record, id: todoId, ref: todoId, recordQuest: record.recordQuest ?? other.quest } : undefined;
+    }
     // Resolving an id must still reach a todo that was archived or deleted —
     // otherwise the caller cannot tell "no such todo" from "retired todo".
     const todo = lookupInQuest(questId, todoId);
@@ -1607,6 +1635,13 @@ export function releaseOfTodo(questId: string, todoId: string): { release: strin
  * deleted record answered), read through this manager; undefined when it is no reference entry or does not resolve.
  */
 function resolveTodoPointerJson(questId: string, todoId: string): { quest: string; item: TodoJson } | undefined {
+    // `<quest>/<id>` of another quest: that todo (its own reference followed).
+    const other = qualifiedTodoOfOtherQuest(questId, todoId);
+    if (other) {
+        const raw = lookupInQuest(other.quest, other.id);
+        if (raw?.ref) { return resolveTodoPointerJson(other.quest, other.id); }
+        return raw ? { quest: other.quest, item: raw } : undefined;
+    }
     const root = path.dirname(questFolder(questId));
     const res = new TodoResolver(liveTodoSource(root)).resolve(questId, todoId);
     if (!res.entry || res.entry.entry.ref === undefined || !res.record) { return undefined; }
@@ -1739,6 +1774,31 @@ setGroupCompletedHook((questId, todoId) => {
 });
 
 /**
+ * The open members of group todo `groupId` of `questId` (groupopen1, utils/groupOpenMembers.ts): its `comprised_of`
+ * members that are neither completed nor cancelled, each with its status (a member not found has none), in their
+ * order. Empty for a todo that is no group or whose members are all done.
+ */
+export function openGroupMembers(questId: string, groupId: string): Array<{ id: string; status?: string }> {
+    const group = findTodoById(questId, groupId);
+    const members = group?.comprisedOf ?? [];
+    return members.flatMap((ref) => {
+        const slash = ref.indexOf('/');
+        const [quest, id] = slash > 0 ? [ref.slice(0, slash), ref.slice(slash + 1)] : [questId, ref];
+        let status: string | undefined;
+        try { status = findTodoById(quest, id)?.status; } catch { status = undefined; }
+        return memberDone(status) ? [] : [{ id: ref, ...(status ? { status } : {}) }];
+    });
+}
+
+/**
+ * The warning when group todo `groupId` of `questId` is set completed by hand while members are open (groupopen1):
+ * allowed, the warning names them; undefined when none is open (or it is no group).
+ */
+export function groupCompletionWarningOf(questId: string, groupId: string): string | undefined {
+    return groupCompletionWarning(groupId, openGroupMembers(questId, groupId));
+}
+
+/**
  * Settle the groups naming todos `todoIds` of quest `questId` as they stand
  * now — the check a member's status change runs (utils/todoGroups.ts), run
  * when a walk ends (the queue's GROUP item or `<prefix>*` walk), so a group
@@ -1749,8 +1809,14 @@ export function settleGroupsOf(questId: string, todoIds: readonly string[]): voi
     const root = todoQuestsRoot();
     if (!root || !todoIds.length) { return; }
     const crossings = todoIds.flatMap((id) => {
-        const status = findTodoByIdJson(questId, id)?.status;
-        return status ? [{ quest: questId, id, status: String(status) }] : [];
+        const todo = findTodoByIdJson(questId, id);
+        if (!todo?.status) { return []; }
+        // A reference entry (or `<quest>/<id>` of another quest) is settled as its record, in the record's quest:
+        // the groups naming the record are there.
+        const record = todo.ref ? resolveTodoPointerJson(questId, id) : undefined;
+        return record
+            ? [{ quest: record.quest, id: record.item.id, status: String(record.item.status ?? todo.status) }]
+            : [{ quest: questId, id, status: String(todo.status) }];
     });
     applyBlockingCascade(crossings, root);
 }
@@ -1832,6 +1898,13 @@ function updateTodoJson(
     todoId: string,
     updates: TodoJsonUpdates,
 ): TodoJson | undefined {
+    // A todo of another quest named `<quest>/<id>` (a member of a referenced group a walk runs here): written in its
+    // own quest, as a reference entry's record is.
+    const other = qualifiedTodoOfOtherQuest(questId, todoId);
+    if (other) {
+        const after = updateTodoJson(other.quest, other.id, updates);
+        return after ? { ...after, id: todoId, ref: todoId, recordQuest: after.recordQuest ?? other.quest } : undefined;
+    }
     // A reference entry holds only `id` and `ref`: the update is written into its record, in the record's quest
     // (a walk that reached the pointer; the todo tools refuse such a write before it gets here).
     const raw = lookupInQuest(questId, todoId);
@@ -3003,10 +3076,10 @@ export function todoFileFormOf(todo: QuestTodoRecord | undefined): TodoJson | un
     };
 }
 
-/** A todo as a TODO / GROUP item's spec reads it (utils/todoQueueItems.ts: its id, status and members, file keys). */
+/** A todo as a TODO / GROUP item's spec reads it (utils/todoQueueItems.ts: its id, status, members in file keys, and a reference entry's record quest). */
 export function todoForQueueItemOf(todo: QuestTodoRecord | undefined): TodoForQueueItem | undefined {
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-    return todo ? { id: todo.id, status: todo.status, ...(todo.comprisedOf ? { comprised_of: [...todo.comprisedOf] } : {}) } : undefined;
+    return todo ? { id: todo.id, status: todo.status, ...(todo.comprisedOf ? { comprised_of: [...todo.comprisedOf] } : {}), ...(todo.recordQuest !== undefined ? { recordQuest: todo.recordQuest } : {}) } : undefined;
 }
 
 // ---- Reading ----

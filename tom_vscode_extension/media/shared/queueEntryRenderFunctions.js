@@ -31,7 +31,20 @@ function formatRepeatLabel(repeatCountRaw, repeatIndex, resolvedRepeatCount) {
   return current + '/' + repeatCount + ' (' + repeatCount + ')';
 }
 
-function renderEntry(item, idx) {
+/**
+ * Whether the item has a running turn (rmcfollow7): a sending item, or a chat send whose turn runs in this window
+ * (`runningTurn`, set by the host). Its turn's controls — interrupt, the waits and their choices, the messages, the
+ * asks, the interruption's label — are drawn for both; the controls of the queue's own sending stay on `sending`.
+ */
+function itemHasRunningTurn(item) {
+  return !!item && (item.status === 'sending' || (item.status === 'chat' && item.runningTurn === true));
+}
+
+/**
+ * One queue item. `ends` (optional, queueMoveEndsFn): whether it is the first / last of its run's pending and held
+ * items, so its Move up / Move to top or Move down are left out; without it every control is drawn.
+ */
+function renderEntry(item, idx, ends) {
   var safeId = escapeJsSingleQuoted(item.id);
   var safeStatus = normalizeQueueStatus(item.status);
   // A chat send (status `chat` while it runs, `chat-sent` after; src/utils/chatQueueItems.ts): drawn like
@@ -65,6 +78,7 @@ function renderEntry(item, idx) {
   var chipSpecPending = !!(item.session && item.sessionCreate && !knownSessions[item.session]);
   var chipSession = describeQueueSession(chipSessionName, chipSpecPending ? item.sessionCreate : knownSessions[chipSessionName], chipSpecPending);
   var isSending = safeStatus === 'sending';
+  var hasRunningTurn = itemHasRunningTurn(item);
   var isSent = safeStatus === 'sent';
   var isError = safeStatus === 'error';
   var isWaiting = safeStatus === 'waiting';
@@ -72,6 +86,9 @@ function renderEntry(item, idx) {
   var isInterrupted = safeStatus === 'interrupted';
   var isTodoBlocked = safeStatus === 'todo-blocked';
   var isDecisionNeeded = safeStatus === 'decision-needed';
+  // Held at its todo; it moves with the pending items of its run (rmcfollow17).
+  var isHeld = isTodoBlocked || isDecisionNeeded;
+  var isMovable = isPending || isHeld;
   var pauseAfter = item.pauseAfter === true;
   var isEditable = isStaged && !isControl;
   // A pending item's text opened for editing in the queue editor (queueTextEdits,
@@ -132,8 +149,8 @@ function renderEntry(item, idx) {
   }
   // Interrupt for continuation, soft (vscimpb112), and what else holds a running turn: a state of its own each,
   // after the label ("SENDING TODO — ❓ ANSWER NEEDED").
-  var softLabel = isSending ? softInterruptRowLabel(item) : '';
-  if (softLabel) { stateWord = 'sending'; stateDetail = ''; stateDetailHtml = '\u2014 ' + softLabel; }
+  var softLabel = hasRunningTurn ? softInterruptRowLabel(item) : '';
+  if (softLabel) { if (!isChat) { stateWord = 'sending'; } stateDetail = ''; stateDetailHtml = '\u2014 ' + softLabel; }
   var statusKind = queueStatusKindLabel(stateWord, queueItemKindOf(item));
   // The status set by hand (the queue editor): error, waiting and retry back to pending or staged, or sent when the
   // work was done; a running or held item stopped first (src/utils/queueStatusChange.ts, the host's pickItemStatus).
@@ -188,7 +205,9 @@ function renderEntry(item, idx) {
       : escapeHtml(walkInfo.label);
     repeatProgress = '  <span class="walk-info" title="' + escapeHtml(walkInfo.title) + '">' + walkLabelHtml + '</span>'
       + (isSending ? ' <span class="codicon codicon-debug-step-over" style="cursor:pointer;font-size:11px;" onclick="event.stopPropagation();continueSending(\'' + safeId + '\')" title="Skip to next todo"></span>' : '');
-    if (item.repeatTodoId && walkInfo.kind !== 'todo') {
+    // The todo being worked on — not while the member list under the header marks it → being sent (rmcfollow18).
+    var listedAsSending = Array.isArray(item.groupMembers) && item.groupMembers.some(function(m) { return m.marker === 'sending' && m.id === item.repeatTodoId; });
+    if (item.repeatTodoId && walkInfo.kind !== 'todo' && !listedAsSending) {
       repeatProgress += '  <span style="background:#6f42c1;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="Quest todo this main prompt is working on">['
         + queueTodoLink(String(item.repeatTodoId), walkInfo.quest || '') + ']</span>';
     }
@@ -267,6 +286,8 @@ function renderEntry(item, idx) {
   }
   // A todo walk shows no counters: the template counter only when the item really repeats its template.
   if (walkInfo && !(tplRepeatCount > 1 || tplRepeatIsVar)) { tplRepeatProgress = ''; }
+  // A process item runs its process's prompts (no repeat count; its tree shows its prompts): no counters (rmcfollow18).
+  if (item.process) { repeatProgress = ''; tplRepeatProgress = ''; }
 
   var expanded = detailsExpanded[item.id] !== false;
 
@@ -375,13 +396,13 @@ function renderEntry(item, idx) {
   // the move flow (the host's relocateItem: run, session, place); an item of a Proceed run keeps its run.
   var relocatable = editorMode === 'queue' && !isChat && QUEUE_RELOCATABLE_STATUSES.indexOf(safeStatus) >= 0 && !item.processMove;
   var runMovable = relocatable && !item.processRun;
-  var runChip = '<span class="queue-from-chip queue-run-chip' + (runMovable ? ' movable' : '') + '" data-run="' + escapeHtml(itemRunName) + '" data-qid="' + escapeHtml(String(item.id)) + '"'
+  var runChip = '<span class="queue-from-chip chip-ellipsis queue-run-chip' + (runMovable ? ' movable' : '') + '" data-run="' + escapeHtml(itemRunName) + '" data-qid="' + escapeHtml(String(item.id)) + '"'
     + (runMovable ? ' onclick="event.stopPropagation();relocateItem(\'' + safeId + '\')"' : '')
-    + ' title="' + escapeHtml('The process run of the quest this item belongs to' + (itemRunName === 'default' ? ' (the quest\'s own position)' : '')
+    + ' title="' + escapeHtml('The process run ' + itemRunName + ' of the quest this item belongs to' + (itemRunName === 'default' ? ' (the quest\'s own position)' : '')
       + (runMovable ? '. Click to move it: the run, its session there (or a new one), and its place — at the end, at the top, or next between iterations'
         + (QUEUE_ACTIVE_STATUSES.indexOf(safeStatus) >= 0 ? ' (its running or held turn is stopped; it goes on as pending)' : '') + '.'
         : relocatable ? '. It belongs to a Proceed run, so it stays in this run.' : '')) + '">'
-    + (runMovable ? '<span class="codicon codicon-arrow-swap"></span>' : '') + 'run ' + escapeHtml(itemRunName) + '</span>';
+    + (runMovable ? '<span class="codicon codicon-arrow-swap"></span>' : '') + escapeHtml(queueChipText('run ' + itemRunName, runMovable ? 2 : 0)) + '</span>';
   if (isControl && !item.processMove) {
     processBadge += '  <span class="control-badge control-' + escapeHtml(String(item.controlKind || '')) + '" title="' + escapeHtml('A control item: never sent to a model. When its lane reaches it, with every earlier item of its run sent, it does what it says; it ends sent with a one-line result, or as an error with the reason (resettable).') + '">[' + escapeHtml(String(item.controlLabel)) + ']</span>';
     if (item.controlWait) {
@@ -397,9 +418,10 @@ function renderEntry(item, idx) {
       escapeHtml(item.processPosition || '') + ' → ' + escapeHtml(item.processMove.to) + ').">[⏭ process move]</span>';
   } else if (item.processState) {
     // The process the item belongs to (02b_rcy3): its todo, its position text and its light, kept current as it moves.
+    // A process item's tree under the header names them already (rmcfollow18): only Open process then.
     var ps = item.processState;
-    processBadge += '  <span class="process-badge process-state light-' + escapeHtml(String(ps.light || '')) + '" style="border:1px solid #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="' +
-      escapeHtml('The process ' + ps.process + ' on todo ' + ps.todoId + ': ' + ps.text + (ps.detail ? ' — ' + ps.detail : '')) + '">[⚙ ' + escapeHtml(ps.todoId + ': ' + ps.text) + ']</span>' +
+    processBadge += (hasProcessTreeHeader(item) ? '' : '  <span class="process-badge process-state light-' + escapeHtml(String(ps.light || '')) + '" style="border:1px solid #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="' +
+      escapeHtml('The process ' + ps.process + ' on todo ' + ps.todoId + ': ' + ps.text + (ps.detail ? ' — ' + ps.detail : '')) + '">[⚙ ' + escapeHtml(ps.todoId + ': ' + ps.text) + ']</span>') +
       '  <button type="button" class="process-open" onclick="openItemProcess(\'' + safeId + '\')" title="Open process: the PROCESS view, pinned to ' + escapeHtml(ps.todoId) + '">Open process</button>';
   } else if (item.processPosition) {
     processBadge += '  <span class="process-badge" style="border:1px solid #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="Runs as this process position">[⚙ ' + escapeHtml(item.processPosition) + ']</span>';
@@ -457,7 +479,7 @@ function renderEntry(item, idx) {
           (isSending ? '<span class="codicon codicon-arrow-left" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Interrupt and move to Staged"></span>' : '') +
           // Interrupt for continuation — the disconnect icon: stop now, but hold
           // this exact rep and resend it when auto-send is re-enabled.
-          (isSending ? '<span class="codicon ' + interruptButtonIcon(item) + '" style="cursor:pointer;color:#000;" onclick="interruptForContinuation(\'' + safeId + '\')" title="' + escapeHtml(interruptButtonTitle(item)) + '"></span>' : '') +
+          (hasRunningTurn ? '<span class="codicon ' + interruptButtonIcon(item) + '" style="cursor:pointer;color:#000;" onclick="interruptForContinuation(\'' + safeId + '\')" title="' + escapeHtml(interruptButtonTitle(item)) + '"></span>' : '') +
           (isInterrupted ? '<span class="codicon codicon-arrow-left" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Abandon the continuation and move back to Staged"></span>' : '') +
           // Held at a blocked todo: Stop (back to staged, e.g. to renumber the todos and restart it), Continue past
           // the todo (a walk or GROUP item) and Run anyway (the blocking information may be out of date).
@@ -466,6 +488,8 @@ function renderEntry(item, idx) {
           (isDecisionNeeded ? '<span class="codicon codicon-debug-stop" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Stop: move back to Staged (answer the todo\'s decisions and take it out of decision-needed — Answer done or another status —, then set the item to Pending to restart it). The item is released only once its todo has left decision-needed."></span>' : '') +
           (isTodoBlocked && item.blockedActions && item.blockedActions.canSkip ? '<span class="codicon codicon-debug-step-over" style="cursor:pointer;color:#000;" onclick="skipBlockedTodo(\'' + safeId + '\')" title="Continue: skip the blocked todo and go on with the next one"></span>' : '') +
           (isTodoBlocked && item.blockedActions && item.blockedActions.canRunAnyway ? '<span class="codicon codicon-run-all" style="cursor:pointer;color:#000;" onclick="runBlockedTodoAnyway(\'' + safeId + '\')" title="Run anyway: run the blocked todo now without waiting for its blockers"></span>' : '') +
+          // Held at its end with open members (groupopen1): the one way on by hand, after a confirmation naming them.
+          (isTodoBlocked && item.blockedActions && item.blockedActions.canAcceptOpen ? '<span class="codicon codicon-check-all qe-accept-open" style="cursor:pointer;color:#000;" onclick="acceptGroupOpen(\'' + safeId + '\')" title="Accept with open members: finish the walk although members are open (asks first, naming them); they are written into the group\'s notes and the group stays open"></span>' : '') +
           (isSent ? '<span class="codicon codicon-arrow-left" style="cursor:pointer;color:#000;" onclick="setItemStatus(\'' + safeId + '\', \'staged\')" title="Stage again"></span>' : '') +
           ((isPending || isStaged) ? '<span class="codicon codicon-play" style="cursor:pointer;color:#000;" onclick="sendNow(\'' + safeId + '\')" title="Send Now"></span>' : '') +
           // A sent item can be sent again: the whole item runs once more from its first prompt.
@@ -491,6 +515,11 @@ function renderEntry(item, idx) {
           // codicon-debug-restart icon reads as 'try again now'.
           (isWaiting
             ? '<span class="codicon codicon-debug-restart" style="cursor:pointer;color:#000;" onclick="retryWaitingNow(\'' + safeId + '\')" title="Retry now (skip the rate-limit reset wait and send immediately)"></span>'
+              // Retry all waiting (rmcfollow9): every item parked in this run — and of this item's profile, when it names one.
+              + '<span class="codicon codicon-run-all" data-retry-all-waiting="run" style="cursor:pointer;color:#000;" onclick="retryAllWaiting(\'' + escapeJsSingleQuoted(item.run || 'default') + '\', \'\')" title="Retry all waiting of run ' + escapeHtml(item.run || 'default') + ' (every item parked for a limit there, sent again in its order)"></span>'
+              + (item.waitingProfileId
+                ? '<span class="codicon codicon-account" data-retry-all-waiting="profile" style="cursor:pointer;color:#000;" onclick="retryAllWaiting(\'\', \'' + escapeJsSingleQuoted(item.waitingProfileId) + '\')" title="Retry all waiting of profile ' + escapeHtml(item.waitingProfileId) + ' (every item parked for its limit, in every run, sent again in its order)"></span>'
+                : '')
             : '') +
           // Retry (backoff-parked) items get a "retry now" control that cuts
           // the backoff countdown short and sends immediately, plus a "stop
@@ -512,19 +541,23 @@ function renderEntry(item, idx) {
           (isPending && textEditDraft === undefined
             ? '<span class="codicon codicon-edit" style="cursor:pointer;color:#000;" onclick="startTextEdit(\'' + safeId + '\')" title="Edit the prompt (the item keeps its place; the queue waits until you save or cancel)"></span>'
             : '') +
-          // One place up or down: chevrons (the arrow up is the queue's top, vscimpb181).
-          (isPending ? '<span class="codicon codicon-chevron-up" style="cursor:pointer;color:#000;" onclick="moveUp(\'' + safeId + '\')" title="Move up (closer to queue top — sent sooner)"></span>' : '') +
-          (isPending ? '<span class="codicon codicon-chevron-down" style="cursor:pointer;color:#000;" onclick="moveDown(\'' + safeId + '\')" title="Move down (closer to queue end — sent later)"></span>' : '') +
-          // A held item (todo-blocked, decision-needed): the next pending item of its run goes in front of it and is
-          // sent meanwhile; this item keeps its hold and walk position and runs its check again after it (pefix2a).
-          ((isTodoBlocked || isDecisionNeeded) ? '<span class="codicon codicon-chevron-down held-let-ahead" style="cursor:pointer;color:#000;" onclick="moveDown(\'' + safeId + '\')" title="Let the next pending item go first: it is sent in front of this held item, which checks its todo again afterwards"></span>' : '') +
+          // One place up or down within the run's pending and held items: chevrons (the arrow up is the queue's
+          // top, vscimpb181); none up at the first of them (after the item sending), none down at the last (rmcfollow17).
+          (isMovable && !(ends && ends.first) ? '<span class="codicon codicon-chevron-up" style="cursor:pointer;color:#000;" onclick="moveUp(\'' + safeId + '\')" title="Move up (closer to queue top — sent sooner)"></span>' : '') +
+          // A held item (todo-blocked, decision-needed) moved down: the pending item now in front of it is sent meanwhile;
+          // it keeps its hold and walk position and checks its todo again once it is the head (pefix2a).
+          (isMovable && !(ends && ends.last)
+            ? (isHeld
+              ? '<span class="codicon codicon-chevron-down held-let-ahead" style="cursor:pointer;color:#000;" onclick="moveDown(\'' + safeId + '\')" title="Move down. Let the next pending item go first: it is sent in front of this held item, which checks its todo again when it becomes the head"></span>'
+              : '<span class="codicon codicon-chevron-down" style="cursor:pointer;color:#000;" onclick="moveDown(\'' + safeId + '\')" title="Move down (closer to queue end — sent later)"></span>')
+            : '') +
           // The queue places (vscimpb181): next — between two of a running loop's iterations, directly under it (the
           // host flags it: canSendBetween) — with the next icon; otherwise to the top (the front of the pending queue)
-          // with the arrow up.
+          // with the arrow up, also for a held item (it holds the run there again).
           (isPending && (item.canSendBetween || item.sendBetween)
             ? '<span class="codicon codicon-debug-step-out send-between-btn" style="cursor:pointer;color:' + (item.sendBetween ? '#b5179e' : '#000') + ';" onclick="toggleSendBetween(\'' + safeId + '\')" title="' +
               (item.sendBetween ? 'Marked: sent after the running loop\'s current iteration, before its next one. Click to unmark.' : 'Send between iterations: after the running loop\'s current iteration, before its next one') + '"></span>'
-            : (isPending ? '<span class="codicon codicon-arrow-up move-to-top-btn" style="cursor:pointer;color:#000;" onclick="moveToFront(\'' + safeId + '\')" title="Move to the top: the front of the pending queue, sent after the item running"></span>' : '')) +
+            : (isMovable && !(ends && ends.first) ? '<span class="codicon codicon-arrow-up move-to-top-btn" style="cursor:pointer;color:#000;" onclick="moveToFront(\'' + safeId + '\')" title="' + (isHeld ? 'Move to the top: this held item becomes the head of its run again, after the item running, and holds it' : 'Move to the top: the front of the pending queue, sent after the item running') + '"></span>' : '')) +
           // Let the next item go first (vscimpb60e; the next icon, vscimpb181): an iteration item, pending or sending. Disabled (with the
           // reason) when no pending item follows it in its lane; armed (inverted) until it yields.
           ((isPending || isSending) && (item.canLetNextGoFirst !== undefined || item.yieldAfterIteration)
@@ -582,42 +615,38 @@ function renderEntry(item, idx) {
             : 'Delete') + '"></span>' +
           '</span>' +
         '</span>' +
-        '<span style="display:flex;align-items:center;gap:6px;">' +
+        '<span class="status-right">' +
           // Sent by another quest's window (tomAi_sendItemToQuest), and the notification of which item.
           (item.from && item.from.quest
-            ? '<span class="queue-from-chip" title="' + escapeHtml('Sent by the quest ' + item.from.quest + (item.from.sentAt ? ' at ' + item.from.sentAt : '')) + '">from ' + escapeHtml(item.from.quest) + '</span>'
+            ? '<span class="queue-from-chip chip-ellipsis" title="' + escapeHtml('Sent by the quest ' + item.from.quest + (item.from.sentAt ? ' at ' + item.from.sentAt : '')) + '">' + escapeHtml(queueChipText('from ' + item.from.quest)) + '</span>'
             : '') +
           (item.notificationOf
-            ? '<span class="queue-from-chip" title="' + escapeHtml('The done-notification of item ' + item.notificationOf) + '"><span class="codicon codicon-bell"></span> notification of ' + escapeHtml(String(item.notificationOf).slice(0, 8)) + '</span>'
+            ? '<span class="queue-from-chip chip-ellipsis" title="' + escapeHtml('The done-notification of item ' + item.notificationOf) + '"><span class="codicon codicon-bell"></span> notification of ' + escapeHtml(String(item.notificationOf).slice(0, 8)) + '</span>'
             : '') +
           // Its done notification went to another quest and waits there for a window (vscimpb71).
           (item.doneNotificationPosted && item.doneNotificationPosted.waiting
-            ? '<span class="queue-from-chip" title="' + escapeHtml('The done notification was posted to ' + item.doneNotificationPosted.quest + ' (run ' + item.doneNotificationPosted.run + '); no window of that quest is running, so it waits in its inbox until one starts') + '"><span class="codicon codicon-watch"></span> notification waits in ' + escapeHtml(item.doneNotificationPosted.quest) + '</span>'
+            ? '<span class="queue-from-chip chip-ellipsis" title="' + escapeHtml('The done notification was posted to ' + item.doneNotificationPosted.quest + ' (run ' + item.doneNotificationPosted.run + '); no window of that quest is running, so it waits in its inbox until one starts') + '"><span class="codicon codicon-watch"></span> ' + escapeHtml(queueChipText('notification waits in ' + item.doneNotificationPosted.quest, 2)) + '</span>'
             : '') +
           runChip +
           // The Status Page's "Send prompt after reload" (vscimpb109): queued at the front when the window started.
           (item.reloadPrompt
-            ? '<span class="queue-from-chip queue-reload-chip" title="' + escapeHtml('Send prompt after reload: queued at the front of this run\'s queue when the window started, and sent as Continue sends it') + '"><span class="codicon codicon-debug-restart"></span> after reload</span>'
+            ? '<span class="queue-from-chip chip-ellipsis queue-reload-chip" title="' + escapeHtml('Send prompt after reload: queued at the front of this run\'s queue when the window started, and sent as Continue sends it') + '"><span class="codicon codicon-debug-restart"></span> after reload</span>'
             : '') +
-          // The todos it runs (todoIdPattern): a todo id or several. Not on a todo walk: its header names what it walks
-          // (`todo group <id>`, `todos <prefix>*`, `todo <id>`) and a GROUP item lists its members under the header,
-          // so the pattern (a group's every member id) would only repeat them and push the header out of shape.
-          (item.todoIdPattern && !walkInfo
-            ? '<span class="queue-from-chip queue-todo-chip" title="' + escapeHtml('Runs the todos ' + item.todoIdPattern + ' (marked as queued in the todo panel)') + '">todos ' + String(item.todoIdPattern).split(/(,\s*)/).map(function(p) {
-                var ref = p.trim();
-                return ref && ref.charAt(0) !== ',' && !/\*$/.test(ref) ? queueTodoLink(ref, '') : escapeHtml(p);
-              }).join('') + '</span>'
-            : '') +
+          // The todos it runs (todoIdPattern), short (queueTodoChipHtml): none on a todo walk or a process item whose body
+          // names them.
+          queueTodoChipHtml(item, walkInfo) +
+          '<span class="status-pos">' +
           '#' + queuePos + '  ' + time + (sentTime ? ' \u2192 ' + sentTime : '') +
           // The speech bubble: on a running prompt that takes a message it opens the message box (with Open live
           // trail in it); otherwise it opens the live trail of the item's session.
-          (item.canMessageRunning
+          (hasRunningTurn && item.canMessageRunning
             ? ' <button class="icon-btn queue-live-trail-btn queue-message-btn" type="button" onclick="event.stopPropagation(); toggleRunningMessage(\'' + safeId + '\')"'
               + ' title="' + escapeHtml('Write to the running prompt (session ' + chipSessionName + '): your message goes into the running conversation and the agent answers it in the same turn') + '">'
             : ' <button class="icon-btn queue-live-trail-btn" type="button" onclick="event.stopPropagation(); openItemLiveTrail(\'' + safeId + '\')"'
               + ' title="' + escapeHtml('Open the live trail of session ' + chipSessionName + ' (the session this prompt runs in)'
                 + (item.runningMessageUnavailable ? '. No message can go into this prompt: ' + item.runningMessageUnavailable + '.' : '')) + '">')
             + '<span class="codicon ' + typeIconClass + '" style="color:#000;"></span></button>' +
+          '</span>' +
         '</span>' +
       '</div>' +
     '</div>';
@@ -659,6 +688,7 @@ function renderEntry(item, idx) {
     // the prompt, its stages and its answer.
     // A stage stopped for a too-low credit balance: continue on a profile, or resend.
     renderOutOfBudget(item, safeId) +
+    renderSubscriptionLimit(item, safeId) +
     // A stage on a direct-API profile whose key is not in this VS Code's environment: every send would fail.
     (Array.isArray(item.apiKeyWarnings) && item.apiKeyWarnings.length > 0
       ? item.apiKeyWarnings.map(function(line) {
@@ -773,6 +803,55 @@ function renderProcessTree(item, safeId, expanded) {
   return '<div class="process-tree">' + head + (tree.nodes || []).map(renderProcessTreeNode).join('') + '</div>';
 }
 
+/** The most characters a header chip shows (rmcfollow18); a longer text is cut with … and kept whole in its tooltip. */
+var QUEUE_CHIP_MAX_CHARS = 40;
+
+/** A chip's text cut to {@link QUEUE_CHIP_MAX_CHARS}, less `reserve` characters (an icon beside it). */
+function queueChipText(text, reserve) {
+  var t = String(text);
+  var max = QUEUE_CHIP_MAX_CHARS - (reserve || 0);
+  return t.length > max ? t.slice(0, max - 1) + '\u2026' : t;
+}
+
+/** Whether a process item's tree is shown under its header (it names the process, its todo or group and position). */
+function hasProcessTreeHeader(item) {
+  return !!(item && item.processTree && item.processTree.header);
+}
+
+/**
+ * The `todos` chip of an item's todoIdPattern (rmcfollow18), or '':
+ * - none on a todo walk (its label names what it walks; a GROUP item lists its members under the header) and none on
+ *   a process item whose process tree names its todo or group;
+ * - a process item without its tree: `todo <id>` of the todo it runs, else `todos (N)`; the ids in the tooltip;
+ * - a plain item: `todos x1,x2` while it fits {@link QUEUE_CHIP_MAX_CHARS}, else the first id and `+N more`.
+ */
+function queueTodoChipHtml(item, walkInfo) {
+  var pattern = item && item.todoIdPattern ? String(item.todoIdPattern) : '';
+  if (!pattern || walkInfo) { return ''; }
+  var ids = pattern.split(',').map(function(p) { return p.trim(); }).filter(Boolean);
+  var title = escapeHtml('Runs the todos ' + ids.join(', ') + ' (marked as queued in the todo panel)');
+  var open = '<span class="queue-from-chip chip-ellipsis queue-todo-chip" title="' + title + '">';
+  var link = function(ref, room) { return /\*$/.test(ref) ? escapeHtml(queueChipText(ref, QUEUE_CHIP_MAX_CHARS - room)) : queueTodoLink(ref, '', queueChipText(ref, QUEUE_CHIP_MAX_CHARS - room)); };
+  if (item.process) {
+    if (hasProcessTreeHeader(item)) { return ''; }
+    var todo = item.process.todo ? String(item.process.todo) : '';
+    if (todo) {
+      var slash = todo.indexOf('/');
+      var id = slash > 0 ? todo.substring(slash + 1) : todo;
+      return open + 'todo ' + queueTodoLink(id, slash > 0 ? todo.substring(0, slash) : '', queueChipText(id, 5)) + '</span>';
+    }
+    return open + 'todos (' + ids.length + ')</span>';
+  }
+  if (('todos ' + pattern).length <= QUEUE_CHIP_MAX_CHARS) {
+    return open + 'todos ' + pattern.split(/(,\s*)/).map(function(p) {
+      var ref = p.trim();
+      return ref && ref.charAt(0) !== ',' && !/\*$/.test(ref) ? queueTodoLink(ref, '') : escapeHtml(p);
+    }).join('') + '</span>';
+  }
+  var more = ids.length > 1 ? ' +' + (ids.length - 1) + ' more' : '';
+  return open + 'todos ' + link(ids[0], QUEUE_CHIP_MAX_CHARS - 6 - more.length) + escapeHtml(more) + '</span>';
+}
+
 /**
  * What a todo walk's repeat count walks, for the item header: `<prefix>*` → `todos <prefix>*`,
  * `group:<quest>/<id>` → `todo group <id>`, `todo:<quest>/<id>` → `todo <id>`; null for anything else.
@@ -824,6 +903,149 @@ function queueWalkQuest(item) {
  * while the item is staged, pending or sending (or held because its walk had
  * nothing to send), with Select all and Reset to rules.
  */
+/**
+ * The marks of a member row (qmeminfo1), each with its meaning: the one legend of the member lists (the ⓘ in their
+ * head) and the source of the marks' tooltips. The state marks of qmemicons1 / qmemicons2 join it.
+ */
+var GROUP_MEMBER_MARKS = [
+  // The state marks first, before the id (qmemicons1): the todo panel's own marks for these statuses.
+  { key: 'blocked', mark: '\u26d4', text: 'blocked: the tooltip and the links beside it name its open blockers' },
+  { key: 'decision', mark: '\u2753', text: 'decision-needed: the tooltip names its open decisions' },
+  { key: 'lease', mark: '\u23f3\ud83d\udd12', text: 'its item waits here for leases another run holds: the tooltip names the resources and who holds them' },
+  { key: 'unprotected', mark: '\ud83d\udd13', text: 'its claim was made without protection (Proceed anyway): the tooltip names the resources it works on unprotected' },
+  // Then, as in the todo panel (qmemicons2): what it holds up, and the user's own.
+  { key: 'blocking', mark: '\u26d3\ufe0f', text: 'blocks open todos: the tooltip and the links beside it name them' },
+  { key: 'user', mark: '\ud83d\udc64', text: 'your own todo (user_action): the walk passes it, it is not sent to a model' },
+  { key: 'sending', mark: '\u2192', text: 'being sent now' },
+  { key: 'sent', mark: '\u2713', text: 'sent by this item and completed; the tooltip is the first line of its answer and the time it took' },
+  { key: 'attention', mark: '\u26a0', text: 'sent by this item, not completed: it needs attention' },
+  { key: 'priority', mark: '\u25cf', text: 'its priority: red high (or critical), yellow medium, blue low' },
+  { key: 'after', mark: '\u21b3', text: 'after an earlier member of the list it depends on (dependencies / blocked_by)' },
+  { key: 'due', mark: '\ud83d\udcc5', text: 'its target date, red when it has passed' },
+  { key: 'profile', mark: '\u2699', text: 'the profile or role it runs with, when it is not the item\'s own' },
+];
+
+/** The legend of the member marks: one line per mark (the ⓘ tooltip in the list's head). */
+function groupMemberLegend() {
+  return GROUP_MEMBER_MARKS.map(function(m) { return m.mark + '  ' + m.text; }).join('\n');
+}
+
+/** The first line of a walk's answer for `memberId` and the time it took (`3 min`), from the item's kept answers. */
+function memberAnswerSummary(item, memberId) {
+  var list = Array.isArray(item.repetitionAnswers) ? item.repetitionAnswers : [];
+  var a = null;
+  for (var i = 0; i < list.length; i++) { if (list[i] && String(list[i].key) === String(memberId)) { a = list[i]; } }
+  if (!a || typeof a.text !== 'string') { return null; }
+  var first = a.text.split('\n').map(function(l) { return l.trim(); }).filter(Boolean)[0] || '';
+  if (first.length > 160) { first = first.slice(0, 159) + '\u2026'; }
+  var took = '';
+  var start = a.startedAt ? Date.parse(a.startedAt) : NaN;
+  var end = a.at ? Date.parse(a.at) : NaN;
+  if (!isNaN(start) && !isNaN(end) && end >= start) {
+    var mins = Math.round((end - start) / 60000);
+    took = mins < 1 ? '< 1 min' : mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min';
+  }
+  return { first: first, took: took };
+}
+
+/** The mark of `key` in GROUP_MEMBER_MARKS (one legend for the marks and their tooltips). */
+function groupMemberMark(key) {
+  for (var i = 0; i < GROUP_MEMBER_MARKS.length; i++) { if (GROUP_MEMBER_MARKS[i].key === key) { return GROUP_MEMBER_MARKS[i]; } }
+  return { key: key, mark: '', text: '' };
+}
+
+/**
+ * A member row's state mark (qmemicons1), before the id in a fixed-width slot: ⛔ blocked (its open blockers and
+ * blocked_until in the tooltip, each blocker linked beside it), ❓ decision-needed (its open decisions), ⏳🔒 the member
+ * its item waits at for leases (the resources and who holds them), 🔓 the member working unprotected after Proceed
+ * anyway. Only a member still to come is blocked or decision-needed here; a sent or sending one shows none of these.
+ */
+function memberStateMarks(m, item) {
+  var state = '';
+  var links = '';
+  var tips = [];
+  var status = String(m.status || '').toLowerCase();
+  if (m.marker === 'todo' && status === 'blocked') {
+    var blockers = Array.isArray(m.blockedBy) ? m.blockedBy : [];
+    var until = Array.isArray(m.blockedUntil) ? m.blockedUntil : [];
+    var why = (blockers.length ? 'Blocked by ' + blockers.join(', ') : 'Blocked') + (until.length ? (blockers.length ? '; ' : ': ') + 'until ' + until.join(', ') : '') + (blockers.length || until.length ? '' : ' (nothing names what it waits for)');
+    state = '<span class="gm-state gm-blocked" title="' + escapeHtml(why) + '">' + groupMemberMark('blocked').mark + '</span>';
+    if (blockers.length) {
+      links = '<span class="gm-blockers" title="' + escapeHtml(why) + '">' + blockers.map(function(b) { return queueTodoLink(b, queueWalkQuest(item)); }).join(', ') + '</span>';
+    }
+    tips.push(why.charAt(0).toLowerCase() + why.slice(1));
+  } else if (m.marker === 'todo' && status === 'decision-needed') {
+    var decisions = Array.isArray(m.decisions) ? m.decisions : [];
+    var open = decisions.length ? 'Open decisions: ' + decisions.join('; ') : 'Decision needed';
+    state = '<span class="gm-state gm-decision" title="' + escapeHtml(open) + '">' + groupMemberMark('decision').mark + '</span>';
+    tips.push(open.charAt(0).toLowerCase() + open.slice(1));
+  }
+  if (m.leaseWait) {
+    var holders = Array.isArray(m.leaseWait.holders) ? m.leaseWait.holders : [];
+    var held = holders.length
+      ? holders.map(function(h) { return h.resource + ' held by ' + h.quest + '/' + h.run + (h.todo ? '/' + h.todo : '') + ' on ' + h.machine + (h.since ? ' since ' + h.since : '') + (h.stale ? ' (stale)' : ''); }).join('; ')
+      : String(m.leaseWait.text || '');
+    var leaseTip = 'Waits for leases: ' + held;
+    state += '<span class="gm-state gm-lease" title="' + escapeHtml(leaseTip) + '">' + groupMemberMark('lease').mark + '</span>';
+    tips.push(leaseTip.charAt(0).toLowerCase() + leaseTip.slice(1));
+  } else if (Array.isArray(m.leaseUnprotected) && m.leaseUnprotected.length) {
+    var unTip = 'Works unprotected (Proceed anyway): ' + m.leaseUnprotected.join(', ');
+    state += '<span class="gm-state gm-unprotected" title="' + escapeHtml(unTip) + '">' + groupMemberMark('unprotected').mark + '</span>';
+    tips.push(unTip.charAt(0).toLowerCase() + unTip.slice(1));
+  }
+  // Fixed order after the state marks (qmemicons2): ⛓️ the open todos it blocks, then 👤 the user's own.
+  var blocking = Array.isArray(m.blocking) ? m.blocking : [];
+  if (blocking.length) {
+    var blocksTip = 'Blocks: ' + blocking.join(', ');
+    state += '<span class="gm-state gm-blocking" title="' + escapeHtml(blocksTip) + '">' + groupMemberMark('blocking').mark + '</span>';
+    links += '<span class="gm-blocks" title="' + escapeHtml(blocksTip) + '">\u26d3\ufe0f ' + blocking.map(function(b) { return queueTodoLink(b, queueWalkQuest(item)); }).join(', ') + '</span>';
+    tips.push(blocksTip.charAt(0).toLowerCase() + blocksTip.slice(1));
+  }
+  if (m.userAction) {
+    var userTip = memberUserActionText(m);
+    state += '<span class="gm-state gm-user" title="' + escapeHtml(userTip) + '">' + groupMemberMark('user').mark + '</span>';
+    tips.push(userTip.charAt(0).toLowerCase() + userTip.slice(1));
+  }
+  return { state: state, links: links, tips: tips };
+}
+
+/**
+ * What a user-action member's 👤 and its checkbox say (one text, qmemicons2): the walk passes it, it is the user's
+ * and not sent to a model — unless it was checked by hand, when the walk sends it.
+ */
+function memberUserActionText(m) {
+  if (m.marker === 'todo' && m.chosen && m.checked) { return 'Your own todo (user_action), checked by hand: the walk sends it to a model'; }
+  return 'Your own todo (user_action): the walk passes it, it is not sent to a model';
+}
+
+/** A member row's detail marks (qmeminfo1): priority dot, "after X", due date, own profile or role. */
+function memberDetailMarks(m) {
+  var out = '';
+  var tips = [];
+  if (m.priority) {
+    var p = String(m.priority).toLowerCase();
+    var cls = p === 'high' || p === 'critical' ? 'gm-prio-high' : p === 'medium' ? 'gm-prio-medium' : p === 'low' ? 'gm-prio-low' : 'gm-prio-other';
+    out += '<span class="gm-prio ' + cls + '" title="' + escapeHtml('Priority: ' + m.priority) + '">\u25cf</span>';
+    tips.push('priority ' + m.priority);
+  }
+  if (Array.isArray(m.after) && m.after.length) {
+    out += '<span class="gm-after" title="' + escapeHtml('Runs after ' + m.after.join(', ') + ', which it depends on') + '">\u21b3 ' + escapeHtml(m.after.join(', ')) + '</span>';
+    tips.push('after ' + m.after.join(', '));
+  }
+  if (m.due) {
+    out += '<span class="gm-due' + (m.overdue ? ' gm-overdue' : '') + '" title="' + escapeHtml((m.overdue ? 'Overdue: due ' : 'Due ') + m.due) + '">\ud83d\udcc5 ' + escapeHtml(m.due) + '</span>';
+    tips.push((m.overdue ? 'overdue since ' : 'due ') + m.due);
+  }
+  var own = [];
+  if (m.profile) { own.push('profile ' + m.profile); }
+  if (m.role) { own.push('role ' + m.role); }
+  if (own.length) {
+    out += '<span class="gm-own" title="' + escapeHtml('Runs with its own ' + own.join(' and ') + ', not the item\'s') + '">\u2699 ' + escapeHtml(m.profile || m.role) + '</span>';
+    tips.push('its own ' + own.join(', '));
+  }
+  return { html: out, tips: tips };
+}
+
 function renderGroupMembers(item, safeId, expanded) {
   var members = item.groupMembers;
   if (!Array.isArray(members) || members.length === 0) { return ''; }
@@ -845,20 +1067,32 @@ function renderGroupMembers(item, safeId, expanded) {
     if (m.marker === 'sending') {
       mark = '<span class="gm-mark gm-sending" title="Being sent now">\u2192</span>';
     } else if (m.marker === 'sent') {
-      // The mark alone (✓ completed, ⚠ needs attention); the outcome is its tooltip.
+      // The mark alone (✓ completed, ⚠ needs attention); the outcome, the answer's first line and the time it took are its tooltip.
       var attention = m.outcome === 'needs attention';
-      mark = '<span class="gm-mark gm-sent' + (attention ? ' gm-attention' : '') + '" title="' + escapeHtml('Sent by this item' + (m.outcome ? ': ' + m.outcome : '')) + '">'
-        + (attention ? '\u26a0' : '\u2713') + '</span>';
+      var answer = memberAnswerSummary(item, m.id);
+      var sentTip = 'Sent by this item' + (m.outcome ? ': ' + m.outcome : '') + (answer && answer.took ? ' (took ' + answer.took + ')' : '') + (answer && answer.first ? '\n' + answer.first : '');
+      mark = '<span class="gm-mark gm-sent' + (attention ? ' gm-attention' : '') + '" title="' + escapeHtml(sentTip) + '">'
+        + (attention ? '\u26a0' : '\u2713') + '</span>'
+        + (answer && answer.took ? '<span class="gm-took" title="' + escapeHtml('The walk took ' + answer.took + ' for it') + '">' + escapeHtml(answer.took) + '</span>' : '');
     } else {
       var held = m.status === 'blocked' || m.status === 'decision-needed';
       var why = m.chosen ? (m.checked ? 'Checked by hand' : 'Unchecked by hand')
         : (m.checked ? (held ? 'The walk sends it once it is no longer ' + m.status + ' (it waits there, as a prefix walk does)' : 'The walk sends it (its rules)') : 'The walk passes it (its rules)');
+      // A user-action member: the checkbox says what its 👤 says (qmemicons2).
+      if (m.userAction) { why = (m.chosen && !m.checked ? 'Unchecked by hand. ' : '') + memberUserActionText(m); }
       mark = '<input type="checkbox" class="gm-box" data-member="' + escapeHtml(m.id) + '"' + (m.checked ? ' checked' : '') + (editable ? '' : ' disabled')
         + ' onchange="setGroupMember(\'' + safeId + '\', \'' + escapeHtml(m.id) + '\', this.checked)" title="' + escapeHtml(why) + '">';
     }
-    return '<div class="gm-row gm-' + escapeHtml(m.marker) + (m.chosen ? ' gm-chosen' : '') + '" data-member="' + escapeHtml(m.id) + '">'
+    // One line (the phone too): what does not fit is cut, and the row's tooltip says it all.
+    var details = memberDetailMarks(m);
+    var states = memberStateMarks(m, item);
+    var rowTip = [m.id, m.status, m.title].filter(Boolean).concat(states.tips, details.tips).join(' \u00b7 ');
+    return '<div class="gm-row gm-' + escapeHtml(m.marker) + (m.chosen ? ' gm-chosen' : '') + '" data-member="' + escapeHtml(m.id) + '" title="' + escapeHtml(rowTip) + '">'
       + mark
+      + '<span class="gm-states">' + states.state + '</span>'
       + ' <span class="gm-id">' + queueTodoLink(m.id, queueWalkQuest(item)) + '</span>'
+      + states.links
+      + details.html
       + ' <span class="gm-status">' + escapeHtml(m.status || '') + '</span>'
       + ' <span class="gm-title">' + escapeHtml(m.title || '') + '</span>'
       + '</div>';
@@ -870,7 +1104,7 @@ function renderGroupMembers(item, safeId, expanded) {
       + '</div>'
     : '';
   // A `<prefix>*` walk lists its todos the same way (lowest number first).
-  return '<div class="group-members"><div class="gm-head">' + listHead + '</div>' + rows + bar + '</div>';
+  return '<div class="group-members"><div class="gm-head"><span class="gm-head-label">' + listHead + '</span> <span class="gm-legend" title="' + escapeHtml(groupMemberLegend()) + '">\u24d8</span></div>' + rows + bar + '</div>';
 }
 
 /*
@@ -971,7 +1205,7 @@ document.addEventListener('click', function(e) {
  */
 function renderWaitFor(item, safeId) {
   var view = item.waitForView;
-  if (!view || item.status !== 'sending') { return ''; }
+  if (!view || !itemHasRunningTurn(item)) { return ''; }
   var tip = 'The turn waits on something outside it (tomAi_waitFor) since ' + String(view.since) + (view.details ? ': ' + String(view.details) : '');
   return '<div class="wait-for" data-qid="' + escapeHtml(String(item.id)) + '">'
     + '<span class="wait-for-badge" title="' + escapeHtml(tip) + '">\u23f3 Waiting: ' + escapeHtml(String(view.reason)) + ' \u2014 '
@@ -1015,7 +1249,7 @@ function tickWaitForLines(root, now) {
  */
 function renderBackgroundWait(item, safeId) {
   var view = item.backgroundWaitView;
-  if (!view || item.status !== 'sending') { return ''; }
+  if (!view || !itemHasRunningTurn(item)) { return ''; }
   window.__bgWaitOpen = window.__bgWaitOpen || {};
   var open = window.__bgWaitOpen[item.id] === true;
   var list = !open ? '' : '<div class="bg-wait-list">' + (view.items || []).map(function(t) {
@@ -1052,7 +1286,7 @@ function waitUiState(name) {
  * while a message can reach the turn). The draft is kept over redraws.
  */
 function renderWaitMessageBox(item, safeId) {
-  if (!item.canMessageWait) { return ''; }
+  if (!item.canMessageWait || !itemHasRunningTurn(item)) { return ''; }
   var open = waitUiState('__waitMsgOpen')[item.id] === true;
   var btn = ' <button type="button" class="wait-msg-btn" data-wait-msg="open" onclick="event.stopPropagation();toggleWaitMessage(\'' + safeId + '\')"'
     + ' title="Write to the waiting turn: the agent gets your message at once, answers, and goes on waiting">Message</button>';
@@ -1095,7 +1329,7 @@ function renderWaitMessagesAlone(item) {
  * trail, right under the header. The draft is kept over redraws.
  */
 function renderRunningMessageBox(item, safeId) {
-  if (!item.canMessageRunning || waitUiState('__runMsgOpen')[item.id] !== true) { return ''; }
+  if (!item.canMessageRunning || !itemHasRunningTurn(item) || waitUiState('__runMsgOpen')[item.id] !== true) { return ''; }
   var draft = waitUiState('__runMsgDraft')[item.id] || '';
   return '<div class="wait-msg-box run-msg-box" data-qid="' + escapeHtml(String(item.id)) + '" onclick="event.stopPropagation()">'
     + '<textarea id="runMsg-' + escapeHtml(String(item.id)) + '" class="wait-msg-text keep-focus" rows="3" placeholder="Your message to the running prompt (Ctrl/Cmd+Enter sends)"'
@@ -1290,7 +1524,7 @@ function renderAskMdBrowser(ask, itemSafe, askSafe) {
  */
 function renderItemAsks(item, safeId) {
   var asks = Array.isArray(item.askViews) ? item.askViews : [];
-  if (!asks.length || item.status !== 'sending') { return ''; }
+  if (!asks.length || !itemHasRunningTurn(item)) { return ''; }
   var known = waitUiState('__askViews');
   return asks.map(function(ask) {
     ask.data = ask.data || {};
@@ -1663,6 +1897,38 @@ function renderOutOfBudget(item, safeId) {
     + '</div>';
 }
 
+/**
+ * The subscription-limit panel (rmcfollow9, src/utils/outOfBudget.ts): which profile hit which limit and when it
+ * resets; a picker of the other profiles (preset to the profile's fallback) with Continue on profile, and Resume
+ * at reset — the item resumes by itself at the reset plus the skew. Once Resume at reset was chosen, one line.
+ * The buttons carry data-oob-action (the editor's one delegated listener).
+ */
+function renderSubscriptionLimit(item, safeId) {
+  var mark = item.subscriptionLimit;
+  if (!mark || !mark.profileId || item.status !== 'waiting') { return ''; }
+  var what = mark.limitType === 'seven_day' ? 'weekly limit' : mark.limitType === 'seven_day_opus' ? 'weekly Opus limit'
+    : mark.limitType === 'seven_day_sonnet' ? 'weekly Sonnet limit' : mark.limitType === 'five_hour' ? '5-hour limit' : String(mark.limitType).replace(/_/g, ' ') + ' limit';
+  var head = '<span class="codicon codicon-watch"></span>'
+    + '<span><strong>Subscription limit:</strong> profile "' + escapeHtml(mark.profileName || mark.profileId) + '" hit its ' + escapeHtml(what)
+    + ' — resets ' + escapeHtml(mark.resetLabel || 'unknown') + '; resumes by itself after the reset</span>';
+  if (mark.atReset) {
+    return '<div class="warning-chip out-of-budget subscription-limit" title="' + escapeHtml(mark.message || '') + '">' + head + '</div>';
+  }
+  var profiles = (typeof anthropicProfiles !== 'undefined' && Array.isArray(anthropicProfiles)) ? anthropicProfiles : [];
+  var others = profiles.filter(function(p) { return p && p.id !== mark.profileId; });
+  var preset = others.some(function(p) { return p.id === mark.suggestedProfileId; }) ? mark.suggestedProfileId : (others[0] ? others[0].id : '');
+  var options = others.map(function(p) {
+    var label = (p.name ? (p.name + ' (' + p.id + ')') : p.id) + (p.noApiKey ? ' (no API key)' : '');
+    return '<option value="' + escapeHtml(p.id) + '"' + (p.id === preset ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
+  }).join('');
+  return '<div class="warning-chip out-of-budget subscription-limit" title="' + escapeHtml(mark.message || '') + '">'
+    + head
+    + '<select data-oob-profile="' + safeId + '"' + (others.length === 0 ? ' disabled' : '') + '>' + options + '</select>'
+    + '<button class="btn-secondary" data-oob-action="continue" data-oob-id="' + safeId + '"' + (others.length === 0 ? ' disabled' : '') + ' title="Send the stopped stage on the picked profile now, with a note naming the stopped profile, its session and its live trail; its later stages run there too">Continue on profile</button>'
+    + '<button class="btn-secondary" data-oob-action="atReset" data-oob-id="' + safeId + '" title="Keep it parked: it resumes by itself after the reset, its stopped stage sent again in its session">Resume at reset</button>'
+    + '</div>';
+}
+
 function warningKindLabel(kind) {
   switch (kind) {
     case 'rate_limit': return 'Rate limit';
@@ -1855,7 +2121,7 @@ function softInterruptRowLabel(item) {
     return '<span class="soft-interrupt-label" title="' + escapeHtml(softInterruptText(view)) + '"><span class="codicon codicon-loading codicon-modifier-spin"></span> INTERRUPTING' + (view.unlimited ? ' (NO LIMIT)' : '') + '</span>';
   }
   if (view && view.phase === 'held') {
-    return '<span class="soft-interrupt-label held" title="' + escapeHtml(softInterruptText(view) + ' — resume (auto-send on, or Continue → Resume) to go on') + '"><span class="codicon codicon-debug-disconnect"></span> HELD</span>';
+    return '<span class="soft-interrupt-label held" title="' + escapeHtml(softInterruptText(view) + (item.status === 'chat' ? ' — Cancel interruption lets it go on' : ' — resume (auto-send on, or Continue → Resume) to go on')) + '"><span class="codicon codicon-debug-disconnect"></span> HELD</span>';
   }
   if (Array.isArray(item.waitingForUser) && item.waitingForUser.indexOf('question') >= 0) {
     return '<span class="answer-needed-label" title="' + escapeHtml(questionText(item)) + '"><span class="answer-needed-icon" style="color:#e51400;">\u2753</span> ANSWER NEEDED</span>';
@@ -1879,8 +2145,10 @@ function interruptButtonIcon(item) {
  */
 function renderSoftInterruptPanel(item, safeId) {
   var view = item.softInterruptView;
-  if (!view || item.status !== 'sending') { return ''; }
+  if (!view || !itemHasRunningTurn(item)) { return ''; }
   var waiting = view.phase === 'requested';
+  // A chat send has no run to pause and is never resent: the hard interrupt stops it.
+  var chat = item.status === 'chat';
   var line = waiting
     ? (view.unlimited ? 'Waiting for a moment to interrupt softly — no limit: the turn is held at its next tool result, however long its running tool call takes.'
       : 'Waiting for a moment to interrupt softly — up to 15 s, then the hard interrupt (click the interrupt button again to wait without a limit).')
@@ -1889,8 +2157,8 @@ function renderSoftInterruptPanel(item, safeId) {
     + '<span class="codicon ' + (waiting ? 'codicon-loading codicon-modifier-spin' : 'codicon-debug-disconnect') + '"></span> '
     + '<span class="soft-interrupt-line">' + escapeHtml(line) + '</span>'
     + '<span class="soft-interrupt-actions">'
-    + '<button type="button" class="wait-msg-btn" data-soft="hard" onclick="event.stopPropagation();hardInterruptNow(\'' + safeId + '\')" title="End the turn now: the item is interrupted and resent with a note when its run is resumed">Hard interrupt now</button>'
-    + ' <button type="button" class="wait-msg-btn" data-soft="cancel" onclick="event.stopPropagation();cancelSoftInterrupt(\'' + safeId + '\')" title="' + escapeHtml(waiting ? 'Withdraw the interruption: the turn goes on, and the run sends again if the press had paused it' : 'Let the held turn go on (as Resume), and the run sends again if the press had paused it') + '">Cancel interruption</button>'
+    + '<button type="button" class="wait-msg-btn" data-soft="hard" onclick="event.stopPropagation();hardInterruptNow(\'' + safeId + '\')" title="' + (chat ? 'End the turn now: the chat send is stopped' : 'End the turn now: the item is interrupted and resent with a note when its run is resumed') + '">Hard interrupt now</button>'
+    + ' <button type="button" class="wait-msg-btn" data-soft="cancel" onclick="event.stopPropagation();cancelSoftInterrupt(\'' + safeId + '\')" title="' + escapeHtml(chat ? (waiting ? 'Withdraw the interruption: the turn goes on' : 'Let the held turn go on') : waiting ? 'Withdraw the interruption: the turn goes on, and the run sends again if the press had paused it' : 'Let the held turn go on (as Resume), and the run sends again if the press had paused it') + '">Cancel interruption</button>'
     + '</span></div>';
 }
 
@@ -1899,6 +2167,7 @@ function interruptButtonTitle(item) {
   var view = item && item.softInterruptView;
   if (view && view.phase === 'requested' && !view.unlimited) { return 'Soft interrupt requested (waits up to 15 s) — click again to wait for the hold point without a limit; a third click is the hard interrupt'; }
   if (view) { return (view.unlimited && view.phase === 'requested' ? 'Waiting without a limit for the hold point' : 'Held for continuation') + ' — click again for a hard interrupt now'; }
+  if (item && item.status === 'chat') { return 'Interrupt this chat send: soft first — the next tool result is held and the turn goes on when you cancel the interruption; the send is stopped after 15 s without a hold point. A second click waits for the hold point without a limit, a third stops it'; }
   return 'Interrupt for continuation: soft first — the next tool result is held and the turn goes on where it stopped when auto-send is re-enabled; a hard interrupt after 15 s without a hold point. A second click waits for the hold point without a limit, a third is the hard interrupt';
 }
 

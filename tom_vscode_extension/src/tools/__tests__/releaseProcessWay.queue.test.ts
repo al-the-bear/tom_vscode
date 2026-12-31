@@ -73,6 +73,7 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { livePhaseHoldLook } from '../release-todo-queue-tools.js';
 import { partnerPlacementsText } from '../../utils/releaseTodoMembers.js';
 import { runActivityEntries } from '../../utils/runActivity.js';
+import { wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -121,13 +122,13 @@ after(() => {
     fs.rmSync(SANDBOX, { recursive: true, force: true });
 });
 
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const live = (item: QueuedPrompt): QueuedPrompt | undefined => queue().getById(item.id) as QueuedPrompt | undefined;
 const state = (item: QueuedPrompt): string => { const i = live(item) as Json; return `${i?.status} ${i?.processHold ? `${i.processHold.kind}: ${i.processHold.text}` : ''}${i?.error ? ` (${i.error})` : ''} ${JSON.stringify(Object.fromEntries(Object.entries(i ?? {}).filter(([k]) => /err|warn|answer/i.test(k))))}`; };
 async function until(what: string, cond: () => boolean, item?: QueuedPrompt, ms = 8000): Promise<void> {
     const end = Date.now() + ms;
     while (!cond()) {
         if (Date.now() > end) { throw new Error(`timed out waiting for ${what}${item ? `: ${state(item)}` : ''} — turns ${JSON.stringify(walked())}`); }
+        // The poll interval of this file's wait-until loop (the condition is checked above).
         await wait(20);
     }
 }
@@ -281,6 +282,7 @@ describe('the process way of a release phase todo', () => {
         void queue().sendNext();
         await until('the event item sent', () => live(event)?.status === 'sent', event);
         assert.ok(turns.some((t) => /Event: a group of q2 changed/.test(t)), 'the event reached the model');
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(100);
         assert.ok(heldAtPhase(item), 'the hold still holds');
         assert.deepEqual(walked().filter((w) => /^a\d$/.test(w)), ['a1']);

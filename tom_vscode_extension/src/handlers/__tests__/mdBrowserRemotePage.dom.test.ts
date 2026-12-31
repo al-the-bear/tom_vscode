@@ -6,11 +6,12 @@
  *          hidden and post nothing; a long comment's preview-editor button is hidden by the style sheet; the edit
  *          and review controls stay
  *   MBRP-2 every capability (VS Code): the desk buttons show and post `openInEditor` / `openExternal`
- *   MBRP-3 the one column: the style sheet's 600 px block (the toolbar's title and menu, the ask bar fixed at the
- *          bottom with full-width buttons, the Answer field of at least four lines, tables scrolling, the heading id
- *          badges hidden); the title names the document; the menu toggles the rest of the toolbar; an ask bar
- *          shown marks the page so the content keeps room above it, and its click posts `askAnswer` with Keep this
- *          file
+ *   MBRP-3 the one column: the style sheet's 600 px block (the toolbar's title and menu, the ask bar on top as at
+ *          the desk — never fixed, the first element of the page — and compact: its title on a line of its own, small
+ *          buttons that wrap only when they do not fit beside Keep this file (rmcfollow6: a bar at the bottom sat
+ *          between an answer field and the keyboard); the Answer field of at least four lines, tables scrolling, the
+ *          heading id badges hidden); the title names the document; the menu toggles the rest of the toolbar; an ask
+ *          bar shown marks the page, and its click posts `askAnswer` with Keep this file
  */
 
 import test, { after, describe } from 'node:test';
@@ -88,8 +89,17 @@ describe('the MD Browser page on the remote', () => {
         const narrow = css.slice(css.indexOf('@media (max-width: 600px)'));
         assert.ok(narrow.length > 0, 'the 600 px block');
         assert.match(narrow, /\.action-bar \.nav-area > \.mdb-menu-btn \{ display: inline-flex; \}/);
-        assert.match(narrow, /\.ask-bar \{\s*position: fixed;[^}]*bottom: 0;/);
-        assert.match(narrow, /\.ask-bar-btn \{ width: 100%;/);
+        // The ask bar on top and compact (rmcfollow6): in the page's flow, first in it, never fixed at the bottom.
+        const askRules = narrow.split('\n').filter((l) => /^\s*\.ask-bar[\s{,-]/.test(l)).join('\n');
+        assert.doesNotMatch(askRules, /position: fixed|bottom: 0|width: 100%|flex-direction: column/);
+        assert.match(narrow, /\.ask-bar \{ gap: 4px 8px; padding: 4px 8px; \}/);
+        assert.match(narrow, /\.ask-bar-title \{ flex-basis: 100%;/);
+        assert.match(narrow, /\.ask-bar-buttons \{ display: inline-flex; flex-wrap: wrap; gap: 4px; \}/);
+        // About 40 % smaller than the first compact bar (round 9 of the iPhone check): 17 px high, the labels at 0.75 em.
+        assert.match(narrow, /\.ask-bar-btn \{ padding: 1px 5px; min-height: 17px; font-size: 0\.75em; line-height: 1\.2; \}/);
+        assert.doesNotMatch(narrow, /mdb-has-ask-bar \.content-area \{ padding-bottom/, 'no room kept for a bottom bar');
+        assert.doesNotMatch(css.slice(css.indexOf('.ask-bar {'), css.indexOf('.ask-bar[hidden]')), /position:/, 'at the desk in the flow too');
+        assert.match(fs.readFileSync(path.join(EXT, 'media', 'markdownBrowser', 'index.html'), 'utf8'), /<body>\s*<!--[^>]*-->\s*<div class="ask-bar" id="askBar" hidden><\/div>/, 'the first element of the page');
         assert.match(narrow, /\.mdb-editor textarea \{ min-height: 6\.5em;/);
         assert.match(narrow, /\.markdown-body table \{ display: block; max-width: 100%; overflow-x: auto; \}/);
         assert.match(narrow, /\.markdown-body \.md-heading-id \{ display: none; \}/);
@@ -104,7 +114,7 @@ describe('the MD Browser page on the remote', () => {
             assert.equal(menu.getAttribute('aria-expanded'), 'true');
             menu.click();
             assert.ok(!w.document.body.classList.contains('mdb-menu-open'));
-            // An ask bar shown: the page keeps room above it; its click posts askAnswer with Keep this file.
+            // An ask bar shown: the page is marked; its click posts askAnswer with Keep this file.
             w.postMessage({ type: 'askBar', bar: { requestId: 'r1', title: 'Go on?', buttons: [{ id: 'go', label: 'Go' }], keepFile: true } }, '*');
             await sleep(30);
             assert.ok(w.document.body.classList.contains('mdb-has-ask-bar'));

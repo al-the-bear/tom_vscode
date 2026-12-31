@@ -98,7 +98,7 @@ import { attentionAnswersDir, attentionClosedDir, attentionItemsDir } from '../s
 import { watchAttentionStore } from '../services/attentionNotices';
 import { BUILT_IN_ACTION_PREFIX, entryActionView, type EntryActionSet } from '../utils/entryActions';
 import { answerSuggestionActionSet, decisionEntryActionSet, decisionItemActionSet, questionEntryActionSet, suggestionEntryActionSet } from '../utils/qaEntryActionSets';
-import { entryActionPorts, performEntryAction, type EntryActionOutcome } from './entryActionRunner';
+import { addedOutcome, entryActionPorts, performEntryAction, type EntryActionContext, type EntryActionOutcome } from './entryActionRunner';
 import { PromptQueueManager, resolveTemplateString } from '../managers/promptQueueManager';
 import {
     ANSWER_MORE_DETAILS_TEMPLATE_ID, ANSWER_TOOL_TEMPLATE_ID, answerPromptText, answerQuestionBlocks, normalisePicks,
@@ -107,7 +107,7 @@ import {
 import { WsPaths } from '../utils/workspacePaths';
 import { deleteTodos, findTodoById, listQuestIds } from '../managers/questTodoManager';
 import {
-    DEFAULT_QA_FILTER, entriesToDelete, isNewEntry, isOpenEntry, matchesDecisionSearch, newCount, normaliseQaFilter, normaliseQaTab, qaFilterLabel, tabEntries,
+    DEFAULT_QA_FILTER, restoredQaView, type QaStoredView, entriesToDelete, isNewEntry, isOpenEntry, matchesDecisionSearch, newCount, normaliseQaFilter, normaliseQaTab, qaFilterLabel, tabEntries,
     type QaDecisionTodo, type QaFilter, type QaQuestionEntry, type QaTab,
 } from '../utils/qaView';
 import {
@@ -135,7 +135,11 @@ import {
 /** The Q&A editor's command; {@link SHOW_ANSWERS_COMMAND} stays as its alias. */
 export const SHOW_QA_COMMAND = 'tomAi.showQuestionsAndAnswers';
 export const SHOW_ANSWERS_COMMAND = 'tomAi.showAnswers';
-const PAGE_TITLE = 'Tom AI — Questions and Answers';
+/**
+ * The editor's tab title: short, because macOS puts the active editor's title first in the window title and a long
+ * one hides the workspace's name in Mission Control, the Dock and ⌘-Tab (rmcfollow11).
+ */
+const PAGE_TITLE = 'Q&A';
 
 let panel: vscode.WebviewPanel | undefined;
 let watchers: fs.FSWatcher[] = [];
@@ -393,12 +397,20 @@ export class QaPageSession {
      * `host` the page's host (the desk's is set while its panel is open); `opts.active` whether the page has the focus
      * (its shown tab is read then; a remote page always), `opts.onState` what follows a post (the panel's title).
      */
-    constructor(public host: PageHost | undefined, private readonly opts: { active?: () => boolean; onState?: (state: Record<string, unknown>) => void } = {}) {}
+    constructor(public host: PageHost | undefined, private readonly opts: {
+        active?: () => boolean;
+        onState?: (state: Record<string, unknown>) => void;
+        /**
+         * The desk's stored view (rmcfollow12): `load` what it kept, `save` the tab and filter when they change. A remote
+         * page has none: it starts from its URL and never writes the desk's view.
+         */
+        view?: { load(): QaStoredView | undefined; save(view: QaStoredView): void };
+    } = {}) {}
 
     /** Whether the page is shown on a remote device. */
     get remote(): boolean { return remoteOf(this.host) !== undefined; }
 
-    /** Back to the defaults (a new window starts there). */
+    /** Back to the defaults, or to the tab and filter the desk stored (a new window starts there). */
     reset(): void {
         this.tab = 'questions';
         this.filter = { ...DEFAULT_QA_FILTER };
@@ -406,6 +418,20 @@ export class QaPageSession {
         this.selectedAskId = undefined;
         this.pinnedAskId = undefined;
         this.heldUnread = undefined;
+        this.restoreView();
+    }
+
+    /** The tab and filter the desk stored, when it stored them (a new panel, a panel restored after a reload). */
+    restoreView(): void {
+        const stored = this.opts.view?.load();
+        if (!stored) { return; }
+        this.tab = stored.tab;
+        this.filter = stored.filter;
+    }
+
+    /** The tab and filter kept for the next panel of this window and quest (the desk only). */
+    private saveView(): void {
+        this.opts.view?.save({ tab: this.tab, filter: { ...this.filter, selected: [...this.filter.selected] } });
     }
 
     /** Start where a remote page's URL says (utils/qaRemoteView.ts `qaPageStart`). */
@@ -570,7 +596,7 @@ export class QaPageSession {
             const index = typeof msg.index === 'number' ? msg.index : -1;
             switch (msg.type) {
                 case 'ready': this.post(); return;
-                case 'tab': this.tab = normaliseQaTab(msg.tab); this.post(); return;
+                case 'tab': this.tab = normaliseQaTab(msg.tab); this.saveView(); this.post(); return;
                 case 'search': this.search = typeof msg.query === 'string' ? msg.query.slice(0, 200) : ''; this.post(); return;
                 case 'answerAsk': {
                     // An open ask of any window answered here (the queue editor's ask panel's message).
@@ -587,7 +613,7 @@ export class QaPageSession {
                     if (!result.ok || result.message) { say(host, result.ok ? 'info' : 'warning', result.message!); }
                     return;
                 }
-                case 'filter': this.filter = normaliseQaFilter(msg.filter); this.post(); return;
+                case 'filter': this.filter = normaliseQaFilter(msg.filter); this.saveView(); this.post(); return;
                 case 'select': this.selectedKey = typeof msg.key === 'string' ? msg.key : id; this.heldUnread = undefined; this.post(); return;
                 case 'writeDecision': {
                     // As the user types (debounced in the page): the answer only, never the status.
@@ -630,22 +656,24 @@ export class QaPageSession {
                     this.refresh();
                     return;
                 }
-                case 'addTodo': await addTodoOfAnswer(id, index, host); return;
+                // Add todo, or Add and queue (`andQueue`, rmcfollow8).
+                case 'addTodo': await addTodoOfAnswer(id, index, host, msg.andQueue === true); return;
                 case 'addSuggested': {
                     // The Suggested todos tab: a suggestion (`s|<quest>|<id>`) or an answer's suggested todo (`a|<answer>|<index>`).
                     const [kind, a, b] = String(msg.key ?? '').split('|');
-                    if (kind === 's') { await addSuggestedTodoOfQuest(a, b, host); } else if (kind === 'a') { await addTodoOfAnswer(a, Number(b), host); }
+                    const andQueue = msg.andQueue === true;
+                    if (kind === 's') { await addSuggestedTodoOfQuest(a, b, host, andQueue); } else if (kind === 'a') { await addTodoOfAnswer(a, Number(b), host, andQueue); }
                     return;
                 }
                 case 'dismissSuggested': await dismissSuggestion(String(msg.key ?? ''), host); return;
                 case 'attentionAction': {
-                    const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId, remoteOf(host));
+                    const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId, remoteOf(host), { andQueue: msg.andQueue === true });
                     if (r.ok) { say(host, 'info', r.message); } else if (!r.cancelled) { say(host, 'warning', r.message); }
                     this.refresh();
                     return;
                 }
                 case 'entryAction': {
-                    const r = await runQaEntryAction(String(msg.tab ?? ''), String(msg.key ?? ''), String(msg.action ?? ''), host);
+                    const r = await runQaEntryAction(String(msg.tab ?? ''), String(msg.key ?? ''), String(msg.action ?? ''), host, msg.andQueue === true);
                     if (r.ok) { say(host, 'info', r.message); } else if (!r.cancelled) { say(host, 'warning', r.message); }
                     this.refresh();
                     return;
@@ -741,18 +769,37 @@ export function deleteTodoConfirmation(quest: string, todoId: string): PageConfi
     return { title: `Delete todo ${todoId}?`, text: `It moves to the -deleted file of quest ${quest}, from where it can be restored.`, confirmLabel: 'Delete todo' };
 }
 
-function updateTitle(state: Record<string, unknown>): void {
-    if (!panel) { return; }
-    const counts = state.counts as QaCounts;
-    // The shown tab is read now; the other tabs' new entries remain. The open suggestions are named apart.
-    const left = (['questions', 'answers', 'decisions', 'attention'] as const).filter((t) => t !== desk.tab).reduce((n, t) => n + (counts[t] ?? 0), 0);
-    const open = counts.suggested ?? 0;
-    const parts = [...(left ? [`${left} new`] : []), ...(open ? [`${open} suggested todo${open === 1 ? '' : 's'}`] : [])];
-    panel.title = parts.length ? `${PAGE_TITLE} (${parts.join(', ')})` : PAGE_TITLE;
+/**
+ * The tab title for `counts` with tab `shown` in view: `Q&A`, and one short count of what waits — the other tabs' new
+ * entries (the shown tab is read now) and the open suggested todos — `Q&A (3)`; each tab names its own count.
+ */
+export function qaPanelTitle(counts: QaCounts, shown: string): string {
+    const left = (['questions', 'answers', 'decisions', 'attention'] as const).filter((t) => t !== shown).reduce((n, t) => n + (counts[t] ?? 0), 0);
+    const waiting = left + (counts.suggested ?? 0);
+    return waiting ? `${PAGE_TITLE} (${waiting})` : PAGE_TITLE;
 }
 
+function updateTitle(state: Record<string, unknown>): void {
+    if (!panel) { return; }
+    panel.title = qaPanelTitle(state.counts as QaCounts, desk.tab);
+}
+
+/** The workspace state the desk's view is kept in (set at activation). */
+let viewState: vscode.Memento | undefined;
+
+/** The key of the desk's stored view: per window (workspace state) and quest. */
+function viewKey(): string {
+    return `tomAi.qaPage.view.${WsPaths.getWorkspaceQuestId() || 'default'}`;
+}
+
+/** The desk's stored view: its tab and filter (rmcfollow12), a filter of a quest that is gone back to the default. */
+const DESK_VIEW = {
+    load: (): QaStoredView | undefined => restoredQaView(viewState?.get(viewKey()), listQuestIds()),
+    save: (view: QaStoredView): void => { void viewState?.update(viewKey(), view); },
+};
+
 /** The editor's page at the desk: its host is the panel's webview page host while the panel is open. */
-const desk = new QaPageSession(undefined, { active: () => panel?.active === true, onState: updateTitle });
+const desk = new QaPageSession(undefined, { active: () => panel?.active === true, onState: updateTitle, view: DESK_VIEW });
 /** Every page: the desk's and the remote pages open now. */
 const sessions = new Set<QaPageSession>([desk]);
 
@@ -910,6 +957,8 @@ export function failQaWatchersForTests(): void {
  * on the Questions tab at the open ask `askId` (its interaction id) when given.
  */
 export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?: boolean; tab?: QaTab } = {}): void {
+    // A new panel starts on the tab and filter the desk kept (rmcfollow12); what the call names wins.
+    if (!panel) { desk.restoreView(); }
     if (opts.id) { desk.selectedKey = opts.id; desk.heldUnread = undefined; desk.tab = 'answers'; }
     if (opts.askId) { desk.selectedAskId = opts.askId; desk.tab = 'questions'; }
     if (opts.tab) { desk.tab = opts.tab; }
@@ -925,13 +974,30 @@ export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?:
             panel = undefined;
         }
     }
-    const extPath = getExtensionPath();
     const created = vscode.window.createWebviewPanel(
-        'tomAiAnswers',
+        QA_VIEW_TYPE,
         PAGE_TITLE,
         { viewColumn: vscode.ViewColumn.Active, preserveFocus: opts.preserveFocus ?? false },
-        { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: extPath ? [vscode.Uri.file(path.join(extPath, 'media')), vscode.Uri.file(path.join(extPath, 'node_modules', '@vscode', 'codicons', 'dist'))] : undefined },
+        { ...panelOptions(), retainContextWhenHidden: true },
     );
+    bindPanel(created);
+}
+
+/** The editor's view type (its panel serializer restores it after a window reload). */
+export const QA_VIEW_TYPE = 'tomAiAnswers';
+
+/** The page's webview options: its scripts, the media folder and the codicons. */
+function panelOptions(): vscode.WebviewOptions {
+    const extPath = getExtensionPath();
+    return { enableScripts: true, localResourceRoots: extPath ? [vscode.Uri.file(path.join(extPath, 'media')), vscode.Uri.file(path.join(extPath, 'node_modules', '@vscode', 'codicons', 'dist'))] : undefined };
+}
+
+/**
+ * Make `created` the desk's panel: its messages, its page host, its page and the watchers — a new panel and one
+ * VS Code restored after a window reload alike.
+ */
+function bindPanel(created: vscode.WebviewPanel): void {
+    const extPath = getExtensionPath();
     panel = created;
     // Its messages go to the debug log, as the retired user-input panel's did (the asks are answered here now).
     instrumentWebviewMessages(created.webview, {
@@ -1005,20 +1071,18 @@ export function showStoredAnswer(answer: UserAnswer): StoredAnswerShown {
     return shown;
 }
 
-/** Tell the user what Add todo did. */
-function reportAdded(result: AddTodoResult, host?: PageHost): void {
-    if (result.ok) {
-        say(host, 'info', `Todo ${result.todoId} added to quest ${result.quest} (${result.where}).${result.warning ? ` ${result.warning}` : ''}`);
-    } else if (!result.cancelled) {
-        say(host, 'error', `The todo was not added: ${result.error}`);
-    }
+/** Tell the user what Add todo did; with `andQueue` (Add and queue, rmcfollow8) the todo filed is queued first. */
+async function reportAdded(result: AddTodoResult, host?: PageHost, andQueue = false, ctx: EntryActionContext = {}): Promise<void> {
+    if (!result.ok && result.cancelled) { return; }
+    const outcome = await addedOutcome(result, ctx, entryActionPorts(ownWindowId, remoteOf(host)), andQueue);
+    say(host, outcome.ok ? 'info' : 'error', outcome.message);
 }
 
 /**
  * Add suggested todo `index` of stored answer `id` (the Answers tab's and the Suggested todos tab's Add todo): the id
  * and placement pickers (handlers/todoAddFlow.ts), filed as the answering agent filed it, marked added in the answer.
  */
-export async function addTodoOfAnswer(id: string, index: number, host?: PageHost): Promise<AddTodoResult | undefined> {
+export async function addTodoOfAnswer(id: string, index: number, host?: PageHost, andQueue = false): Promise<AddTodoResult | undefined> {
     const dir = answersDir();
     if (!dir) { return undefined; }
     const answer = readAnswer(dir, id);
@@ -1029,13 +1093,13 @@ export async function addTodoOfAnswer(id: string, index: number, host?: PageHost
     if (problem) { await openSuggestionForEditing(answerFilePath(dir, id), String(suggestion.todo.id ?? ''), problem, host); return { ok: false, error: problem }; }
     const result = await addTodoWithPickers({ quest: suggestion.quest, todo: suggestion.todo, ...(suggestion.file ? { file: suggestion.file } : {}), ...(answer.filedBy ? { filedBy: answer.filedBy } : {}) }, undefined, remoteOf(host));
     if (result.ok) { markTodoAdded(dir, id, index, result.todoId); }
-    reportAdded(result, host);
+    await reportAdded(result, host, andQueue, { quest: answer.quest, run: answer.run });
     post();
     return result;
 }
 
 /** Add todo of open suggestion `id` of `quest`: the id and placement pickers, then the suggestion marked added. */
-export async function addSuggestedTodoOfQuest(quest: string, id: string, host?: PageHost): Promise<AddTodoResult | undefined> {
+export async function addSuggestedTodoOfQuest(quest: string, id: string, host?: PageHost, andQueue = false): Promise<AddTodoResult | undefined> {
     const entry: SuggestedTodoEntry | undefined = listSuggestedTodos([quest], 'open').find((e) => e.todo.id === id);
     if (!entry) { say(host, 'error', `Quest ${quest} has no open suggestion ${id} any more.`); post(); return undefined; }
     const problem = suggestionAddProblem(quest, entry);
@@ -1045,7 +1109,7 @@ export async function addSuggestedTodoOfQuest(quest: string, id: string, host?: 
         const marked = markSuggestionAdded(quest, id, result.todoId);
         if (!marked.ok) { say(host, 'warning', `Todo ${result.todoId} was added, but the suggestion was not marked: ${marked.error}`); }
     }
-    reportAdded(result, host);
+    await reportAdded(result, host, andQueue, { quest, ...(entry.filedBy?.run ? { run: entry.filedBy.run } : {}) });
     post();
     return result;
 }
@@ -1326,11 +1390,11 @@ function resolveEntry(entryTab: string, key: string): ResolvedEntry | undefined 
  * preselected. An `answer` answers the entry's open ask with its label; a todo filed by the editor's own File into
  * group marks the suggestion added.
  */
-export async function runQaEntryAction(entryTab: string, key: string, actionId: string, host?: PageHost): Promise<EntryActionOutcome> {
+export async function runQaEntryAction(entryTab: string, key: string, actionId: string, host?: PageHost, andQueue = false): Promise<EntryActionOutcome> {
     const resolved = resolveEntry(entryTab, key);
     const action = resolved?.set.actions.find((a) => a.id === actionId);
     if (!resolved || !action) { return { ok: false, message: 'This entry or its action is no longer listed.' }; }
-    const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId, remoteOf(host)));
+    const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId, remoteOf(host)), undefined, { andQueue });
     if (outcome.ok && outcome.answered && resolved.decision) {
         const d = resolved.decision;
         const r = writeTodoDecision(d.quest, d.todoId, d.index, action.label);
@@ -1537,8 +1601,9 @@ export async function warnWhenOverLimit(now: number = Date.now()): Promise<void>
     post();
 }
 
-/** The page's tab and filter back to their defaults (tests; a new window starts there). */
+/** The page's tab and filter back to their defaults, the stored view forgotten (tests). */
 export function resetQaPage(): void {
+    void viewState?.update(viewKey(), undefined);
     desk.reset();
 }
 
@@ -1587,6 +1652,7 @@ export function registerQaPanelRemote(context: { subscriptions: Array<{ dispose(
 
 /** At activation: the command, and what follows an answer this window stored. */
 export function initQaPanel(context: vscode.ExtensionContext): void {
+    viewState = context.workspaceState;
     const show = (arg?: { id?: string; askId?: string; tab?: QaTab }): boolean => {
         showAnswers({ ...(arg?.id ? { id: arg.id } : {}), ...(arg?.askId ? { askId: arg.askId } : {}), ...(arg?.tab ? { tab: normaliseQaTab(arg.tab) } : {}) });
         return true;
@@ -1618,6 +1684,16 @@ export function initQaPanel(context: vscode.ExtensionContext): void {
         // machine) and refreshes the page.
         watchAttentionStore((drafts) => emitNotifications(drafts), () => refreshQaPage()),
         { dispose: () => { panel?.dispose(); } },
+        // After a window reload VS Code hands the editor's tab back (rmcfollow12): it becomes the desk's panel again,
+        // on the tab and filter the desk kept; a second one (the page was opened meanwhile) is closed.
+        vscode.window.registerWebviewPanelSerializer(QA_VIEW_TYPE, {
+            async deserializeWebviewPanel(restored: vscode.WebviewPanel): Promise<void> {
+                if (panel) { restored.dispose(); return; }
+                restored.webview.options = panelOptions();
+                desk.restoreView();
+                bindPanel(restored);
+            },
+        }),
     );
     registerQaPanelRemote(context);
 }

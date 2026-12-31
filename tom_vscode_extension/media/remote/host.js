@@ -404,8 +404,9 @@
             actions.appendChild(button('Cancel', 'tom-secondary', function () { reply(askId, null); }));
         } else if (frame.kind === 'input') {
             if (r.prompt) { box.appendChild(el('p', 'tom-dialog-text', r.prompt)); }
-            var input = el('input', 'tom-input');
-            input.type = 'text';
+            // Several lines (a comment): a text area, Enter a new line, OK sends.
+            var input = r.multiline ? el('textarea', 'tom-input tom-input-multiline') : el('input', 'tom-input');
+            if (r.multiline) { input.rows = 5; } else { input.type = 'text'; }
             input.value = r.value || '';
             if (r.placeholder) { input.placeholder = r.placeholder; }
             box.appendChild(input);
@@ -415,7 +416,7 @@
             });
             actions.appendChild(button('Cancel', 'tom-secondary', function () { reply(askId, null); }));
             actions.appendChild(button('OK', 'tom-primary', function () { reply(askId, { value: input.value }); }));
-            input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { reply(askId, { value: input.value }); } });
+            if (!r.multiline) { input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { reply(askId, { value: input.value }); } }); }
         }
         box.appendChild(actions);
         overlay.appendChild(box);

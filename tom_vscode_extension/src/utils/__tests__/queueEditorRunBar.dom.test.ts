@@ -6,6 +6,9 @@
  *   QRB-2 the buttons post `runControl {run, action}`, `proceedRun {run}` and `resendLastPrompt {id}`
  *   QRB-3 on the remote: the page is marked, the toolbar's inline `onclick` handlers (blocked by the remote policy) are
  *         bound as listeners, and the toolbar folds into a menu button; at the desk none of it
+ *   QRB-4 (rmcfollow19) on the remote an item's buttons work too: one delegated listener calls the function its inline
+ *         `onclick` names with its literal arguments (Move up, Move down, Move to top, Skip blocked todo); a handler of
+ *         another shape is not run; queueInlineCall reads the shapes
  */
 
 import test, { describe } from 'node:test';
@@ -78,5 +81,34 @@ describe('Prompt Queue editor — the run bar', () => {
         const desk = setup(t, {});
         assert.ok(!desk.window.document.body.classList.contains('qe-remote'));
         assert.equal(desk.window.document.getElementById('qeMenuBtn'), null);
+    });
+
+    test('QRB-4: an item\'s buttons on the remote', (t) => {
+        const base = { type: 'normal', template: '(None)', createdAt: '2026-12-31T10:00:00Z', run: 'default', originalText: 'x', expandedText: 'x' };
+        const items = [
+            { ...base, id: 'p1', status: 'pending' },
+            { ...base, id: 'p2', status: 'pending' },
+            { ...base, id: 'b1', status: 'todo-blocked', repeatCount: 'tj*', blockedOn: 'todo tj1 waits', blockedActions: { canSkip: true, canRunAnyway: true } },
+        ];
+        const remote = setup(t, { items }, true);
+        const doc = remote.window.document;
+        const itemOf = (id: string): Win => doc.querySelector(`.queue-item[data-qid="${id}"]`);
+        itemOf('p2').querySelector('.codicon-chevron-up[onclick^="moveUp"]').click();
+        itemOf('p1').querySelector('.codicon-chevron-down[onclick^="moveDown"]').click();
+        itemOf('p2').querySelector('.move-to-top-btn').click();
+        itemOf('b1').querySelector('.codicon-debug-step-over[onclick^="skipBlockedTodo"]').click();
+        assert.deepEqual(remote.posted.filter((m) => ['moveUp', 'moveDown', 'moveToFront', 'skipBlockedTodo'].includes(String(m.type))).map((m) => [m.type, m.id]),
+            [['moveUp', 'p2'], ['moveDown', 'p1'], ['moveToFront', 'p2'], ['skipBlockedTodo', 'b1']]);
+        const desk = setup(t, { items });
+        desk.window.document.querySelector('.queue-item[data-qid="p2"] .move-to-top-btn').click();
+        assert.equal(desk.posted.filter((m) => m.type === 'moveToFront').length, 0, 'at the desk VS Code runs the inline handler itself (not under JSDOM)');
+        const read = remote.window.queueInlineCall;
+        assert.deepEqual(JSON.parse(JSON.stringify(read("moveUp('p\\'1')"))), { name: 'moveUp', args: ["p'1"] });
+        assert.deepEqual(JSON.parse(JSON.stringify(read("event.stopPropagation(); retryAllWaiting('r2', '')"))), { name: 'retryAllWaiting', args: ['r2', ''] });
+        assert.deepEqual(JSON.parse(JSON.stringify(read("setPauseAfter('q1', true)"))), { name: 'setPauseAfter', args: ['q1', true] });
+        assert.deepEqual(JSON.parse(JSON.stringify(read('retryAllErrors()'))), { name: 'retryAllErrors', args: [] });
+        assert.equal(read("if (x) { moveUp('a') }"), null, 'another shape');
+        assert.equal(read("moveUp(a)"), null, 'a bare name is no literal');
+        assert.equal(read("alert('x'); moveUp('a')"), null, 'two calls');
     });
 });

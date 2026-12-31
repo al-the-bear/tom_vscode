@@ -8,7 +8,8 @@
  * 2. **Where it goes** — as it is (its id, the quest's todo file or the file the suggestion names), into an id group
  *    (numbered at the end of the group, before its finalizers), into a group todo (a member), into a new group todo
  *    (its id and title asked), or under a new prefix (numbered from 1). The pickers and moves are the todo panel's
- *    (handlers/todoPlacement.ts); everything is asked before anything is written.
+ *    (handlers/todoPlacement.ts); into a group todo whose walk runs a member now, its place is asked too — right after
+ *    that member or at the end (askGroupPlace, rmcfollow20). Everything is asked before anything is written.
  *
  * Every question goes through a picker port when one is given (`port`: a page host's pick and text input,
  * utils/pageHost.ts), else through VS Code's QuickPicks and input boxes.
@@ -27,7 +28,7 @@ import { GROUP_STATUS } from '../utils/todoGroups';
 import { addedToNote, appendNote, freshDateCodeId } from '../utils/suggestedTodoView';
 import { addRecordOf } from '../managers/suggestedTodoStore';
 import type { PickerPort } from '../utils/pageHost';
-import { askNewGroupTodo, createGroupTodoWith, joinGroupTodo, pickGroupTodo, pickIdGroup, placeInIdGroup } from './todoPlacement';
+import { askGroupPlace, askNewGroupTodo, createGroupTodoWith, joinGroupTodo, pickGroupTodo, pickIdGroup, placeInIdGroup } from './todoPlacement';
 
 /** A todo to add: the record, where it goes, who filed it. */
 export interface AddTodoSource {
@@ -52,8 +53,11 @@ const FRESH_CODE_TOOLTIP = 'A fresh date code for this id (tomAi_generateIdPrefi
 const FRESH_CODE_BUTTON = 'freshCode';
 const ID_PROMPT = 'The id the todo is filed under (one word; the quest must not have it). The button puts in a fresh date code.';
 
-/** Ask the todo's id: the suggested one prefilled, a fresh date code on the button; `alsoTaken` ids count as taken too (todos added with it). Undefined when cancelled. */
-export function askTodoId(quest: string, suggested: string, now: () => Date = () => new Date(), alsoTaken: Iterable<string> = [], port?: PickerPort): Promise<string | undefined> {
+/**
+ * Ask the todo's id: the suggested one prefilled, a fresh date code on the button; `alsoTaken` ids count as taken too
+ * (todos added with it); `title` the box's title (default `Add todo to <quest>: its id`). Undefined when cancelled.
+ */
+export function askTodoId(quest: string, suggested: string, now: () => Date = () => new Date(), alsoTaken: Iterable<string> = [], port?: PickerPort, title = `Add todo to ${quest}: its id`): Promise<string | undefined> {
     const taken = new Set([...questTodo.readAllTodos(quest, questTodo.ALL_TODO_FILES).map((t) => t.id), ...alsoTaken]);
     const problem = (value: string): string | undefined => todoIdInputError(value, '', taken) ?? questTodo.todoIdRefusal(value.trim());
     const fresh = (value: string): string => {
@@ -63,7 +67,7 @@ export function askTodoId(quest: string, suggested: string, now: () => Date = ()
     };
     if (port) {
         return port.input({
-            title: `Add todo to ${quest}: its id`,
+            title,
             prompt: ID_PROMPT,
             value: suggested,
             ignoreFocusOut: true,
@@ -76,7 +80,7 @@ export function askTodoId(quest: string, suggested: string, now: () => Date = ()
         const box = vscode.window.createInputBox();
         let done = false;
         const finish = (value: string | undefined): void => { if (done) { return; } done = true; resolve(value); box.dispose(); };
-        box.title = `Add todo to ${quest}: its id`;
+        box.title = title;
         box.prompt = ID_PROMPT;
         box.value = suggested;
         box.ignoreFocusOut = true;
@@ -120,7 +124,7 @@ export function placementChoices(quest: string, ids: readonly string[], file?: s
 export type Placement =
     | { kind: 'asIs' }
     | { kind: 'idGroup'; prefix: string }
-    | { kind: 'groupTodo'; groupId: string }
+    | { kind: 'groupTodo'; groupId: string; after?: string }
     | { kind: 'newGroupTodo'; id: string; title: string };
 
 /** Ask where `ids` go (as it is, an id group, a group todo, a new group todo, a new prefix); undefined when cancelled. */
@@ -141,13 +145,20 @@ export async function askPlacement(quest: string, ids: readonly string[], file?:
         }
         case 'groupTodo': {
             const groupId = await pickGroupTodo(quest, ids, port);
-            return groupId ? { kind: 'groupTodo', groupId } : undefined;
+            return groupId ? groupTodoPlacement(quest, groupId, ids, port) : undefined;
         }
         case 'newGroupTodo': {
             const asked = await askNewGroupTodo(quest, ids, { askTitle: true, ...(port ? { port } : {}) });
             return asked ? { kind: 'newGroupTodo', ...asked } : undefined;
         }
     }
+}
+
+/** Into group todo `groupId`: its place asked (askGroupPlace — right after the member running now, or at the end); undefined when cancelled. */
+async function groupTodoPlacement(quest: string, groupId: string, ids: readonly string[], port?: PickerPort): Promise<Placement | undefined> {
+    const place = await askGroupPlace(quest, groupId, ids, port ? { port } : {});
+    if (!place) { return undefined; }
+    return { kind: 'groupTodo', groupId, ...(place.after ? { after: place.after } : {}) };
 }
 
 /** Write the placement for the todos `ids` just created; answers their final ids and where they went, or the error. */
@@ -162,9 +173,9 @@ export function applyPlacement(quest: string, ids: readonly string[], placement:
             return { ids: ids.map((id) => r.moved.find((m) => m.from === id)!.to), where: `in group ${placement.prefix}` };
         }
         case 'groupTodo': {
-            const r = joinGroupTodo(quest, placement.groupId, ids);
+            const r = joinGroupTodo(quest, placement.groupId, ids, placement.after);
             if (r.failed.length) { return { error: `${filed}, but not added to the group todo ${placement.groupId}: ${r.failed.join('; ')}` }; }
-            return { ids: [...ids], where: `${ids.length === 1 ? 'a member' : 'members'} of the group todo ${placement.groupId}` };
+            return { ids: [...ids], where: `${ids.length === 1 ? 'a member' : 'members'} of the group todo ${placement.groupId}${placement.after ? `, right after ${placement.after}` : ''}` };
         }
         case 'newGroupTodo': {
             const error = createGroupTodoWith(quest, placement.id, placement.title, ids);
@@ -185,7 +196,7 @@ export interface FileTodoSource {
 }
 
 /** Create `todo` (id `id`) through tomAi_createQuestTodo's own create; answers the warning, or the error. */
-async function createAs(source: FileTodoSource, todo: Record<string, unknown>, asIs: boolean): Promise<{ ok: true; warning?: string } | { ok: false; error: string }> {
+export async function createAs(source: FileTodoSource, todo: Record<string, unknown>, asIs: boolean): Promise<{ ok: true; warning?: string } | { ok: false; error: string }> {
     const createdText = await createQuestTodoImpl(questTodoDepsFiledBy(source.filedBy), {
         questId: source.quest, todo, ...(source.file && asIs ? { file: source.file } : {}),
     } as CreateQuestTodoInput);
@@ -202,9 +213,8 @@ export interface PlacementPreset {
 
 /** The placement of `preset` for `id`: the group named, else the group todo picked. Undefined when cancelled. */
 async function presetPlacement(quest: string, id: string, preset: PlacementPreset, port?: PickerPort): Promise<Placement | undefined> {
-    if (preset.group) { return { kind: 'groupTodo', groupId: preset.group }; }
-    const groupId = await pickGroupTodo(quest, [id], port);
-    return groupId ? { kind: 'groupTodo', groupId } : undefined;
+    const groupId = preset.group || await pickGroupTodo(quest, [id], port);
+    return groupId ? groupTodoPlacement(quest, groupId, [id], port) : undefined;
 }
 
 /**

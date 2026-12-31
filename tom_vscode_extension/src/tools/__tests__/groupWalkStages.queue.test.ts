@@ -115,6 +115,7 @@ import { todoWalkValue } from '../../utils/queueStep3Utils.js';
 import { currentQueueRole } from '../../services/queueRoleContext.js';
 import { readAllEntries } from '../../storage/queueFileStorage.js';
 import { itemAnswerText } from '../../utils/doneNotification.js';
+import { settleQueue, wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -148,7 +149,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -189,6 +189,7 @@ async function until(what: string, cond: () => boolean, ms = 5000): Promise<void
     const end = Date.now() + ms;
     while (!cond()) {
         if (Date.now() > end) { throw new Error(`timed out waiting for ${what}: ${JSON.stringify(sends.map((x) => x.what))}`); }
+        // The poll interval of this file's wait-until loop (the condition is checked above).
         await wait(10);
     }
 }
@@ -200,10 +201,10 @@ function restart(): void {
 }
 const entryText = (id: string): string => readAllEntries().map((e) => fs.readFileSync(e.filePath, 'utf8')).find((t) => t.includes(id)) ?? '';
 const GROUP_ORDER = ['Group start', 'gm1_x', 'Todo finished', 'gm2_x', 'Group end'];
-async function run(repeatCount: string, ms = 1500): Promise<QueuedPrompt> {
+async function run(repeatCount: string): Promise<QueuedPrompt> {
     const item = await queue().enqueue({ originalText: 'walk ${repeatTodoId}', repeatCount, transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-stages', deferSend: true, initialStatus: 'pending' } as never);
     queue().autoSendEnabled = true;
-    await wait(ms);
+    await settleQueue();
     return item;
 }
 
@@ -253,7 +254,7 @@ describe('the group walk\'s stages', () => {
         fs.writeFileSync(path.join(ODIR, 'todos.other.todo.yaml'), 'todos:\n  - id: ob1_x\n    title: the other quest\'s part\n    status: completed\n');
         queue().recheckHeldItems();
         queue().autoSendEnabled = true;
-        await wait(1500);
+        await settleQueue();
         assert.deepEqual(sends.map((s) => s.what), ['pa1_x', 'pb1_x'], 'phase 2 once phase 1 ended in both quests');
         fs.writeFileSync(path.join(ODIR, 'todos.other.todo.yaml'), 'todos:\n  - id: ob1_x\n    title: the other quest\'s part\n    status: in-progress\n');
     });
@@ -265,7 +266,7 @@ describe('the group walk\'s stages', () => {
             head: 'Group start',
             run: async () => { other = await queue().enqueue({ originalText: 'other prompt', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-other', initialStatus: 'pending' } as never); },
         };
-        const walk = await run(todoWalkValue('group', QUEST, 'gs1_x'), 2000);
+        const walk = await run(todoWalkValue('group', QUEST, 'gs1_x'));
         assert.ok(other, 'queued while the group start ran');
         assert.deepEqual(sends.map((s) => s.what), [...GROUP_ORDER, 'other'], 'nothing between the stages and the members');
         assert.equal(queue().getById(walk.id)!.status, 'sent');
@@ -303,7 +304,7 @@ describe('the group walk\'s stages', () => {
     test('GWS-7: a failed stage, and Resend', async () => {
         reset();
         failOn = 'Group end';
-        const walk = await run(todoWalkValue('group', QUEST, 'gs1_x'), 2000);
+        const walk = await run(todoWalkValue('group', QUEST, 'gs1_x'));
         const failed = queue().getById(walk.id)!;
         assert.equal(failed.status, 'error', JSON.stringify({ status: failed.status, error: failed.error }));
         assert.match(failed.error ?? '', /Stage group end: 400 invalid_request_error: the transport broke/, 'the error names the stage');

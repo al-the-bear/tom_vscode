@@ -74,6 +74,7 @@ import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { confirmProcessAction, installProcessMoveMarkers } from '../../services/processActionService.js';
 import { runInProcessPosition } from '../../services/processRunContext.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -111,7 +112,6 @@ const store = (): ProcessStateStore => ProcessStateStore.instance!;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const chat = (): ChatVariablesStore => ChatVariablesStore.instance;
 const stepOf = (quest: string, todoId: string): string => readTodoProcess({ quest, todoId, process: 'flow' })!.levels[0].step;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const key = (todoId: string) => ({ quest: QUEST, todoId, process: 'flow' });
 
 describe('processes on todos', () => {
@@ -156,7 +156,7 @@ describe('processes on todos', () => {
         (queue().getById(prompt.id) as QueuedPrompt).status = 'sent';
         queue().setRunAutoSend('lane1', true, 'test');
         await queue().sendNext();
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         queue().setRunAutoSend('lane1', false, 'test');
         assert.equal(queue().getById(marker.id)?.status, 'sent');
         assert.equal(stepOf(QUEST, 'tb'), 'build', 'tb moved by its marker');

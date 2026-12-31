@@ -66,6 +66,7 @@ import { getLocalFolder } from '../../services/windowState.js';
 import '../tool-executors.js';
 import { describeOpenAsk, markShuttingDown, openAskContinuationPrompt, parseOpenAskRecord, setOpenAskChatSender, shouldRestoreOpenAsk, type OpenAskRecord } from '../../services/openAskRecord.js';
 import { RELOADED_CHAT_SEND_NOTE } from '../../managers/promptQueueManager.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -100,7 +101,6 @@ after(() => {
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const q = (): Json => PromptQueueManager.instance as Json;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -169,7 +169,7 @@ describe('an ask survives a window reload', () => {
         let duringFile = '';
         script = async () => {
             const answer = ASK_USER_LIVE_TOOL.execute({ questions: ['Pick a colour?'] } as never);
-            await wait(100);
+            await settleQueue({ quietMs: 100 });
             const it = queue().items.find((i) => i.status === 'sending') as Json;
             during = it?.openAsk && JSON.parse(JSON.stringify(it.openAsk));
             duringFile = entryText(it.id);
@@ -179,7 +179,7 @@ describe('an ask survives a window reload', () => {
         };
         const item = await queue().enqueue({ originalText: 'ask me', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-rec', deferSend: true, initialStatus: 'pending' } as never);
         queue().autoSendEnabled = true;
-        await wait(600);
+        await settleQueue();
         assert.equal(during?.tool, 'tomAi_askUser');
         assert.deepEqual(during?.input, { questions: ['Pick a colour?'] });
         assert.ok(during?.windowId, 'the window that shows it');
@@ -189,7 +189,7 @@ describe('an ask survives a window reload', () => {
         assert.doesNotMatch(entryText(item.id), /open-ask/);
         // Outside a queue item's turn nothing is recorded.
         const outside = ASK_USER_LIVE_TOOL.execute({ questions: ['Panel question?'] } as never);
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         assert.ok(queue().items.every((i) => !i.openAsk));
         AskUserRegistry.instance.cancel('done');
         await outside;
@@ -202,7 +202,7 @@ describe('an ask survives a window reload', () => {
         q()._applyCrashRecoveryTo([live(item)]);
         assert.equal(live(item).status, 'sending', 'not reset to pending');
         const restored = q()._restoreOpenAsks() as Promise<void>;
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         const pending = AskUserRegistry.instance.pendingForQueueItem(item.id);
         assert.deepEqual(pending?.questions, ['Ship it?'], 'the question is shown again');
         assert.equal(pending?.title, 'Release');
@@ -212,7 +212,7 @@ describe('an ask survives a window reload', () => {
         script = () => 'went on';
         AskUserRegistry.instance.submit(pending!.requestId, 'Yes, ship v2', 'vscode');
         await restored;
-        await wait(100);
+        await settleQueue({ quietMs: 100 });
         const last = turns.at(-1);
         assert.ok(last, 'the answer was sent');
         const text = promptOf(last);
@@ -253,7 +253,7 @@ describe('an ask survives a window reload', () => {
         const item = await itemLeftByReload({ tool: 'tomAi_askUser', input: { questions: ['Wait?'] }, windowId: 'gone', startedAt: '' });
         q()._applyCrashRecoveryTo([live(item)]);
         const restored = q()._restoreOpenAsks() as Promise<void>;
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.ok(AskUserRegistry.instance.pendingForQueueItem(item.id));
         script = () => 'resent';
         await queue().resendLastPrompt(item.id, undefined, { interruptRunning: true });
@@ -277,7 +277,7 @@ describe('an ask survives a window reload', () => {
         const item = queue().getById(id) as Json;
         assert.equal(item.status, 'chat', 'not settled as abandoned');
         const restored = q()._restoreOpenAsks() as Promise<void>;
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         const pending = AskUserRegistry.instance.pendingForQueueItem(id);
         assert.deepEqual(pending?.questions, ['Merge now?'], 'the question is shown again');
         assert.equal(pending?.run, 'r2', 'in the send\'s run');
@@ -301,11 +301,11 @@ describe('an ask survives a window reload', () => {
         let read = false;
         script = async () => {
             const answer = ASK_USER_LIVE_TOOL.execute({ questions: ['Still there?'] } as never);
-            await wait(100);
+            await settleQueue({ quietMs: 100 });
             const it = queue().items.find((i) => i.status === 'sending') as Json;
             markShuttingDown();
             AskUserRegistry.instance.cancel('The window is closing.');
-            await wait(100);
+            await settleQueue({ quietMs: 100 });
             file = entryText(it.id);
             read = true;
             await answer;
@@ -315,8 +315,8 @@ describe('an ask survives a window reload', () => {
         await queue().enqueue({ originalText: 'ask then reload', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-down', deferSend: true, initialStatus: 'pending' } as never);
         queue().autoSendEnabled = true;
         // Until the turn has read the entry (on a loaded machine that takes longer than the turn's own waits), then a moment for the turn to end.
-        for (const end = Date.now() + 10_000; !read && Date.now() < end;) { await wait(20); }
-        await wait(300);
+        for (const end = Date.now() + 10_000; !read && Date.now() < end;) { await settleQueue({ quietMs: 100 }); }
+        await settleQueue();
         queue().autoSendEnabled = false;
         assert.ok(read, 'the turn reached the window going down');
         assert.match(file, /open-ask:\s*\n\s+tool: tomAi_askUser/, 'the reloaded window finds it');

@@ -31,6 +31,7 @@
  *        filter), with title, description summary, options; an answer is written straight into that quest's todo and
  *        never changes the status (the last one neither); Reset todo / Answer done sets not-started, or group for a
  *        group todo, and the todo leaves the list; still writable after it, read-only once in progress; refusals
+ *   QA-8b the tab title: `Q&A`, with the other tabs' new entries and the open suggestions as one short count `Q&A (13)`
  *   QA-8 the command (`@T: Questions and Answers`, `tomAi.showAnswers` its alias, not in the palette), its title, the Extension Tools entry and the entry points (USER NOTIFICATIONS' answer row and its
  *        Q&A link with the counts)
  *   QA-9 an answer's question blocks in the detail (a stored answer and one known only from another host's journal);
@@ -102,7 +103,7 @@ import { hostSlugOf } from '../../utils/hostSlug.js';
 import { configureAnswersStore, answersDir, qaDismissalsFile, qaReadMarkerFile } from '../../services/userAnswersStore.js';
 import { configureNotificationLog, readNotificationEvents, notificationLogFile } from '../../services/notificationLog.js';
 import { ANSWER_USER_TOOL } from '../../tools/chat-enhancement-tools.js';
-import { SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, liveAsksNow, answerNotificationDraft, showLiveAsk, initQaPanel, queueAnswerPrompt, releaseTodoDecisions, resetQaPage, writeTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit, deleteDecisionTodo, skipTodoDecisions, unskipHeldDecisions, resetQueuedFromAnswers, sentLine } from '../qaPanel-handler.js';
+import { qaPanelTitle, SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, liveAsksNow, answerNotificationDraft, showLiveAsk, initQaPanel, queueAnswerPrompt, releaseTodoDecisions, resetQaPage, writeTodoDecision, setAnswerPromptTarget, showAnswers, warnWhenOverLimit, deleteDecisionTodo, skipTodoDecisions, unskipHeldDecisions, resetQueuedFromAnswers, sentLine } from '../qaPanel-handler.js';
 import { deleteAnswers, readAnswer, readAnswers, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
 import { userNotificationRows } from '../../utils/userNotifications.js';
 import { findTodoById, readTodoFile, todoFileFormOf, updateTodoFromJson } from '../../managers/questTodoManager.js';
@@ -180,7 +181,8 @@ describe('the Q&A page', () => {
         assert.deepEqual(rows.map((x) => [x.type, x.state, x.key, x.title]), [['answer', 'notice', r.id, 'Why is it slow?']]);
         // The page: opened on the answer, beside what the user does.
         assert.equal(panels().length, 1);
-        assert.match(page().title, /^Tom AI — Questions and Answers/);
+        // The tab reads `Q&A` (macOS puts it first in the window title: the workspace name stays visible), at most with a short count.
+        assert.match(page().title, /^Q&A( \(\d+\))?$/);
         assert.match(page().webview.html, /qaPanel/);
         // An incomplete suggestion: refused, nothing stored, nothing journalled.
         const bad = await answer({ title: 't', answer: 'a', suggestedTodos: [{ todo: { id: 'nodesc1' } }] });
@@ -466,6 +468,16 @@ describe('the Q&A page', () => {
         assert.equal(fs.existsSync(path.join(QDIR, `decisions.${QUEST}.md`)), false, 'no decisions file');
         await send({ type: 'filter', filter: { scope: 'current', selected: [] } });
         await send({ type: 'tab', tab: 'questions' });
+    });
+
+    test('QAPA-8b: the tab title — `Q&A` and at most a short count (rmcfollow11)', () => {
+        const none = { questions: 0, answers: 0, decisions: 0, suggested: 0, attention: 0 };
+        assert.equal(qaPanelTitle(none, 'questions'), 'Q&A');
+        // The shown tab is read now: its own new entries are not counted.
+        assert.equal(qaPanelTitle({ ...none, questions: 4 }, 'questions'), 'Q&A');
+        // The other tabs' new entries and the open suggestions, summed.
+        assert.equal(qaPanelTitle({ ...none, questions: 1, answers: 2, decisions: 3, attention: 4, suggested: 5 }, 'answers'), 'Q&A (13)');
+        assert.equal(qaPanelTitle({ ...none, suggested: 1 }, 'questions'), 'Q&A (1)');
     });
 
     test('QAPA-8: the command and where the page opens from', () => {

@@ -10,6 +10,8 @@
  *        ends with the hint naming the command still running, and no extra round is sent
  *   BD-3 a chat send (not the queue) does not wait
  *   BD-4 the Local LLM loop waits the same way (wired through the same helper)
+ *
+ * Runs in test:handlers-serial, one file at a time (testtiming11): a turn must end within 1.5 s of real time, which files running beside it would stretch.
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- the API's wire fields */

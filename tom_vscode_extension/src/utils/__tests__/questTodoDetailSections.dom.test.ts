@@ -18,6 +18,9 @@
  *         claim_hold / claim_free, estimate (a bad duration named and not saved); emptied, each is sent empty
  *   TDS-6 blocked_until's ✓ / ✗ from the host's pub.dev verdicts (qtBlockedUntilVerdicts), and the Dependencies
  *         summary following them; Events as read-only lines; All fields (YAML) the record; spec and issue read-only
+ *   TDS-7 (rmcfollow23) a group todo's Group leases in Scope & resources: `hold the whole group` (leases:
+ *         whole-group) and `ordered` shown from the record, the summary naming them, each saved through the auto-save
+ *         (unticked: '' and false; a stored per-member kept); a todo that is no group has no such row and sends neither
  */
 
 import test, { describe } from 'node:test';
@@ -235,6 +238,39 @@ describe('the todo detail pane\'s sections', () => {
             [d.getElementById('qt-d-blocked-until').value, d.getElementById('qt-d-estimate').value, d.getElementById('qt-d-remind-quest').value, d.getElementById('qt-d-remind-run').value, d.getElementById('qt-d-claim-hold').checked, d.getElementById('qt-d-claim-free').checked],
             ['a >= 1.0.0', 'P1D', 'q1', 'r1', false, true],
         );
+    });
+
+    test('TDS-7: a group todo\'s leases and ordered', async (t) => {
+        const { w, d, posted } = setup(t);
+        const group = { id: 'g1', title: 'Group', status: 'group', description: 'D', comprised_of: ['a1'], leases: 'whole-group', ordered: true };
+        w.qtRenderDetail(group);
+        assert.match(summary(d, 'scope'), /holds the whole group · ordered/);
+        assert.deepEqual([d.getElementById('qt-d-leases-whole').checked, d.getElementById('qt-d-ordered').checked], [true, true]);
+        change(w, 'qt-d-leases-whole', false);
+        change(w, 'qt-d-ordered', false);
+        await wait(700);
+        assert.deepEqual([lastSave(posted).updates.leases, lastSave(posted).updates.ordered], ['', false], 'unticked: removed');
+        change(w, 'qt-d-leases-whole', true);
+        change(w, 'qt-d-ordered', true);
+        await wait(700);
+        assert.deepEqual([lastSave(posted).updates.leases, lastSave(posted).updates.ordered], ['whole-group', true]);
+        // A stored per-member stays while the box is unticked.
+        posted.filter((m) => m.type === 'qtSaveTodo').forEach(() => w.qtHandleMessage({ type: 'qtSaved', success: true, todoId: group.id }));
+        w.qtRenderDetail({ ...group, id: 'g2', leases: 'per-member', ordered: undefined });
+        assert.equal(d.getElementById('qt-d-leases-whole').checked, false);
+        change(w, 'qt-d-ordered', true);
+        await wait(700);
+        assert.deepEqual([lastSave(posted).updates.leases, lastSave(posted).updates.ordered], ['per-member', true]);
+        // Not a group: no row, neither field sent.
+        posted.filter((m) => m.type === 'qtSaveTodo').forEach(() => w.qtHandleMessage({ type: 'qtSaved', success: true, todoId: 'g2' }));
+        w.qtRenderDetail(BARE);
+        assert.equal(d.getElementById('qt-d-leases-whole'), null);
+        assert.equal(d.getElementById('qt-d-ordered'), null);
+        posted.length = 0;
+        change(w, 'qt-d-claim-hold', true);
+        await wait(700);
+        const save = lastSave(posted).updates;
+        assert.deepEqual(['leases' in save, 'ordered' in save], [false, false]);
     });
 
     test('TDS-6: verdicts, events, the record, spec and issue', (t) => {

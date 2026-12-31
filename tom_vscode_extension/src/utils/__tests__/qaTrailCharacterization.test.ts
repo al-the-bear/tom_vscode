@@ -5,8 +5,8 @@
  * services/__tests__/qaTrail.test.ts (QATR) covers the trail through the Q&A journal's writers and the schema; these
  * tests pin down the module's own rules.
  *
- *   QTCH-1 the text of a new file: the `$schema` line to the topmost `.tom` above the folder (none without one), the
- *          keys in a fixed order from `format: tom-qa-trail`, `formatVersion: 1`, undefined values and empty lists
+ *   QTCH-1 the text of a new file: the `$schema` line to the schema of the Tom root (the nearest folder above the real
+ *          folder holding `.tom/tom_root.yaml`; a `.tom` without it is passed over; none without a root), the keys in a fixed order from `format: tom-qa-trail`, `formatVersion: 1`, undefined values and empty lists
  *          left out, multi-line texts as literal blocks
  *   QTCH-2 the states: a question is written `open`, an answer `given`, a given status kept; open → answered / closed
  *          by completing the file
@@ -48,13 +48,13 @@ const question = (over: Partial<QaTrailDraft> = {}): QaTrailDraft => ({
 
 /** The `$schema` line qaTrail writes for a file in `dir`: the topmost `.tom` above it, or none. */
 function expectedSchemaLine(dir: string): string | undefined {
-    let top: string | undefined;
-    for (let cur = path.resolve(dir); ; cur = path.dirname(cur)) {
-        if (fs.existsSync(path.join(cur, '.tom'))) { top = cur; }
-        if (path.dirname(cur) === cur) { break; }
+    const real = fs.realpathSync(dir);
+    for (let cur = real; ; cur = path.dirname(cur)) {
+        if (fs.existsSync(path.join(cur, '.tom', 'tom_root.yaml'))) {
+            return `# yaml-language-server: $schema=${path.relative(real, path.join(cur, '.tom', 'json-schema/ai/qa-trail.schema.json')).split(path.sep).join('/')}`;
+        }
+        if (path.dirname(cur) === cur) { return undefined; }
     }
-    if (!top) { return undefined; }
-    return `# yaml-language-server: $schema=${path.relative(dir, path.join(top, '.tom', 'json-schema/ai/qa-trail.schema.json')).split(path.sep).join('/')}`;
 }
 
 describe('the Q&A trail files (characterization)', () => {
@@ -85,14 +85,17 @@ describe('the Q&A trail files (characterization)', () => {
         assert.equal(fs.readFileSync(file, 'utf8'), `${schema ? `${schema}\n` : ''}${body.join('\n')}\n`,
             'fixed key order; the undefined session and the empty choices left out');
 
-        // The topmost `.tom` wins; without a folder no schema line.
+        // The nearest Tom root wins (`.tom/tom_root.yaml`); a `.tom` without it is passed over; without a folder no
+        // schema line.
         const ws = path.join(SANDBOX, 'tomtop');
         fs.mkdirSync(path.join(ws, '.tom'), { recursive: true });
+        fs.writeFileSync(path.join(ws, '.tom', 'tom_root.yaml'), 'root: true\n');
         fs.mkdirSync(path.join(ws, 'inner', '.tom'), { recursive: true });
         const inner = path.join(ws, 'inner', '_ai', 'quests', 'q', QA_TRAIL_FOLDER);
         fs.mkdirSync(inner, { recursive: true });
         const rec = parseQaTrailRecord(fs.readFileSync(file, 'utf8'))!;
         assert.equal(renderQaTrailRecord(rec, inner).split('\n')[0], expectedSchemaLine(inner));
+        assert.equal(expectedSchemaLine(inner), '# yaml-language-server: $schema=../../../../../.tom/json-schema/ai/qa-trail.schema.json', 'the root\'s, not inner/.tom');
         assert.ok(!renderQaTrailRecord(rec).startsWith('#'), 'no folder: no schema line');
     });
 

@@ -35,6 +35,8 @@
  *        until the host's `answerPromptResult`, kept over a refresh, a double click posts once; a send that went shows
  *        its line under the buttons (kept while the page is open, per card), Send prompt and Give me more details
  *        clearing the words and picks; a failed or cancelled one brings the buttons back and clears nothing
+ *
+ * Runs in test:handlers-serial, one file at a time (testtiming11): QAPANEL-7 opens the page in under 500 ms of real time, which files running beside it would stretch.
  */
 
 import test, { describe } from 'node:test';

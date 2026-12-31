@@ -21,6 +21,9 @@
  *         position and goes on when the run resumes
  *   QPI-10 a loop over a group's todos runs each member's process as a nested level of the group's entry
  *   QPI-11 a manual GROUP item in the default lane walks as before
+ *   QPI-12 (qslotloop1) a second process item of the lane queued as a message while the first runs (two quest-keeper
+ *          what-changed prompts back to back): the first never steps aside for it (it would be held run-busy at once
+ *          and sent straight back), both run to the end in order, the first's history has no "between prompts" record
  *   QPW-1 a single todo through a group process: a wrapper `auto_<date code>-<todo>` is filed around it in its file
  *         (generated, not reviewed, its one member), the item runs on it (`process.wraps` the todo), the member's
  *         process nested; `todogroup-pseudo` true and the todo count 1 for the conditions; at the end the wrapper is
@@ -269,6 +272,7 @@ describe('the process item', () => {
         assert.equal(live(item).processHold?.kind, 'ask-user');
         assert.match(live(item).processHold!.text, /the gate to decide — .*Gate passed/);
         await queue().sendNext();
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(200);
         assert.equal(live(item).status, 'todo-blocked', 'an open ask is not released by a drain');
         assert.deepEqual(queue().decideProcessItem(item.id, 'nonsense').ok, false);
@@ -364,6 +368,22 @@ describe('the process item', () => {
         assert.equal(live(item).status, 'sent');
         assert.equal(where('g1', 'group_main'), 'group_main:a/todos (completed)');
         assert.equal(entryOf('m1', 'todo_main'), undefined, 'the member todos carry no entry of their own');
+    });
+
+    test('QPI-12: a process item queued as a message does not take the slot of the running one', async () => {
+        reset();
+        writeTodos([{ id: 't1', status: 'not-started' }, { id: 't2', status: 'not-started' }]);
+        let second: QueuedPrompt | undefined;
+        script = async (text) => {
+            if (/One for t1/.test(text) && !second) { second = await processItem('t2', 'todo_main', { message: true }); }
+            return 'ok';
+        };
+        const first = await processItem('t1');
+        await runLane('r1', { timeoutMs: 8000 } as never);
+        assert.deepEqual(turns.map((t) => /(One|Two) for (t\d)/.exec(t)?.slice(1).join(' ') ?? t.slice(0, 40)), ['One t1', 'Two t1', 'One t2', 'Two t2'], 'both to the end, in order');
+        assert.equal(live(first).status, 'sent');
+        assert.equal(live(second!).status, 'sent');
+        assert.deepEqual((live(first).processProgress?.history ?? []).filter((h) => h.kind === 'slot'), [], 'no step-aside recorded');
     });
 
     test('QPI-11: a manual GROUP item in the default lane walks as before', async () => {

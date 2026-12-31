@@ -91,6 +91,7 @@ import { DEFAULT_RUN, isStandardRun } from '../../utils/processRuns.js';
 import { getQueueFolder, readQueueSettings } from '../../storage/queueFileStorage.js';
 import { listQueueImpl, type PromptQueueAccess } from '../prompt-queue-tools.js';
 import { runQueueRemovalDialog, runQueueRemovalPlan, runQueueRemovalRefused } from '../../utils/runQueueRemoval.js';
+import { settleQueue } from './_queueWait.js';
 
 let context: never;
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -128,7 +129,6 @@ after(() => {
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const stepIn = (run: string): string => laneState(QUEST, run).step;
 const statusOf = (item: QueuedPrompt): string | undefined => queue().getById(item.id)?.status;
 
@@ -143,7 +143,7 @@ async function finish(item: QueuedPrompt): Promise<void> {
     const open = inFlight.get(item.id);
     assert.ok(open, `${item.id} is in flight`);
     open();
-    await wait(60);
+    await settleQueue({ quietMs: 100 });
 }
 function clean(): void {
     queue().autoSendEnabled = false;
@@ -173,7 +173,7 @@ describe('lanes and settings per run', () => {
         const a2 = await add('a2', 'r1', 'sa2');
         queue().setRunQueueSettings('r1', { autoSend: true, autoPause: false });
         queue().setRunQueueSettings('r2', { autoSend: true, autoPause: false });
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual([statusOf(a1), statusOf(b1), statusOf(a2)], ['sending', 'sending', 'pending'], 'one per lane, in parallel');
         assert.deepEqual([...inFlight.keys()].sort(), [a1.id, b1.id].sort());
         await finish(a1);
@@ -201,7 +201,7 @@ describe('lanes and settings per run', () => {
         assert.deepEqual([pa.session, pb.session], ['work@ra', 'check@rb'], 'each run in its own session');
         queue().setRunAutoSend('ra', true, 'test');
         queue().setRunAutoSend('rb', true, 'test');
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual([statusOf(pa), statusOf(pb)], ['sending', 'sending'], 'both runs\' steps send at once');
         await finish(pb);
         assert.equal(stepIn('rb'), 'build', 'rb moved when its own step was done');
@@ -223,7 +223,7 @@ describe('lanes and settings per run', () => {
         const a = await add('a', 'r1', 'sa');
         const b = await add('b', 'r2', 'sb');
         queue().autoSendEnabled = true; // the window's run (default): r2 stays paused
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual([statusOf(a), statusOf(b)], ['sending', 'pending'], 'the paused run waits, the other goes');
         assert.deepEqual(queue().heldRuns.includes('r2'), true);
         // The pause gate: a sending item of a paused run stops before its next prompt; another run's does not.
@@ -235,7 +235,7 @@ describe('lanes and settings per run', () => {
         assert.equal(runs.r2['auto-send-enabled'], false);
         assert.equal(runs.r1['auto-send-enabled'], true);
         queue().setRunAutoSend('r2', true, 'test');
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         assert.equal(statusOf(b), 'sending', 'resuming the run starts it');
         await finish(a);
         await finish(b);
@@ -251,7 +251,7 @@ describe('lanes and settings per run', () => {
         const b = await add('b', 'r2', 'sb');
         const b2 = await add('b2', 'r2', 'sb2');
         queue().setRunAutoSend('r1', true, 'test');
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual([statusOf(a), statusOf(b)], ['sending', 'sending']);
         const live = queue().getById(a.id)!;
         (queue() as Json)._markItemError(live, new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"bad"}}'), 'test');
@@ -295,7 +295,7 @@ describe('lanes and settings per run', () => {
         const a = await add('a', 'r1', 'sa');
         const b = await add('b', 'r2', 'sb');
         queue().setRunAutoSend('r1', true, 'test');
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         await finish(a);
         await finish(b);
         assert.equal(queue().runQueueSettings('r1').autoSend, false, 'r1 paused when its lane emptied');
@@ -415,21 +415,21 @@ describe('lanes and settings per run', () => {
         // Another run sending does not stop retrying r1's errors.
         queue().setRunAutoSend('r2', true, 'test');
         queue().sendAllStaged('r2');
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         assert.equal(statusOf(b), 'sending');
         (queue().getById(a.id) as Json).status = 'error';
         const retried = await queue().retryAllErrors('r1');
         assert.equal(retried.requeued + retried.resent, 1, 'r1\'s error retried while r2 sends');
         await assert.rejects(() => queue().retryAllErrors('r2'), /Run r2 is sending/);
         // The retry switched r1 on again: its item sends beside r2's.
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual([statusOf(a), statusOf(b)], ['sending', 'sending']);
         // Restart and Stop of one run leave the other's sending item alone.
         queue().restartQueue('r1');
         assert.equal(statusOf(b), 'sending', 'Restart of r1 leaves r2 sending');
         assert.equal(queue().stopActiveItem(undefined, 'r2'), true, 'Stop of r2 stops its item');
         assert.equal(statusOf(b), 'staged');
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         assert.equal(statusOf(a), 'sending', 'r1 goes on');
         assert.equal(queue().stopActiveItem(undefined, 'r1'), true);
         inFlight.clear();
@@ -469,7 +469,7 @@ describe('lanes and settings per run', () => {
         assert.equal(queue().getById(s.id)?.run, 'default');
         // It sends in its new run's lane: r2 on, r1 off.
         queue().setRunAutoSend('r2', true, 'test');
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual([statusOf(b), statusOf(a)], ['sending', 'pending'], 'r2\'s lane: b first, then a');
         await finish(b);
         assert.equal(statusOf(a), 'sending');
@@ -510,7 +510,7 @@ describe('lanes and settings per run', () => {
         assert.deepEqual(left.choices.map((ch) => ch.mode), ['all'], 'nothing finished left: only Delete all');
         // All: a sending item is stopped, the settings go.
         queue().setRunAutoSend('r1', true, 'test');
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         assert.equal(statusOf(a), 'sending');
         assert.equal(runQueueRemovalPlan(queue().items, 'r1').sending, true);
         assert.match(runQueueRemovalDialog(runQueueRemovalPlan(queue().items, 'r1')).detail, /the sending one is stopped/);

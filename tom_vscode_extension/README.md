@@ -885,6 +885,7 @@ npm run check:bridge-lock  # scripts/bridge-lock-preflight.cjs --warn: is a tom_
 npm run compile      # wipe out/, tsc -p ./, copy config json to out/config/, write out/build-info.json
 npm run watch        # incremental rebuild
 npm test             # every stage: compile, typecheck media, lint media, each test:<area> suite, tool-coverage audit; a summary per stage and the slowest test files at the end
+npm run test:timing-method  # on demand: the self-tests of the Markdown Browser's linear-time check (after a change to the check)
 ```
 
 `npm run som:pack` also removes the installed SOM packages and their lockfile

@@ -14,17 +14,25 @@
  * picker queues and records nothing; the item stays open.
  * A `notify` item is closed by its click; a `wait` item stays (answered) until the script or call waiting for it closes
  * it, or the user dismisses it. **Dismiss** records `dismiss` and closes the item.
+ *
+ * The editor's own actions on an item act on it without answering it: **Send to quest master** (the user's instruction
+ * asked first) and **Create todo** (rmcfollow8, {@link createTodoFromAttention}): a todo prefilled from the item — its
+ * title, its text with where it came from — edited (title, description), then *Close the item* (the default) or keep it
+ * open, then filed with Add todo's pickers; the todo's id is noted on the item (`todos`), which is closed or stays open
+ * with the note shown. An Add todo of an item (its own `suggestTodo` / `fileIntoGroup`, Create todo) can also queue the
+ * todo (Add and queue, `andQueue`).
  */
 
 import {
-    closeAttentionItem, isNewAttention, listAttentionItems, listWaitingAttentionItems, markAttentionSeen, readAttentionEntry, readAttentionSeen, writeAttentionAnswer,
+    closeAttentionItem, isNewAttention, noteAttentionTodo, listAttentionItems, listWaitingAttentionItems, markAttentionSeen, readAttentionEntry, readAttentionSeen, writeAttentionAnswer,
     type AttentionEntry, type AttentionItem,
 } from '../services/attentionStore';
-import { builtInEntryActions, entryActionView, type EntryAction } from '../utils/entryActions';
+import { attentionTodoRecord, builtInEntryActions, CREATE_TODO_ACTION_ID, entryActionView, type EntryAction } from '../utils/entryActions';
+import { titleSlug } from '../utils/runningGroupTargets';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import type { QaLiveAsk } from '../utils/qaView';
 import type { PageHost } from '../utils/pageHost';
-import { entryActionPorts, performEntryAction, setEntryActionPorts, type EntryActionPorts } from './entryActionRunner';
+import { addedOutcome, entryActionPorts, performEntryAction, setEntryActionPorts, type EntryActionPorts } from './entryActionRunner';
 
 /** What the actions do in the window: the Q&A editor's entry-action ports (handlers/entryActionRunner.ts). */
 export type AttentionActionTarget = EntryActionPorts;
@@ -39,10 +47,12 @@ export interface AttentionRow {
     source: Record<string, unknown>;
     actions: Array<{ id: string; label: string; kind: string; detail?: string; copy?: string }>;
     answered?: { action: string; label: string; at: string };
+    /** The todos created from it (Create todo): it was taken up. */
+    todos?: string[];
     isNew: boolean;
 }
 
-/** The editor's own actions on item `i` (qaactions1): Send to quest master of its source quest. */
+/** The editor's own actions on item `i` (qaactions1): Create todo, Send to quest master of its source quest. */
 function builtInAttentionActions(i: AttentionItem): EntryAction[] {
     return builtInEntryActions({ entry: 'attention', ...(i.source.quest ? { quest: i.source.quest } : {}), title: i.title, text: i.text });
 }
@@ -57,6 +67,7 @@ function rowOf(e: AttentionEntry, seen: string | undefined): AttentionRow {
         source: { ...i.source },
         actions: [...i.actions, ...builtInAttentionActions(i)].map(entryActionView),
         ...(answered ? { answered } : {}),
+        ...(i.todos?.length ? { todos: [...i.todos] } : {}),
         isNew: isNewAttention(i, seen),
     };
 }
@@ -122,28 +133,74 @@ export function setAttentionActionTarget(t: AttentionActionTarget | undefined): 
  * Run action `actionId` of item `id` and record it; answers what happened, for a message. `host`: the remote page it was
  * clicked on — its pickers, a run confirmed there and its output posted as `attentionRun` (Stop: handlers/remoteActionRun.ts).
  */
-export async function performAttentionAction(id: string, actionId: string, windowId: () => string, host?: PageHost): Promise<{ ok: boolean; message: string; cancelled?: true }> {
+export async function performAttentionAction(id: string, actionId: string, windowId: () => string, host?: PageHost, opts: { andQueue?: boolean } = {}): Promise<{ ok: boolean; message: string; cancelled?: true }> {
     const entry = readAttentionEntry(id);
     if (!entry || entry.closed) { return { ok: false, message: 'This item is no longer open.' }; }
     const t = entryActionPorts(windowId, host);
     const ctx = { quest: entry.item.source.quest, run: entry.item.source.run };
+    if (actionId === CREATE_TODO_ACTION_ID) { return createTodoFromAttention(entry.item, t, opts); }
     // The editor's own actions (Send to quest master) act on the item without answering it.
     const own = builtInAttentionActions(entry.item).find((a) => a.id === actionId);
     if (own) {
-        const done = await performEntryAction(own, ctx, t);
+        const done = await performEntryAction(own, ctx, t, undefined, opts);
         return done.ok ? { ok: true, message: done.message } : { ok: false, message: done.message, ...(done.cancelled ? { cancelled: true as const } : {}) };
     }
     const action = entry.item.actions.find((a) => a.id === actionId);
     if (!action) { return { ok: false, message: `This item has no action ${actionId}.` }; }
     // A run started from a remote page: confirmed there, its output posted under the item (part-qa).
     const about = { id, title: entry.item.title, source: { host: entry.item.source.host, quest: entry.item.source.quest, script: entry.item.source.script } };
-    const done = await performEntryAction(action, ctx, t, about);
+    const done = await performEntryAction(action, ctx, t, about, opts);
     if (!done.ok) { return { ok: false, message: done.message, ...(done.cancelled ? { cancelled: true as const } : {}) }; }
     const message = done.message;
     writeAttentionAnswer(id, action.id, t.who());
     // A notify item is done with its click; a waiting script or call closes its own item once it read the answer.
     if (entry.item.mode === 'notify') { closeAttentionItem(id); }
     return { ok: true, message };
+}
+
+/**
+ * Create todo of item `item` (rmcfollow8): its title and description (the item's text with where it came from,
+ * {@link attentionTodoRecord}) asked prefilled, then whether the item is closed (Close the item, preselected, or Keep it
+ * open), then Add todo's pickers (its id — `attn_<date code>-<the title>` prefilled — and where it goes); with
+ * `andQueue` the todo is queued too. The todo's id is noted on the item, then the item is closed unless kept open.
+ * Cancelled at any step: nothing written, the item as it was.
+ */
+export async function createTodoFromAttention(item: AttentionItem, ports: EntryActionPorts, opts: { andQueue?: boolean } = {}): Promise<{ ok: boolean; message: string; cancelled?: true }> {
+    const quest = item.source.quest && item.source.quest !== 'default' ? item.source.quest : ports.windowQuest();
+    if (!quest) { return { ok: false, message: 'No quest to create the todo in: the item names none and this window has none.' }; }
+    if (!ports.addTodo || !ports.picker) { return { ok: false, message: 'Todos are not created from here.' }; }
+    const picker = ports.picker();
+    const prefill = attentionTodoRecord({ id: item.id, title: item.title, text: item.text, created: item.created, source: item.source }, suggestedAttentionTodoId(item.title));
+    const heading = `Create todo in ${quest} from "${item.title}"`;
+    const title = await picker.input({ title: `${heading}: its title`, value: String(prefill.title), validate: (v) => (v.trim() ? undefined : 'Enter a title.'), ignoreFocusOut: true });
+    if (title === undefined) { return { ok: false, cancelled: true, message: 'Not created.' }; }
+    const description = await picker.input({ title: `${heading}: its description`, prompt: 'What to do, and when it is done (DONE WHEN …). Prefilled from the item and where it came from.', value: String(prefill.description), multiline: true, ignoreFocusOut: true });
+    if (description === undefined) { return { ok: false, cancelled: true, message: 'Not created.' }; }
+    const close = await picker.pick<boolean>({
+        title: `${heading}: the item`,
+        items: [
+            { label: '$(check) Close the item', description: 'it is taken up by the todo', value: true, active: true },
+            { label: '$(eye) Keep it open', description: 'the tab shows the todo created from it', value: false },
+        ],
+    });
+    if (!close) { return { ok: false, cancelled: true, message: 'Not created.' }; }
+    const record = { ...prefill, title: title.trim(), description: description.trim() || title.trim() };
+    const added = await ports.addTodo({ quest, todo: record });
+    const done = await addedOutcome(added, { quest, ...(item.source.run && quest === item.source.quest ? { run: item.source.run } : {}) }, ports, opts.andQueue === true);
+    if (!done.ok || !done.todoId) { return { ok: false, message: done.message, ...(done.ok || !done.cancelled ? {} : { cancelled: true as const }) }; }
+    noteAttentionTodo(item.id, done.todoId);
+    if (close.value) { closeAttentionItem(item.id); }
+    return { ok: true, message: `${done.message}${close.value ? ' The item is closed.' : ' The item stays open.'}` };
+}
+
+/** The id Create todo suggests: `attn_<date code>-<the title's slug>` (asked again in Add todo's id step). */
+function suggestedAttentionTodoId(title: string): string {
+    let code = '';
+    try {
+        const { buildIdPrefix } = require('../tools/id-prefix-tools.js') as typeof import('../tools/id-prefix-tools');
+        code = buildIdPrefix(new Date());
+    } catch { code = ''; }
+    return `attn_${code ? `${code}-` : ''}${titleSlug(title)}`;
 }
 
 /** Dismiss item `id`: `dismiss` is recorded (a waiting script reads it) and the item is closed. */

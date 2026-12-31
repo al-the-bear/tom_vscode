@@ -129,6 +129,7 @@ import { findTodoById, updateTodoFromJson } from '../../managers/questTodoManage
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -163,7 +164,6 @@ after(() => {
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const vars = (): ChatVariablesStore => ChatVariablesStore.instance!;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -200,7 +200,7 @@ async function run(repeatCount: string, opts: Record<string, unknown> = {}): Pro
     const item = await queue().enqueue({ originalText: 'walk ${repeatTodoId}', repeatCount, transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-profile', deferSend: true, initialStatus: 'pending', ...opts } as never);
     current = item;
     queue().autoSendEnabled = true;
-    await wait(700);
+    await settleQueue();
     return item;
 }
 const live = (item: QueuedPrompt): QueuedPrompt => queue().getById(item.id) as QueuedPrompt;
@@ -228,7 +228,7 @@ describe('a todo\'s profile and chat variables', () => {
         // The first turn leaves the todo in-progress: the continuation runs with its profile too.
         script = (_todo, n) => { if (n === 2) { complete('solo1_x'); } return `turn ${n}`; };
         await run(todoWalkValue('todo', QUEST, 'solo1_x'));
-        await wait(500);
+        await settleQueue();
         assert.equal(turns.length, 2, 'one continuation');
         assert.deepEqual(turns.map((t) => t.profile), ['sdk-strong', 'sdk-strong']);
     });
@@ -262,7 +262,7 @@ describe('a todo\'s profile and chat variables', () => {
         const item = await queue().enqueue({ originalText: 'walk ${repeatTodoId}', repeatCount: todoWalkValue('todo', QUEST, 'tp2_x'), transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-profile', deferSend: true, initialStatus: 'pending' } as never);
         updateTodoFromJson(QUEST, 'tp2_x', { profile: 'gone-profile' } as never);
         queue().autoSendEnabled = true;
-        await wait(700);
+        await settleQueue();
         assert.equal(turns.length, 0, 'nothing sent');
         assert.equal(live(item).status, 'error');
         assert.match(String(live(item).error), /Todo tp2_x names the profile "gone-profile"/);

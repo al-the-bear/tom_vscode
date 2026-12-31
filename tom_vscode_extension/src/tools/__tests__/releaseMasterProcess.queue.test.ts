@@ -51,6 +51,7 @@ import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { validateProcessImpl } from '../process-write-tools.js';
+import { runLane } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -85,7 +86,6 @@ after(() => {
 type Json = any;
 const RUN = 'rel-app-1_2_0';
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -102,11 +102,6 @@ function reset(): void {
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
 }
-async function runLane(ms = 800): Promise<void> {
-    queue().setRunAutoSend(RUN, true, 'test');
-    await wait(ms);
-    queue().setRunAutoSend(RUN, false, 'test');
-}
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
     queue().enqueue({ run: RUN, runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
 
@@ -116,7 +111,7 @@ const event = (text: string, data: Record<string, unknown>): Promise<QueuedPromp
 
 /** One item through the lane: its single turn, its work type, its role. */
 async function through(item: QueuedPrompt): Promise<{ text: string; kind?: string; data?: string }> {
-    await runLane();
+    await runLane(RUN, { pauseAfter: true });
     assert.equal(turns.length, 1, JSON.stringify({ turns: turns.map((t) => t.text.slice(0, 80)), status: live(item).status, error: live(item).error }));
     assert.match(turns[0].text, /You are the \*\*release master\*\* of the release this lane runs/, 'the process\'s step');
     assert.equal(live(item).workTypeApplied, 'release-master');

@@ -75,7 +75,7 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { PromptQueueManager, type ProcessAskRunner, type QueuedPrompt } from '../../managers/promptQueueManager.js';
-import { findTodoById, todoFileFormOf } from '../../managers/questTodoManager.js';
+import { findTodoById, todoFileFormOf, updateTodo } from '../../managers/questTodoManager.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
 import type { ProcessAskInput } from '../../services/processAsk.js';
 import { CHOOSE_SUBPROCESS_TOOL, DECIDE_GATE_TOOL } from '../gate-judge-tools.js';
@@ -84,6 +84,7 @@ import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { positionFromYaml } from '../../utils/processStateYaml.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -118,7 +119,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -161,6 +161,9 @@ async function agent(text: string): Promise<string> {
         reasons.push(reason);
         return asSelf(async () => String(await DECIDE_GATE_TOOL.execute({ choice, reason })));
     }
+    // The member's work: the agent completes it (a group process holds at its end while a member is open, groupopen1).
+    const member = /\bDo (t\d+)\./.exec(text)?.[1];
+    if (member) { updateTodo(QUEST, member, { status: 'completed' }); }
     if (/Consider a deeper look/.test(text)) {
         const r = JSON.parse(String(await asSelf(async () => SUGGEST_SUBPROCESS_TOOL.execute({ suggestions: [{ process: 'deep', reason: 'needs a closer look', followUp: 'go-on' }] }))));
         assert.equal(r.ok, true, JSON.stringify(r));
@@ -194,7 +197,7 @@ describe('a queued process that runs on its own', () => {
         for (const run of ['r1', 'quest-master']) { queue().setRunAutoSend(run, true, 'test'); }
         const item = await queue().enqueue({ originalText: '', process: { id: 'auto_flow', todo: 'g1' }, run: 'r1', runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: false, initialStatus: 'pending' } as never);
         // Up to the second gate: you have the first minute.
-        for (let i = 0; i < 60 && live(item).processProgress?.judge?.status !== 'user-first'; i++) { await wait(100); }
+        for (let i = 0; i < 60 && live(item).processProgress?.judge?.status !== 'user-first'; i++) { await settleQueue({ quietMs: 100 }); }
         const state = () => JSON.stringify({ error: live(item).error, warning: (live(item) as Json).warning, status: live(item).status, hold: live(item).processHold, judge: live(item).processProgress?.judge, turns: turns.map((t) => t.slice(0, 50)), at: entryOf('g1', 'auto_flow')?.position });
         assert.equal(live(item).processProgress?.judge?.status, 'user-first', state());
         assert.ok(turns.some((t) => /Plan the group\./.test(t)) && turns.some((t) => /Do t1\./.test(t)) && turns.some((t) => /Do t2\./.test(t)) && turns.some((t) => /Deep look\./.test(t)), state());
@@ -206,14 +209,14 @@ describe('a queued process that runs on its own', () => {
         const held = live(item);
         held.processProgress = { ...held.processProgress!, judge: { ...held.processProgress!.judge!, until: new Date(Date.now() - 1000).toISOString() } };
         (queue() as unknown as { _scheduleUserFirst(i: QueuedPrompt, at: number): void })._scheduleUserFirst(held, Date.now());
-        for (let i = 0; i < 60 && !asks.some((a) => a.item === item.id && /Sign the group off/.test(a.input.questions[0])); i++) { await wait(100); }
+        for (let i = 0; i < 60 && !asks.some((a) => a.item === item.id && /Sign the group off/.test(a.input.questions[0])); i++) { await settleQueue({ quietMs: 100 }); }
         assert.ok(turns.some((t) => /Deputy question/.test(t) && /the coordinator decides for the user/.test(t)), state());
         assert.ok(queue().items.some((i) => i.run === 'quest-master' && i.agentMessage?.kind === 'deputy-question'), 'the coordinator\'s question went to the quest master\'s lane');
         // The user step: answered through the automatic ask.
         const sign = asks.find((a) => a.item === item.id && /Sign the group off/.test(a.input.questions[0]))!;
         assert.ok(sign, state());
         click(sign, 'Done');
-        for (let i = 0; i < 40 && live(item).status !== 'sent'; i++) { await wait(100); }
+        for (let i = 0; i < 40 && live(item).status !== 'sent'; i++) { await settleQueue({ quietMs: 100 }); }
         assert.equal(live(item).status, 'sent', state());
         const entry = entryOf('g1', 'auto_flow');
         assert.ok(positionFromYaml(entry.position)?.levels[0].completed, 'completed without Proceed');

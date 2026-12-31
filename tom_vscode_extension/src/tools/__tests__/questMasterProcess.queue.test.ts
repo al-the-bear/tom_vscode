@@ -53,6 +53,7 @@ import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { ensureStandardRunLanes } from '../../services/standardRunLanes.js';
 import { validateProcessImpl } from '../process-write-tools.js';
+import { runLane } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -87,7 +88,6 @@ after(() => {
 type Json = any;
 const RUN = 'quest-master';
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -103,11 +103,6 @@ function reset(): void {
     queue().setRunAutoSend(RUN, false, 'test');
     for (const i of [...queue().items]) { queue().remove(i.id); }
     turns.length = 0;
-}
-async function runLane(ms = 800): Promise<void> {
-    queue().setRunAutoSend(RUN, true, 'test');
-    await wait(ms);
-    queue().setRunAutoSend(RUN, false, 'test');
 }
 const enqueue = (opts: Record<string, unknown>): Promise<QueuedPrompt> =>
     queue().enqueue({ run: RUN, runIsExplicit: true, transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, initialStatus: 'pending', ...opts } as never);
@@ -143,7 +138,7 @@ describe('the process quest-master', () => {
             originalText: '**Partner request** — the release app@1.2.0 of core placed its group g4 in this quest (pointer g4): run it here.',
             agentMessage: { kind: 'event', from: 'extension', release: 'app@1.2.0', data },
         });
-        await runLane();
+        await runLane(RUN, { pauseAfter: true });
         assert.equal(turns.length, 1, JSON.stringify({ turns: turns.map((t) => t.text.slice(0, 80)), status: live(item).status, error: live(item).error }));
         const text = turns[0].text;
         assert.match(text, /You are the \*\*quest master\*\* of the quest `q1`/, 'the process\'s step');
@@ -162,7 +157,7 @@ describe('the process quest-master', () => {
             originalText: 'Does q1 still plan to keep the v1 login API after 2.0?',
             agentMessage: { kind: 'ask', from: 'web/quest-master', exchangeId: 'x-7', group: 'default' },
         });
-        await runLane();
+        await runLane(RUN, { pauseAfter: true });
         assert.equal(turns.length, 1);
         assert.match(turns[0].text, /\*\*Question across quests\*\*/);
         assert.match(turns[0].text, /tomAi_answerAgent \{exchangeId: "<message-exchange-id>", text\}/);
@@ -178,7 +173,7 @@ describe('the process quest-master', () => {
             originalText: 'The releases app@1.3.0 (line 1.x) and app@2.0.0 (line 2.x) both change the tenant export; 2.0.0 waits on a take-in of 1.3.0.',
             agentMessage: { kind: 'tell', from: 'q1/rel-app-2_0_0', exchangeId: 'x-8', group: 'app@2.0.0' },
         });
-        await runLane();
+        await runLane(RUN, { pauseAfter: true });
         assert.equal(turns.length, 1);
         assert.match(turns[0].text, /\*\*Conflict between releases\*\*/);
         assert.match(turns[0].text, /tell each release master what to change[\s\S]*tomAi_updateReleaseTodo/);

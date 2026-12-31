@@ -16,6 +16,9 @@
  *         remind_target `<quest>/<run>`, text and flags; empty values pass (they remove the field)
  *   TFS-7 (tododetail1) the record as All fields (YAML) shows it: every field, the unnamed ones (`_extra`) among
  *         them, the reader's bookkeeping left out
+ *   TFS-8 (rmcfollow23) a group todo's `leases` and `ordered`: each alone is a change; `ordered` false agrees with
+ *         absent, `leases` '' with absent; a form without them (not a group) changes nothing; the checks take
+ *         `whole-group` / `per-member` / empty and true / false, and name anything else
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- field names are the todo schema's YAML keys (snake_case) */
@@ -92,6 +95,20 @@ describe('todo form save', () => {
         assert.match(todoFormFieldError({ remind_target: 'tom_uam' }) ?? '', /<quest>\/<run>/);
         assert.match(todoFormFieldError({ claim_hold: 'yes' }) ?? '', /claim_hold: true or false/);
         assert.match(todoFormFieldError({ remind_prompt: 3 }) ?? '', /remind_prompt: text/);
+    });
+
+    test('TFS-8: a group todo\'s leases and ordered', () => {
+        const group = { id: 'g', title: 'G', status: 'group', comprised_of: ['a'] };
+        assert.equal(todoFormUnchanged(group, { ...group, leases: 'whole-group' }), false, 'leases set');
+        assert.equal(todoFormUnchanged(group, { ...group, ordered: true }), false, 'ordered ticked');
+        assert.equal(todoFormUnchanged(group, { ...group, leases: '', ordered: false }), true, 'empty and false = absent');
+        assert.equal(todoFormUnchanged({ ...group, leases: 'whole-group', ordered: true }, { ...group, leases: '', ordered: false }), false, 'both cleared');
+        assert.equal(todoFormUnchanged({ ...group, leases: 'whole-group', ordered: true }, { ...group }), true, 'a form without them changes nothing');
+        assert.equal(todoFormFieldError({ leases: 'whole-group', ordered: true }), undefined);
+        assert.equal(todoFormFieldError({ leases: 'per-member', ordered: false }), undefined);
+        assert.equal(todoFormFieldError({ leases: '', ordered: null }), undefined, 'empty removes them');
+        assert.match(todoFormFieldError({ leases: 'all' }) ?? '', /leases: "all" — whole-group/);
+        assert.match(todoFormFieldError({ ordered: 'yes' }) ?? '', /ordered: true or false/);
     });
 
     test('TFS-7: the record as YAML', () => {

@@ -59,6 +59,24 @@ export function normaliseQaFilter(raw: unknown): QaFilter {
     return { scope, selected };
 }
 
+/** The tab and filter the desk's Q&A editor keeps over a window reload (rmcfollow12). */
+export interface QaStoredView {
+    tab: QaTab;
+    filter: QaFilter;
+}
+
+/**
+ * The stored view as the page takes it back: the tab and the filter normalised; a filter naming a quest that no
+ * longer exists (not in `knownQuests`) falls back to the default filter. Undefined when nothing usable is stored.
+ */
+export function restoredQaView(raw: unknown, knownQuests: readonly string[]): QaStoredView | undefined {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { return undefined; }
+    const r = raw as { tab?: unknown; filter?: unknown };
+    const filter = normaliseQaFilter(r.filter);
+    const gone = filter.selected.some((q) => !knownQuests.includes(q));
+    return { tab: normaliseQaTab(r.tab), filter: gone ? { ...DEFAULT_QA_FILTER } : filter };
+}
+
 /** The quests a filter shows: the current quest, the workspace's quests (the current one included), the selected ones that exist, or all. */
 export function questsOfFilter(filter: QaFilter, current: string, workspace: readonly string[], all: readonly string[]): string[] {
     const exists = new Set(all);

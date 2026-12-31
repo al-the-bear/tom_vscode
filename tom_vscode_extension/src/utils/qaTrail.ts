@@ -143,24 +143,30 @@ export function qaTrailDir(questFolder: string): string {
     return path.join(questFolder, QA_TRAIL_FOLDER);
 }
 
-/** The `$schema` line of a file in `dir` (the schema in the top `.tom` above it), when one is found. */
-function schemaLine(dir: string): string | undefined {
-    let cur = path.resolve(dir);
-    let found: string | undefined;
+/**
+ * The `$schema` line of a file in `dir`: the schema of the Tom root (the nearest folder above the file holding
+ * `.tom/tom_root.yaml` — not a `.tom` above the root, such as `~/.tom`), relative to the **real** file. A trail is
+ * written through a workspace folder's `_ai` symlink as well as through the real clone; the path from the real clone
+ * is the one buildkit and an editor opening the clone resolve (qaschema1). Undefined without a root.
+ */
+export function qaTrailSchemaLine(dir: string): string | undefined {
+    let real: string;
+    try { real = fs.realpathSync(dir); } catch { real = path.resolve(dir); }
+    let cur = real;
     for (;;) {
-        if (fs.existsSync(path.join(cur, '.tom'))) { found = cur; }
+        if (fs.existsSync(path.join(cur, '.tom', 'tom_root.yaml'))) {
+            const rel = path.relative(real, path.join(cur, '.tom', QA_TRAIL_SCHEMA)).split(path.sep).join('/');
+            return `# yaml-language-server: $schema=${rel}`;
+        }
         const parent = path.dirname(cur);
-        if (parent === cur) { break; }
+        if (parent === cur) { return undefined; }
         cur = parent;
     }
-    if (!found) { return undefined; }
-    const rel = path.relative(dir, path.join(found, '.tom', QA_TRAIL_SCHEMA)).split(path.sep).join('/');
-    return `# yaml-language-server: $schema=${rel}`;
 }
 
 /** The text of a record's file. */
 export function renderQaTrailRecord(record: QaTrailRecord, dir?: string): string {
-    const head = dir ? schemaLine(dir) : undefined;
+    const head = dir ? qaTrailSchemaLine(dir) : undefined;
     const body = stringifyYaml(record, { lineWidth: 0, blockQuote: 'literal' });
     return `${head ? `${head}\n` : ''}${body}`;
 }

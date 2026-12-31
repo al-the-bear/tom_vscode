@@ -13,6 +13,8 @@
  *        asked — for a `<prefix>*` walk, a group todo's GROUP item and a group todo's walk with a group prompt
  *   GB-5 every item queued from the todo panel names the todos it is about: the entry type requires
  *        `todoIdPattern`, and the walk over a `<prefix>*` group carries the prefix pattern
+ *   GB-6 (walkahead1) a blocker counts as ahead only when an unfinished item of the run the group goes into names it:
+ *        an item of another run runs side by side, not first; the run defaults to the window's
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys */
@@ -106,6 +108,21 @@ describe('the todo panel before it queues a group', () => {
         const item = src.slice(src.indexOf('async function queueTodoAsItem('), src.indexOf('async function queueGroupWalk('));
         const groupCheck = item.indexOf("kind === 'group' && !await confirmGroupBlockers(todoQuest, groupTodoMembers(todoQuest, todo)");
         assert.ok(groupCheck > 0 && groupCheck < item.indexOf('queueTodoEntriesOutcome('), 'a group todo: before the target (the flow answering its outcome, attnqueue1)');
+    });
+
+    test('GB-6: ahead only in the run it goes into', async () => {
+        const { PromptQueueManager } = await import('../../managers/promptQueueManager.js');
+        const stand = PromptQueueManager as unknown as { _inst?: unknown };
+        const before = stand._inst;
+        stand._inst = { items: [{ id: 'i1', status: 'pending', run: 'other', todoIdPattern: 'gate1' }] };
+        try {
+            const ahead = (run?: string): string[] => groupOutsideBlockers('qa', prefixGroupMembers('qa', 'grp'), run).filter((b) => b.queuedAhead).map((b) => b.id ?? '');
+            assert.deepEqual(ahead('other'), ['gate1'], 'an item of the run it goes into runs gate1 first');
+            assert.deepEqual(ahead('r2'), [], 'an item of another run does not');
+            assert.deepEqual(ahead(), [], 'the window\'s run (default) by default');
+            stand._inst = { items: [{ id: 'i2', status: 'pending', todoIdPattern: 'gate1' }, { id: 'i3', status: 'sent', todoIdPattern: 'qb/far1' }] };
+            assert.deepEqual(ahead(), ['gate1'], 'an item of default, unfinished; a sent one never');
+        } finally { stand._inst = before; }
     });
 
     test('GB-5: every item queued from the panel names its todos', () => {

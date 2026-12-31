@@ -58,6 +58,7 @@ export function readLiveTodos(questsRoot: string): Array<{ file: string; todo: C
                 blockedUntil: strings(raw.blocked_until),
                 group: strings(raw.comprised_of).length > 0,
                 openDecisions: hasOpenDecisions(raw.decisions),
+                ...(typeof raw.ref === 'string' && raw.ref.trim() ? { ref: raw.ref.trim() } : {}),
             } });
         }
     }

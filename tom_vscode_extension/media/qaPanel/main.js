@@ -333,7 +333,8 @@
                     + '<button class="btn secondary" data-action="toggleRecord" data-index="' + i + '">' + (expanded[key] ? 'Hide record' : 'Show record') + '</button>'
                     + (t.addedId
                         ? '<span class="added"><span class="codicon codicon-check"></span> added as ' + todoLink(t.addedId, t.quest) + '</span>'
-                        : '<button class="btn" data-action="addTodo" data-index="' + i + '">Add todo</button>')
+                        : '<button class="btn" data-action="addTodo" data-index="' + i + '">Add todo</button>'
+                            + '<button class="btn secondary" data-action="addTodo" data-queue="1" data-index="' + i + '" title="' + ADD_AND_QUEUE_TIP + '">Add and queue</button>')
                     + '</div>' + (expanded[key] ? '<pre>' + esc(t.record) + '</pre>' : '') + '</div>';
             }).join('');
         } else if (a.todoLabels && a.todoLabels.length) {
@@ -515,11 +516,29 @@
                 + '<div class="dec-bar">'
                 + (r.addProblem
                     ? '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Opens the record for editing (the file it is stored in) with the reason; fixed, Add todo files it">Add todo (edit first)</button>'
-                    : '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Pick its id and where it goes (as it is, an id group, a group todo, a new group todo, a new prefix), then file it">Add todo</button>')
+                    : '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Pick its id and where it goes (as it is, an id group, a group todo, a new group todo, a new prefix), then file it">Add todo</button>'
+                        + '<button class="btn secondary" data-sug-add="' + esc(r.key) + '" data-sug-queue="1" title="' + ADD_AND_QUEUE_TIP + '">Add and queue</button>')
                 + (r.source === 'suggestion' ? '<button class="btn secondary" data-sug-dismiss="' + esc(r.key) + '" title="Decline it (asks an optional reason); it moves to the quest\'s todos-suggested-deleted file">Dismiss</button>' : '')
                 + (o.todo ? '<button class="btn secondary" data-sug-origin="' + esc(r.key) + '" data-quest="' + esc(o.quest) + '" data-todo="' + esc(o.todo) + '" title="The todo it was suggested from, in the TODO panel">Open origin</button>' : '')
                 + '</div>' + renderEntryActions('suggested', r.key, r.actions) + '</section>';
         }).join('');
+    }
+
+    /** The tooltip of every Add and queue button (rmcfollow8). */
+    var ADD_AND_QUEUE_TIP = 'File it, then queue it: a queued walk that reaches it takes it (not queued again), else it is queued as a TODO item where you pick';
+
+    /** `msg` with `andQueue: true` when `el` is an Add and queue button (it carries `attr`). */
+    function withQueue(msg, el, attr) {
+        if (el.hasAttribute(attr)) { msg.andQueue = true; }
+        return msg;
+    }
+
+    /** Whether an action of `kind` files a todo: it gets an Add and queue companion (rmcfollow8). */
+    function addsTodo(kind) { return kind === 'suggestTodo' || kind === 'fileIntoGroup'; }
+
+    /** The label of an action's Add and queue companion: `Create and queue` for Create todo, else `<label> and queue`. */
+    function andQueueLabel(a) {
+        return a.id === 'builtin-createTodo' ? 'Create and queue' : String(a.label).replace(/\u2026$|\.\.\.$/, '') + ' and queue';
     }
 
     /** The codicon of an action's kind (the one action set of every entry, qaactions1). */
@@ -535,9 +554,11 @@
     function renderEntryActions(tab, key, actions) {
         if (!actions || !actions.length) { return ''; }
         return '<div class="entry-actions">' + actions.map(function (a) {
-            return '<button class="btn secondary" data-entry-action="' + esc(a.id) + '" data-entry-tab="' + esc(tab) + '" data-entry-key="' + esc(key) + '" data-kind="' + esc(a.kind) + '"'
+            var attrs = ' data-entry-action="' + esc(a.id) + '" data-entry-tab="' + esc(tab) + '" data-entry-key="' + esc(key) + '" data-kind="' + esc(a.kind) + '"';
+            return '<button class="btn secondary"' + attrs
                 + (a.copy ? ' data-copy="' + esc(a.copy) + '"' : '')
-                + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>';
+                + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>'
+                + (addsTodo(a.kind) ? '<button class="btn secondary"' + attrs + ' data-entry-queue="1" title="' + ADD_AND_QUEUE_TIP + '"><span class="codicon codicon-list-ordered"></span> ' + esc(andQueueLabel(a)) + '</button>' : '');
         }).join('') + '</div>';
     }
 
@@ -595,12 +616,15 @@
                 + '</div>'
                 + (waiting ? '<div class="att-waiting"><span class="codicon codicon-loading"></span> ' + (s.script === 'tomAi_needsAttention' ? 'An agent' : 'A script') + ' is waiting for your answer.</div>' : '')
                 + (r.answered ? '<div class="att-answered">Answered: <b>' + esc(r.answered.label) + '</b> at ' + esc(time(r.answered.at)) + (r.mode === 'wait' ? ' — the script that waits for it closes the item' : '') + '</div>' : '')
+                + (r.todos && r.todos.length ? '<div class="att-todos">Taken up: ' + r.todos.map(function (t) { return todoLink(t, s.quest || ''); }).join(', ') + '</div>' : '')
                 + (r.textHtml ? '<div class="answer att-text">' + r.textHtml + '</div>' : '')
                 + '<div class="dec-bar">'
                 + (r.actions || []).map(function (a, i) {
-                    return '<button class="btn' + (i === 0 ? '' : ' secondary') + '" data-att-action="' + esc(a.id) + '" data-att-item="' + esc(r.id) + '" data-kind="' + esc(a.kind) + '"'
+                    var attrs = ' data-att-action="' + esc(a.id) + '" data-att-item="' + esc(r.id) + '" data-kind="' + esc(a.kind) + '"';
+                    return '<button class="btn' + (i === 0 ? '' : ' secondary') + '"' + attrs
                         + (a.copy ? ' data-copy="' + esc(a.copy) + '"' : '')
-                        + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>';
+                        + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>'
+                        + (addsTodo(a.kind) ? '<button class="btn secondary"' + attrs + ' data-att-queue="1" title="' + ADD_AND_QUEUE_TIP + '"><span class="codicon codicon-list-ordered"></span> ' + esc(andQueueLabel(a)) + '</button>' : '');
                 }).join('')
                 + '<button class="btn secondary" data-att-dismiss="' + esc(r.id) + '" title="Take it off the tab; a waiting script is told it was dismissed">Dismiss</button>'
                 + '</div>' + runHtml(runs[r.id], false) + '</section>';
@@ -751,7 +775,7 @@
         if (!btn) { return; }
         ev.preventDefault();
         ev.stopPropagation();
-        vscode.postMessage({ type: 'entryAction', tab: btn.getAttribute('data-entry-tab'), key: btn.getAttribute('data-entry-key'), action: btn.getAttribute('data-entry-action') });
+        vscode.postMessage(withQueue({ type: 'entryAction', tab: btn.getAttribute('data-entry-tab'), key: btn.getAttribute('data-entry-key'), action: btn.getAttribute('data-entry-action') }, btn, 'data-entry-queue'));
     }, true);
     list.addEventListener('click', function (ev) {
         var item = ev.target.closest('.item');
@@ -806,7 +830,8 @@
         }
         // On the remote the prompt is copied on this device, from the state's copy texts.
         if (action === 'copyPrompt' && state.remote) { copyInPage(((state.copy || {}).prompts || [])[index] || ''); return; }
-        if (action === 'addTodo' || action === 'copyPrompt') { vscode.postMessage({ type: action, id: id, index: index }); return; }
+        if (action === 'addTodo') { vscode.postMessage(withQueue({ type: action, id: id, index: index }, btn, 'data-queue')); return; }
+        if (action === 'copyPrompt') { vscode.postMessage({ type: action, id: id, index: index }); return; }
         if (action === 'sendPrompt' || action === 'moreDetails') {
             var key = state.selected.key;
             if (inFlight[key]) { return; }
@@ -895,7 +920,7 @@
 
     pageSuggested.addEventListener('click', function (ev) {
         var add = ev.target.closest('button[data-sug-add]');
-        if (add) { vscode.postMessage({ type: 'addSuggested', key: add.getAttribute('data-sug-add') }); return; }
+        if (add) { vscode.postMessage(withQueue({ type: 'addSuggested', key: add.getAttribute('data-sug-add') }, add, 'data-sug-queue')); return; }
         var dismiss = ev.target.closest('button[data-sug-dismiss]');
         if (dismiss) { vscode.postMessage({ type: 'dismissSuggested', key: dismiss.getAttribute('data-sug-dismiss') }); return; }
         var origin = ev.target.closest('button[data-sug-origin]');
@@ -906,7 +931,7 @@
 
     pageAttention.addEventListener('click', function (ev) {
         var act = ev.target.closest('button[data-att-action]');
-        if (act) { vscode.postMessage({ type: 'attentionAction', id: act.getAttribute('data-att-item'), action: act.getAttribute('data-att-action') }); return; }
+        if (act) { vscode.postMessage(withQueue({ type: 'attentionAction', id: act.getAttribute('data-att-item'), action: act.getAttribute('data-att-action') }, act, 'data-att-queue')); return; }
         var dismiss = ev.target.closest('button[data-att-dismiss]');
         if (dismiss) { vscode.postMessage({ type: 'attentionDismiss', id: dismiss.getAttribute('data-att-dismiss') }); return; }
         var stop = ev.target.closest('button[data-att-stop]');

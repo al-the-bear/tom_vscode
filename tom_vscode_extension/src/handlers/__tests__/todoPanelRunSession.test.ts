@@ -38,6 +38,10 @@
  *   TPRS-12 the same flow through a page host's pickers (`port`, utils/pageHost.ts): the quest, run and session asked
  *        through the port's pick (the VS Code pick not shown), the port handed to the process step; Escape there
  *        answers `cancelled`
+ *   TPRS-13 (rmcfollow3) the remote's Queue button asks the place as a fourth step (End / Top / Next, the end
+ *        preselected the first time): Top queues at the top (enqueueTop); the next queue preselects Top, after
+ *        "Last: …" as its second step; the choice is kept in the phone's session, never in the desk's switch; Escape at
+ *        the place step queues nothing; the desk's flow still asks three steps
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -71,7 +75,10 @@ put(`_ai/quests/${QUEST}/todos.${QUEST}.todo.yaml`, [
     '  - id: n2', '    title: N2', '    description: n two', '    status: not-started', '    priority: medium',
     '  - id: n3', '    title: N3', '    description: n three', '    status: not-started', '    priority: medium',
     '  - id: n4', '    title: N4', '    description: n four', '    status: not-started', '    priority: medium',
-    '  - id: n5', '    title: N5', '    description: n five', '    status: not-started', '    priority: medium', '',
+    '  - id: n5', '    title: N5', '    description: n five', '    status: not-started', '    priority: medium',
+    '  - id: n6', '    title: N6', '    description: n six', '    status: not-started', '    priority: medium',
+    '  - id: n7', '    title: N7', '    description: n seven', '    status: not-started', '    priority: medium',
+    '  - id: n8', '    title: N8', '    description: n eight', '    status: not-started', '    priority: medium', '',
 ].join('\n'));
 put('_ai/quests/q2/overview.q2.md', '# Q2\n');
 put('_ai/quests/q2/todos.q2.todo.yaml', 'todos:\n  - id: z1\n    title: Z\n    status: not-started\n');
@@ -109,7 +116,9 @@ import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../handler_shared.js';
-import { __setProcessPickForTests, __setTodoTargetPickForTests, handleQuestTodoMessage, queueTodoWithFlow, setQuestTodoContext } from '../questTodoPanel-handler.js';
+import { __setProcessPickForTests, __setTodoTargetPickForTests, createRemoteTodoSession, handleQuestTodoMessage, queueTodoWithFlow, setQuestTodoContext } from '../questTodoPanel-handler.js';
+import type { PageHost } from '../../utils/pageHost.js';
+import { TODO_PANEL_QUEUE_NEXT_KEY } from '../../utils/todoPanelRunSession.js';
 import * as router from '../sendToChatRouter.js';
 import { createSession, readSession } from '../../services/agentSdkSessionStore.js';
 import { sessionsFolder } from '../sessionPicker.js';
@@ -582,5 +591,56 @@ describe('the todo panel\'s queue-target flow', () => {
         assert.deepEqual(await queueTodoWithFlow('q1', 'n5', 'r2', undefined, port), { cancelled: true });
         assert.equal(asked.length, 5, 'Escape at the port\'s run pick');
         assert.equal(enqueued.length, before, 'nothing queued');
+    });
+
+    test('TPRS-13: the remote asks the queue place', async () => {
+        picks.length = 0;
+        const asked: Array<{ title: string; labels: string[]; active?: string }> = [];
+        let portAnswers: Array<string | undefined> = [];
+        const host: PageHost = {
+            origin: { kind: 'remote', deviceId: 'd1', deviceName: 'iPhone' },
+            post: () => true,
+            notify: () => undefined,
+            pick: async (req: Json) => {
+                asked.push({ title: req.title, labels: req.items.map((i: Json) => i.label), active: req.items.find((i: Json) => i.active)?.label });
+                const a = portAnswers.shift();
+                if (a === undefined) { return undefined; }
+                // `.` takes the preselected row, as Enter does.
+                return a === '.' ? req.items.find((i: Json) => i.active) : req.items.find((i: Json) => !i.separator && (i.label === a || i.label.startsWith(a) || i.label.includes(` ${a}`)));
+            },
+            input: async () => undefined,
+            confirm: async () => true,
+        };
+        const r = createRemoteTodoSession(host, { questId: QUEST }, {
+            openQuests: () => ['q1', 'q2'], watchTodos: () => undefined, every: () => ({ dispose: () => undefined }), seed: () => context.workspaceState,
+        });
+        const deskPlace = context.workspaceState.get(TODO_PANEL_QUEUE_NEXT_KEY);
+        portAnswers = ['q1', 'r2', 'work@r2', '$(arrow-up) Top'];
+        await r.onMessage({ type: 'qtQueueAsTodoItem', questId: QUEST, todoId: 'n6' }, 1);
+        assert.equal(asked.length, 4, JSON.stringify(asked.map((a) => a.title)));
+        [/— 1\/4 quest$/, /— 2\/4 /, /— 3\/4 /, /— 4\/4 place in run r2$/].forEach((re, i) => assert.match(asked[i].title, re));
+        assert.deepEqual(asked[3].labels, ['$(list-ordered) End of the queue', '$(arrow-up) Top of the queue', '$(debug-step-out) Next']);
+        assert.equal(asked[3].active, '$(list-ordered) End of the queue', 'the end preselected the first time');
+        assert.equal(picks.length, 0, 'every step through the phone\'s pickers');
+        assert.deepEqual([enqueued.at(-1).how, enqueued.at(-1).todoIdPattern, enqueued.at(-1).run, enqueued.at(-1).session], ['top', 'n6', 'r2', 'work@r2'], 'Top: the top of the run\'s queue');
+
+        // The next queue: "Last: …" first; the place asked as its second step, Top preselected.
+        asked.length = 0;
+        portAnswers = ['Last', '.'];
+        await r.onMessage({ type: 'qtQueueAsTodoItem', questId: QUEST, todoId: 'n7' }, 1);
+        assert.equal(asked.length, 2, JSON.stringify(asked.map((a) => a.title)));
+        assert.match(asked[1].title, /— 2\/2 place in run r2$/);
+        assert.equal(asked[1].active, '$(arrow-up) Top of the queue', 'the last choice preselected');
+        assert.deepEqual([enqueued.at(-1).how, enqueued.at(-1).todoIdPattern], ['top', 'n7']);
+        assert.equal(context.workspaceState.get(TODO_PANEL_QUEUE_NEXT_KEY), deskPlace, 'the desk\'s switch keeps its own value');
+
+        // Escape at the place step: nothing queued (a todo of its own: the panel refuses the same queue action again at once).
+        const before = enqueued.length;
+        asked.length = 0;
+        portAnswers = ['Last', undefined];
+        await r.onMessage({ type: 'qtQueueAsTodoItem', questId: QUEST, todoId: 'n8' }, 1);
+        assert.equal(asked.length, 2);
+        assert.equal(enqueued.length, before, 'Escape at the place: nothing queued');
+        r.dispose();
     });
 });

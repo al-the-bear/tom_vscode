@@ -55,6 +55,7 @@ import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { readAllEntries } from '../../storage/queueFileStorage.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -121,7 +122,6 @@ const boundary = (item: QueuedPrompt): Promise<string> =>
     (queue() as unknown as { dispatchNextStageForSendingItem(i: QueuedPrompt): Promise<string> }).dispatchNextStageForSendingItem(item);
 const fileOf = (item: QueuedPrompt): string => (queue() as unknown as { _fileNameMap: Map<string, string> })._fileNameMap.get(item.id)!;
 const reset = (): void => { written = []; read = []; };
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 function clear(): void { for (const i of [...queue().items]) { queue().remove(i.id); } }
 
@@ -147,7 +147,7 @@ describe('the queue writes what changed', () => {
         try {
             // The iteration's turn stays running: the frame does not return while it does.
             void boundary(loop);
-            await wait(250);
+            await settleQueue();
         } finally {
             queue().autoSendEnabled = false;
         }

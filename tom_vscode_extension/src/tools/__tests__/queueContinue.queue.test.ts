@@ -64,6 +64,7 @@ import { updateTodoFromJson } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -107,7 +108,6 @@ function completeTodoIn(text: string): void {
     if (id) { updateTodoFromJson(QUEST, id, { status: 'completed' } as never); }
 }
 
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const ASKING = 'I need your decision on the next step.';
 
 /**
@@ -147,7 +147,7 @@ async function answer(): Promise<void> {
     const next = running.shift();
     assert.ok(next, 'a turn is running');
     next();
-    await wait(150);
+    await settleQueue({ quietMs: 100 });
 }
 function reset(): void {
     queue().autoSendEnabled = false;
@@ -168,12 +168,12 @@ async function continueScenario(prefix: string, profile: string, endsAfterMs = 3
     writeTodos(prefix, 3);
     const item = await walk(prefix, profile);
     queue().autoSendEnabled = true;
-    await wait(200);
+    await settleQueue({ quietMs: 100 });
     assert.deepEqual(todoIds(), [`${prefix}1_x`], 'the first todo\'s turn waits in tomAi_askUser');
     running.shift(); // that turn only ends by the cancel now
     // Continue's frame runs the next stages itself (a direct answer goes straight on): it resolves when the walk ends.
     const continued = queue().continueSending(item.id);
-    await wait(300);
+    await settleQueue();
     assert.deepEqual(todoIds(), [`${prefix}1_x`, `${prefix}2_x`], 'exactly one next stage: the cancelled turn\'s normal end sent nothing');
     assert.equal(inFlight, 1, 'one turn running');
     const live = queue().getById(item.id) as QueuedPrompt;
@@ -213,10 +213,10 @@ describe('Continue on a running stage', () => {
         writeTodos('cc', 3);
         const item = await walk('cc', 'sdk');
         queue().autoSendEnabled = true;
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         running.shift();
         assert.equal(queue().stopActiveItem(item.id), true);
-        await wait(300);
+        await settleQueue();
         assert.equal(sent.length, 1, 'the stopped turn\'s normal end sent nothing');
         assert.equal(statusOf(item), 'staged');
         reset();

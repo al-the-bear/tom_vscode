@@ -18,6 +18,7 @@
  * vscode-free and pure.
  */
 
+import { allMembersDone } from './groupOpenMembers';
 import { addressKey, blockingRefFor, resolveTodoRef, type TodoAddress } from 'tom_aiom_ts_api';
 
 export const GROUP_STATUS = 'group';
@@ -111,8 +112,8 @@ export function groupDecisions(
             continue;
         }
         const statuses = members.map((m) => (m ? statusOf(m.quest, m.id) ?? '' : ''));
-        if (g.status === GROUP_STATUS && members.length > 0
-            && statuses.every((s) => DONE.has(s)) && statuses.includes('completed')) {
+        // The one rule a group completes by (utils/groupOpenMembers.ts allMembersDone), and at least one completed.
+        if (g.status === GROUP_STATUS && allMembersDone(statuses) && statuses.includes('completed')) {
             out.push({ quest: g.quest, id: g.id, from: g.status, to: 'completed', note: 'group completed: every member is done', completedBy: GROUP_COMPLETED_BY });
             seen.add(`${g.quest}/${g.id}`);
         }

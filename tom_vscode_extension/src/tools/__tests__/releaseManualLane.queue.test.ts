@@ -67,6 +67,7 @@ import { phaseHoldVerdict, readReleaseTodoPlan } from '../../utils/releaseTodoPl
 import { partnerPlacementsText } from '../../utils/releaseTodoMembers.js';
 import { controlLabel, controlText, readStoredControl, validateQueueControl } from '../../utils/queueControlItems.js';
 import type { LaneSlot } from '../../utils/releaseManualLane.js';
+import { wait } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -120,11 +121,11 @@ after(() => {
     fs.rmSync(SANDBOX, { recursive: true, force: true });
 });
 
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 async function until(what: string, cond: () => boolean, ms = 8000): Promise<void> {
     const end = Date.now() + ms;
     while (!cond()) {
         if (Date.now() > end) { throw new Error(`timed out waiting for ${what}: ${queue().items.map((i) => `${i.id} ${i.status}${i.error ? ` (${i.error})` : ''}${i.controlWait ? ` [${i.controlWait}]` : ''}`).join('; ')} — turns ${turns.length} ${JSON.stringify(walked())} autoSend ${queue().runQueueSettings(LANE).autoSend} paused ${JSON.stringify((queue() as Json).heldRuns ?? null)}`); }
+        // The poll interval of this file's wait-until loop (the condition is checked above).
         await wait(20);
     }
 }
@@ -212,6 +213,7 @@ describe('the manual way of a release phase todo', () => {
         q2.todos[0].status = 'completed';
         fs.writeFileSync(path.join(QUESTS, 'q2', 'todos.q2.todo.yaml'), YAML.stringify(q2));
         queue().wakeControlWaits();
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(150);
         assert.equal(byId(hold)!.status, 'sending', 'the partner member is still open');
         updateTodoFromJson(QUEST, 'wv', { status: 'completed' } as never);

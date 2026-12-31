@@ -30,6 +30,8 @@
  *   d) Timing — `tomAi_fetchWebpage:typical` < 50 ms on loopback;
  *      `tomAi_webSearch:typical` is whatever the fake provider takes
  *      (<1 ms).
+ *
+ * Runs in test:tools-serial, one file at a time (testtiming11): a fetch's timeout must end it within 2 s of real time, which files running beside it would stretch.
  */
 
 import test, { after, before, describe } from 'node:test';

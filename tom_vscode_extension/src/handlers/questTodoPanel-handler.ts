@@ -47,10 +47,12 @@ import { normaliseTodoResources, releaseModelShapeError } from '../utils/todoRel
 import { liveTodoResolver } from '../services/todoResolverLive';
 import { addTodoToCandidates, candidateHiddenIds, isCandidatesFile, proposeTodoToProduct, releaseMenuFor } from '../services/todoReleaseMenu';
 import { readQuestProducts } from '../utils/questProducts';
-import { groupDoNextOrder, prefixDoNextPlan, withDoNext } from '../utils/todoDoNext';
+import { prefixDoNextPlan, withDoNext } from '../utils/todoDoNext';
+import { groupOrderRefusal, movableMembers, moveToTop, removeCompleted, sortMembers, type OrderMember, type OrderResult } from '../utils/groupMemberOrder';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
 import { blockedUntilVerdicts, groupListInfo, questStatusIndex } from '../utils/todoBlockingCascade';
 import { blockersNotAhead, outsideBlockers, outsideBlockersQuestion, type OutsideBlocker } from '../utils/todoBlockState';
+import { itemRun } from '../utils/queueLanes';
 import { collectPrefixTodos } from '../utils/queueStep3Utils';
 import { todoQuestsRoot } from '../utils/todoFileWrites';
 import { runDependencyCleanup, type CleanupScope } from '../services/todoDependencyCleanup';
@@ -62,7 +64,7 @@ import { listRoleNames } from '../utils/roleNames';
 import { applyAspectChoice, aspectPickerState, liveAspectChoiceWriters } from '../services/aspectPickerState';
 import { handleAspectPickerMessage } from './aspectPickerMessages';
 import { storedQueueTarget, storedSendTarget, TODO_PANEL_FRESH_KEY, TODO_PANEL_QUEUE_NEXT_KEY, todoPanelDoneNotificationKey, todoPanelDoneNotificationOn, todoPanelLastQueueTargetKey, todoPanelLastSendTargetKey, todoPanelQueuePosition, storedQueuePlace } from '../utils/todoPanelRunSession';
-import { defaultTargetQuest, questPickItems, queueTargetSentence, runSessionCandidates, sendSessionPickItems, type TodoQueuePosition, type TodoQueueTarget, type TodoSendTarget } from '../utils/todoQueueTarget';
+import { defaultTargetQuest, positionPickItems, questPickItems, queueTargetSentence, runSessionCandidates, sendSessionPickItems, type TodoQueuePosition, type TodoQueueTarget, type TodoSendTarget } from '../utils/todoQueueTarget';
 import {
     busySessionTest as _busyTest, openWindowQuests as _openWindowQuests, pickQueueTargetItem as _pickTargetItem, pickRunAndSession, sessionNamesOf as _sessionNamesOf, setQueueTargetPickForTests,
     windowRuns as _windowRuns, type QueueTargetPick,
@@ -89,6 +91,7 @@ import { todoYamlBlock } from '../utils/todoIterationRecord';
 import { wireCompletionMessages } from '../utils/completionWiring';
 import { todoFormFieldError, todoFormUnchanged, todoRecordYaml } from '../utils/todoFormSave';
 import { fileTodosWithPickers, fileTodoWithPickers } from './todoAddFlow';
+import { addTodoIntoRunningGroup, type AddIntoGroupPorts } from './todoAddIntoGroup';
 import { groupPromptDirs } from '../services/groupPromptDirs';
 import { readGroupPrompts } from '../services/groupPromptStore';
 import { composeGroupPrompt, effectiveGroupDefault, groupPromptChoices, type GroupPromptChoice } from '../utils/groupPrompts';
@@ -210,6 +213,31 @@ export function questEntryMarksOf(quest: string, folder: string | undefined = _q
 function _queueFolderOrUndefined(): string | undefined {
     try { return getQueueFolder(); } catch { return undefined; }
 }
+
+/** The queue items of `quest`: this window's live queue for its own quest, else the quest's queue entry files. */
+export function queueItemsOfQuest(quest: string): QueueItemForMarks[] {
+    return quest === _windowQuest() ? _queueItemsForMarks() : questEntryMarksOf(quest);
+}
+
+/** The member a sending GROUP item over group todo `groupId` of `quest` works on now, in this window; undefined when none. */
+export function runningGroupMember(quest: string, groupId: string): string | undefined {
+    if (quest !== _windowQuest()) { return undefined; }
+    const walk = `group:${quest}/${groupId}`;
+    const sending = (_queueItemsForMarks() as unknown as Array<QueueItemForMarks & { todoClaim?: { todoId?: string; released?: boolean } }>)
+        .find((i) => i.status === 'sending' && i.repeatCount === walk && i.todoClaim && !i.todoClaim.released);
+    return sending?.todoClaim?.todoId;
+}
+
+/** The live ports of "Add into a running / queued group" (rmcfollow4): the place step's (todoPlacement.ts groupPlacePorts) and a date code. */
+const LIVE_ADD_INTO_GROUP_PORTS: AddIntoGroupPorts = {
+    queueItems: (quest) => groupPlacePorts().queueItems(quest),
+    runningMember: (quest, groupId) => groupPlacePorts().runningMember(quest, groupId),
+    dateCode: () => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { buildIdPrefix } = require('../tools/id-prefix-tools.js') as typeof import('../tools/id-prefix-tools');
+        return buildIdPrefix(new Date());
+    },
+};
 
 /** The prompt queue's items, or none when the queue is not up (tests, early start). */
 function _queueItemsForMarks(): QueueItemForMarks[] {
@@ -494,8 +522,9 @@ function _openQuestsNow(): string[] {
 /**
  * The flow every queue button of the panel calls (vscimpb139): quest (one with an open window; default the
  * todo's own when it has one, else the window's) → run (with its state) → a free session of the run, the queue
- * default or a new one. End, top or next is the panel's queue-place switch, never asked. "Last: …" first queues where the last
- * item went. Escape at any step: none.
+ * default or a new one. End, top or next is the panel's queue-place switch, never asked at the desk; on the remote
+ * (`askPlace`, rmcfollow3) a last step asks it (End / Top / Next, the phone's last choice preselected and kept in its
+ * session), since the phone's switch is hidden. "Last: …" first queues where the last item went. Escape at any step: none.
  */
 /**
  * Set while a message of the panel's default queue buttons is handled (`defaultTarget: true`, vscimpb151): the
@@ -568,6 +597,11 @@ interface TodoQueuePickOptions {
     defaultRun?: string;
     /** The queue place, instead of the queue-place switch (an entry action's `position`, qaactions1). */
     position?: TodoQueuePosition;
+    /**
+     * Ask the queue place as the last step (End / Top / Next), the switch's value preselected and the choice written
+     * back to it — the remote's queue buttons (rmcfollow3): the phone does not show the switch. Not with `position`.
+     */
+    askPlace?: boolean;
     /** Ask every pick and confirmation through these pickers (a page host's); default VS Code's. */
     port?: PickerPort;
 }
@@ -584,7 +618,9 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
     const state = _viewState();
     const last = opts.preselectDefault ? undefined : storedQueueTarget(state?.get(todoPanelLastQueueTargetKey(instance)));
     const title = `Queue ${what}`;
-    const q = await _pickTargetItem(questPickItems(open, defaultTargetQuest(todoQuest, windowQuest, open), windowQuest, last), `${title} — 1/3 quest`, 'The quest whose queue gets it (a quest with an open window)', opts.port);
+    const askPlace = opts.askPlace === true && opts.position === undefined;
+    const n = askPlace ? 4 : 3;
+    const q = await _pickTargetItem(questPickItems(open, defaultTargetQuest(todoQuest, windowQuest, open), windowQuest, last), `${title} — 1/${n} quest`, 'The quest whose queue gets it (a quest with an open window)', opts.port);
     if (!q) { return undefined; }
     let target: TodoQueueTarget;
     if ('last' in q) {
@@ -595,13 +631,21 @@ async function pickTodoQueueTarget(instance: string, todoQuest: string | undefin
         const lastHere = last && last.quest === quest ? last : undefined;
         const lastSession = lastHere ? { run: lastHere.run, ...(lastHere.session ? { session: lastHere.session } : {}), ...(lastHere.newSession ? { newSession: true } : {}) }
             : opts.defaultRun && quest === defaultTargetQuest(todoQuest, windowQuest, open) ? { run: opts.defaultRun } : undefined;
-        const picked = await pickRunAndSession(quest, { title, steps: ['2/3', '3/3'], preselect: lastSession, ...(opts.port ? { port: opts.port } : {}) });
+        const picked = await pickRunAndSession(quest, { title, steps: [`2/${n}`, `3/${n}`], preselect: lastSession, ...(opts.port ? { port: opts.port } : {}) });
         if (!picked) { return undefined; }
         const { run } = picked;
         const session = picked.session;
         const newSession = picked.newSession === true;
         const position = place;
         target = { quest, run, ...(session ? { session } : {}), ...(newSession ? { newSession: true } : {}), position };
+    }
+    if (askPlace) {
+        // The last step on the remote: where in the run's queue, the last choice preselected (rmcfollow3).
+        const step = 'last' in q ? '2/2' : `${n}/${n}`;
+        const chosen = await _pickTargetItem(positionPickItems(place), `${title} — ${step} place in run ${target.run}`, 'Where in the run\'s queue it goes', opts.port);
+        if (!chosen) { return undefined; }
+        await state?.update(TODO_PANEL_QUEUE_NEXT_KEY, storedQueuePlace(chosen));
+        target = { ...target, position: chosen };
     }
     // Kept for the next queue add of this panel: the new session exists by then.
     const keep: TodoQueueTarget = { quest: target.quest, run: target.run, ...(target.session ? { session: target.session } : {}), position: target.position };
@@ -1015,7 +1059,7 @@ import { latestTodoAnswer } from '../utils/todoAgentAnswer';
 import { todayLocalDate } from '../utils/todoDates';
 import { appendTodoNote, guideMeClosingAsk, interpretGuideMeReply } from '../utils/guideMeClosing';
 import { GROUP_STATUS } from '../utils/todoGroups';
-import { askNewGroupTodo, createGroupTodoWith, joinGroupTodo, pickGroupTodo, pickIdGroup, placeInIdGroup } from './todoPlacement';
+import { askGroupPlace, askNewGroupTodo, createGroupTodoWith, groupPlacePorts, joinGroupTodo, pickGroupTodo, pickIdGroup, placeInIdGroup, writeGroupOrder } from './todoPlacement';
 export { getQuestTodoCss, getQuestTodoHtmlFragment };
 
 
@@ -1480,7 +1524,14 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                     return true;
                 }
             }
-            _saveTodo(effectiveQuestId(msg.questId), msg.todoId, msg.updates, post);
+            {
+                // A group set completed in the form while members are open (groupopen1): saved, with a warning naming them.
+                const quest = effectiveQuestId(msg.questId);
+                const current = msg.updates?.status === 'completed' && quest && !quest.startsWith('__') ? questTodo.findTodoById(quest, msg.todoId) : undefined;
+                const groupWarning = current && current.status !== 'completed' ? questTodo.groupCompletionWarningOf(quest, msg.todoId) : undefined;
+                _saveTodo(quest, msg.todoId, msg.updates, post);
+                if (groupWarning) { _note('warning', groupWarning); }
+            }
             return true;
         case 'qtCreateTodo':
             if (isSessionMode) {
@@ -1710,12 +1761,19 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                     confirmedInProgress = true;
                 }
             }
-            if (isComplete && !confirmedInProgress) {
+            // A group with members open (groupopen1): completing it by hand is allowed, the confirmation names them.
+            const groupWarnings = isComplete
+                ? validEntries.map((e) => questTodo.groupCompletionWarningOf(_todoQuestOf(effectiveQuestId(msg.questId), e.sourceFile, String(e.todoId)), String(e.todoId))).filter((w): w is string => !!w)
+                : [];
+            if (isComplete && confirmedInProgress && groupWarnings.length) {
+                const ok = await webview.host.confirm({ title: 'Complete a group with open members?', text: groupWarnings.join('\n'), confirmLabel: 'Complete anyway' });
+                if (!ok) { return true; }
+            } else if (isComplete && !confirmedInProgress) {
                 const whom = count === 1 ? String(validEntries[0].todoId) : `${count} todos`;
                 const ok = await webview.host.confirm({
                     title: `Mark ${whom} completed with completion date ${stamp}${completedBy ? ' by ' + completedBy : ''}?`,
-                    text: 'A repeated todo is not completed: it waits for its next repetition.',
-                    confirmLabel: 'Complete',
+                    text: groupWarnings.length ? groupWarnings.join('\n') : 'A repeated todo is not completed: it waits for its next repetition.',
+                    confirmLabel: groupWarnings.length ? 'Complete anyway' : 'Complete',
                 });
                 if (!ok) { return true; }
             } else if (isStack) {
@@ -2039,8 +2097,20 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             _sendTodoDetail(questId, typed.trim(), post, r.file);
             return true;
         }
+        case 'qtGroupMemberOrder': {
+            // A group's members (rmcfollow22): Sort by priority, Move to top (also after the blocking members), Remove completed.
+            const quest = effectiveQuestId(msg.questId);
+            const r = await groupMemberOrderAction(quest, { action: String(msg.action || ''), groupId: String(msg.groupId || ''), ...(msg.ref ? { ref: String(msg.ref) } : {}) }, webview.host);
+            if (r.message) { _note(r.ok ? 'info' : 'warning', r.message); }
+            if (r.written) {
+                sendQuestTodoRefresh(webview);
+                // The page shows the group's detail again when it shows that group (its Members, and no stale order saved back).
+                post({ type: 'qtGroupOrderChanged', questId: quest, groupId: String(msg.groupId || '') });
+            }
+            return true;
+        }
         case 'qtDoNext': {
-            // A group member's Do next (vscimpb159): it moves so the group's walk takes it next.
+            // A prefix group member's Do next (vscimpb159): renamed so the walk over its prefix takes it next.
             await _doNext(effectiveQuestId(msg.questId), msg, post);
             return true;
         }
@@ -2131,7 +2201,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                 return true;
             }
             if (picked.choice.kind === 'pickGroupTodo') {
-                await _moveTodosToGroupTodo(picked.choice.questId, membershipIds);
+                await moveTodosIntoGroupTodo(picked.choice.questId, membershipIds);
                 post({ type: 'qtArchiveResult', success: true, moved: [], refreshDetail: true });
                 return true;
             }
@@ -2699,9 +2769,23 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             await _sendTodoPromptToChat(todoPrompt, String(msg.template || '__none__'), [todo.id], instance, todo.profile);
             return true;
         }
+        case 'qtAddIntoRunningGroup': {
+            // "Add into a running / queued group" (rmcfollow4): at the desk and on the phone, through the page's pickers there.
+            const asked = effectiveQuestId(msg.questId);
+            const quest = asked && !asked.startsWith('__') ? asked : _windowQuest();
+            if (!quest || quest === 'default') { _note('warning', 'Add into a group: open a quest first.'); return true; }
+            const r = await addTodoIntoRunningGroup(quest, LIVE_ADD_INTO_GROUP_PORTS, webview.remote ? webview.host : undefined);
+            if (r.ok) {
+                _note('info', `Added ${r.todoId} to ${quest}: ${r.where}.${r.warning ? ` ${r.warning}` : ''}`);
+                sendQuestTodoRefresh(webview);
+            } else if (!r.cancelled) {
+                _note('warning', `Add into a group: ${r.error}`);
+            }
+            return true;
+        }
         case 'qtQueueTodoGroup': {
             // A todo group's queue button (its header and its detail view, vscimpb126): a GROUP item.
-            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, 'group', msg.sourceFile, webview.remote ? { port: webview.host } : {});
+            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, 'group', msg.sourceFile, webview.remote ? { port: webview.host, askPlace: true } : {});
             return true;
         }
         case 'qtDependencyCleanup': {
@@ -2717,7 +2801,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
             // "Queue as todo item" (a tile, the detail view; vscimpb127): a TODO item, a GROUP item for a group todo —
             // except from a group todo's Run row (`asTodo`), whose own group buttons queue the GROUP item: there the
             // group todo itself is queued as a TODO item.
-            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, msg.asTodo === true ? 'todo' : undefined, msg.sourceFile, webview.remote ? { port: webview.host } : {});
+            await queueTodoAsItem(effectiveQuestId(msg.questId), String(msg.todoId || ''), instance, msg.asTodo === true ? 'todo' : undefined, msg.sourceFile, webview.remote ? { port: webview.host, askPlace: true } : {});
             return true;
         }
         case 'qtQueueGroupTodoPrompt': {
@@ -3606,6 +3690,8 @@ function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void
             if (partOf.length) { payload.part_of = partOf; }
             if (Array.isArray(payload.comprised_of) || payload.status === 'group') {
                 payload.group_members = info.members(resolvedQuestId, payload.comprised_of ?? []);
+                // The members the move buttons are offered on (rmcfollow22): open, not running now.
+                payload.move_members = _moveMembersOf(resolvedQuestId, payload.id, payload.group_members);
             }
         }
     }
@@ -3633,8 +3719,15 @@ function _withTodoGroups(list: TodoListItem[], questId: string): TodoListItem[] 
         // A reference entry's row is its record's (tom_todo_model 7), marked with the record's quest.
         const resolved = list.some((r) => r.ref) ? withResolvedPointers(list, questOf, (quest, id) => _resolvedPointerRecord(root, quest, id)) : list;
         // Do next on the members of a prefix group or a group todo (vscimpb159).
-        return withDoNext(withTodoGroups(resolved, questOf, groupListInfo(root)), questOf,
+        const rows = withDoNext(withTodoGroups(resolved, questOf, groupListInfo(root)), questOf,
             (quest) => questTodo.readAllTodos(quest).map((t) => ({ id: t.id, status: t.status })));
+        // A group row's movable members (rmcfollow22): the list's Move to top buttons.
+        return rows.map((row) => {
+            const quest = questOf(row);
+            if (!quest || !row.group_members?.length) { return row; }
+            const move = _moveMembersOf(quest, row.id, row.group_members);
+            return move.length ? { ...row, move_members: move } : row;
+        });
     } catch {
         return list;
     }
@@ -3892,11 +3985,18 @@ async function _moveTodosToNewGroupTodo(questId: string, ids: readonly string[])
     return asked.id;
 }
 
-async function _moveTodosToGroupTodo(questId: string, ids: readonly string[]): Promise<void> {
+/**
+ * Move into group todo (the todo panel's move button): the group todo picked, then the place step (askGroupPlace —
+ * right after the member its walk runs now, or at the end); the todos join it in their given order and leave the
+ * group todos they were in. Through `port` when given.
+ */
+export async function moveTodosIntoGroupTodo(questId: string, ids: readonly string[], port?: PickerPort): Promise<void> {
     const count = ids.length === 1 ? `todo ${ids[0]}` : `the ${ids.length} todos`;
-    const groupId = await pickGroupTodo(questId, ids);
+    const groupId = await pickGroupTodo(questId, ids, port);
     if (!groupId) { return; }
-    const joined = joinGroupTodo(questId, groupId, ids);
+    const place = await askGroupPlace(questId, groupId, ids, port ? { port } : {});
+    if (!place) { return; }
+    const joined = joinGroupTodo(questId, groupId, ids, place.after);
     if (joined.failed.length) { vscode.window.showWarningMessage(`Could not update the group todo${joined.failed.length === 1 ? '' : 's'} ${joined.failed.join(', ')}.`); return; }
     const left = joined.changed.filter((id) => id !== groupId);
     vscode.window.showInformationMessage(joined.changed.length
@@ -4051,36 +4151,106 @@ async function _queueTodo(todo: questTodo.TodoJson, questId: string | undefined,
     }]);
 }
 
+/** The refs of a group's members the move buttons are offered on (rmcfollow22): open, not the one running now. */
+function _moveMembersOf(quest: string, groupId: string, members: ReadonlyArray<{ ref: string; status?: string; found: boolean }>): string[] {
+    const group = questTodo.findTodoById(quest, groupId);
+    if (groupOrderRefusal(group?.groupKind)) { return []; }
+    return movableMembers({ comprisedOf: members.map((m) => m.ref) }, members.map((m) => ({ ref: m.ref, status: m.found ? m.status : 'completed' })), runningGroupMember(quest, groupId));
+}
+
+/** A group's members as the order reads them: status, priority, waits and whether each blocks an open todo. */
+export function groupOrderMembers(quest: string, refs: readonly string[]): OrderMember[] {
+    const split = (ref: string, inQuest: string): { q: string; id: string } => (ref.includes('/') ? { q: ref.slice(0, ref.indexOf('/')), id: ref.slice(ref.indexOf('/') + 1) } : { q: inQuest, id: ref });
+    const isOpen = (status: string | undefined): boolean => !['completed', 'cancelled'].includes(String(status || '').trim().toLowerCase());
+    return refs.map((ref) => {
+        const { q, id } = split(ref, quest);
+        let t: questTodo.QuestTodoRecord | undefined;
+        try { t = questTodo.findTodoById(q, id); } catch { t = undefined; }
+        if (!t) { return { ref, status: 'completed' }; }
+        const blocking = (t.blocking ?? []).some((b) => {
+            const target = split(b, q);
+            let other: questTodo.QuestTodoRecord | undefined;
+            try { other = questTodo.findTodoById(target.q, target.id); } catch { other = undefined; }
+            return !other || isOpen(other.status);
+        });
+        return {
+            ref, status: t.status, ...(t.priority ? { priority: t.priority } : {}), ...(t.title ? { title: t.title } : {}), ...(blocking ? { blocking } : {}),
+            ...(t.blockedBy?.length ? { blockedBy: t.blockedBy } : {}), ...(t.dependencies?.length ? { dependencies: t.dependencies } : {}),
+        };
+    });
+}
+
+/** A numbered member list for the confirmation: `1. ref — title`. */
+function memberListText(order: readonly string[], members: readonly OrderMember[]): string {
+    return order.map((r, i) => `${i + 1}. ${r}${members.find((m) => m.ref === r)?.title ? ` — ${members.find((m) => m.ref === r)!.title}` : ''}`).join('\n');
+}
+
 /**
- * Do next on a member (vscimpb159; utils/todoDoNext.ts). `kind: 'prefix'`: todo `todoId` of the walk over its prefix
- * group gets a new id after the group's in-progress todo (or before its first open one), the user confirming the new
- * id, then renamed as the todo rename does (references follow, a stub per committed old id). `kind: 'group'`: member
- * `ref` of group todo `groupId` moves within its `comprised_of`.
+ * A group's member action (rmcfollow22, utils/groupMemberOrder.ts): `sort` (Sort by priority, confirmed with the old
+ * and the new order), `top` / `topAfterBlocking` (Move to top of `ref`, one click), `removeCompleted` (confirmed).
+ * Asks through `host` (the desk's or the phone's page host). Answers what to tell and whether `comprised_of` was written.
  */
-async function _doNext(questId: string, msg: { kind?: unknown; todoId?: unknown; groupId?: unknown; ref?: unknown }, post: (m: any) => void): Promise<void> {
-    if (!questId || questId.startsWith('__')) { return; }
-    if (msg.kind === 'group') {
-        const groupId = String(msg.groupId || '');
-        const ref = String(msg.ref || '');
-        const group = questTodo.findTodoById(questId, groupId);
-        const root = todoQuestsRoot();
-        if (!group || !root || !ref) {
-            vscode.window.showErrorMessage(`Do next: group ${groupId} of quest ${questId} not found.`);
-            return;
+export async function groupMemberOrderAction(quest: string, req: { action: string; groupId: string; ref?: string }, host: Pick<PageHost, 'confirm'>): Promise<{ ok: boolean; written: boolean; message?: string }> {
+    const group = quest && !quest.startsWith('__') ? questTodo.findTodoById(quest, req.groupId) : undefined;
+    if (!group || !(group.status === 'group' || Array.isArray(group.comprisedOf))) { return { ok: false, written: false, message: `${req.groupId} is no group todo of ${quest}.` }; }
+    const refused = groupOrderRefusal(group.groupKind);
+    if (refused) { return { ok: false, written: false, message: `${req.groupId}: ${refused}.` }; }
+    const order = { comprisedOf: [...(group.comprisedOf ?? [])], ...(group.phases ? { phases: group.phases.map((p) => [...p.value]) } : {}) };
+    const members = groupOrderMembers(quest, order.comprisedOf);
+    const running = runningGroupMember(quest, req.groupId);
+    let r: OrderResult;
+    let what: string;
+    switch (req.action) {
+        case 'sort': {
+            r = sortMembers(order, members, { quest, ...(running ? { running } : {}) });
+            if (!r.changed) { return { ok: true, written: false, message: `${req.groupId}: the members are in priority order already.${r.notes.length ? ` ${r.notes.join('; ')}.` : ''}` }; }
+            const ok = await host.confirm({
+                title: `Sort the members of ${req.groupId} by priority?`,
+                text: `Blocking members first, then by priority, never before a member they wait for; done, running and in-progress members keep their places.${r.notes.length ? ` ${r.notes.join('; ')}.` : ''}\n\nNow:\n${memberListText(order.comprisedOf, members)}\n\nNew:\n${memberListText(r.comprisedOf, members)}`,
+                confirmLabel: 'Apply',
+            });
+            if (!ok) { return { ok: true, written: false }; }
+            what = 'sorted by priority';
+            break;
         }
-        const members = groupListInfo(root).members(questId, [...(group.comprisedOf ?? [])]).map((m) => ({ ref: m.ref, status: m.found ? m.status : undefined }));
-        const order = groupDoNextOrder(members, ref);
-        if (!order) {
-            vscode.window.showWarningMessage(`Do next: ${ref} cannot move in group ${groupId} (it is next already, in progress or closed).`);
-            return;
+        case 'top':
+        case 'topAfterBlocking': {
+            const moved = moveToTop(order, members, req.ref ?? '', { quest, ...(running ? { running } : {}), afterBlocking: req.action === 'topAfterBlocking' });
+            if ('refused' in moved) { return { ok: false, written: false, message: `Move to top: ${moved.refused}.` }; }
+            if (!moved.changed) { return { ok: true, written: false, message: `${req.ref} is at the top already.` }; }
+            r = moved;
+            what = `${req.ref} moved to the top${req.action === 'topAfterBlocking' ? ', after the blocking members' : ''}${moved.placedAfter ? ` (placed after ${moved.placedAfter}, which it depends on)` : ''}`;
+            break;
         }
-        if (!questTodo.updateTodo(questId, groupId, { comprisedOf: order })) {
-            vscode.window.showErrorMessage(`Do next: group ${groupId} could not be written.`);
-            return;
+        case 'removeCompleted': {
+            const removed = removeCompleted(order, members);
+            if (!removed.changed) { return { ok: true, written: false, message: `${req.groupId} has no completed member.` }; }
+            const ok = await host.confirm({
+                title: `Remove ${removed.removed.length} completed member${removed.removed.length === 1 ? '' : 's'} from ${req.groupId}?`,
+                text: `${removed.removed.join(', ')} leave the group; the todos stay in their files.`,
+                confirmLabel: 'Remove',
+            });
+            if (!ok) { return { ok: true, written: false }; }
+            r = removed;
+            what = `removed ${removed.removed.join(', ')}`;
+            break;
         }
-        vscode.window.showInformationMessage(`${ref} runs next in group ${groupId}.`);
-        return;
+        default:
+            return { ok: false, written: false, message: `Unknown member action ${req.action}.` };
     }
+    const error = writeGroupOrder(quest, req.groupId, r);
+    if (error) { return { ok: false, written: false, message: `${req.groupId} was not written: ${error}` }; }
+    return { ok: true, written: true, message: `${req.groupId}: ${what}.` };
+}
+
+/**
+ * Do next on a member of a prefix group (vscimpb159; utils/todoDoNext.ts): todo `todoId` of the walk over its prefix
+ * group gets a new id after the group's in-progress todo (or before its first open one), the user confirming the new
+ * id, then renamed as the todo rename does (references follow, a stub per committed old id). A group todo's members
+ * are ordered with {@link groupMemberOrderAction} instead.
+ */
+async function _doNext(questId: string, msg: { todoId?: unknown }, post: (m: any) => void): Promise<void> {
+    if (!questId || questId.startsWith('__')) { return; }
     const todoId = String(msg.todoId || '');
     const prefix = todoIdPrefix(todoId);
     const all = questTodo.readAllTodos(questId, questTodo.ALL_TODO_FILES);
@@ -4150,14 +4320,17 @@ export function groupTodoMembers(quest: string, group: questTodo.TodoJson | unde
 /**
  * What the members of a group about to be queued (in walk order) wait for that does not run before them:
  * unmet `blocked_by` entries naming a todo that is no member, or a member at or after them (`laterInGroup`).
- * A blocker of this window's quest that the prompt queue already holds — a single todo, a `<prefix>*` walk or
- * a GROUP item naming it — is marked `queuedAhead`.
+ * A blocker of this window's quest that the prompt queue already holds in run `run` — a single todo, a
+ * `<prefix>*` walk or a GROUP item naming it — is marked `queuedAhead`; an item of another run does not run first,
+ * the lanes run side by side (walkahead1). `run` defaults to the window's run, the one the queue target preselects.
  */
-export function groupOutsideBlockers(quest: string, members: readonly questTodo.TodoJson[]): OutsideBlocker[] {
+export function groupOutsideBlockers(quest: string, members: readonly questTodo.TodoJson[], run: string = _windowRuns().windowRun): OutsideBlocker[] {
     const root = todoQuestsRoot() ?? WsPaths.ai('quests');
     if (!root || !members.length) { return []; }
     const index = questStatusIndex(root);
-    const queued = (_queueItemsForMarks() ?? []).filter((i) => !['sent', 'chat', 'chat-sent'].includes(i.status)).map((i) => todoIdPatternOf(i)).filter((p): p is string => !!p);
+    const queued = (_queueItemsForMarks() ?? [])
+        .filter((i) => !['sent', 'chat', 'chat-sent'].includes(i.status) && itemRun(i as Parameters<typeof itemRun>[0]) === run)
+        .map((i) => todoIdPatternOf(i)).filter((p): p is string => !!p);
     const windowQuest = _windowQuest();
     return outsideBlockers(members, quest, index.statusOf, index.quests, (blockerQuest, id) =>
         blockerQuest === windowQuest && queued.some((p) => todoIdPatternMatches(p, { id, status: index.statusOf(blockerQuest, id) })));
@@ -4169,8 +4342,8 @@ export function groupOutsideBlockers(quest: string, members: readonly questTodo.
  * them (not completed, not ahead in the prompt queue, not earlier in the group), the user is warned and asked
  * whether to queue it all the same. Every member is queued, blocked or not. Answers whether to go on.
  */
-export async function confirmGroupBlockers(quest: string, members: readonly questTodo.TodoJson[], what: string, port?: PickerPort): Promise<boolean> {
-    const blockers = blockersNotAhead(groupOutsideBlockers(quest, members));
+export async function confirmGroupBlockers(quest: string, members: readonly questTodo.TodoJson[], what: string, port?: PickerPort, run?: string): Promise<boolean> {
+    const blockers = blockersNotAhead(groupOutsideBlockers(quest, members, run));
     if (!blockers.length) { return true; }
     const q = outsideBlockersQuestion(what, blockers);
     if (port) { return port.confirm({ title: q.message, text: q.detail, confirmLabel: 'Queue anyway' }); }
@@ -4710,7 +4883,8 @@ async function queueTodoAsItem(questId: string, todoId: string, instance = 'pane
     if (!spec.ok) { _note('warning', spec.error); return { error: spec.error }; }
     if (_isRepeatedTodoAction(`${todoQuest}/${spec.id}`, `queue-${kind}-item`, undefined, `queued: ${kind} item ${spec.id}`)) { return { cancelled: true }; }
     // A group: its members' blockers outside the group first, before anything else is asked.
-    if (kind === 'group' && !await confirmGroupBlockers(todoQuest, groupTodoMembers(todoQuest, todo), `The group ${spec.id}`, opts.port)) { return { cancelled: true }; }
+    // The check comes before the target is asked: the run the target preselects is the lane it counts (walkahead1).
+    if (kind === 'group' && !await confirmGroupBlockers(todoQuest, groupTodoMembers(todoQuest, todo), `The group ${spec.id}`, opts.port, opts.defaultRun)) { return { cancelled: true }; }
     let text: string;
     let template: string | undefined;
     if (kind === 'todo') {

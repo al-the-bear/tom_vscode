@@ -154,6 +154,14 @@ body.tom-remote-offline [role="button"] {
     border-radius: 6px;
 }
 
+/* A text of several lines (the quest master's instruction): a text area. */
+.tom-input-multiline {
+    padding: 0.4rem 0.6rem;
+    min-height: 6rem;
+    resize: vertical;
+    font: inherit;
+}
+
 .tom-input-error {
     color: #f14c4c;
     margin: 0.4rem 0 0;

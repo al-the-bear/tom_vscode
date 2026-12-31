@@ -14,7 +14,10 @@
  *   approval, a plan, an MD Browser ask: userWaits.ts) the clock stands, so a
  *   guide-me session or a long ask never runs into it;
  * - the user removes its item from the queue (abandonChatSend): the send is
- *   cancelled and ends with {@link CHAT_REMOVED_ERROR}.
+ *   cancelled and ends with {@link CHAT_REMOVED_ERROR};
+ * - the user interrupts it hard from its entry (interruptChatSend, the queue's
+ *   interrupt button once the soft interrupt found no hold point, or Hard
+ *   interrupt now): cancelled, it ends with {@link CHAT_INTERRUPTED_ERROR}.
  * In each case trackChatSend returns (or throws), so the caller's `finally`
  * frees the chat send slot — a send that never reported back cannot hold it.
  *
@@ -43,6 +46,9 @@ export function isRunningChatItem(id: string | undefined): boolean {
 /** The error a chat send ends with when its item was removed while it ran. */
 export const CHAT_REMOVED_ERROR = 'stopped: its entry was removed from the prompt queue';
 
+/** The error a chat send ends with when the user interrupted it hard from its entry. */
+export const CHAT_INTERRUPTED_ERROR = 'stopped: interrupted from its entry in the prompt queue';
+
 /** The error a chat send ends with when it gets no result in time. */
 export function chatTimeoutError(minutes: number): string {
     return `no result within ${minutes} minute${minutes === 1 ? '' : 's'} (a chat send's time limit): the send was stopped`;
@@ -61,6 +67,14 @@ export function abandonChatSend(id: string): boolean {
     const end = running.get(id);
     if (!end) { return false; }
     end(CHAT_REMOVED_ERROR);
+    return true;
+}
+
+/** Stop the running chat send of item `id` (the hard interrupt): answers whether one ran. */
+export function interruptChatSend(id: string): boolean {
+    const end = running.get(id);
+    if (!end) { return false; }
+    end(CHAT_INTERRUPTED_ERROR);
     return true;
 }
 

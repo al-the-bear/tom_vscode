@@ -323,7 +323,7 @@ describe('the Q&A editor\'s entry actions (qaactions1)', () => {
         const id = posted.ok ? posted.item.id : '';
         await send({ type: 'tab', tab: 'attention' });
         const row = lastState().attention.find((x: Json) => x.id === id);
-        assert.deepEqual(ids(row.actions), ['sug:suggestTodo', 'qm:sendToQuestMaster', 'builtin-questMaster:sendToQuestMaster']);
+        assert.deepEqual(ids(row.actions), ['sug:suggestTodo', 'qm:sendToQuestMaster', 'builtin-createTodo:suggestTodo', 'builtin-questMaster:sendToQuestMaster']);
         await send({ type: 'attentionAction', id, action: 'builtin-questMaster' });
         assert.deepEqual(calls[calls.length - 2].slice(0, 3), ['where', QUEST, 'quest-master']);
         assert.equal(attention.readAttentionAnswer(id), undefined, 'the editor\'s own action answers nothing');

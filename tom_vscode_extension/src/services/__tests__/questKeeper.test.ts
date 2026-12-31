@@ -14,6 +14,10 @@
  *   QK-7 the read-in's state follows the queue: recorded `queued` while its item was sent (its finish missed), it is
  *        done (with its summary) and nothing waits; its item in error: failed; its item gone: forgotten, a new
  *        read-in queued on the next need; while its item is pending it still waits
+ *   QUKE-9 (keepercompact1) the compaction follows the queue: its item gone, it is dropped and nothing waits (the next
+ *        heartbeat starts a new one); its summary item sent unrecorded, the summary is added, the conversation
+ *        cleared and the re-seed queued (once); its re-seed sent unrecorded, it ends; its item open, it still waits;
+ *        its item in error, the retry wording stays
  */
 
 import test, { describe } from 'node:test';
@@ -262,5 +266,68 @@ describe('the informed session', () => {
         assert.equal(ofKind(h, 'read-in').length, 1, 'a new read-in');
         assert.notEqual(h.state.readIn?.itemId, rh.readInId);
         assert.equal(h.state.readIn?.status, 'queued');
+    });
+
+    test('QUKE-9: the compaction follows the queue', async () => {
+        /** A keeper informed and compacting after a heartbeat; answers its summary item. */
+        const compacting = async (): Promise<{ f: Fake; k: QuestKeeper; summarise: KeeperQueueItem & { text: string } }> => {
+            const f = fake();
+            const k = new QuestKeeper(f);
+            await finish(k, f, (await k.ensureInformed('planning')).readInId!, '## Summary\nread in');
+            const { id } = await f.enqueueKeeperItem('heartbeat', 'heartbeat');
+            await finish(k, f, id);
+            const summarise = ofKind(f, 'compaction')[0];
+            assert.equal(f.state.compaction?.itemId, summarise.id);
+            return { f, k, summarise };
+        };
+
+        // Its item gone from the queue (the lane cleaned up): dropped, nothing waits, the next heartbeat starts one.
+        {
+            const { f, k, summarise } = await compacting();
+            assert.equal(k.waitReason('default@planning'), 'waits for the compaction of default@quest-keeper', 'open: it waits');
+            f.queued = f.queued.filter((i) => i.id !== summarise.id);
+            assert.equal(k.waitReason('default@planning'), undefined, 'gone: nothing waits');
+            assert.equal('compaction' in f.state, false, 'the marker is dropped');
+            const { id } = await f.enqueueKeeperItem('heartbeat 2', 'heartbeat');
+            await finish(k, f, id);
+            assert.equal(ofKind(f, 'compaction').length, 1, 'a new compaction');
+            assert.equal(f.state.compaction?.itemId, ofKind(f, 'compaction')[0].id);
+            // A stale marker is dropped before a heartbeat decides, too.
+            f.queued = f.queued.filter((i) => i.keeperKind !== 'compaction');
+            const { id: beat3 } = await f.enqueueKeeperItem('heartbeat 3', 'heartbeat');
+            await finish(k, f, beat3);
+            assert.equal(ofKind(f, 'compaction').length, 1, 'the stale one did not stop it');
+            assert.equal(f.state.compaction?.itemId, ofKind(f, 'compaction')[0].id);
+        }
+
+        // Its summary item sent, its finish not recorded: carried on — summary, conversation cleared, re-seed queued.
+        {
+            const { f, k, summarise } = await compacting();
+            summarise.status = 'sent';
+            summarise.answerText = 'Done.\n\n## Summary\n\nstate after';
+            assert.equal(k.waitReason('default@planning'), 'waits for the compaction of default@quest-keeper', 'until the re-seed is queued');
+            assert.equal(k.waitReason('default@planning'), 'waits for the compaction of default@quest-keeper', 'asked again meanwhile');
+            await settle();
+            assert.equal(f.cleared, 1, 'the conversation is cleared');
+            assert.deepEqual(f.state.summaries.map((s) => s.text), ['state after'], 'its summary added');
+            const reseeds = ofKind(f, 'reseed');
+            assert.equal(reseeds.length, 1, 'one re-seed queued');
+            assert.match(reseeds[0].text, /state after/);
+            assert.deepEqual([f.state.compaction?.stage, f.state.compaction?.itemId], ['reseed', reseeds[0].id]);
+            assert.equal(k.waitReason('default@planning'), 'waits for the compaction of default@quest-keeper', 'the re-seed is open: it waits');
+
+            // Its re-seed sent unrecorded: the compaction ends, nothing waits.
+            reseeds[0].status = 'sent';
+            assert.equal(k.waitReason('default@planning'), undefined);
+            assert.equal('compaction' in f.state, false, 'ended');
+        }
+
+        // Its item in error: unchanged, the retry wording stays.
+        {
+            const { f, k, summarise } = await compacting();
+            summarise.status = 'error';
+            assert.match(k.waitReason('default@planning')!, /its summary item k\d+ failed; retry it in the quest-keeper lane/);
+            assert.equal(f.state.compaction?.itemId, summarise.id, 'the marker stays');
+        }
     });
 });

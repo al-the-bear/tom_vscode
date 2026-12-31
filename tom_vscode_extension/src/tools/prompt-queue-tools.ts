@@ -175,6 +175,10 @@ export interface QueueItemSnapshot {
     error?: string;
     /** The stage stopped for a too-low credit balance (src/utils/outOfBudget.ts): which profile, where, when. */
     outOfBudget?: { profileId: string; profileName?: string; session: string; message: string; at: string; suggestedProfileId?: string };
+    /** The stage stopped for a rejected subscription limit (rmcfollow9): which profile, which limit, when it resets. */
+    subscriptionLimit?: { profileId: string; profileName?: string; session: string; message: string; at: string; limitType: string; resetsAt?: string; resetLabel: string; suggestedProfileId?: string };
+    /** A parked (`waiting`) item: the profile whose limit parked it. */
+    waitingProfileId?: string;
     /** Its later stages run on another profile (set by Continue on profile). */
     budgetFallback?: { fromProfileId: string; toProfileId: string; session?: string };
     /** Queued right after the item when it is finished (src/utils/doneNotification.ts). */
@@ -208,7 +212,7 @@ export const QUEUE_ITEM_SNAPSHOT_FIELDS = [
     'createdAt', 'sentAt',
     'repeatCount', 'repeatPrefix', 'repeatSuffix', 'templateRepeatCount', 'followUpIndex',
     'followUps', 'prePrompts', 'transport', 'anthropicProfileId', 'anthropicConfigId', 'session', 'sessionCreate', 'role', 'guidelines', 'run',
-    'answerText', 'lastDispatched', 'warning', 'error', 'outOfBudget', 'budgetFallback', 'doneNotificationPrompt', 'doneNotificationDisabled', 'doneNotificationQuest', 'doneNotificationRun', 'doneNotificationPosted', 'notificationOf', 'from', 'todoIdPattern',
+    'answerText', 'lastDispatched', 'warning', 'error', 'outOfBudget', 'subscriptionLimit', 'waitingProfileId', 'budgetFallback', 'doneNotificationPrompt', 'doneNotificationDisabled', 'doneNotificationQuest', 'doneNotificationRun', 'doneNotificationPosted', 'notificationOf', 'from', 'todoIdPattern',
     'queuedBy', 'yieldAfterIteration', 'waitingFor', 'processItem', 'itemKind', 'groupSelection', 'iterationProfile', 'control', 'processMove',
     'keeperKind', 'sendGate', 'process', 'processProgress', 'processHold', 'processChild', 'processPosition',
     'workType', 'workTypeApplied', 'workTypeLine', 'processChoice', 'walkStageRuns', 'walkStageActive',
@@ -341,6 +345,8 @@ export interface PromptQueueAccess {
     groupMembers?(id: string): GroupMemberView[] | undefined;
     /** Check exactly these members of a GROUP item (vscimpb129); false when refused. Unset: not offered. */
     setGroupSelection?(id: string, change: { checked: readonly string[] }): boolean;
+    /** Move a staged or pending item to another run of the quest, its session renamed to it (queuerun1); unset: not offered. */
+    moveItemToRun?(id: string, run: string): { ok: true; moved: boolean } | { ok: false; reason: string };
     /** "Let the next item go first" (vscimpb60e); unset: not offered. */
     letNextGoFirst?(id: string): { ok: true; mode: 'moved' | 'armed' | 'cancelled'; behind?: string } | { ok: false; reason: string };
     updateItemRepetition(id: string, opts: {
@@ -396,6 +402,8 @@ export interface PromptQueueAccess {
      * stages following).
      */
     continueOnProfile?(id: string, profileId: string): Promise<void>;
+    /** Retry all waiting (rmcfollow9): the items parked for a limit, of `run` / `profileId`, back to pending in order. */
+    retryAllWaiting?(opts: { run?: string; profileId?: string }): Promise<string[]>;
     /** Stages of the item that would fail for a missing API key, one line per cause (vscimpa21). */
     missingApiKeyWarnings?(id: string): string[];
 }
@@ -925,7 +933,7 @@ export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
         properties: {
             text: { type: 'string', description: 'Initial prompt text (main prompt). Required, except with `todo` / `group` (default: the quest\'s group prompt, a TODO item\'s without "of this group walk") and with `process` (none).' },
             todo: { type: 'string', description: 'A TODO item: one todo of the window\'s quest, run like a walk iteration — its record appended, claimed (in-progress) when sent, its completion checked with `walkContinuations`. Refused for an unknown todo; not with `repeatCount`.' },
-            group: { type: 'string', description: 'A GROUP item: a group todo (status `group`, `comprised_of`) of the window\'s quest; it walks the members of this quest in `comprised_of` order, one per iteration, by the walk\'s rules (open, not blocked, not the user\'s, decisions answered). Refused for an unknown todo or one that is no group.' },
+            group: { type: 'string', description: 'A GROUP item: a group todo (status `group`, `comprised_of`) of the window\'s quest; it walks the members of this quest in `comprised_of` order, one per iteration, by the walk\'s rules (open, not blocked, not the user\'s, decisions answered); a reference to another quest\'s group walks its record\'s members in that quest (`<quest>/<id>`, written in their own file). Refused for an unknown todo or one that is no group.' },
             process: {
                 type: ['object', 'string'],
                 description: 'A process id or `none` with `todo`, `group` or a `<prefix>*` repeatCount: the process that runs it (unset: the work type, looked up when it runs; a walk starts it on each walked todo when it reaches it); refused: `processInputMismatch`, `workTypeLocked` (a release lane), `processInOtherLane`, `defaultLaneNoProcess`. Or an object, a process item: runs the process `id` on the todo `todo` (`<quest>/<id>` or an id of this quest), prompt after prompt, moving the todo\'s `processes` entry (marked `queuedBy` with the item) until it ends, holds or asks. `input` `{kind, text?, issue?}` for a prompt process. Refused in the `default` lane (it runs no process), for a process whose input does not fit the todo (`processRefused`), and beside `todo`, `group`, `repeatCount`, pre-prompts or follow-ups (`invalidProcess`). No `text`.',
@@ -956,7 +964,7 @@ export const ADD_QUEUE_ITEM_TOOL: SharedToolDefinition<AddQueueItemInput> = {
             session: SESSION_SCHEMA,
             role: ROLE_SCHEMA,
             ...GUIDELINES_SCHEMA,
-            run: { type: 'string', description: 'The process run of the quest the item belongs to (tomAi_listProcessRuns): its sessions are the run\'s (`<session>@<run>`). Default: the run of the Proceed prompt it is queued from, else the window\'s run.' },
+            run: { type: 'string', description: 'The process run of the quest the item belongs to (tomAi_listProcessRuns): its sessions are the run\'s (`<session>@<run>`). A run named is honoured from any caller; queued from a running Proceed into another run, the item is not that Proceed\'s work (its process-move marker does not wait for it). Default: the run of the Proceed prompt it is queued from, else the window\'s run.' },
             doneNotificationPrompt: { type: 'string', description: DONE_NOTIFICATION_DOC },
             doneNotificationQuest: { type: 'string', description: DONE_NOTIFICATION_QUEST_DOC },
             doneNotificationRun: { type: 'string', description: DONE_NOTIFICATION_RUN_DOC },
@@ -1087,16 +1095,29 @@ export const SEND_QUEUED_PROMPT_TOOL: SharedToolDefinition<SendQueuedPromptInput
 // ===========================================================================
 
 export interface ResendQueueItemInput {
-    queueItemId: string;
-    /** Continue on this Anthropic profile instead of replaying on the same one (an item stopped for lack of credit). */
+    /** The item; not with `allWaiting`. */
+    queueItemId?: string;
+    /** Continue on this Anthropic profile instead of replaying on the same one (an item stopped for lack of credit or a subscription limit). */
     profileId?: string;
+    /** Retry all waiting: every item parked for a limit (of `run`, of `profileId` when given) back to pending in its order. */
+    allWaiting?: boolean;
+    /** With `allWaiting`: only this run's parked items. */
+    run?: string;
 }
 
 export async function resendQueueItemImpl(access: PromptQueueAccess, input: ResendQueueItemInput): Promise<string> {
     try {
-        if (!input.queueItemId) { return err('`queueItemId` is required.'); }
+        if (input.allWaiting === true) {
+            if (!access.retryAllWaiting) { return err('Retry all waiting is not available here.'); }
+            const profile = typeof input.profileId === 'string' && input.profileId.trim() ? input.profileId.trim() : undefined;
+            const released = await access.retryAllWaiting({ ...(input.run ? { run: input.run } : {}), ...(profile ? { profileId: profile } : {}) });
+            return ok({ released, count: released.length, ...(input.run ? { run: input.run } : {}), ...(profile ? { profileId: profile } : {}) });
+        }
+        if (!input.queueItemId) { return err('`queueItemId` is required (or `allWaiting: true`).'); }
         // Read before the send: a send clears what the stop recorded.
-        const stopped = access.getById(input.queueItemId)?.outOfBudget;
+        const before = access.getById(input.queueItemId);
+        const limited = before?.subscriptionLimit;
+        const stopped = before?.outOfBudget;
         const profileId = typeof input.profileId === 'string' ? input.profileId.trim() : '';
         if (profileId) {
             if (!access.continueOnProfile) { return err('Continuing on another profile is not available here.'); }
@@ -1115,6 +1136,12 @@ export async function resendQueueItemImpl(access: PromptQueueAccess, input: Rese
             lastDispatched: item.lastDispatched || null,
             warning: item.warning || null,
             ...(profileId ? { continuedOn: profileId, budgetFallback: item.budgetFallback ?? null } : {}),
+            ...(limited ? {
+                subscriptionLimit: limited,
+                note: profileId
+                    ? `The item had stopped at the ${limited.limitType} subscription limit of ${limited.profileName ?? limited.profileId} (resets ${limited.resetLabel}); it continues on ${profileId} with the out-of-budget prompt, and its later stages run there too.`
+                    : `The item had stopped at the ${limited.limitType} subscription limit of ${limited.profileName ?? limited.profileId} (resets ${limited.resetLabel}): this resend tries the same profile, which is refused again before the reset. Pass \`profileId\` to continue on another profile${limited.suggestedProfileId ? ` (its fallback: ${limited.suggestedProfileId})` : ''}.`,
+            } : {}),
             ...(stopped ? {
                 outOfBudget: stopped,
                 note: profileId
@@ -1141,7 +1168,11 @@ export const RESEND_QUEUE_ITEM_DESCRIPTION =
     'the out-of-budget prompt (what stopped where, the session\'s live trail, ' +
     'the original prompt), in the item\'s session unless that profile cannot ' +
     'continue its conversation (then `default`), and its later stages run on ' +
-    'that profile too; without it the same profile is tried again.';
+    'that profile too; without it the same profile is tried again. The same for ' +
+    'an item stopped by a subscription limit (weekly / 5-hour; its answer carries ' +
+    '`subscriptionLimit`, it resumes by itself at the reset). `allWaiting: true` ' +
+    '(no `queueItemId`) is Retry all waiting: every item parked for a limit — of ' +
+    '`run`, of `profileId` when given — back to pending in its order (`released`).';
 
 export const RESEND_QUEUE_ITEM_TOOL: SharedToolDefinition<ResendQueueItemInput> = {
     name: 'tomAi_resendQueueItem',
@@ -1151,10 +1182,11 @@ export const RESEND_QUEUE_ITEM_TOOL: SharedToolDefinition<ResendQueueItemInput> 
     readOnly: false,
     inputSchema: {
         type: 'object',
-        required: ['queueItemId'],
         properties: {
-            queueItemId: { type: 'string' },
-            profileId: { type: 'string', description: 'Continue on this Anthropic profile (an item stopped for lack of credit), as the queue editor\'s Continue on profile does.' },
+            queueItemId: { type: 'string', description: 'The item; required unless `allWaiting`.' },
+            profileId: { type: 'string', description: 'Continue on this Anthropic profile (an item stopped for lack of credit or a subscription limit), as the queue editor\'s Continue on profile does. With `allWaiting`: only that profile\'s parked items.' },
+            allWaiting: { type: 'boolean', description: 'Retry all waiting: every item parked for a limit back to pending in its order (no `queueItemId`).' },
+            run: { type: 'string', description: 'With `allWaiting`: only this run\'s parked items.' },
         },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by tool-executors.ts"}',
@@ -1250,6 +1282,8 @@ export interface UpdateQueueItemInput {
     workType?: string;
     /** The process of a todo, group or walk item (02b_rcy4): a process id, `none`, '' the work type. */
     process?: string;
+    /** Move the item (staged or pending) to this run of the quest; its session becomes the run's (queuerun1). */
+    run?: string;
 }
 
 export async function updateQueueItemImpl(access: PromptQueueAccess, input: UpdateQueueItemInput): Promise<string> {
@@ -1261,6 +1295,21 @@ export async function updateQueueItemImpl(access: PromptQueueAccess, input: Upda
         if (badSession) { return badSession; }
         if (!access.getById(input.queueItemId)) {
             return err(`Queue item "${input.queueItemId}" not found.`);
+        }
+        // Another run first (queuerun1): a refused move changes nothing else.
+        let runMove: { from: string; to: string } | undefined;
+        if (input.run !== undefined) {
+            const to = input.run.trim();
+            if (!to) { return err('`run` names a run of the quest.'); }
+            if (access.runs) {
+                const known = access.runs();
+                if (!known.includes(to)) { return err(`The quest has no run "${to}"; its runs: ${known.join(', ') || '(none)'}. tomAi_listProcessRuns lists them.`); }
+            }
+            if (!access.moveItemToRun) { return err('Moving an item to another run is not available here.'); }
+            const from = access.getById(input.queueItemId)?.run ?? DEFAULT_RUN;
+            const moved = access.moveItemToRun(input.queueItemId, to);
+            if (!moved.ok) { return err(`Queue item "${input.queueItemId}" cannot move to run ${to}: ${moved.reason}.`, { code: 'runMoveRefused' }); }
+            if (moved.moved) { runMove = { from, to }; }
         }
         if (input.text !== undefined) {
             await access.updateText(input.queueItemId, input.text);
@@ -1392,6 +1441,7 @@ export async function updateQueueItemImpl(access: PromptQueueAccess, input: Upda
         }
         const updated = access.getById(input.queueItemId);
         return ok({
+            ...(runMove ? { run: runMove } : {}),
             ...(letNextGoFirst ? { letNextGoFirst } : {}),
             ...(input.process !== undefined ? { process: updated?.workType ?? null, processChoice: updated?.processChoice ?? null, ...(workTypeProposal !== undefined && input.workType === undefined ? { processProposal: workTypeProposal, processDecidedBy: 'user' } : {}) } : {}),
             ...(input.workType !== undefined ? { workType: updated?.workType ?? null, ...(workTypeProposal !== undefined ? { workTypeProposal, workTypeDecidedBy: 'user' } : {}) } : {}),
@@ -1423,10 +1473,13 @@ export const UPDATE_QUEUE_ITEM_DESCRIPTION =
     'for follow-ups use `tomAi_updateQueueFollowUp`. `doneNotificationPrompt` (\'\' removes it), ' +
     '`doneNotificationDisabled` and where the notification goes (`doneNotificationQuest`, `doneNotificationRun`; \'\' resets) ' +
     'can be changed until the item is finished, also while it is sending. ' +
-    '`letNextGoFirst: true` on a pending or sending iteration item (a `<prefix>*` walk or a repeat count) lets the ' +
-    'next pending item of its lane go first — a pending one moves behind it now, a sending one after its running ' +
-    'iteration, the walk resuming after it; `false` cancels it. Refused without a following item in its lane. ' +
-    '`groupSelection: [ids]`: the todos a GROUP item\'s or a `<prefix>*` walk sends (staged, pending or sending).';
+    '`letNextGoFirst: true` on a pending or sending iteration item (a `<prefix>*` walk or a repeat count), or on a held ' +
+    'item (todo-blocked, decision-needed), lets the next pending item of its lane go first — a pending or held one moves ' +
+    'behind it now (a held one keeps its hold), a sending one after its running iteration, the walk resuming after it; ' +
+    '`false` cancels it. Refused without a following item in its lane. ' +
+    '`groupSelection: [ids]`: the todos a GROUP item\'s or a `<prefix>*` walk sends (staged, pending or sending). ' +
+    '`run`: moves a staged or pending item to that run of the quest (the end of its queue, its session renamed to the ' +
+    'run\'s `<session>@<run>`); refused for a sending item and an item of a Proceed run.';
 
 export const UPDATE_QUEUE_ITEM_TOOL: SharedToolDefinition<UpdateQueueItemInput> = {
     name: 'tomAi_updateQueueItem',
@@ -1457,10 +1510,11 @@ export const UPDATE_QUEUE_ITEM_TOOL: SharedToolDefinition<UpdateQueueItemInput> 
             doneNotificationQuest: { type: 'string', description: DONE_NOTIFICATION_QUEST_DOC },
             doneNotificationRun: { type: 'string', description: DONE_NOTIFICATION_RUN_DOC },
             doneNotificationDisabled: { type: 'boolean', description: 'Keep the done-notification prompt but do not queue it.' },
-            letNextGoFirst: { type: 'boolean', description: 'An iteration item lets the next pending item of its lane go first (a sending one after its running iteration); false cancels it.' },
+            letNextGoFirst: { type: 'boolean', description: 'An iteration item, or a held one, lets the next pending item of its lane go first (a sending one after its running iteration); false cancels it.' },
             groupSelection: { type: 'array', items: { type: 'string' }, description: 'A GROUP item (or a `<prefix>*` walk): the member (todo) ids its walk sends, in the walk\'s order; the others still to come are not sent.' },
             workType: { type: 'string', description: `${WORK_TYPE_PIN_DOC} '' removes it.` },
             process: { type: 'string', description: 'The process of a todo, group or <prefix>* walk item: a process id, `none`, \'\' for the work type (looked up when it runs); checked as on tomAi_addQueueItem; only staged or pending items that have not started.' },
+            run: { type: 'string', description: 'Move a staged or pending item to this run of the quest (tomAi_listProcessRuns): the end of its queue, its session renamed to the run\'s. Refused for a sending item and an item of a Proceed run.' },
         },
     },
     execute: async () => '{"ok":false,"error":"execute() must be installed by tool-executors.ts"}',

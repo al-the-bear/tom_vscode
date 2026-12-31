@@ -64,6 +64,7 @@ import { findTodoById, updateTodoFromJson } from '../../managers/questTodoManage
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -97,7 +98,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const handler = AnthropicHandler.instance as Json;
 const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
@@ -121,7 +121,7 @@ function reset(): void {
 async function run(repeatCount: string): Promise<QueuedPrompt> {
     const item = await queue().enqueue({ originalText: 'walk ${repeatTodoId}', repeatCount, transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-walks', deferSend: true, initialStatus: 'pending' } as never);
     queue().autoSendEnabled = true;
-    await wait(900);
+    await settleQueue();
     return item;
 }
 

@@ -1,14 +1,13 @@
 /**
- * "Do next" on a member of a todo group (vscimpb159): the todo panel's button that moves an open member so a walk of
+ * "Do next" on a member of a prefix group (vscimpb159): the todo panel's button that moves an open member so a walk of
  * its group takes it next — right after the group's first `in-progress` todo, or to the front of the group's open
  * todos when none is started.
  *
- * - A **prefix group** (`<prefix>*`, walked by the number after the prefix, ties by the id: collectPrefixTodos) moves
- *   by a new id: after the in-progress `<prefix>N…` it becomes `<prefix>N<letter>…`, before the first open
- *   `<prefix>M…` it becomes `<prefix>(M-1)<letter>…` (`0<letter>` when M is 1), the first free letter; the rest of its
- *   id (date code and description) is kept. The host renames it with the todo rename (references follow, a stub per
- *   committed old id).
- * - A **group todo** (`comprised_of`) moves the member within its list; no rename.
+ * A **prefix group** (`<prefix>*`, walked by the number after the prefix, ties by the id: collectPrefixTodos) moves by
+ * a new id: after the in-progress `<prefix>N…` it becomes `<prefix>N<letter>…`, before the first open `<prefix>M…` it
+ * becomes `<prefix>(M-1)<letter>…` (`0<letter>` when M is 1), the first free letter; the rest of its id (date code and
+ * description) is kept. The host renames it with the todo rename (references follow, a stub per committed old id). A
+ * group todo's members move with Move to top instead (utils/groupMemberOrder.ts).
  *
  * Offered on an open member (not completed, cancelled or in progress) that is not already next. vscode-free and pure.
  */
@@ -125,40 +124,18 @@ export function prefixDoNextPlan(prefix: string, movedId: string, todos: readonl
     return { ok: false, reason: `No free id ${head}<letter>${rest} (a to z are taken).` };
 }
 
-/** A member of a group todo: its ref as `comprised_of` writes it and its status (undefined: not found). */
-export interface GroupMemberSource {
-    ref: string;
-    status?: string;
-}
-
-/**
- * The group todo's new `comprised_of` with `ref` moved right after its first in-progress member, or before its first
- * open member when none is in progress. Undefined when Do next is not offered on it. Members not found count as closed.
- */
-export function groupDoNextOrder(members: readonly GroupMemberSource[], ref: string): string[] | undefined {
-    const ordered = members.map((m) => ({ id: m.ref, status: m.status ?? 'completed' }));
-    const place = doNextPlace(ordered, ref);
-    if (!place) { return undefined; }
-    const out = members.map((m) => m.ref).filter((r) => r !== ref);
-    const at = place.anchor ? out.indexOf(place.anchor.id) + 1 : out.indexOf(place.next.id);
-    out.splice(at, 0, ref);
-    return out;
-}
-
-/** The list rows' Do next flags: a row may move in its prefix group, a group row names the members that may. */
+/** The list rows' Do next flag: a row may move in its prefix group. */
 export interface DoNextRow {
     id: string;
     status?: string;
     sourceFile: string;
-    group_members?: Array<{ ref: string; status?: string; found: boolean }>;
 }
 
 /**
  * The rows with their Do next flags (vscimpb159): `do_next_prefix` on a row that may move in the walk over its prefix
- * group (the panel's group key, todoIdPrefix), `do_next_members` on a group row (the refs that may move). `questOf`
- * names a row's quest (undefined: no quest todo); `todosOf(quest)` its live todos. Archived and deleted rows get none.
+ * group (the panel's group key, todoIdPrefix). `questOf` names a row's quest (undefined: no quest todo); `todosOf(quest)` its live todos. Archived and deleted rows get none.
  */
-export function withDoNext<T extends DoNextRow>(rows: readonly T[], questOf: (row: T) => string | undefined, todosOf: (quest: string) => readonly DoNextSource[]): Array<T & { do_next_prefix?: true; do_next_members?: string[] }> {
+export function withDoNext<T extends DoNextRow>(rows: readonly T[], questOf: (row: T) => string | undefined, todosOf: (quest: string) => readonly DoNextSource[]): Array<T & { do_next_prefix?: true }> {
     const todos = new Map<string, readonly DoNextSource[]>();
     const todosFor = (quest: string): readonly DoNextSource[] => {
         if (!todos.has(quest)) { todos.set(quest, todosOf(quest)); }
@@ -167,14 +144,9 @@ export function withDoNext<T extends DoNextRow>(rows: readonly T[], questOf: (ro
     return rows.map((row) => {
         const quest = questOf(row);
         if (!quest || /-(archived|deleted)\./.test(row.sourceFile)) { return row; }
-        const out: T & { do_next_prefix?: true; do_next_members?: string[] } = { ...row };
+        const out: T & { do_next_prefix?: true } = { ...row };
         const prefix = todoIdPrefix(row.id);
         if (prefix && prefixDoNextOffered(prefix, row.id, todosFor(quest))) { out.do_next_prefix = true; }
-        if (row.group_members?.length && isOpen(row.status)) {
-            const members = row.group_members.map((m) => ({ ref: m.ref, status: m.found ? m.status : undefined }));
-            const movable = members.filter((m) => groupDoNextOrder(members, m.ref)).map((m) => m.ref);
-            if (movable.length) { out.do_next_members = movable; }
-        }
         return out;
     });
 }

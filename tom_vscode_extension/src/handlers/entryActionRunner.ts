@@ -7,20 +7,26 @@
  * - `suggestTodo` — Add todo's pickers (handlers/todoAddFlow.ts): its id, then where it goes; filed as the entry's agent
  *   filed it (`filed_by`).
  * - `fileIntoGroup` — the same, into the group todo `group`, else the group todo picked.
+ * - **Add and queue** (`andQueue`, rmcfollow8) of either: filed as above, then queued ({@link queueAddedTodo}) — a queued
+ *   walk that reaches it (its id group's `<prefix>*` walk, a GROUP item over a group todo listing it) takes it and it is
+ *   not queued again; otherwise it is queued as a TODO item where the user picks (as `queueTodo`).
  * - `queueTodo` — the todo panel's flow (questTodoPanel-handler.ts `queueTodoWithFlow`): quest, run, session; the todo's
  *   quest preselected, the entry's run preselected when the entry is of that quest; the action's `position`, else the
  *   queue-place switch.
  * - `sendPrompt` — handlers/queueTargetPicker.ts `pickPromptTarget` with the place step: Send to default (the action's
  *   quest and run, else the entry's) or quest → run → session → place; queued with `queuePromptInQuest` (this window's
  *   queue, another quest's inbox).
- * - `sendToQuestMaster` — the same with the quest's `quest-master` run as the default.
+ * - `sendToQuestMaster` — first the user's instruction (a multi-line text, optional: what the quest master is to do;
+ *   written above the prompt, utils/entryActions.ts `withUserInstruction`), then the same with the quest's
+ *   `quest-master` run as the default.
  * - `answer` — nothing here: the caller records it (Needs attention) or answers the ask with its label.
  * - `run` / `copy` — a terminal of this window / the clipboard.
  */
 
 import * as os from 'os';
 
-import { QUEST_MASTER_RUN, type EntryAction, type EntryActionContext } from '../utils/entryActions';
+import { QUEST_MASTER_RUN, withUserInstruction, type EntryAction, type EntryActionContext } from '../utils/entryActions';
+import { walkName, type RunningGroupTarget } from '../utils/runningGroupTargets';
 
 export type { EntryActionContext } from '../utils/entryActions';
 import type { PickPromptTargetOptions, PromptTarget, RunSessionChoice } from './queueTargetPicker';
@@ -45,6 +51,10 @@ export interface EntryActionPorts {
     queueTodo(quest: string, id: string, run?: string, position?: EntryAction['position']): Promise<{ ok: true; where: string } | { ok: false; error: string } | { cancelled: true }>;
     /** Add a todo with Add todo's pickers (`preset`: into a group todo). Unset: the action is not available here. */
     addTodo?(source: AddTodoSource, preset?: PlacementPreset): Promise<AddTodoResult>;
+    /** The queued walk of `quest` that reaches todo `id` by itself (Add and queue); undefined: none. */
+    walkTaking?(quest: string, id: string): RunningGroupTarget | undefined;
+    /** The pickers the actions ask through (the user's instruction, Create todo's form): a page host's, else VS Code's. */
+    picker?(): PickerPort;
     /** Who clicked: the window, the host and, on a remote page, the device. */
     who(): { window: string; host: string; device?: string };
     /** The window's quest (an action and its entry naming none). */
@@ -75,8 +85,39 @@ export type EntryActionOutcome =
 
 const cancelled = (what: string): EntryActionOutcome => ({ ok: false, cancelled: true, message: `${what}: no target picked.` });
 
-/** Run `action` clicked on an entry of `ctx`; answers what happened, for a message. */
-export async function performEntryAction(action: EntryAction, ctx: EntryActionContext, ports: EntryActionPorts, about?: EntryRunAbout): Promise<EntryActionOutcome> {
+/**
+ * Ask the user's instruction for the quest master of `quest` (rmcfollow8): a multi-line text, optional, empty at
+ * first. Undefined when cancelled; '' when left empty (the prompt as it is).
+ */
+export async function askQuestMasterInstruction(ports: EntryActionPorts, quest: string): Promise<string | undefined> {
+    const picker = ports.picker?.();
+    if (!picker) { return ''; }
+    return picker.input({
+        title: `Send to the quest master of ${quest}: your instruction`,
+        prompt: 'What the quest master is to do with it (optional). It goes into the prompt above the entry; empty: the entry alone.',
+        placeholder: 'e.g. file a todo for this and queue it after the current group',
+        value: '',
+        multiline: true,
+        ignoreFocusOut: true,
+    });
+}
+
+/**
+ * Queue todo `todoId` of `quest` just filed (Add and queue, rmcfollow8): a queued walk that reaches it takes it (not
+ * queued again: *joined the walk of …*); else it is queued as a TODO item where the user picks — quest, run, session,
+ * the queue-place switch — the run `run` preselected (*queued in …*). A dismissed picker leaves it filed, not queued.
+ */
+export async function queueAddedTodo(quest: string, todoId: string, run: string | undefined, ports: EntryActionPorts): Promise<{ ok: boolean; message: string; cancelled?: true }> {
+    const walk = ports.walkTaking?.(quest, todoId);
+    if (walk) { return { ok: true, message: `It joined ${walkName(walk)}: not queued again.` }; }
+    const r = await ports.queueTodo(quest, todoId, run);
+    if ('cancelled' in r) { return { ok: false, cancelled: true, message: 'It was not queued (no target picked).' }; }
+    if (!r.ok) { return { ok: false, message: `It was not queued: ${r.error}` }; }
+    return { ok: true, message: `Queued in ${r.where}.` };
+}
+
+/** Run `action` clicked on an entry of `ctx`; answers what happened, for a message. `andQueue`: Add and queue. */
+export async function performEntryAction(action: EntryAction, ctx: EntryActionContext, ports: EntryActionPorts, about?: EntryRunAbout, opts: { andQueue?: boolean } = {}): Promise<EntryActionOutcome> {
     const questOf = (): string => action.quest ?? ctx.quest ?? ports.windowQuest() ?? '';
     const refused = ports.refuse?.(action, about);
     if (refused) { return { ok: false, message: refused }; }
@@ -104,9 +145,12 @@ export async function performEntryAction(action: EntryAction, ctx: EntryActionCo
             if (master && !quest) { return { ok: false, message: 'No quest to send it to: the action and its entry name none.' }; }
             const run = master ? QUEST_MASTER_RUN : action.run ?? ctx.run ?? 'default';
             const title = master ? `Send to the quest master of ${quest}` : `Send prompt: ${action.label}`;
+            // The quest master gets the user's instruction above the entry (rmcfollow8).
+            const instruction = master ? await askQuestMasterInstruction(ports, quest) : '';
+            if (instruction === undefined) { return { ok: false, cancelled: true, message: 'Not sent.' }; }
             const choice = await ports.where(quest, run, title, { askPosition: true, ...(action.position ? { position: action.position } : {}) });
             if (!choice) { return cancelled('Not sent'); }
-            const r = await ports.queuePrompt(choice.quest ?? quest, choice, action.prompt ?? '');
+            const r = await ports.queuePrompt(choice.quest ?? quest, choice, withUserInstruction(action.prompt ?? '', instruction));
             if (!r.ok) { return { ok: false, message: `The prompt was not queued: ${r.error}` }; }
             return { ok: true, message: `Prompt queued: ${r.where}.` };
         }
@@ -119,13 +163,26 @@ export async function performEntryAction(action: EntryAction, ctx: EntryActionCo
                 { quest, todo: action.record ?? {}, ...(action.file ? { file: action.file } : {}), ...(ctx.filedBy ? { filedBy: ctx.filedBy } : {}) },
                 action.kind === 'fileIntoGroup' ? { groupTodo: true, ...(action.group ? { group: action.group } : {}) } : undefined,
             );
-            if (r.ok) { return { ok: true, todoId: r.todoId, message: `Todo ${r.todoId} added to quest ${r.quest} (${r.where}).${r.warning ? ` ${r.warning}` : ''}` }; }
-            if (r.cancelled) { return { ok: false, cancelled: true, message: 'Not added.' }; }
-            return { ok: false, message: `The todo was not added: ${r.error}` };
+            return addedOutcome(r, ctx, ports, opts.andQueue === true);
         }
         default:
             return { ok: true, answered: true, message: `Answered: ${action.label}.` };
     }
+}
+
+/**
+ * What an Add todo did, as the outcome of its click; with `andQueue` the todo filed is queued too ({@link queueAddedTodo},
+ * the entry's run preselected) and the message says where.
+ */
+export async function addedOutcome(r: AddTodoResult, ctx: EntryActionContext, ports: EntryActionPorts, andQueue: boolean): Promise<EntryActionOutcome> {
+    if (!r.ok) {
+        if (r.cancelled) { return { ok: false, cancelled: true, message: 'Not added.' }; }
+        return { ok: false, message: `The todo was not added: ${r.error}` };
+    }
+    const added = `Todo ${r.todoId} added to quest ${r.quest} (${r.where}).${r.warning ? ` ${r.warning}` : ''}`;
+    if (!andQueue) { return { ok: true, todoId: r.todoId, message: added }; }
+    const queued = await queueAddedTodo(r.quest, r.todoId, ctx.quest === r.quest ? ctx.run : undefined, ports);
+    return { ok: true, todoId: r.todoId, message: `${added} ${queued.message}` };
 }
 
 /**
@@ -164,6 +221,13 @@ export function liveEntryActionPorts(windowId: () => string, port?: PickerPort):
             const { addTodoWithPickers } = require('./todoAddFlow') as typeof import('./todoAddFlow');
             return addTodoWithPickers(source, preset, port);
         },
+        walkTaking: (quest, id) => {
+            const panel = require('./questTodoPanel-handler') as typeof import('./questTodoPanel-handler');
+            const todos = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            const { walkTakingTodo } = require('../utils/runningGroupTargets') as typeof import('../utils/runningGroupTargets');
+            return walkTakingTodo(quest, id, panel.queueItemsOfQuest(quest), todos.readAllTodos(quest));
+        },
+        picker: () => port ?? (require('./webviewPageHost') as typeof import('./webviewPageHost')).VSCODE_PICKER_PORT,
         who: () => ({ window: windowId(), host: os.hostname() }),
         windowQuest: () => {
             const paths = require('../utils/workspacePaths') as typeof import('../utils/workspacePaths');

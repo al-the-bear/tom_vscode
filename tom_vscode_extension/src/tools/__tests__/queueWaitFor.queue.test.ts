@@ -64,7 +64,7 @@ import { WAIT_RESUME_NOTE } from '../../utils/waitFor.js';
 import { configureNotificationLog, readNotificationEvents } from '../../services/notificationLog.js';
 import { waitMessageViews } from '../../utils/itemWaitMessages.js';
 import { qaJournalText } from './_qaJournal.js';
-import { settleQueue, wait } from './_queueWait.js';
+import { settleQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -147,7 +147,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         waitMinutes = 0.01; // 600 ms
         const item = await add('publish, please wait');
         void queue().sendNow(item.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         const state = queue().waitForOf(item.id);
         assert.equal(state?.reason, 'pub.dev limit: 12 versions in 24 h');
         assert.ok(Date.parse(state!.until) > Date.now());
@@ -161,7 +161,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         assert.equal(queue().waitForOf(item.id), undefined, 'the wait is over');
         assert.doesNotMatch(queueFileText(item.id), /waiting-for:/);
         last().finish();
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(statusOf(item), 'sent');
     });
 
@@ -171,9 +171,9 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         queue().autoSendEnabled = true;
         const a = await add('publish a, please wait');
         void queue().sendNow(a.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         const b = await add('b goes on', 'pending');
-        await wait(100);
+        await settleQueue({ quietMs: 100 });
         assert.equal(statusOf(a), 'sending');
         assert.equal(statusOf(b), 'pending', 'the lane is held by the waiting turn');
         assert.ok(queue().waitForOf(a.id));
@@ -182,7 +182,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         assert.equal(answer.outcome, 'interrupted');
         assert.match(answer.message, /End your turn now/);
         sends[0].finish('Waited for pub.dev; still to do: publish a.');
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         const ids = queue().items.map((i) => i.id);
         assert.ok(ids.indexOf(a.id) > ids.indexOf(b.id), 'a stepped back behind b');
         assert.equal(queue().getById(a.id)?.resumeAfterWait, true);
@@ -210,20 +210,20 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         waitMinutes = 60;
         const item = await add('alone, please wait');
         void queue().sendNow(item.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.equal(queue().interruptWaitFor(item.id), true);
         await last().tool;
         last().finish('still to do: the publish');
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.equal(statusOf(item), 'staged');
         assert.equal(queue().getById(item.id)?.resumeAfterWait, true);
         waitMinutes = 0.005;
         void queue().sendNow(item.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.ok(String(last().opts.userText).startsWith(WAIT_RESUME_NOTE));
         await last().tool;
         last().finish();
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.equal(statusOf(item), 'sent');
     });
 
@@ -238,7 +238,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         try {
             const item = await add('continue me, please wait');
             void queue().sendNow(item.id);
-            await wait(150);
+            await settleQueue({ quietMs: 100 });
             pick = 'Keep waiting';
             await continueWithChoice(queue(), item.id);
             assert.deepEqual(shown[0].slice(2), ['Keep waiting', 'Interrupt the wait and move on', 'Message…', 'Resend this stage', 'Skip to the next stage']);
@@ -248,7 +248,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
             await continueWithChoice(queue(), item.id);
             assert.equal(JSON.parse(await last().tool!).outcome, 'interrupted');
             last().finish('note');
-            await wait(200);
+            await settleQueue({ quietMs: 100 });
             assert.equal(statusOf(item), 'staged');
         } finally {
             win.showWarningMessage = original;
@@ -260,14 +260,14 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
         waitMinutes = 60;
         const item = await add('stop me, please wait');
         void queue().sendNow(item.id);
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
         assert.ok(queue().waitForOf(item.id));
         assert.equal(queue().stopActiveItem(item.id), true);
         const answer = JSON.parse(await last().tool!);
         assert.equal(answer.outcome, 'cancelled');
         assert.equal(queue().getById(item.id)?.waitingFor, undefined);
         last().finish();
-        await wait(150);
+        await settleQueue({ quietMs: 100 });
     });
 
     test('QWFQ-6: a message from the item, and the wait goes on', async () => {
@@ -281,7 +281,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
             assert.deepEqual(queue().messageWaitingItem(item.id, 'hello'), { ok: false, reason: 'The item is not running.' });
             assert.equal(queue().canMessageWaitingItem(item.id), false);
             void queue().sendNow(item.id);
-            await wait(150);
+            await settleQueue({ quietMs: 100 });
             assert.equal(queue().canMessageWaitingItem(item.id), true);
             assert.deepEqual(queue().messageWaitingItem(item.id, '   '), { ok: false, reason: 'The message is empty.' });
             const until = queue().waitForOf(item.id)!.until;
@@ -311,7 +311,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
             assert.deepEqual([events[0].who.kind, events[0].user?.kind, events[0].user?.title, events[0].user?.queueItemId], ['user', 'waitFor', 'Also bump the changelog.', item.id]);
             // The agent waits again with the same end: shown as resumed.
             const again = queue().items.length ? waitForImpl({ reason: 'pub.dev limit: 12 versions in 24 h', until }, { registry: { wait: (state, id) => WaitForRegistry.instance.waitForEnd(state, id) }, now: () => Date.now(), queueItemId: () => item.id }) : undefined;
-            await wait(50);
+            await settleQueue({ quietMs: 100 });
             assert.equal(queue().waitForOf(item.id)?.until, until, 'the same end');
             assert.equal(queue().waitMessagesOf(item.id)[0].resumed, true);
             assert.equal(waitMessageViews(queue().waitMessagesOf(item.id))[0].state, 'the wait goes on');
@@ -330,7 +330,7 @@ describe('a queue turn waiting in tomAi_waitFor', () => {
             assert.deepEqual([second.outcome, second.message], ['message', 'From Continue']);
             assert.deepEqual(queue().waitMessagesOf(item.id).map((m) => m.text), ['Also bump the changelog.\nThen wait on.', 'From Continue']);
             last().finish();
-            await wait(150);
+            await settleQueue({ quietMs: 100 });
             assert.equal(statusOf(item), 'sent');
         } finally {
             configureNotificationLog(undefined, undefined);

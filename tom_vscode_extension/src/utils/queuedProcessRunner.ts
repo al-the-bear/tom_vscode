@@ -57,7 +57,8 @@ export interface RunnerInput {
     /** Holds the caller knows of: a lease wait, a phase hold, a todo hold of the item's todo. */
     holds?: { lease?: string; phase?: string; todo?: { kind: 'todo-blocked' | 'decision-needed'; text: string } };
     /** The loop at the position: the walk order of the loop's input (re-read now) and this item's progress. */
-    loop?: { order: GroupWalkOrder; progress: LoopProgress; isEmptyGroup?: (member: WalkMember) => boolean };
+    /** `deferred`: members held back for a lease (utils/processLoop.ts nextLoopMember). */
+    loop?: { order: GroupWalkOrder; progress: LoopProgress; isEmptyGroup?: (member: WalkMember) => boolean; deferred?: readonly string[] };
     /** The judge of the gate at the position: not queued yet, or queued and finished without deciding. */
     judge?: 'none' | 'finished';
     /** Subprocesses the step's prompt suggested at the position, not yet chosen among (07_cex4). */
@@ -178,7 +179,7 @@ export function nextRunnerAction(input: RunnerInput): RunnerAction {
     const loop = top.decision ? undefined : loopAt(def, top);
     if (loop) {
         if (!input.loop) { return { kind: 'error', reason: `the loop at ${where} has no walk order to run` }; }
-        const next = nextLoopMember(loop, input.loop.order, input.loop.progress, input.loop.isEmptyGroup);
+        const next = nextLoopMember(loop, input.loop.order, input.loop.progress, input.loop.isEmptyGroup, input.loop.deferred);
         if (next.kind === 'member') {
             const inner = input.defs.get(loop.process);
             if (!inner) { return { kind: 'error', reason: `the loop at ${where} runs "${loop.process}", which does not exist` }; }

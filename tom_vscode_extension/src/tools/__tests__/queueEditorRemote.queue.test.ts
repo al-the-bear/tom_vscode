@@ -10,8 +10,10 @@
  *         Hard interrupt asks first on a phone (declined: nothing); a type not on the list answers "not available on
  *         the remote"
  *   QER-4 two sessions keep their own settings run and their own collapsed details
- *   QER-5 the registration's allow-list: the four actions and the unblocking ones, the toolbar's sending switch; nothing
- *         that edits the queue or its other settings
+ *   QER-5 the registration's allow-list: the four actions and the unblocking ones, the toolbar's sending switch, the
+ *         item moves (rmcfollow19); nothing else that edits the queue or its other settings
+ *   QER-7 (rmcfollow19) the item moves on a phone: Move up, Move down and Move to top reach the manager's move, the
+ *         same path as at the desk
  *   QER-6 (rmcfollow2) the toolbar's sending switch on a phone is the run bar's Pause / Resume of the run it names (the
  *         device the source); at the desk it is not handled here (the queue setting's own toggle)
  */
@@ -164,12 +166,32 @@ describe('the queue editor on a phone', () => {
     test('QER-5: the allow-list', () => {
         for (const t of ['getState', 'runControl', 'toggleAutoSend', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
             'continueOnProfile', 'continueCheckpoint', 'interruptActiveForContinuation', 'hardInterruptNow', 'skipBlockedTodo', 'runBlockedTodoAnyway',
-            'proceedAnywayLeases', 'proceedAnywayPhaseHold', 'messageRunningItem', 'answerItemAsk', 'setSettingsRun', 'setDetailsExpanded']) {
+            'proceedAnywayLeases', 'proceedAnywayPhaseHold', 'messageRunningItem', 'answerItemAsk', 'setSettingsRun', 'setDetailsExpanded',
+            'moveUp', 'moveDown', 'moveToFront']) {
             assert.ok(QUEUE_REMOTE_MESSAGES.includes(t), t);
         }
         for (const t of ['addPrompt', 'removeItem', 'clearAll', 'clearSent', 'toggleAutoStart', 'toggleAutoPause', 'toggleAutoContinue', 'makeRunSettingsDefault', 'pickRole', 'openItemLiveTrail']) {
             assert.ok(!QUEUE_REMOTE_MESSAGES.includes(t), t);
         }
+    });
+
+    test('QER-7: the item moves on a phone', async () => {
+        const qm = PromptQueueManager.instance;
+        qm.setRunAutoSend('r7', false, 'test');
+        const mk = (text: string) => qm.enqueue({ originalText: text, run: 'r7', runIsExplicit: true, deferSend: true, initialStatus: 'pending' } as never);
+        const a = await mk('A');
+        const b = await mk('B');
+        const c = await mk('C');
+        const order = (): string[] => qm.items.filter((i) => i.run === 'r7').map((i) => i.originalText);
+        const p = open();
+        await p.s.onMessage({ type: 'moveUp', id: b.id });
+        assert.deepEqual(order(), ['B', 'A', 'C']);
+        await p.s.onMessage({ type: 'moveDown', id: b.id });
+        assert.deepEqual(order(), ['A', 'B', 'C']);
+        await p.s.onMessage({ type: 'moveToFront', id: c.id });
+        assert.deepEqual(order(), ['C', 'A', 'B']);
+        assert.ok(!p.notes.some(([, text]) => text === 'not available on the remote'), 'not refused');
+        for (const i of [a, b, c]) { qm.remove(i.id); }
     });
 
     test('QER-6: the toolbar\'s sending switch on a phone', async () => {

@@ -429,7 +429,7 @@ function postState(session: QueueEditorSession): void {
 
 /**
  * The messages handled the same way for the desk and a remote page, through the session's host: the run bar (Pause /
- * Resume / Interrupt, Proceed), resend and retry, a checkpoint, an interrupt, a blocked todo, Proceed anyway, a message to
+ * Resume / Interrupt, Proceed), an item's moves (up, down, to the top), resend and retry, a checkpoint, an interrupt, a blocked todo, Proceed anyway, a message to
  * the running item, the item's own ask, the view state. Answers whether `msg` was one of them.
  */
 export async function handleControlMessage(session: QueueEditorSession, msg: any): Promise<boolean> {
@@ -506,6 +506,23 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
             if (yes && !qm.proceedAnywayPhaseHold(String(msg.id ?? ''))) { say('info', 'The item no longer waits at a phase hold.'); }
             return true;
         }
+        case 'acceptGroupOpen': {
+            // A walk held at its end with open members (groupopen1): the user's, after a confirmation naming them.
+            const id = String(msg.id ?? '');
+            const open = qm.getById(id)?.groupOpen?.members ?? [];
+            if (!open.length) { say('info', 'The item is no longer held with open members.'); return true; }
+            const yes = await host.confirm({
+                title: `Finish ${id} with ${open.length} open member${open.length === 1 ? '' : 's'}?`,
+                text: `${open.map((m) => `${m.id} (${m.reason}${m.detail ? `: ${m.detail}` : ''})`).join(', ')}. They are written into the group's notes; the group stays open, so what waits for it still waits.`,
+                confirmLabel: 'Accept with open members',
+            });
+            if (yes) {
+                const r = qm.acceptGroupOpen(id);
+                if (!r.ok) { say('info', `Not accepted: ${r.reason ?? 'the item is no longer held with open members'}.`); }
+            }
+            refresh();
+            return true;
+        }
         case 'proceedAnywayLeases': {
             // The user's Proceed anyway past a lease wait (06_cex5): asked once more, it is logged.
             const yes = await host.confirm({ title: 'Proceed without the leases another run holds? The item claims what is free and works on the rest unprotected; the holders keep their leases.', text: '', confirmLabel: 'Proceed anyway' });
@@ -554,11 +571,21 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
             refresh();
             return true;
         }
+        // An item one place up or down, or to the top of its lane: the same at the desk and on a phone (rmcfollow19).
+        case 'moveUp':
+            qm.move(String(msg.id), 'up');
+            return true;
+        case 'moveDown':
+            qm.move(String(msg.id), 'down');
+            return true;
+        case 'moveToFront':
+            qm.move(String(msg.id), 'front');
+            return true;
         case 'resendLastPrompt':
             try { await qm.resendLastPrompt(msg.id); } catch (err) { failed('Resend', err); }
             return true;
         case 'continueOnProfile':
-            // Out of credit: send the stopped stage on another profile (src/utils/outOfBudget.ts).
+            // Out of credit or a subscription limit: send the stopped stage on another profile (src/utils/outOfBudget.ts).
             try { await qm.continueOnProfile(msg.id, msg.profileId); } catch (err) { failed('Continue on profile', err); }
             return true;
         case 'resetToPending':
@@ -568,6 +595,18 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
         case 'retryWaitingNow':
             // A rate-limit-parked item: the countdown cut short, sent now.
             try { await qm.retryWaitingNow(msg.id); } catch (err) { failed('Retry now', err); }
+            return true;
+        case 'retryAllWaiting': {
+            // Retry all waiting (rmcfollow9): every item parked for a limit, of the run and / or the profile, sent again in its order.
+            try {
+                const released = await qm.retryAllWaiting({ ...(typeof msg.run === 'string' ? { run: msg.run } : {}), ...(typeof msg.profileId === 'string' && msg.profileId ? { profileId: msg.profileId } : {}) });
+                say('info', released.length ? `Released ${released.length} waiting item${released.length === 1 ? '' : 's'}: ${released.join(', ')}.` : 'No item is waiting there.');
+            } catch (err) { failed('Retry all waiting', err); }
+            return true;
+        }
+        case 'resumeAtReset':
+            // A subscription limit: the user keeps the item parked; it resumes by itself at the reset.
+            if (!qm.resumeAtReset(String(msg.id ?? ''))) { say('info', 'The item no longer waits for a subscription limit.'); }
             return true;
         case 'retryRetryingNow':
             // A retry-parked item: the back-off cut short, sent now.
@@ -624,9 +663,9 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
 export const QUEUE_REMOTE_MESSAGES: readonly string[] = [
     'getState', 'renderMarkdown', 'setSettingsRun', 'setDetailsExpanded', 'setAllDetailsExpanded',
     'runControl', 'toggleAutoSend', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
-    'continueOnProfile', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
-    'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
-    'messageRunningItem', 'messageWaitingItem', 'answerItemAsk',
+    'continueOnProfile', 'retryAllWaiting', 'resumeAtReset', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
+    'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'acceptGroupOpen', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
+    'messageRunningItem', 'messageWaitingItem', 'answerItemAsk', 'moveUp', 'moveDown', 'moveToFront',
 ];
 
 /** The control messages that act on the queue (the view-state ones above them need no queue). */
@@ -1152,15 +1191,6 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         case 'remove':
             qm.remove(msg.id);
             break;
-        case 'moveUp':
-            qm.move(msg.id, 'up');
-            break;
-        case 'moveDown':
-            qm.move(msg.id, 'down');
-            break;
-        case 'moveToFront':
-            qm.move(msg.id, 'front');
-            break;
         case 'toggleSendBetween':
             qm.toggleSendBetween(msg.id);
             break;
@@ -1604,6 +1634,16 @@ function waitingForSessionOf(item: QueuedPrompt): string | undefined {
     try { return PromptQueueManager.instance.chatHoldingSessionOf(item)?.session; } catch { return undefined; }
 }
 
+/**
+ * Whether the item has a running turn (rmcfollow7): a sending item, or a chat send running in this window. Its turn's
+ * views — the waits, the interruption, the asks, the messages — are shown on both.
+ */
+export function hasRunningTurn(item: Pick<QueuedPrompt, 'id' | 'status'>): boolean {
+    if (item.status === 'sending') { return true; }
+    if (item.status !== 'chat') { return false; }
+    try { return PromptQueueManager.instance.hasRunningTurn(item.id); } catch { return false; }
+}
+
 /** What a sending item's prompt waits for the user for, or undefined. */
 function waitingForUserOf(item: QueuedPrompt): UserWaitKind[] | undefined {
     // A running chat send waits like a queue item (vscimpb81): it shows the same indicator.
@@ -1616,7 +1656,7 @@ function waitingForUserOf(item: QueuedPrompt): UserWaitKind[] | undefined {
 
 /** What the editor shows of a sending item's soft interrupt (vscimpb112): requested (with its timeout) or held. */
 export function softInterruptViewOf(item: QueuedPrompt): { phase: 'requested' | 'held'; requestedAt: number; timeoutMs: number; heldAt?: number; kind?: string; tool?: string; unlimited?: true } | undefined {
-    if (item.status !== 'sending') { return undefined; }
+    if (!hasRunningTurn(item)) { return undefined; }
     let state: SoftInterruptState | undefined;
     try { state = PromptQueueManager.instance.softInterruptOf(item.id); } catch { state = undefined; }
     state ??= item.softInterrupt;
@@ -1634,7 +1674,7 @@ export function softInterruptViewOf(item: QueuedPrompt): { phase: 'requested' | 
 
 /** The question a sending item's turn waits in: its first line and since when (the ❓ tooltip, vscimpb112). */
 function questionViewOf(item: QueuedPrompt): { firstLine: string; since: string } | undefined {
-    if (item.status !== 'sending') { return undefined; }
+    if (!hasRunningTurn(item)) { return undefined; }
     try {
         const q = PromptQueueManager.instance.pendingQuestionOf(item.id);
         return q ? { firstLine: q.firstLine || '(a question)', since: new Date(q.askedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) } : undefined;
@@ -1705,13 +1745,12 @@ export async function pickItemProfile(id: string): Promise<void> {
     if (!result.ok) { void vscode.window.showWarningMessage(`The profile was not changed: ${result.reason}.`); }
 }
 
-/** The transport of a sending item's stage. */
 /**
- * The speech bubble of a sending item: whether a message can go into its running prompt (an Agent SDK query
+ * The speech bubble of an item with a running turn: whether a message can go into its running prompt (an Agent SDK query
  * runs in its session, or its turn waits and takes one), else why not (the bubble's tooltip).
  */
 function runningMessageOf(item: QueuedPrompt): { canMessageRunning: true } | { runningMessageUnavailable: string } | Record<string, never> {
-    if (item.status !== 'sending') { return {}; }
+    if (!hasRunningTurn(item)) { return {}; }
     try {
         const qm = PromptQueueManager.instance;
         if (qm.canMessageRunningItem(item.id) || qm.canMessageWaitingItem(item.id)) { return { canMessageRunning: true }; }
@@ -1721,15 +1760,15 @@ function runningMessageOf(item: QueuedPrompt): { canMessageRunning: true } | { r
     } catch { return {}; }
 }
 
-/** The question a sending item's turn waits in: when it was asked, as a label. */
 /** Whether a message can be written to the item's waiting turn now (vscimpb173). */
 function canMessageWaitOf(item: QueuedPrompt): boolean {
-    if (item.status !== 'sending') { return false; }
+    if (!hasRunningTurn(item)) { return false; }
     try { return PromptQueueManager.instance.canMessageWaitingItem(item.id); } catch { return false; }
 }
 
+/** The question a running turn waits in: when it was asked, as a label. */
 function pendingQuestionLabelOf(item: QueuedPrompt): string | undefined {
-    if (item.status !== 'sending') { return undefined; }
+    if (!hasRunningTurn(item)) { return undefined; }
     try {
         const q = PromptQueueManager.instance.pendingQuestionOf(item.id);
         return q ? waitingSinceLabel(q.askedAt, Date.now()) : undefined;
@@ -1862,7 +1901,7 @@ export function answerFilesViewOf(item: QueuedPrompt): { answerFiles?: Record<st
 }
 
 export function backgroundWaitViewOf(item: QueuedPrompt, now = Date.now()): { line: string; limit: string; unlimited: boolean; items: Array<{ id: string; description: string; command?: string; outputFile?: string; kind: string }> } | undefined {
-    if (item.status !== 'sending' || !item.backgroundWait) { return undefined; }
+    if (!item.backgroundWait || !hasRunningTurn(item)) { return undefined; }
     const state = item.backgroundWait;
     return {
         line: backgroundWaitLine(state, now),
@@ -1894,7 +1933,7 @@ export function cachedTodoRoles(): (quest: string, id: string) => string | undef
 
 /** What the editor shows of a sending item's wait in tomAi_waitFor (vscimpb82), or undefined when it does not wait. */
 export function waitForViewOf(item: QueuedPrompt, now = Date.now()): { reason: string; details?: string; until: string; untilLabel: string; left: string; since: string } | undefined {
-    if (item.status !== 'sending' || !item.waitingFor) { return undefined; }
+    if (!item.waitingFor || !hasRunningTurn(item)) { return undefined; }
     const w = item.waitingFor;
     const until = Date.parse(w.until);
     return {
@@ -2110,6 +2149,8 @@ function buildState(collapsed: ReadonlySet<string> = _collapsedItemIds): Record<
                 ...(sendGateOf(item) ? { sendGate: sendGateOf(item) } : {}),
                 // A chat send whose send still runs (Remove stops it).
                 ...(item.status === 'chat' && chatSendAlive(item) ? { chatActive: true } : {}),
+                // A chat send whose turn runs in this window: its turn's controls as on a sending item (rmcfollow7).
+                ...(item.status === 'chat' && hasRunningTurn(item) ? { runningTurn: true } : {}),
                 // Its running prompt waits for the user: a question or an approval is open.
                 ...(waitingForUserOf(item) ? { waitingForUser: waitingForUserOf(item) } : {}),
                 // Its turn waits in a tomAi_askUser question: since when (and the Open question button).
@@ -2125,7 +2166,7 @@ function buildState(collapsed: ReadonlySet<string> = _collapsedItemIds): Record<
                 ...runningMessageOf(item),
                 ...(canMessageWaitOf(item) ? { canMessageWait: true } : {}),
                 // What its turn asks (questions, pickers, MD Browser asks): answered in the item's ask panel (vscimpb173).
-                ...(item.status === 'sending' && itemAskViews(item.id).length ? { askViews: itemAskViews(item.id) } : {}),
+                ...(hasRunningTurn(item) && itemAskViews(item.id).length ? { askViews: itemAskViews(item.id) } : {}),
                 // Interrupt for continuation (vscimpb112): the soft interrupt's request or hold, the question its
                 // turn waits in (the ❓ tooltip).
                 ...(softInterruptViewOf(item) ? { softInterruptView: softInterruptViewOf(item) } : {}),

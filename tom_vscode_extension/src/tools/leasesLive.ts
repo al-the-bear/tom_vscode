@@ -13,7 +13,7 @@ import { runGit, liveBranchRepositories } from './branch-tools';
 import { listQuestProjects, liveRepositorySource } from './repository-tools';
 import { liveReleaseContext, liveReleaseDeps, resolveRelease } from './spec-release-tools';
 import { HoldingsFile, LeaseRenewer, LeaseStore, leaseKeyOfRemote, type ClaimResult, type LeaseRepository, type RenewalEvents } from '../services/leaseStore';
-import type { QueueLeasePorts } from '../services/queueLeases';
+import { DEFAULT_MEMBER_WAIT, type QueueLeasePorts } from '../services/queueLeases';
 import { processSettingsRuntime } from '../services/processSettingsRuntime';
 import { projectByName, resourceOfProject, type ListedRepository } from '../services/projectLookups';
 import type { WorkspaceProject } from '../services/workspaceProjects';
@@ -137,7 +137,7 @@ export async function reconcileLiveReleaseLeases(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 /** A todo's lease fields as the needs read them: the todo record's. */
-type LeaseTodo = Pick<QuestTodoRecord, 'id' | 'scope' | 'resources' | 'claimHold' | 'claimFree'>;
+type LeaseTodo = Pick<QuestTodoRecord, 'id' | 'scope' | 'resources' | 'claimHold' | 'claimFree' | 'leases' | 'ordered'>;
 
 /** The repositories of repos.yaml as the project lookups take them (absolute folder and remote). */
 function listedRepositories(): ListedRepository[] {
@@ -224,7 +224,13 @@ export function liveQueueLeasePorts(): QueueLeasePorts {
         needs: liveTodoLeaseNeeds,
         flags: (quest, id) => {
             const t = findTodoById(quest, id);
-            return { claimHold: t?.claimHold === true, claimFree: t?.claimFree === true };
+            return { claimHold: t?.claimHold === true, claimFree: t?.claimFree === true, wholeGroup: t?.leases === 'whole-group', ordered: t?.ordered === true };
+        },
+        memberWaitMs: () => {
+            let wait: { firstSeconds?: number; nextSeconds?: number; retrySeconds?: number } | undefined;
+            try { wait = loadSendToChatConfig()?.leases?.memberWait; } catch { wait = undefined; }
+            const ms = (v: number | undefined, fallback: number): number => (typeof v === 'number' && v >= 0 ? v * 1000 : fallback);
+            return { firstMs: ms(wait?.firstSeconds, DEFAULT_MEMBER_WAIT.firstMs), nextMs: ms(wait?.nextSeconds, DEFAULT_MEMBER_WAIT.nextMs), retryMs: ms(wait?.retrySeconds, DEFAULT_MEMBER_WAIT.retryMs) };
         },
         leaseSwitch: (quest, run) => {
             let runValue: unknown;

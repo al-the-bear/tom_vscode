@@ -16,6 +16,9 @@
  *   TB-6 a walk runs an in-progress todo of its series that no running item works on (a stale claim) and does not
  *        hold a later todo that waits for it: both run, in order
  *   TB-7 a blocker a queue item ahead runs (here a staged one naming it) does not hold the walk behind it
+ *   TB-16 (walkahead1) only an item ahead in the walk's own lane runs first: a GROUP item of another lane whose member
+ *         is open, earlier in the queue, does not release a GROUP walk whose first member is `blocked_by` that group
+ *         todo — it is held (`todo-blocked`); the same two items in one lane: the blocker is taken as run first
  *   TB-8 a held walk's Continue skips the blocked todo and goes on with the next; Run anyway runs it without
  *        waiting; a single-todo item offers Run anyway but no Continue; Stop and Interrupt put a held item back to
  *        staged (its hold record gone)
@@ -86,6 +89,7 @@ import { USER_DISMISSED_FILE, readDismissed, userNotificationRows } from '../../
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { settleQueue, wait } from './_queueWait.js';
+import { todoWalkValue } from '../../utils/queueStep3Utils.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -300,6 +304,46 @@ describe('a queue item whose todo is blocked', () => {
         assert.equal(live(item).status, 'sent');
     });
 
+    test('QTBQ-16: only an item ahead in the same lane runs first', async () => {
+        const groups = (): void => fs.writeFileSync(path.join(QDIR, `todos.lanes.${QUEST}.todo.yaml`), [
+            'todos:',
+            '  - id: ga', '    title: group a', '    description: g', '    status: group', '    priority: medium', '    created: 2026-12-29', '    comprised_of:', '      - ga1_x',
+            '  - id: ga1_x', '    title: todo ga1_x', '    description: do ga1_x', '    status: not-started', '    priority: medium', '    created: 2026-12-29',
+            '  - id: gb', '    title: group b', '    description: g', '    status: group', '    priority: medium', '    created: 2026-12-29', '    comprised_of:', '      - gb1_x',
+            '  - id: gb1_x', '    title: todo gb1_x', '    description: do gb1_x', '    status: not-started', '    priority: medium', '    created: 2026-12-29', '    blocked_by:', '      - ga',
+            '',
+        ].join('\n'));
+        const groupItem = (group: string, run: string, status: string): Promise<QueuedPrompt> => queue().enqueue({
+            originalText: 'work on ${repeatTodoId}', repeatCount: todoWalkValue('group', QUEST, group), todoIdPattern: group, run, runIsExplicit: true,
+            transport: 'anthropic', anthropicProfileId: 'sdk', session: `s-${group}`, deferSend: true, initialStatus: status,
+        } as never);
+        // Two lanes: lane ra's GROUP item (its member open) stands earlier in the queue than lane rb's.
+        reset();
+        groups();
+        const a = await groupItem('ga', 'ra', 'staged');
+        const b = await groupItem('gb', 'rb', 'pending');
+        queue().setRunQueueSettings('rb', { autoSend: true, autoPause: false });
+        void queue().sendNext();
+        await settleQueue();
+        assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))).filter(Boolean), [], 'gb1_x not sent: lane ra does not run first');
+        assert.equal(live(b).status, 'todo-blocked');
+        assert.match(live(b).blockedOn ?? '', /todo gb1_x .*ga/);
+        assert.equal(live(a).status, 'staged');
+        queue().setRunQueueSettings('rb', { autoSend: false });
+
+        // One lane: the item ahead in the walk's own lane runs ga first — gb1_x is not held.
+        reset();
+        groups();
+        await groupItem('ga', 'rb', 'staged');
+        const b2 = await groupItem('gb', 'rb', 'pending');
+        queue().setRunQueueSettings('rb', { autoSend: true, autoPause: false });
+        void queue().sendNext();
+        await settleQueue();
+        assert.deepEqual(turns.map((t) => todoIdIn(String(t.userText))).filter(Boolean), ['gb1_x'], 'not held: the item ahead in its lane runs its blocker');
+        assert.notEqual(live(b2).status, 'todo-blocked');
+        queue().setRunQueueSettings('rb', { autoSend: false });
+    });
+
     test('QTBQ-8: Continue, Run anyway, Stop and Interrupt on a held item', async () => {
         reset();
         writeTodoFile('gates', [['gate8', 'in-progress']]);
@@ -357,7 +401,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.match(queueFileText(item.id), /hold-paused-run: true/);
         // Nothing changed yet: the recheck keeps it held.
         queue().recheckHeldItems();
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'todo-blocked');
         assert.equal(queue().autoSendEnabled, false);
         // The blocker is completed (another run, window or quest): the watcher's recheck releases and resumes.
@@ -382,7 +426,7 @@ describe('a queue item whose todo is blocked', () => {
         // One blocker is completed: the item stays held, and its text names only the other.
         setStatus('gate15a', 'completed');
         queue().recheckHeldItems();
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'todo-blocked');
         assert.doesNotMatch(String(live(item).blockedOn), /gate15a/, 'the completed blocker is gone from the text');
         assert.match(String(live(item).blockedOn), /gate15b/);
@@ -392,6 +436,7 @@ describe('a queue item whose todo is blocked', () => {
         let changes = 0;
         const sub = queue().onDidChange(() => { changes++; });
         queue().recheckHeldItems();
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(100);
         sub.dispose();
         assert.equal(changes, 0, 'nothing changed: no change fired');
@@ -451,7 +496,7 @@ describe('a queue item whose todo is blocked', () => {
         assert.equal(live(item).holdPausedRun, true);
         // One decision still open: held.
         queue().recheckHeldItems();
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'decision-needed');
         assert.equal(todoOf('tp1_x').status, 'decision-needed');
         // The user answers the last decision in the todo panel: the status and the hold stay as they are.
@@ -488,7 +533,7 @@ describe('a queue item whose todo is blocked', () => {
             const held = queue().holdingItems().find((i) => i.id === walk.id)!;
             emitNotifications([queueHoldingDraft(held, holdingState(held)!), { type: 'userTodo', user: { kind: 'decision-needed', title: 'Decision needed in todo tq2_x' }, todo: { quest: QUEST, id: 'tq2_x' } as never }]);
             const behind = await queue().enqueue({ originalText: 'plain after', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-after', deferSend: true, initialStatus: 'pending' } as never);
-            await wait(200);
+            await settleQueue({ quietMs: 100 });
             assert.equal(live(behind).status, 'pending', 'waits behind the held walk');
 
             // Stop: back to staged.

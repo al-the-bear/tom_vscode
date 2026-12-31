@@ -138,13 +138,13 @@ describe('the Needs attention tab', () => {
         await send({ type: 'ready' });
         const s = lastState();
         assert.equal(s.counts.attention, 2, 'two new items');
-        assert.match(page().title, /2 new/);
+        assert.equal(page().title, 'Q&A (2)', 'the tab counts the new items in short');
         assert.deepEqual(qaNewCounts([QUEST]).attention, 2, 'USER NOTIFICATIONS\' bar counts them');
         assert.deepEqual(s.attention.map((r: Json) => r.title), ['From an agent', 'Item s1'], 'newest first, any quest');
         const r = row('s1');
         assert.deepEqual([r.mode, r.source.host, r.source.script, r.source.quest, r.isNew], ['notify', 'bigbeast', 'tom_ci', 'q9', true]);
         assert.match(r.textHtml, /<strong>lock<\/strong>/);
-        assert.deepEqual(r.actions.map((a: Json) => [a.id, a.kind]), [['retry', 'answer'], ['clear', 'run'], ['builtin-questMaster', 'sendToQuestMaster']], 'the item\'s actions, then the editor\'s own (qaactions1)');
+        assert.deepEqual(r.actions.map((a: Json) => [a.id, a.kind]), [['retry', 'answer'], ['clear', 'run'], ['builtin-createTodo', 'suggestTodo'], ['builtin-questMaster', 'sendToQuestMaster']], 'the item\'s actions, then the editor\'s own (qaactions1; Create todo, rmcfollow8)');
         assert.match(r.actions[1].detail, /Runs in a terminal of this window in \/work: rm lock/);
         await send({ type: 'tab', tab: 'attention' });
         assert.equal(lastState().tab, 'attention');
@@ -154,7 +154,7 @@ describe('the Needs attention tab', () => {
         scriptItem('s2', '2026-12-15T11:00:00Z');
         await send({ type: 'tab', tab: 'questions' });
         assert.equal(lastState().counts.attention, 1, 'a newer item is new');
-        assert.match(page().title, /1 new/);
+        assert.equal(page().title, 'Q&A (1)');
         await send({ type: 'search', query: 'agent' });
         assert.deepEqual(lastState().attention.map((x: Json) => x.title), ['From an agent'], 'the search narrows it');
         await send({ type: 'search', query: '' });
@@ -296,7 +296,7 @@ describe('the Needs attention tab', () => {
         assert.equal(d.live.kind, 'attention');
         assert.equal(d.live.where, 'the Needs-attention store of this machine');
         assert.deepEqual([d.interaction.kind, d.interaction.id, d.interaction.run], ['attention', 'w-mine', 'default']);
-        assert.deepEqual(d.interaction.data.actions.map((a: Json) => [a.id, a.kind]), [['go', 'answer'], ['cp', 'copy'], ['builtin-questMaster', 'sendToQuestMaster']]);
+        assert.deepEqual(d.interaction.data.actions.map((a: Json) => [a.id, a.kind]), [['go', 'answer'], ['cp', 'copy'], ['builtin-createTodo', 'suggestTodo'], ['builtin-questMaster', 'sendToQuestMaster']]);
         assert.match(d.interaction.data.textHtml, /<strong>CI<\/strong>/);
         assert.equal(d.interaction.data.source.script, 'tom_ci');
         await send({ type: 'attentionAction', id: 'w-mine', action: 'go' });

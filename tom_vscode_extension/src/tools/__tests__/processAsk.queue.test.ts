@@ -184,7 +184,7 @@ describe('queued processes that run on their own', () => {
         const file = fs.readdirSync(path.join(WS, '_ai', 'queue')).map((f) => path.join(WS, '_ai', 'queue', f)).find((f) => new RegExp(`^\\s*id: ['"]?${item.id}['"]?$`, 'm').test(fs.readFileSync(f, 'utf8')))!;
         assert.match(fs.readFileSync(file, 'utf8'), /tool: process-ask/);
         await queue().sendNext();
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.equal(live(item).status, 'todo-blocked', 'the lane waits for the ask');
     });
 
@@ -217,7 +217,7 @@ describe('queued processes that run on their own', () => {
         await runLane();
         assert.equal(asks.length, 1);
         asks[0].answer('The answers, numbered like the questions:\n1. I am not sure yet');
-        await wait(100);
+        await settleQueue({ quietMs: 100 });
         assert.equal(asks.length, 2, 'asked again');
         assert.equal(live(item).status, 'todo-blocked');
         const decided = queue().decideProcessItem(item.id, asks[1].input.choices[0].label, 'agent');
@@ -257,6 +257,7 @@ describe('queued processes that run on their own', () => {
         assert.ok(turns.some((t) => /Ship\./.test(t)));
         assert.equal(live(item).status, 'sent');
         before.answer('The user clicked the choice "x" (id option-2, answer).');
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(100);
         assert.equal(live(item).status, 'sent', 'the old window\'s answer changes nothing');
     });

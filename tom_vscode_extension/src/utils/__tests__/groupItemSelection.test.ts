@@ -22,6 +22,16 @@
  *        member id); a plain item naming todos keeps the chip; the prefix walk's list is headed Todos, a group's Members
  *   GS-9 a prefix walk sends exactly its checked todos: a checked completed or blocked one is sent, an unchecked open
  *        one passed
+ *   GS-10 (qmeminfo1) the row details: memberDetailsOf reads priority, due, dependencies + blockedBy, profile, role;
+ *        groupItemMembers adds priority, `after` (earlier members it waits for, in either ref form), due with
+ *        `overdue` (open and past only), profile / role only when not the item's; none without details; the kept
+ *        answer's `started-at` read back
+ *   GS-11 (qmemicons1) what holds a member: a blocked member to come names its open blockers (a done one of this
+ *        quest dropped, another quest's as written) and blockedUntil, a decision-needed one its open decisions'
+ *        summaries; the lease wait on the member the item waits at, the unprotected resources on the member working
+ *        after Proceed anyway; a sent member none of these
+ *   GS-12 (qmemicons2) every row carries the open todos it blocks (a done one of this quest dropped, another quest's
+ *        as written) and `userAction` for the user's own
  */
 
 import test, { describe } from 'node:test';
@@ -30,7 +40,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 
-import { groupItemMembers, memberMarkerText, parseGroupSelection, selectionOf, withMemberChoice, withSelectionFlags } from '../groupItemSelection.js';
+import { groupItemMembers, memberDetailsOf, memberMarkerText, parseGroupSelection, selectionOf, withMemberChoice, withSelectionFlags } from '../groupItemSelection.js';
+import { repetitionAnswersFromYaml } from '../repetitionAnswers.js';
 import { collectUserActionTodos, decisionHoldingWalk, emptyTodoIterationReason, pickNextTodoForIteration, type TodoIterationSource } from '../queueStep3Utils.js';
 
 const WALK = { kind: 'group' as const, quest: 'q1', id: 'g1' };
@@ -46,6 +57,70 @@ const TODOS: TodoIterationSource[] = [
 ];
 
 describe('the members of a GROUP item', () => {
+    test('GS-10: the row details', () => {
+        assert.deepEqual(memberDetailsOf({ id: 'x', priority: 'high', due: '2026-01-02', dependencies: ['a'], blockedBy: ['q1/b', ''], profile: ' p1 ', role: 'r1' }),
+            { priority: 'high', due: '2026-01-02', waitsFor: ['a', 'q1/b'], profile: 'p1', role: 'r1', blockedBy: ['q1/b'] });
+        assert.deepEqual(memberDetailsOf({ id: 'y' }), { waitsFor: [] });
+        const details = new Map([
+            ['a1', memberDetailsOf({ id: 'a1', priority: 'low', due: '2026-01-01' })],
+            ['b1', memberDetailsOf({ id: 'b1', due: '2026-01-01', dependencies: ['a1'], profile: 'item-profile' })],
+            ['c1', memberDetailsOf({ id: 'c1', blockedBy: ['q1/b1', 'e1'], profile: 'own', role: 'item-role' })],
+            ['e1', memberDetailsOf({ id: 'e1', role: 'reviewer', dependencies: ['c1'] })],
+        ]);
+        const rows = groupItemMembers({ walk: WALK, todos: TODOS, sent: new Set(), details, today: '2026-06-01', itemProfile: 'item-profile', itemRole: 'item-role' });
+        const pick = (id: string) => { const m = rows.find((r) => r.id === id)!; return { priority: m.priority, after: m.after, due: m.due, overdue: m.overdue, profile: m.profile, role: m.role }; };
+        assert.deepEqual(pick('a1'), { priority: 'low', after: undefined, due: '2026-01-01', overdue: undefined, profile: undefined, role: undefined }, 'a1 is completed: not overdue');
+        assert.deepEqual(pick('b1'), { priority: undefined, after: ['a1'], due: '2026-01-01', overdue: true, profile: undefined, role: undefined }, 'open and past: overdue; the item\'s profile: no chip');
+        assert.deepEqual(pick('c1'), { priority: undefined, after: ['b1'], due: undefined, overdue: undefined, profile: 'own', role: undefined }, 'e1 comes later: no "after"; the item\'s role: none');
+        assert.deepEqual(pick('e1'), { priority: undefined, after: ['c1'], due: undefined, overdue: undefined, profile: undefined, role: 'reviewer' });
+        assert.deepEqual(pick('d1'), { priority: undefined, after: undefined, due: undefined, overdue: undefined, profile: undefined, role: undefined }, 'no details: nothing');
+        assert.deepEqual(repetitionAnswersFromYaml([{ key: 'a1', text: 't', at: '2026-01-01T10:05:00Z', 'started-at': '2026-01-01T10:00:00Z' }]),
+            [{ key: 'a1', text: 't', at: '2026-01-01T10:05:00Z', startedAt: '2026-01-01T10:00:00Z' }]);
+    });
+
+    test('GS-11: what holds a member, and its leases', () => {
+        assert.deepEqual(memberDetailsOf({ id: 'x', blockedBy: ['a1'], blockedUntil: ['tom_core >= 1.2.0'], decisions: [{ summary: 'Which store?' }, { summary: 'Done', decision: '(a)' }, {}] }),
+            { waitsFor: ['a1'], blockedBy: ['a1'], blockedUntil: ['tom_core >= 1.2.0'], decisions: ['Which store?', 'a decision'] }, 'answered decisions left out');
+        const todos = TODOS.map((t) => (t.id === 'e1' ? { ...t, status: 'decision-needed' } : t));
+        const details = new Map([
+            ['c1', memberDetailsOf({ id: 'c1', blockedBy: ['a1', 'b1', 'q2/x9'], blockedUntil: ['tom_core >= 1.2.0'] })],
+            ['e1', memberDetailsOf({ id: 'e1', decisions: [{ summary: 'Which store?' }] })],
+            ['f1', memberDetailsOf({ id: 'f1', blockedBy: ['b1'], decisions: [{ summary: 'not shown' }] })],
+        ]);
+        const wait = { text: 'waits', resources: ['git://github.com/o/r'], holders: [{ resource: 'git://github.com/o/r', quest: 'q2', run: 'r2', machine: 'mbp', since: '2026-12-31T10:00:00Z', stale: true }] };
+        const rows = groupItemMembers({
+            walk: WALK, todos, sent: new Set(['f1']), sendingId: 'b1', details,
+            lease: { member: 'c1', wait, unprotectedMember: 'b1', unprotected: ['named://x'] },
+        });
+        const by = (id: string) => rows.find((r) => r.id === id)!;
+        assert.deepEqual(by('c1').blockedBy, ['b1', 'q2/x9'], 'a1 is completed: no longer open; another quest\'s named as written');
+        assert.deepEqual(by('c1').blockedUntil, ['tom_core >= 1.2.0']);
+        assert.deepEqual(by('c1').leaseWait, wait, 'the member the item waits at');
+        assert.deepEqual(by('e1').decisions, ['Which store?']);
+        assert.equal(by('e1').leaseWait, undefined, 'only that member');
+        assert.deepEqual(by('b1').leaseUnprotected, ['named://x'], 'the member working unprotected');
+        assert.equal(by('b1').blockedBy, undefined);
+        assert.equal(by('f1').blockedBy, undefined, 'a sent member shows no hold');
+        assert.equal(by('f1').decisions, undefined);
+        assert.equal(by('a1').leaseWait, undefined);
+    });
+
+    test('GS-12: the open todos it blocks, and the user\'s own', () => {
+        assert.deepEqual(memberDetailsOf({ id: 'x', blocking: ['a1', ''] }).blocking, ['a1']);
+        const details = new Map([
+            ['a1', memberDetailsOf({ id: 'a1', blocking: ['b1', 'q2/z9'] })],
+            ['b1', memberDetailsOf({ id: 'b1', blocking: ['a1'] })],
+            ['e1', memberDetailsOf({ id: 'e1', blocking: ['a1'] })],
+        ]);
+        const rows = groupItemMembers({ walk: WALK, todos: TODOS, sent: new Set(['a1']), sendingId: 'b1', details });
+        const by = (id: string) => rows.find((r) => r.id === id)!;
+        assert.deepEqual(by('a1').blocking, ['b1', 'q2/z9'], 'a sent member too; another quest\'s as written');
+        assert.equal(by('b1').blocking, undefined, 'a1 is completed: nothing open');
+        assert.equal(by('e1').blocking, undefined);
+        assert.equal(by('d1').userAction, true, 'the user\'s own');
+        assert.equal(by('c1').userAction, undefined);
+    });
+
     test('GS-1: markers and the rules', () => {
         const rows = groupItemMembers({ walk: WALK, todos: TODOS, sent: new Set(['a1', 'f1']), sendingId: 'b1' });
         assert.deepEqual(rows.map((r) => [r.id, r.marker, r.outcome ?? r.checked ?? null]), [
@@ -221,9 +296,9 @@ describe('the queue editor\'s member list', () => {
         assert.equal(row('p-walk').querySelector('.queue-todo-chip'), null, 'a prefix walk: its header names the prefix already');
         assert.equal(row('plain-todos').querySelector('.queue-todo-chip')?.textContent, 'todos x1,x2', 'a plain item keeps the chip');
         assert.match(row('counted').innerHTML, /\[MP /, 'a counted repeat keeps its counter');
-        assert.equal(row('p-walk').querySelector('.group-members .gm-head').textContent, 'Todos');
+        assert.equal(row('p-walk').querySelector('.group-members .gm-head-label').textContent, 'Todos');
         assert.deepEqual([...row('p-walk').querySelectorAll('.gm-row')].map((r: any) => r.getAttribute('data-member')), ['ww1_x', 'ww2_x', 'ww3_x', 'ww10_x']);
-        assert.equal(row('g-walk').querySelector('.group-members .gm-head').textContent, 'Members');
+        assert.equal(row('g-walk').querySelector('.group-members .gm-head-label').textContent, 'Members');
     });
 
     test('GS-9: a prefix walk sends exactly its checked todos', () => {

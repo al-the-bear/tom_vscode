@@ -46,6 +46,7 @@ import { variableLookup } from '../../utils/variableResolver.js';
 import { conditionEvaluator, readAspectSections } from '../../services/aspectGuidelinesStore.js';
 import { resolveAspects } from '../../utils/aspectGuidelines.js';
 import { promptFacts } from '../../services/aspectPromptFacts.js';
+import { waitForQueue } from './_queueWait.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -107,7 +108,7 @@ describe('night mode', () => {
             const done = takeWindowRequests({ answerAsk: () => false, resumeRun: () => false, setNightMode: (on) => { turned.push(on); void setNightMode(on); return true; } });
             assert.equal(done, 1);
             assert.deepEqual(turned, [true]);
-            await new Promise((r) => setTimeout(r, 10));
+            await waitForQueue(() => isNightMode(), { what: 'night mode switched on' });
             assert.equal(isNightMode(), true);
             await setNightMode(false);
         } finally { configureWindowRequests(undefined, undefined); }

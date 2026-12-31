@@ -29,6 +29,21 @@
  *         does not send it again (only its own timer, attempt after attempt, retries)
  *   QLEA-13 (heldlease1) what an agent claimed with tomAi_claimLeases for a walk's todo is released when the walk takes
  *         its next todo: nothing outlives its turn
+ *
+ * Per member (rmcfollow21): a group walk holds only the running member's resources by default.
+ *
+ *   QLEA-14 a group naming nothing of its own: no group lease; member 1 claims its own, releases them, then member 2
+ *           claims its own — during member 2 only member 2's are held
+ *   QLEA-15 another run waiting for member 1's resource gets it as soon as member 1 ends, while the group still runs
+ *   QLEA-16 a group marked `leases: whole-group` keeps the old behaviour: its group lease from the first member to the
+ *           last, the members claiming only what they add
+ *   QLEA-17 skip ahead: a member waiting for a lease held elsewhere waits its first wait, then the next member whose
+ *           resources are free runs first, and the waiting one runs before the group ends; with every member waiting
+ *           the walk waits the retry interval and tries again; an `ordered: true` group never runs a later member first
+ *   QLEA-18 (rmcfollow23) a group process (a process item whose loop runs over the group's todos) skips ahead the same
+ *           way: a member waiting for a lease waits its first wait, the next free member of its phase runs first, the
+ *           waiting one before the next phase; a member that depends on the waiting one never runs ahead of it; an
+ *           `ordered: true` group never runs a later member first
  */
 
 import test, { after, describe } from 'node:test';
@@ -154,10 +169,16 @@ const OTHER: LeaseHolder = { machine: 'bomber', window: 'w-2', quest: 'q2', run:
 let table: LeaseTable = emptyLeaseTable();
 /** The attempts the lease waits asked a retry delay for. */
 const retryAttempts: number[] = [];
+/** The retry delay for the n-th attempt asked for (1-based); 150 ms unless a test sets it. */
+let retryDelayFor: (n: number) => number = () => 150;
 let leaseN = 0;
 const calls: string[] = [];
 const needs: Record<string, LeaseNeeds> = {};
 const need = (id: string, resources: string[], unknownPackages: string[] = []): void => { needs[id] = { resources, source: 'todo', unknownPackages }; };
+/** The todos' lease flags the fake ports answer (claim_hold / claim_free / leases: whole-group / ordered). */
+const flagsOf: Record<string, { claimHold?: boolean; claimFree?: boolean; wholeGroup?: boolean; ordered?: boolean }> = {};
+/** The member waits of a group walk (rmcfollow21); the defaults (5 min, 15 s, 1 min) unless a test sets them. */
+let memberWait: { firstMs: number; nextMs: number; retryMs: number } | undefined;
 const who = (h: LeaseHolder): string => h.todo ?? (h.group ? `group ${h.group}` : h.item ? `item ${h.item}` : '-');
 setQueueLeasePorts({
     claim: async (resources, holder) => {
@@ -177,12 +198,13 @@ setQueueLeasePorts({
         return { failures: [] };
     },
     needs: (_quest, id) => needs[id] ?? { resources: [], source: 'none', unknownPackages: [] },
-    flags: () => ({}),
+    flags: (_quest, id) => flagsOf[id] ?? {},
+    memberWaitMs: () => memberWait ?? { firstMs: 300_000, nextMs: 15_000, retryMs: 60_000 },
     leaseSwitch: (quest, run) => resolveLeaseSwitch({ process: processSettingsRuntime.value(run, 'leases'), run: queue().runQueueSettings(run).leases }),
     mode: (quest, unit, run) => liveUnitMode(quest, unit, run).mode,
     holderBase: () => ({ machine: 'mbp', window: 'w-test' }),
     now: () => new Date(),
-    retryDelayMs: (attempt) => { retryAttempts.push(attempt); return 150; },
+    retryDelayMs: (attempt) => { retryAttempts.push(attempt); return retryDelayFor(retryAttempts.length); },
 });
 after(() => { setQueueLeasePorts(undefined); });
 setQueueBranchCreator(async (plan) => ({ worktrees: { app: `/w/app@${plan.kind}-${plan.id}` }, refused: [] }));
@@ -211,7 +233,10 @@ function fresh(): void {
     calls.length = 0;
     seen.length = 0;
     retryAttempts.length = 0;
+    retryDelayFor = () => 150;
     for (const k of Object.keys(needs)) { delete needs[k]; }
+    for (const k of Object.keys(flagsOf)) { delete flagsOf[k]; }
+    memberWait = undefined;
 }
 
 describe('leases in the queue', () => {
@@ -376,7 +401,7 @@ describe('leases in the queue', () => {
         assert.ok(['retry', 'error'].includes(String(live(failing).status)), String(live(failing).status));
         assert.deepEqual(held(), [`e1: ${R}#e1/`], 'kept while it is in error');
         queue().remove(failing.id);
-        await wait(200);
+        await settleQueue({ quietMs: 100 });
         assert.deepEqual(held(), [], 'released when removed');
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
@@ -462,6 +487,13 @@ describe('leases in the queue: a waiting walk', () => {
         assert.deepEqual(statuses(), { w1: 'not-started', w2: 'not-started', w3: 'not-started' }, 'no member left in-progress while it waits');
         assert.deepEqual(turns.filter((t) => /^Do w\d/.test(t)), [], 'nothing sent while it waits');
         assert.ok(live(item).leaseWork?.wait, 'the item waits');
+        // Its member list marks the member it waits at, naming the resource and the holder (qmemicons1).
+        await waitForQueue(() => live(item).status === 'todo-blocked', { what: 'held between its retries' });
+        const members = queue().groupMembers(item.id) ?? [];
+        const w1 = members.find((m) => m.id === 'w1');
+        assert.deepEqual(w1?.leaseWait?.resources, [`${R}#busy/w1`], 'w1 waits for its lease');
+        assert.equal(w1?.leaseWait?.holders[0]?.run, OTHER.run, 'held by the other run');
+        assert.deepEqual(members.filter((m) => m.leaseWait).map((m) => m.id), ['w1'], 'only the member it waits at');
         // The lease is free: every member once, in order, then the walk ends.
         table = releaseInTable(table, OTHER).table;
         await waitForQueue(() => turns.some((t) => /^\*\*Group end\*\*/.test(t)), { what: 'the group end sent' });
@@ -524,14 +556,18 @@ describe('leases in the queue: a waiting walk', () => {
         assert.ok(live(item).leaseWork?.wait, 'it waits');
         assert.equal(statusOf('wa1'), 'not-started', 'its todo is not claimed while it waits');
         assert.equal(fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8'), fileBefore, 'the todo file is not written while it waits');
+        // The timer retries: its first retry fires after 150 ms, the next one is 2 s away, so no timer retry falls into
+        // the recheck below (a timer retry claims as a recheck would; under load the first one came inside the window).
+        retryDelayFor = (n) => (n <= 1 ? 150 : 2000);
+        await waitForQueue(() => retryAttempts.length >= 2, { what: 'two retries by the timer' });
+        assert.ok(retryAttempts.every((a, i) => i === 0 || a > retryAttempts[i - 1]), `the attempts grow: ${retryAttempts.join(',')}`);
         // A todo-file change does not send it again: only the timer retries.
         const claims = calls.filter((c) => c.startsWith('claim wa1')).length;
         for (let i = 0; i < 5; i++) { queue().recheckHeldItems(); }
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(20);
         assert.equal(calls.filter((c) => c.startsWith('claim wa1')).length, claims, 'a recheck sends nothing');
         assert.equal(live(item).status, 'todo-blocked', 'still waiting');
-        await waitForQueue(() => retryAttempts.length >= 2, { what: 'two retries by the timer' });
-        assert.ok(retryAttempts.length >= 2 && retryAttempts.every((a, i) => i === 0 || a > retryAttempts[i - 1]), `the attempts grow: ${retryAttempts.join(',')}`);
         assert.equal(statusOf('wa1'), 'not-started', 'still not claimed');
         assert.deepEqual(turns, [], 'nothing sent while it waits');
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
@@ -560,6 +596,217 @@ describe('leases in the queue: a waiting walk', () => {
         await runLane();
         assert.equal(duringTk2.length, 1, `tk2 was sent: ${turns.join(' | ')}`);
         assert.equal(duringTk2[0].some((h) => h.startsWith('tk1-tool')), false, `the tool lease of tk1 is gone during tk2: ${duringTk2[0].join(' | ')}`);
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+});
+
+describe('leases in the queue: per member (rmcfollow21)', () => {
+    const memberTurns = (): string[] => turns.map((t) => /^Do (\w+)/.exec(t)?.[1] ?? (/^\*\*Group (start|end)\*\*/.exec(t)?.[1] ?? t.slice(0, 30)));
+
+    test('QLEA-14: each member claims its own, released before the next', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([{ id: 'pm', title: 'PM', status: 'group', comprised_of: ['pm1', 'pm2'] }, { id: 'pm1', status: 'not-started' }, { id: 'pm2', status: 'not-started' }]);
+        need('pm1', [`${R}#a/`]);
+        need('pm2', [`${R}#b/`]);
+        await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/pm', processChoice: 'none', workType: 'none' });
+        await runLane();
+        assert.deepEqual(calls, [`claim pm1 ${R}#a/`, 'release pm1', `claim pm2 ${R}#b/`, 'release pm2'], 'no group lease; one member at a time');
+        const duringPm2 = seen.find((x) => x.some((h) => h.startsWith('pm2:')));
+        assert.deepEqual(duringPm2, [`pm2: ${R}#b/`], 'during pm2 only pm2\'s');
+        assert.deepEqual(held(), []);
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLEA-15: another run gets member 1\'s resource as soon as member 1 ends', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        queue().setRunQueueSettings('r2', { leases: 'on' });
+        writeTodos([
+            { id: 'sg', title: 'SG', status: 'group', comprised_of: ['sg1', 'sg2'] }, { id: 'sg1', status: 'not-started' }, { id: 'sg2', status: 'not-started' },
+            { id: 'ox', status: 'not-started' },
+        ]);
+        need('sg1', [`${R}#shared/`]);
+        need('sg2', [`${R}#own/`]);
+        need('ox', [`${R}#shared/x`]);
+        script = async (text) => {
+            if (/^Do sg1/.test(text)) {
+                // While member 1 runs, another lane wants its resource: it waits.
+                await enqueue({ run: 'r2', originalText: 'Do ox', repeatCount: 'todo:q1/ox', processChoice: 'none', workType: 'none' });
+                queue().setRunAutoSend('r2', true, 'test');
+            }
+            if (/^Do sg2/.test(text)) {
+                // Member 2 runs: the other lane's item gets the resource now, while the group still runs.
+                await waitForQueue(() => turns.some((t) => /^Do ox/.test(t)), { what: 'the other lane sent while member 2 runs' });
+            }
+            return agent(text);
+        };
+        await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/sg', processChoice: 'none', workType: 'none' });
+        await runLane();
+        await settleQueue();
+        const order = memberTurns();
+        assert.ok(order.indexOf('ox') > order.indexOf('sg1') && order.indexOf('ox') < order.length, `ox ran after sg1, while sg2 ran: ${order.join(' | ')}`);
+        const got = calls.lastIndexOf(`claim ox ${R}#shared/x`);
+        assert.ok(calls.indexOf('release sg1') < got && got < calls.indexOf('release sg2'), `ox claimed after sg1's release, before sg2's: ${calls.join(' | ')}`);
+        for (const run of ['r1', 'r2']) { queue().setRunQueueSettings(run, { leases: 'inherit' as never }); queue().setRunAutoSend(run, false, 'test'); }
+    });
+
+    test('QLEA-16: leases: whole-group keeps the group lease for the whole walk', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([{ id: 'wh', title: 'WH', status: 'group', leases: 'whole-group', comprised_of: ['wh1', 'wh2'] }, { id: 'wh1', status: 'not-started' }, { id: 'wh2', status: 'not-started' }]);
+        flagsOf.wh = { wholeGroup: true };
+        needs.wh = { resources: [R], source: 'quest', unknownPackages: [] };
+        need('wh1', [`${R}#x/`]);
+        need('wh2', [`${R}#y/`]);
+        await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/wh', processChoice: 'none', workType: 'none' });
+        await runLane();
+        assert.deepEqual(calls, [`claim group wh ${R}`, 'release group wh'], 'the group\'s (the quest default\'s) for the whole walk, the members adding nothing');
+        assert.ok(seen.length >= 2 && seen.every((x) => x.includes(`group wh: ${R}`)), `held while every member runs: ${JSON.stringify(seen)}`);
+        // The same group without the mark: its fallback is not claimed for the group, each member claims its own.
+        fresh();
+        writeTodos([{ id: 'wh', title: 'WH', status: 'group', comprised_of: ['wh1', 'wh2'] }, { id: 'wh1', status: 'not-started' }, { id: 'wh2', status: 'not-started' }]);
+        needs.wh = { resources: [R], source: 'quest', unknownPackages: [] };
+        need('wh1', [`${R}#x/`]);
+        need('wh2', [`${R}#y/`]);
+        await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/wh', processChoice: 'none', workType: 'none' });
+        await runLane();
+        assert.deepEqual(calls, [`claim wh1 ${R}#x/`, 'release wh1', `claim wh2 ${R}#y/`, 'release wh2']);
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLEA-17: skip ahead to a free member; the waiting one before the group ends; ordered: true never skips', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        memberWait = { firstMs: 400, nextMs: 100, retryMs: 300 };
+        const group = (extra: Record<string, unknown> = {}): void => writeTodos([
+            { id: 'kg', title: 'KG', status: 'group', comprised_of: ['kg1', 'kg2'], on_done: { finished_prompt: 'Close the group.' }, ...extra },
+            { id: 'kg1', status: 'not-started' }, { id: 'kg2', status: 'not-started' },
+        ]);
+        group();
+        need('kg1', [`${R}#busy/kg1`]);
+        need('kg2', [`${R}#free/`]);
+        table = occupied(table, new Date());
+        script = (text) => {
+            // kg2 ran first; the other run gives busy/ back while it works.
+            if (/^Do kg2/.test(text)) { table = releaseInTable(table, OTHER).table; }
+            return agent(text);
+        };
+        await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/kg', processChoice: 'none', workType: 'none' });
+        await runLane();
+        await waitForQueue(() => turns.some((t) => /^\*\*Group end\*\*/.test(t)), { what: 'the group end', timeoutMs: 8000 });
+        await settleQueue();
+        assert.deepEqual(memberTurns(), ['start', 'kg2', 'kg1', 'end'], 'kg2 first while kg1 waited; kg1 before the group end');
+
+        // Every member waits: after the first and the next waits the walk rests the retry interval, then tries again.
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        memberWait = { firstMs: 200, nextMs: 100, retryMs: 300 };
+        group();
+        need('kg1', [`${R}#busy/kg1`]);
+        need('kg2', [`${R}#busy/kg2`]);
+        table = occupied(table, new Date());
+        const item = await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/kg', processChoice: 'none', workType: 'none' });
+        await runLane();
+        await waitForQueue(() => (live(item).leaseWork as { skip?: { restUntil?: string } } | undefined)?.skip?.restUntil !== undefined, { what: 'the walk rests', timeoutMs: 8000 });
+        assert.ok(calls.some((c) => c.startsWith('claim kg2')), `kg2 was tried after kg1's first wait: ${calls.join(' | ')}`);
+        assert.equal(turns.filter((t) => /^Do kg/.test(t)).length, 0, 'nothing sent');
+        table = releaseInTable(table, OTHER).table;
+        await waitForQueue(() => turns.some((t) => /^\*\*Group end\*\*/.test(t)), { what: 'the group end after the rest', timeoutMs: 8000 });
+        await settleQueue();
+        assert.deepEqual(memberTurns(), ['start', 'kg1', 'kg2', 'end'], 'in their order once free');
+
+        // ordered: true — kg1 waits, kg2 is never run before it.
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        memberWait = { firstMs: 100, nextMs: 50, retryMs: 100 };
+        group({ ordered: true });
+        flagsOf.kg = { ordered: true };
+        need('kg1', [`${R}#busy/kg1`]);
+        need('kg2', [`${R}#free/`]);
+        table = occupied(table, new Date());
+        await enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/kg', processChoice: 'none', workType: 'none' });
+        await runLane();
+        await waitForQueue(() => calls.filter((c) => c.startsWith('claim kg1')).length >= 3, { what: 'kg1 tried three times', timeoutMs: 8000 });
+        assert.equal(calls.some((c) => c.startsWith('claim kg2')), false, `an ordered group never tries kg2 first: ${calls.join(' | ')}`);
+        table = releaseInTable(table, OTHER).table;
+        await waitForQueue(() => turns.some((t) => /^\*\*Group end\*\*/.test(t)), { what: 'the group end', timeoutMs: 8000 });
+        await settleQueue();
+        assert.deepEqual(memberTurns(), ['start', 'kg1', 'kg2', 'end']);
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLEA-18: a group process skips ahead too; never into the next phase, never ahead of what it waits for; ordered never', async () => {
+        const loopTurns = (): string[] => turns.map((t) => /^Any for (\S+?)\./.exec(t)?.[1] ?? t.slice(0, 30));
+        const runGroup = async (group: string, members: number): Promise<void> => {
+            await enqueue({ originalText: 'Group', repeatCount: `group:q1/${group}`, processChoice: 'explicit', workType: 'group_any' });
+            await runLane();
+            await waitForQueue(() => loopTurns().filter((t) => !t.startsWith('Group')).length >= members && queue().items.every((i) => i.status === 'sent' || i.status === 'error'),
+                { what: `the ${members} members of ${group}`, timeoutMs: 10000 });
+            await settleQueue();
+        };
+        // Phases: s1 waits for busy/, s2 (same phase, free) runs first; s1 runs before s3 (the next phase).
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        memberWait = { firstMs: 300, nextMs: 100, retryMs: 300 };
+        writeTodos([
+            { id: 'sg', title: 'SG', status: 'group', comprised_of: ['s1', 's2', 's3'], phases: [['s1', 's2'], ['s3']] },
+            { id: 's1', status: 'not-started' }, { id: 's2', status: 'not-started' }, { id: 's3', status: 'not-started' },
+        ]);
+        need('s1', [`${R}#busy/s1`]);
+        need('s2', [`${R}#free/s2`]);
+        need('s3', [`${R}#free/s3`]);
+        table = occupied(table, new Date());
+        script = (text) => {
+            // s2 ran first; the other run gives busy/ back while it works.
+            if (/^Any for s2\./.test(text)) { table = releaseInTable(table, OTHER).table; }
+            return agent(text);
+        };
+        await runGroup('sg', 3);
+        assert.deepEqual(loopTurns(), ['s2', 's1', 's3'], 's2 first while s1 waited; s1 before the next phase');
+        assert.ok(calls.indexOf(`claim s2 ${R}#free/s2`) > calls.findIndex((c) => c.startsWith('claim s1')), `s1 was tried first: ${calls.join(' | ')}`);
+
+        // Dependencies: d2 waits for d1 (busy), so d3 runs first, then d1, then d2.
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        memberWait = { firstMs: 300, nextMs: 100, retryMs: 300 };
+        writeTodos([
+            { id: 'dg', title: 'DG', status: 'group', comprised_of: ['d1', 'd2', 'd3'] },
+            { id: 'd1', status: 'not-started' }, { id: 'd2', status: 'not-started', dependencies: ['d1'] }, { id: 'd3', status: 'not-started' },
+        ]);
+        need('d1', [`${R}#busy/d1`]);
+        need('d2', [`${R}#free/d2`]);
+        need('d3', [`${R}#free/d3`]);
+        table = occupied(table, new Date());
+        script = (text) => {
+            if (/^Any for d3\./.test(text)) { table = releaseInTable(table, OTHER).table; }
+            return agent(text);
+        };
+        await runGroup('dg', 3);
+        assert.deepEqual(loopTurns(), ['d3', 'd1', 'd2'], 'd2 never ahead of d1, which it depends on');
+        assert.equal(calls.some((c) => c.startsWith('claim d2') && calls.indexOf(c) < calls.findIndex((x) => x.startsWith('claim d3'))), false, `d2 not tried ahead of d3: ${calls.join(' | ')}`);
+
+        // ordered: true — o1 waits, o2 is never run before it.
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        memberWait = { firstMs: 100, nextMs: 50, retryMs: 100 };
+        retryDelayFor = () => 100;
+        writeTodos([
+            { id: 'og', title: 'OG', status: 'group', comprised_of: ['o1', 'o2'], ordered: true },
+            { id: 'o1', status: 'not-started' }, { id: 'o2', status: 'not-started' },
+        ]);
+        flagsOf.og = { ordered: true };
+        need('o1', [`${R}#busy/o1`]);
+        need('o2', [`${R}#free/o2`]);
+        table = occupied(table, new Date());
+        await enqueue({ originalText: 'Group', repeatCount: 'group:q1/og', processChoice: 'explicit', workType: 'group_any' });
+        await runLane();
+        await waitForQueue(() => calls.filter((c) => c.startsWith('claim o1')).length >= 3, { what: 'o1 tried three times', timeoutMs: 8000 });
+        assert.equal(calls.some((c) => c.startsWith('claim o2')), false, `an ordered group never tries o2 first: ${calls.join(' | ')}`);
+        table = releaseInTable(table, OTHER).table;
+        await waitForQueue(() => loopTurns().length >= 2 && queue().items.every((i) => i.status === 'sent'), { what: 'both members', timeoutMs: 8000 });
+        await settleQueue();
+        assert.deepEqual(loopTurns(), ['o1', 'o2']);
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 });

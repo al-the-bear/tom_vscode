@@ -80,6 +80,7 @@ import { deferTodoOnDone, setTodoOnDonePorts, takeDeferredTodoOnDone } from '../
 import { runAsQueueItem } from '../../services/userWaits.js';
 import * as os from 'os';
 import { registerLiveHostPorts } from '../../handlers/hostPortsLive.js';
+import { settleQueue } from './_queueWait.js';
 // The live tools and services reach the handlers through their ports (services/hostPorts.ts, tools/toolPorts.ts).
 registerLiveHostPorts();
 
@@ -119,7 +120,6 @@ after(() => {
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
 const store = (): ProcessStateStore => ProcessStateStore.instance!;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** The items whose dispatch runs now, and the gate that finishes one. */
 const inFlight = new Map<string, () => void>();
@@ -132,7 +132,7 @@ async function finish(item: QueuedPrompt): Promise<void> {
     const open = inFlight.get(item.id);
     assert.ok(open, `${item.id} is in flight`);
     open();
-    await wait(60);
+    await settleQueue({ quietMs: 100 });
 }
 function clean(): void {
     queue().autoSendEnabled = false;
@@ -163,7 +163,7 @@ describe('the done notification\'s quest and run', () => {
         const item = await add({ originalText: 'work', run: 'r1', session: 'sa', doneNotificationPrompt: 'told: ${itemOutcome}' });
         const waiting = await add({ originalText: 'next', run: 'r1', session: 'sa' });
         queue().setRunQueueSettings('r1', { autoSend: true, autoPause: false });
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         await finish(item);
         const n = notificationOf(item);
         assert.ok(n, 'the notification is queued');
@@ -184,7 +184,7 @@ describe('the done notification\'s quest and run', () => {
         assert.equal(item.doneNotificationRun, 'r2');
         queue().setRunQueueSettings('r1', { autoSend: true, autoPause: false });
         queue().setRunQueueSettings('r2', { autoSend: false });
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         await finish(item);
         const n = notificationOf(item);
         assert.ok(n);
@@ -206,7 +206,7 @@ describe('the done notification\'s quest and run', () => {
                 doneNotificationPrompt: 'from ${senderQuest}/${senderRun}: ${itemOutcome}', doneNotificationQuest: 'q2',
             });
             queue().setRunQueueSettings('r1', { autoSend: true, autoPause: false });
-            await wait(60);
+            await settleQueue({ quietMs: 100 });
             await finish(item);
             assert.equal(notificationOf(item), undefined, 'nothing queued here');
             assert.deepEqual(posts, [{
@@ -223,7 +223,7 @@ describe('the done notification\'s quest and run', () => {
             // A named run there.
             const second = await add({ originalText: 'again', run: 'r1', doneNotificationPrompt: 'x', doneNotificationQuest: 'q2', doneNotificationRun: 'rx' });
             queue().setRunAutoSend('r1', true, 'test'); // the first item's pause-after paused r1
-            await wait(60);
+            await settleQueue({ quietMs: 100 });
             await finish(second);
             assert.equal(posts[1].run, 'rx');
             // This quest named as the target is the default (stored as unset).
@@ -318,14 +318,14 @@ describe('the done notification\'s quest and run', () => {
             assert.equal(queue().holdsTodoClaim(QUEST, 'wk-1'), false, 'only while it is sent');
             // The settle: the todo is completed now, so its on_done runs once.
             (queue() as Json)._settleTodoOnDone(claim, item);
-            await wait(50);
+            await settleQueue({ quietMs: 100 });
             assert.deepEqual(sent, ['wk-1 is done']);
             assert.deepEqual(where, ['r7/lead'], 'the notify into the run and session that queued the walk (vscimpb146)');
             // A completion left to the claim (deferred) runs at the release too, then is taken.
             deferTodoOnDone(QUEST, 'wk-1');
             (item as Json).todoClaim = { ...claim };
             (queue() as Json).releaseQuestTodoClaim(item, 'test');
-            await wait(50);
+            await settleQueue({ quietMs: 100 });
             assert.deepEqual(sent, ['wk-1 is done', 'wk-1 is done']);
             assert.equal(takeDeferredTodoOnDone(QUEST, 'wk-1'), false);
         } finally {
@@ -390,9 +390,9 @@ describe('the done notification\'s quest and run', () => {
         try {
             // Completed in a turn of an item an agent of q2 queued: the notify goes there (vscimpb146).
             const asked = await add({ originalText: 'do e2e-a', queuedBy: { quest: 'q2', run: 'default', session: 's9' } });
-            await runAsQueueItem(asked.id, async () => { qt.updateTodoFromJson(QUEST, 'e2e-a', { status: 'completed' }); });
-            qt.updateTodoFromJson(QUEST, 'e2e-b', { status: 'completed' });
-            await wait(300);
+            await runAsQueueItem(asked.id, async () => { qt.updateTodo(QUEST, 'e2e-a', { status: 'completed' }); });
+            qt.updateTodo(QUEST, 'e2e-b', { status: 'completed' });
+            await settleQueue();
             // unblock in another quest: the entry is met, the target free.
             const b1 = qt.readAllTodos('q2').find((t) => t.id === 'b1')!;
             assert.deepEqual(b1.blockedBy ?? [], []);
@@ -412,8 +412,8 @@ describe('the done notification\'s quest and run', () => {
             assert.equal(plan.run, 'r2');
             assert.match(plan.originalText, /^The todo `q1\/e2e-b` — Plan was completed/);
             // Saved again: nothing runs twice.
-            qt.updateTodoFromJson(QUEST, 'e2e-a', { status: 'completed', notes: 'again' });
-            await wait(200);
+            qt.updateTodo(QUEST, 'e2e-a', { status: 'completed', notes: 'again' });
+            await settleQueue({ quietMs: 100 });
             assert.equal(fs.readdirSync(folder).filter((f) => !before.has(f) && f.endsWith('.inbox.queue.yaml')).length, 1);
         } finally {
             qt.setTodoCompletionHook(undefined);
@@ -432,7 +432,7 @@ describe('the done notification\'s quest and run', () => {
             doneNotificationPrompt: '${itemTitle}: ${itemOutcome}\n${itemAnswer}\n${itemTodos}',
         });
         queue().setRunQueueSettings('r1', { autoSend: true, autoPause: false });
-        await wait(60);
+        await settleQueue({ quietMs: 100 });
         (queue().getById(item.id) as Json).answerText = 'Filed tsm1_a; kept ${senderQuest} as written.';
         await finish(item);
         const n = notificationOf(item)!;
@@ -443,7 +443,7 @@ describe('the done notification\'s quest and run', () => {
         try {
             const other = await add({ originalText: 'Report', run: 'r1', doneNotificationPrompt: 'From ${senderQuest}: ${itemAnswer}', doneNotificationQuest: 'q2' });
             queue().setRunAutoSend('r1', true, 'test');
-            await wait(60);
+            await settleQueue({ quietMs: 100 });
             await finish(n); // the first notification goes first in r1's lane
             (queue().getById(other.id) as Json).answerText = 'All three filed.';
             await finish(other);

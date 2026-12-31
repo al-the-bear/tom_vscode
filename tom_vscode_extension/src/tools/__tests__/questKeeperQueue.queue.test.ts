@@ -56,6 +56,7 @@ import { createSession, readSession, saveSessionId } from '../../services/agentS
 import { KEEPER_SESSION, keeperView } from '../../services/questKeeper.js';
 import { liveKeeperPort, readKeeperState, startQuestKeeper } from '../../services/questKeeperLive.js';
 import { listQueueImpl, projectQueueItem, type PromptQueueAccess } from '../prompt-queue-tools.js';
+import { settleQueue, wait } from './_queueWait.js';
 
 const HISTORY = path.join(WS, '_ai', 'quests', QUEST, 'history');
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -99,7 +100,6 @@ after(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 const queue = (): PromptQueueManager => PromptQueueManager.instance;
-const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const keeperItems = (kind: string): QueuedPrompt[] => queue().items.filter((i) => i.keeperKind === kind);
 /** The queue finishes `item` as its send would: its answer, then the finished hook. */
 async function finish(item: QueuedPrompt, answer: string): Promise<void> {
@@ -109,7 +109,7 @@ async function finish(item: QueuedPrompt, answer: string): Promise<void> {
     live.answerText = answer;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (queue() as any)._itemFinished(live, { kind: 'done' });
-    await wait(50);
+    await settleQueue({ quietMs: 100 });
 }
 const access = { items: () => queue().items.map((i) => ({ ...projectQueueItem(i), ...(queue().sendGateOf(i) ? { sendGate: queue().sendGateOf(i) } : {}) })), autoSendEnabled: () => false, pendingCount: () => 0 } as unknown as PromptQueueAccess;
 
@@ -120,7 +120,7 @@ describe('the quest keeper in the queue', () => {
         await queue().enqueue({ originalText: 'keeper lane first item', run: 'quest-keeper', initialStatus: 'pending' });
         planningItem = await queue().enqueue({ originalText: 'analyse issue 12', run: 'planning', session: 'default@planning', initialStatus: 'pending' });
         assert.match(queue().sendGateOf(planningItem)!, /waits for the read-in of default@quest-keeper/);
-        await wait(50);
+        await settleQueue({ quietMs: 100 });
         assert.match(queue().sendGateOf(planningItem)!, /^waits for the read-in of default@quest-keeper$/);
         const readIns = keeperItems('read-in');
         assert.equal(readIns.length, 1, 'queued once');
@@ -133,11 +133,12 @@ describe('the quest keeper in the queue', () => {
         }
         assert.ok(!readIn.originalText.includes('a2_x-done') && !readIn.originalText.includes('a9_x-old'), 'neither completed nor archived long ago');
         queue().sendGateOf(planningItem);
+        // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(50);
         assert.equal(keeperItems('read-in').length, 1, 'still once');
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         assert.ok(!(queue() as any)._laneStarts(new Set(['planning'])).some((i: QueuedPrompt) => i.id === planningItem.id), 'its lane does not start it');
-        await wait(300);
+        await settleQueue();
         const folder = getQueueFolder()!;
         const files = fs.readdirSync(folder).map((f) => fs.readFileSync(path.join(folder, f), 'utf8'));
         assert.ok(files.some((t) => t.includes('keeper-kind: read-in')), 'kept in its entry file');

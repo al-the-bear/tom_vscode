@@ -6,7 +6,7 @@
  * ran — and the output gave no sign of it.
  *
  *   RS-1 the stages: compile and typecheck:media first, lint:media, every `test:*` script of package.json in its
- *        order, audit:tools last
+ *        order, audit:tools last; the on-demand `test:timing-method` is no stage
  *   RS-2 a failing stage does not stop the run: every stage runs, the exit code is 1; all passing → 0; a failed
  *        compile skips the stages after it (reported SKIPPED)
  *   RS-3 node:test's summary lines give each stage's counts (the spec reporter's `ℹ` and the TAP reporter's `#`); a
@@ -18,14 +18,24 @@
  *   RS-7 the reporter's lines become `{stage, file, durationMs}` rows: a file's time is the sum of its top-level
  *        tests', a file that crashed with no duration has null and counts as failed; a cut-off line is left out
  *   RS-8 the summary lists the N slowest files in descending order and each stage's time outside its tests and its
- *        slowest file; without timings the summary is the same as before
+ *        slowest file (not measurable when its files ran side by side); without timings the summary is the same as before
  *   RS-9 the reporter itself writes one line per test with its file, name, nesting, duration and status
+ *   RS-10 (testtiming6) every test:* script loads scripts/test-preload.cjs and none uses --test-force-exit (it
+ *         dropped results: the process ended before its last ones reached the runner); with the preload, a file
+ *         whose jsdom window holds a 20 s timer ends at once and reports all its tests
+ *   RS-11 (testtiming11) test:tools and test:handlers run four files at a time and leave out the `*.serial.test.js`
+ *         files, which test:tools-serial and test:handlers-serial (right after them) run one at a time: every compiled
+ *         test file of the two folders is in exactly one of the two stages
+ *
+ * Runs in test:tools-serial, one file at a time (testtiming11): RS-10 bounds real time (a file must end long before its window's 20 s timer), which files running beside it would stretch.
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import { spawnSync } from 'child_process';
 
 const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -40,6 +50,7 @@ const runner = require(path.join(EXT_ROOT, 'scripts', 'run-test-stages.cjs')) as
     parseTimings(stage: string, text: string): TestTiming[];
     fileTimings(rows: TestTiming[]): FileTiming[];
     slowestFiles: number;
+    onDemand: string[];
 };
 interface StageResult { stage: string; code: number; ms: number; counts: { tests: number; pass: number; fail: number } | null; skipped?: string }
 interface TestTiming { stage: string; file: string; test: string; nesting: number; durationMs: number | null; status: string }
@@ -59,9 +70,12 @@ describe('run-test-stages', () => {
         const real = runner.stagesOf(PKG.scripts);
         assert.deepEqual(real.slice(0, 3), ['compile', 'typecheck:media', 'lint:media']);
         assert.equal(real[real.length - 1], 'audit:tools');
-        for (const name of Object.keys(PKG.scripts).filter((k) => k.startsWith('test:'))) {
+        for (const name of Object.keys(PKG.scripts).filter((k) => k.startsWith('test:') && k !== 'test:timing-method')) {
             assert.ok(real.includes(name), `${name} is a stage`);
         }
+        assert.ok(PKG.scripts['test:timing-method'], 'the timing method has its own script');
+        assert.equal(real.includes('test:timing-method'), false, 'run on demand, not in every npm test');
+        assert.deepEqual(runner.stagesOf(Object.fromEntries([['test:a', 'x'], ['test:timing-method', 'y']])), ['test:a']);
     });
 
     test('RS-2: a failure does not stop the run', async () => {
@@ -116,7 +130,7 @@ describe('run-test-stages', () => {
             + '--test-reporter-destination=out/test-timings/test_tools.jsonl --test-concurrency=1 out/tools/__tests__/*.test.js');
         assert.equal(runner.timedCommand('eslint media --ext js', file), null);
         assert.equal(runner.timedCommand('node scripts/audit-tool-coverage.cjs', file), null);
-        for (const [name, script] of Object.entries(PKG.scripts).filter(([k]) => k.startsWith('test:'))) {
+        for (const [name, script] of Object.entries(PKG.scripts).filter(([k]) => k.startsWith('test:') && !runner.onDemand.includes(k))) {
             assert.ok(runner.timedCommand(script, runner.timingFileOf(name)), `${name} is timed`);
         }
     });
@@ -154,7 +168,8 @@ describe('run-test-stages', () => {
         assert.deepEqual(listed[0], [25, 'test:y', 'out/y24.test.js']);
         assert.ok(listed.every((row, i) => i === 0 || (row[0] as number) <= (listed[i - 1][0] as number)), 'descending');
         assert.match(text, /test:x\s+3 files, tests 4\.4 s, outside 5\.6 s, slowest out\/b\.test\.js 4\.0 s/);
-        assert.match(text, /test:y\s+25 files, tests 325\.0 s, outside 0\.0 s, slowest out\/y24\.test\.js 25\.0 s/, 'never below zero');
+        assert.match(text, /test:y\s+25 files, tests 325\.0 s, outside not measurable \(files ran in parallel\), slowest out\/y24\.test\.js 25\.0 s/,
+            'files run side by side: more test time than stage time, no outside time to tell');
         assert.doesNotMatch(text, /compile\s+\d+ files/, 'a stage without timings has no line');
         assert.equal(runner.summarize(results, []), runner.summarize(results), 'without timings, the summary as before');
         assert.doesNotMatch(runner.summarize(results), /Slowest|Per stage/);
@@ -178,5 +193,55 @@ describe('run-test-stages', () => {
             { file: 'out/a.test.js', test: 'S', nesting: 0, durationMs: 0.1, status: 'skip' },
             { file: null, test: 'out/crash.test.js', nesting: 0, durationMs: null, status: 'fail' },
         ]);
+    });
+
+    test('RS-10: the preload closes jsdom windows; no force exit', () => {
+        for (const [name, script] of Object.entries(PKG.scripts).filter(([k]) => k.startsWith('test:'))) {
+            assert.match(script, / --require \.\/scripts\/test-preload\.cjs /, `${name} loads the preload`);
+            assert.doesNotMatch(script, /--test-force-exit/, `${name}: --test-force-exit drops results`);
+        }
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rs10-'));
+        try {
+            const file = path.join(dir, 'held.test.js');
+            fs.writeFileSync(file, [
+                "const { test } = require('node:test');",
+                "const { JSDOM } = require('jsdom');",
+                "test('one', () => { const w = new JSDOM('<p>x</p>', { runScripts: 'outside-only' }).window; w.eval('setTimeout(() => {}, 20000)'); });",
+                "test('two', () => {});",
+            ].join('\n'));
+            const started = Date.now();
+            // A runner of its own, not a child of this one: without the context this process runs in.
+            const env: NodeJS.ProcessEnv = { ...process.env };
+            delete env.NODE_TEST_CONTEXT;
+            env['NODE_PATH'] = path.join(EXT_ROOT, 'node_modules');
+            const r = spawnSync(process.execPath, ['--test', '--require', path.join(EXT_ROOT, 'scripts', 'test-preload.cjs'), file],
+                { encoding: 'utf8', env, timeout: 60_000 });
+            assert.equal(r.status, 0, r.stdout + r.stderr);
+            assert.match(r.stdout, /^# tests 2$/m, 'both tests reported');
+            assert.ok(Date.now() - started < 15_000, `ended without waiting for the window's 20 s timer (${Date.now() - started} ms)`);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('RS-11: tools and handlers run four files at a time, their *.serial files one at a time', () => {
+        // fs.globSync is Node 22's, as `node --test` reads the patterns; the @types/node this build has predates it.
+        const globSync = (fs as unknown as { globSync(pattern: string, options: { cwd: string }): string[] }).globSync;
+        const stages = runner.stagesOf(PKG.scripts);
+        for (const dir of ['tools', 'handlers']) {
+            const main = PKG.scripts[`test:${dir}`];
+            const serial = PKG.scripts[`test:${dir}-serial`];
+            assert.match(main, / --test-concurrency=4 /, `test:${dir}`);
+            assert.ok(main.endsWith(` "out/${dir}/__tests__/!(*.serial).test.js"`), main);
+            assert.match(serial, / --test-concurrency=1 /, `test:${dir}-serial`);
+            assert.ok(serial.endsWith(` "out/${dir}/__tests__/*.serial.test.js"`), serial);
+            assert.equal(stages.indexOf(`test:${dir}-serial`), stages.indexOf(`test:${dir}`) + 1, 'the serial stage right after its stage');
+            const inMain = new Set(globSync(`out/${dir}/__tests__/!(*.serial).test.js`, { cwd: EXT_ROOT }));
+            const inSerial = new Set(globSync(`out/${dir}/__tests__/*.serial.test.js`, { cwd: EXT_ROOT }));
+            assert.ok(inSerial.size > 0 && inMain.size > inSerial.size, `${dir}: ${inMain.size} files at four, ${inSerial.size} at one`);
+            for (const file of globSync(`out/${dir}/__tests__/*.test.js`, { cwd: EXT_ROOT })) {
+                assert.equal(Number(inMain.has(file)) + Number(inSerial.has(file)), 1, `${file} runs in exactly one stage`);
+            }
+        }
     });
 });

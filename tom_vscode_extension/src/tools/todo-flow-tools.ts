@@ -88,10 +88,20 @@ export async function setFlowStatusImpl(ports: TodoFlowPorts, input: SetFlowStat
     for (const k of ['todo', 'flow', 'status'] as const) {
         if (typeof input?.[k] !== 'string' || !input[k]) { return JSON.stringify({ ok: false, error: `\`${k}\` is required` }); }
     }
-    return JSON.stringify(setFlowStatus(ports, {
-        quest: questOf(input.quest), todo: input.todo, flow: input.flow, status: input.status,
+    const quest = questOf(input.quest);
+    const result = setFlowStatus(ports, {
+        quest, todo: input.todo, flow: input.flow, status: input.status,
         ...(input.owner ? { owner: input.owner } : {}), ...(input.note ? { note: input.note } : {}),
-    }, 'agent'), null, 2);
+    }, 'agent');
+    // An end mapping that completed a group with members open (groupopen1): done, with a warning naming them.
+    if (result.ok === true && result.coreStatus === 'completed' && quest) {
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the tools' neighbours
+            const warning = (require('../managers/questTodoManager') as typeof import('../managers/questTodoManager')).groupCompletionWarningOf(quest, input.todo);
+            if (warning) { result.warning = warning; }
+        } catch { /* no todo store: no warning */ }
+    }
+    return JSON.stringify(result, null, 2);
 }
 
 export const GET_TODO_PROCESSES_TOOL: SharedToolDefinition<GetTodoProcessesToolInput> = {
