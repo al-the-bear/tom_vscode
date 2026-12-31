@@ -103,7 +103,19 @@
   .followup-item { border: 1px solid var(--border); border-radius: 3px; padding: 6px; }
   .followup-item-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.8em; opacity: 0.8; margin-bottom: 4px; }
   .followup-tools { display: flex; gap: 3px; align-items: center; }
-  .status-left { display:flex; align-items:center; gap:6px; }
+  /* The header fits its item: its right part's chips give way first (cut with …); when even then the row is too
+     narrow, the right part moves to a second row, right-aligned — never clipped. */
+  .status-bar { min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+  .status-left { display:flex; align-items:center; gap:6px; flex-shrink: 0; }
+  /* The header's right part: its chips give way (cut with …), never the position, time and live-trail button. */
+  .status-right { display: flex; align-items: center; gap: 6px; min-width: 0; flex-shrink: 1; margin-left: auto; padding-left: 6px; }
+  .status-pos { display: inline-flex; align-items: center; flex-shrink: 0; white-space: nowrap; }
+  /* Narrow (a phone, a slim editor): the left part wraps too, and the right part's chips take their own rows. */
+  @media (max-width: 600px) {
+    .status-bar { flex-wrap: wrap; }
+    .status-left { flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
+    .status-right { flex-wrap: wrap; justify-content: flex-end; }
+  }
   .status-icons { display:flex; align-items:center; gap:3px; }
   .details-hidden { display:none; }
   .mainprompt-content.is-active { font-weight: 700; }
@@ -165,6 +177,17 @@
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.15);
   font-size: 0.85em;
+}
+/* A header chip cut to its room (rmcfollow18): one line, an ellipsis, the full text in its tooltip. */
+.chip-ellipsis {
+  display: inline-block;
+  max-width: 22em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  flex-shrink: 1;
+  min-width: 3.5em;
 }
 
 /* The profile of an item, in its header: its own as a chip, none of its own as an icon button. */

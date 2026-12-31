@@ -173,7 +173,7 @@ describe('the reload prompt', () => {
         const fn = ext.slice(ext.indexOf('function scheduleConfiguredReloadPromptSend'), ext.indexOf('\n}\n', ext.indexOf('function scheduleConfiguredReloadPromptSend')));
         assert.match(fn, /Promise\.all\(\[PromptQueueManager\.whenReady\(\), ProcessStateStore\.ready\]\)\s*\.then\(\(\[manager\]\) => manager\.queueReloadPrompt\(prompt\)\)/);
         assert.doesNotMatch(fn, /workbench\.action\.chat\.open|setTimeout/, 'no direct Copilot send, no fixed delay');
-        assert.match(EXT('media', 'shared', 'queueEntryRenderFunctions.js'), /item\.reloadPrompt\s*\? '<span class="queue-from-chip queue-reload-chip"[^\n]*after reload<\/span>'/);
+        assert.match(EXT('media', 'shared', 'queueEntryRenderFunctions.js'), /item\.reloadPrompt\s*\? '<span class="queue-from-chip[^"]*queue-reload-chip"[^\n]*after reload<\/span>'/);
         const page = EXT('src', 'handlers', 'statusPage-handler.ts');
         assert.match(page, /the prompt is queued at the front of its run's queue, with that run's defaults \(transport, profile, session\), and sent as Continue sends it — also while the queue is paused/);
         assert.match(page, /placeholder="Prompt queued at the front of the run's queue after a window reload"/);

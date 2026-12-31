@@ -205,7 +205,9 @@ function renderEntry(item, idx, ends) {
       : escapeHtml(walkInfo.label);
     repeatProgress = '  <span class="walk-info" title="' + escapeHtml(walkInfo.title) + '">' + walkLabelHtml + '</span>'
       + (isSending ? ' <span class="codicon codicon-debug-step-over" style="cursor:pointer;font-size:11px;" onclick="event.stopPropagation();continueSending(\'' + safeId + '\')" title="Skip to next todo"></span>' : '');
-    if (item.repeatTodoId && walkInfo.kind !== 'todo') {
+    // The todo being worked on — not while the member list under the header marks it → being sent (rmcfollow18).
+    var listedAsSending = Array.isArray(item.groupMembers) && item.groupMembers.some(function(m) { return m.marker === 'sending' && m.id === item.repeatTodoId; });
+    if (item.repeatTodoId && walkInfo.kind !== 'todo' && !listedAsSending) {
       repeatProgress += '  <span style="background:#6f42c1;color:#fff;padding:1px 5px;border-radius:3px;font-size:10px;" title="Quest todo this main prompt is working on">['
         + queueTodoLink(String(item.repeatTodoId), walkInfo.quest || '') + ']</span>';
     }
@@ -284,6 +286,8 @@ function renderEntry(item, idx, ends) {
   }
   // A todo walk shows no counters: the template counter only when the item really repeats its template.
   if (walkInfo && !(tplRepeatCount > 1 || tplRepeatIsVar)) { tplRepeatProgress = ''; }
+  // A process item runs its process's prompts (no repeat count; its tree shows its prompts): no counters (rmcfollow18).
+  if (item.process) { repeatProgress = ''; tplRepeatProgress = ''; }
 
   var expanded = detailsExpanded[item.id] !== false;
 
@@ -392,13 +396,13 @@ function renderEntry(item, idx, ends) {
   // the move flow (the host's relocateItem: run, session, place); an item of a Proceed run keeps its run.
   var relocatable = editorMode === 'queue' && !isChat && QUEUE_RELOCATABLE_STATUSES.indexOf(safeStatus) >= 0 && !item.processMove;
   var runMovable = relocatable && !item.processRun;
-  var runChip = '<span class="queue-from-chip queue-run-chip' + (runMovable ? ' movable' : '') + '" data-run="' + escapeHtml(itemRunName) + '" data-qid="' + escapeHtml(String(item.id)) + '"'
+  var runChip = '<span class="queue-from-chip chip-ellipsis queue-run-chip' + (runMovable ? ' movable' : '') + '" data-run="' + escapeHtml(itemRunName) + '" data-qid="' + escapeHtml(String(item.id)) + '"'
     + (runMovable ? ' onclick="event.stopPropagation();relocateItem(\'' + safeId + '\')"' : '')
-    + ' title="' + escapeHtml('The process run of the quest this item belongs to' + (itemRunName === 'default' ? ' (the quest\'s own position)' : '')
+    + ' title="' + escapeHtml('The process run ' + itemRunName + ' of the quest this item belongs to' + (itemRunName === 'default' ? ' (the quest\'s own position)' : '')
       + (runMovable ? '. Click to move it: the run, its session there (or a new one), and its place — at the end, at the top, or next between iterations'
         + (QUEUE_ACTIVE_STATUSES.indexOf(safeStatus) >= 0 ? ' (its running or held turn is stopped; it goes on as pending)' : '') + '.'
         : relocatable ? '. It belongs to a Proceed run, so it stays in this run.' : '')) + '">'
-    + (runMovable ? '<span class="codicon codicon-arrow-swap"></span>' : '') + 'run ' + escapeHtml(itemRunName) + '</span>';
+    + (runMovable ? '<span class="codicon codicon-arrow-swap"></span>' : '') + escapeHtml(queueChipText('run ' + itemRunName, runMovable ? 2 : 0)) + '</span>';
   if (isControl && !item.processMove) {
     processBadge += '  <span class="control-badge control-' + escapeHtml(String(item.controlKind || '')) + '" title="' + escapeHtml('A control item: never sent to a model. When its lane reaches it, with every earlier item of its run sent, it does what it says; it ends sent with a one-line result, or as an error with the reason (resettable).') + '">[' + escapeHtml(String(item.controlLabel)) + ']</span>';
     if (item.controlWait) {
@@ -414,9 +418,10 @@ function renderEntry(item, idx, ends) {
       escapeHtml(item.processPosition || '') + ' → ' + escapeHtml(item.processMove.to) + ').">[⏭ process move]</span>';
   } else if (item.processState) {
     // The process the item belongs to (02b_rcy3): its todo, its position text and its light, kept current as it moves.
+    // A process item's tree under the header names them already (rmcfollow18): only Open process then.
     var ps = item.processState;
-    processBadge += '  <span class="process-badge process-state light-' + escapeHtml(String(ps.light || '')) + '" style="border:1px solid #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="' +
-      escapeHtml('The process ' + ps.process + ' on todo ' + ps.todoId + ': ' + ps.text + (ps.detail ? ' — ' + ps.detail : '')) + '">[⚙ ' + escapeHtml(ps.todoId + ': ' + ps.text) + ']</span>' +
+    processBadge += (hasProcessTreeHeader(item) ? '' : '  <span class="process-badge process-state light-' + escapeHtml(String(ps.light || '')) + '" style="border:1px solid #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="' +
+      escapeHtml('The process ' + ps.process + ' on todo ' + ps.todoId + ': ' + ps.text + (ps.detail ? ' — ' + ps.detail : '')) + '">[⚙ ' + escapeHtml(ps.todoId + ': ' + ps.text) + ']</span>') +
       '  <button type="button" class="process-open" onclick="openItemProcess(\'' + safeId + '\')" title="Open process: the PROCESS view, pinned to ' + escapeHtml(ps.todoId) + '">Open process</button>';
   } else if (item.processPosition) {
     processBadge += '  <span class="process-badge" style="border:1px solid #8a63d2;padding:0 4px;border-radius:3px;font-size:10px;" title="Runs as this process position">[⚙ ' + escapeHtml(item.processPosition) + ']</span>';
@@ -608,32 +613,27 @@ function renderEntry(item, idx, ends) {
             : 'Delete') + '"></span>' +
           '</span>' +
         '</span>' +
-        '<span style="display:flex;align-items:center;gap:6px;">' +
+        '<span class="status-right">' +
           // Sent by another quest's window (tomAi_sendItemToQuest), and the notification of which item.
           (item.from && item.from.quest
-            ? '<span class="queue-from-chip" title="' + escapeHtml('Sent by the quest ' + item.from.quest + (item.from.sentAt ? ' at ' + item.from.sentAt : '')) + '">from ' + escapeHtml(item.from.quest) + '</span>'
+            ? '<span class="queue-from-chip chip-ellipsis" title="' + escapeHtml('Sent by the quest ' + item.from.quest + (item.from.sentAt ? ' at ' + item.from.sentAt : '')) + '">' + escapeHtml(queueChipText('from ' + item.from.quest)) + '</span>'
             : '') +
           (item.notificationOf
-            ? '<span class="queue-from-chip" title="' + escapeHtml('The done-notification of item ' + item.notificationOf) + '"><span class="codicon codicon-bell"></span> notification of ' + escapeHtml(String(item.notificationOf).slice(0, 8)) + '</span>'
+            ? '<span class="queue-from-chip chip-ellipsis" title="' + escapeHtml('The done-notification of item ' + item.notificationOf) + '"><span class="codicon codicon-bell"></span> notification of ' + escapeHtml(String(item.notificationOf).slice(0, 8)) + '</span>'
             : '') +
           // Its done notification went to another quest and waits there for a window (vscimpb71).
           (item.doneNotificationPosted && item.doneNotificationPosted.waiting
-            ? '<span class="queue-from-chip" title="' + escapeHtml('The done notification was posted to ' + item.doneNotificationPosted.quest + ' (run ' + item.doneNotificationPosted.run + '); no window of that quest is running, so it waits in its inbox until one starts') + '"><span class="codicon codicon-watch"></span> notification waits in ' + escapeHtml(item.doneNotificationPosted.quest) + '</span>'
+            ? '<span class="queue-from-chip chip-ellipsis" title="' + escapeHtml('The done notification was posted to ' + item.doneNotificationPosted.quest + ' (run ' + item.doneNotificationPosted.run + '); no window of that quest is running, so it waits in its inbox until one starts') + '"><span class="codicon codicon-watch"></span> ' + escapeHtml(queueChipText('notification waits in ' + item.doneNotificationPosted.quest, 2)) + '</span>'
             : '') +
           runChip +
           // The Status Page's "Send prompt after reload" (vscimpb109): queued at the front when the window started.
           (item.reloadPrompt
-            ? '<span class="queue-from-chip queue-reload-chip" title="' + escapeHtml('Send prompt after reload: queued at the front of this run\'s queue when the window started, and sent as Continue sends it') + '"><span class="codicon codicon-debug-restart"></span> after reload</span>'
+            ? '<span class="queue-from-chip chip-ellipsis queue-reload-chip" title="' + escapeHtml('Send prompt after reload: queued at the front of this run\'s queue when the window started, and sent as Continue sends it') + '"><span class="codicon codicon-debug-restart"></span> after reload</span>'
             : '') +
-          // The todos it runs (todoIdPattern): a todo id or several. Not on a todo walk: its header names what it walks
-          // (`todo group <id>`, `todos <prefix>*`, `todo <id>`) and a GROUP item lists its members under the header,
-          // so the pattern (a group's every member id) would only repeat them and push the header out of shape.
-          (item.todoIdPattern && !walkInfo
-            ? '<span class="queue-from-chip queue-todo-chip" title="' + escapeHtml('Runs the todos ' + item.todoIdPattern + ' (marked as queued in the todo panel)') + '">todos ' + String(item.todoIdPattern).split(/(,\s*)/).map(function(p) {
-                var ref = p.trim();
-                return ref && ref.charAt(0) !== ',' && !/\*$/.test(ref) ? queueTodoLink(ref, '') : escapeHtml(p);
-              }).join('') + '</span>'
-            : '') +
+          // The todos it runs (todoIdPattern), short (queueTodoChipHtml): none on a todo walk or a process item whose body
+          // names them.
+          queueTodoChipHtml(item, walkInfo) +
+          '<span class="status-pos">' +
           '#' + queuePos + '  ' + time + (sentTime ? ' \u2192 ' + sentTime : '') +
           // The speech bubble: on a running prompt that takes a message it opens the message box (with Open live
           // trail in it); otherwise it opens the live trail of the item's session.
@@ -644,6 +644,7 @@ function renderEntry(item, idx, ends) {
               + ' title="' + escapeHtml('Open the live trail of session ' + chipSessionName + ' (the session this prompt runs in)'
                 + (item.runningMessageUnavailable ? '. No message can go into this prompt: ' + item.runningMessageUnavailable + '.' : '')) + '">')
             + '<span class="codicon ' + typeIconClass + '" style="color:#000;"></span></button>' +
+          '</span>' +
         '</span>' +
       '</div>' +
     '</div>';
@@ -798,6 +799,55 @@ function renderProcessTree(item, safeId, expanded) {
       + '<div class="pt-path" title="The current path; expand the item for the whole process">' + escapeHtml((tree.currentPath || []).join(' \u203a ')) + '</div></div>';
   }
   return '<div class="process-tree">' + head + (tree.nodes || []).map(renderProcessTreeNode).join('') + '</div>';
+}
+
+/** The most characters a header chip shows (rmcfollow18); a longer text is cut with … and kept whole in its tooltip. */
+var QUEUE_CHIP_MAX_CHARS = 40;
+
+/** A chip's text cut to {@link QUEUE_CHIP_MAX_CHARS}, less `reserve` characters (an icon beside it). */
+function queueChipText(text, reserve) {
+  var t = String(text);
+  var max = QUEUE_CHIP_MAX_CHARS - (reserve || 0);
+  return t.length > max ? t.slice(0, max - 1) + '\u2026' : t;
+}
+
+/** Whether a process item's tree is shown under its header (it names the process, its todo or group and position). */
+function hasProcessTreeHeader(item) {
+  return !!(item && item.processTree && item.processTree.header);
+}
+
+/**
+ * The `todos` chip of an item's todoIdPattern (rmcfollow18), or '':
+ * - none on a todo walk (its label names what it walks; a GROUP item lists its members under the header) and none on
+ *   a process item whose process tree names its todo or group;
+ * - a process item without its tree: `todo <id>` of the todo it runs, else `todos (N)`; the ids in the tooltip;
+ * - a plain item: `todos x1,x2` while it fits {@link QUEUE_CHIP_MAX_CHARS}, else the first id and `+N more`.
+ */
+function queueTodoChipHtml(item, walkInfo) {
+  var pattern = item && item.todoIdPattern ? String(item.todoIdPattern) : '';
+  if (!pattern || walkInfo) { return ''; }
+  var ids = pattern.split(',').map(function(p) { return p.trim(); }).filter(Boolean);
+  var title = escapeHtml('Runs the todos ' + ids.join(', ') + ' (marked as queued in the todo panel)');
+  var open = '<span class="queue-from-chip chip-ellipsis queue-todo-chip" title="' + title + '">';
+  var link = function(ref, room) { return /\*$/.test(ref) ? escapeHtml(queueChipText(ref, QUEUE_CHIP_MAX_CHARS - room)) : queueTodoLink(ref, '', queueChipText(ref, QUEUE_CHIP_MAX_CHARS - room)); };
+  if (item.process) {
+    if (hasProcessTreeHeader(item)) { return ''; }
+    var todo = item.process.todo ? String(item.process.todo) : '';
+    if (todo) {
+      var slash = todo.indexOf('/');
+      var id = slash > 0 ? todo.substring(slash + 1) : todo;
+      return open + 'todo ' + queueTodoLink(id, slash > 0 ? todo.substring(0, slash) : '', queueChipText(id, 5)) + '</span>';
+    }
+    return open + 'todos (' + ids.length + ')</span>';
+  }
+  if (('todos ' + pattern).length <= QUEUE_CHIP_MAX_CHARS) {
+    return open + 'todos ' + pattern.split(/(,\s*)/).map(function(p) {
+      var ref = p.trim();
+      return ref && ref.charAt(0) !== ',' && !/\*$/.test(ref) ? queueTodoLink(ref, '') : escapeHtml(p);
+    }).join('') + '</span>';
+  }
+  var more = ids.length > 1 ? ' +' + (ids.length - 1) + ' more' : '';
+  return open + 'todos ' + link(ids[0], QUEUE_CHIP_MAX_CHARS - 6 - more.length) + escapeHtml(more) + '</span>';
 }
 
 /**
