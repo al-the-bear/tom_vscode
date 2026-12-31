@@ -133,7 +133,8 @@ export interface ProcessProgress {
 }
 
 /** Why a process item is held. */
-export type ProcessHoldKind = RunnerHold | 'ask-user' | 'child-failed';
+/** `group-open` (groupopen1): the process over a group ended with members open; it holds at its end. */
+export type ProcessHoldKind = RunnerHold | 'ask-user' | 'child-failed' | 'group-open';
 
 export interface ProcessHold {
     kind: ProcessHoldKind;
@@ -264,7 +265,7 @@ export function parseProcessProgress(raw: unknown): ProcessProgress | undefined 
     };
 }
 
-const HOLD_KINDS: readonly ProcessHoldKind[] = ['run-busy', 'todo-blocked', 'decision-needed', 'lease-wait', 'phase-hold', 'wait', 'needs-attention', 'ask-user', 'child-failed'];
+const HOLD_KINDS: readonly ProcessHoldKind[] = ['run-busy', 'todo-blocked', 'decision-needed', 'lease-wait', 'phase-hold', 'wait', 'needs-attention', 'ask-user', 'child-failed', 'group-open'];
 
 /** `process-hold` read back; undefined when it is none. */
 export function parseProcessHold(raw: unknown): ProcessHold | undefined {

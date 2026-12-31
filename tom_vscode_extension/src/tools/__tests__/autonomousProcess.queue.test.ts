@@ -75,7 +75,7 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { PromptQueueManager, type ProcessAskRunner, type QueuedPrompt } from '../../managers/promptQueueManager.js';
-import { findTodoById } from '../../managers/questTodoManager.js';
+import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
 import { runAsQueueItem } from '../../services/userWaits.js';
 import type { ProcessAskInput } from '../../services/processAsk.js';
 import { CHOOSE_SUBPROCESS_TOOL, DECIDE_GATE_TOOL } from '../gate-judge-tools.js';
@@ -161,6 +161,9 @@ async function agent(text: string): Promise<string> {
         reasons.push(reason);
         return asSelf(async () => String(await DECIDE_GATE_TOOL.execute({ choice, reason })));
     }
+    // The member's work: the agent completes it (a group process holds at its end while a member is open, groupopen1).
+    const member = /\bDo (t\d+)\./.exec(text)?.[1];
+    if (member) { updateTodo(QUEST, member, { status: 'completed' } as never); }
     if (/Consider a deeper look/.test(text)) {
         const r = JSON.parse(String(await asSelf(async () => SUGGEST_SUBPROCESS_TOOL.execute({ suggestions: [{ process: 'deep', reason: 'needs a closer look', followUp: 'go-on' }] }))));
         assert.equal(r.ok, true, JSON.stringify(r));

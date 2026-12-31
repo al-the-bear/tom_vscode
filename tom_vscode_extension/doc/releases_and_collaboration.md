@@ -261,6 +261,8 @@ The chains are `release_todo_main` → `group_main` → `todo_main` (mode `main`
 
 The manual equivalents: a GROUP item walks a group's members in `comprised_of` order (with its review and merge todos), a `<prefix>*` walk walks an id group, a release phase todo queued as *none (manual)* gets group walks with Notifies, Waits and phase holds (chapter 10).
 
+**Phase planning relies on groups that finish only when they are done.** A walk over a group, a process item over a group and a `<prefix>*` walk of group members never finish, send their group end or release anything waiting for them (a barrier, a wait-run, a notification name, the next items of the lane) while a member is neither completed nor cancelled: they hold at their end and go on once the members are done. A group todo completes only when every member is done, so a later phase held by `blocked_by` on the earlier phase's groups never starts early. Finishing a walk anyway is the user's (*Accept with open members*, written into the group's notes; the group stays open); completing a group by hand with members open is allowed, with a warning naming them.
+
 ### With a process
 
 The loop re-reads the todo files after every prompt, claims each member's leases, adds the review todo when the group's review is on, and nests the member's own process in the item's display. A process's `input` and loop are checked by [`tomAi_validateProcess`](llm_tools.md#426-processes-the-process-a-quest-follows).

@@ -10,7 +10,8 @@
  *   TGI-4 every item carries its kind: prefix walk, repeated prompt, plain prompt
  *   TGI-5 a GROUP item's selection (vscimpb129): members listed by the rules, checked / unchecked by hand, stored as
  *         `group-selection` in the entry file, shown by tomAi_listQueue and set by tomAi_updateQueueItem; the walk
- *         sends exactly the checked members, in order (a completed and a user-action one too), then the ✓ markers
+ *         sends exactly the checked members, in order (a completed and a user-action one too), then the ✓ markers;
+ *         the unchecked open members hold it at its end (groupopen1) until the user accepts them
  *   TGI-6 a GROUP item's walk to the end completes the group (pefix2): its last member completed by the walk (a
  *         cancelled member does not keep it open; `completed_by` is written), and a group whose members were all
  *         done before the walk (written outside the todo writer) completes when its walk ends
@@ -261,6 +262,11 @@ describe('TODO and GROUP items', () => {
         assert.deepEqual(turns.map(walkedIn), ['sel2_x', 'sel4_x'], 'a completed and a user-action member checked; the open unchecked ones passed');
         assert.equal(todoOf('sel1_x').status, 'not-started');
         assert.equal(todoOf('sel3_x').status, 'not-started');
+        // The unchecked members are still open: the walk holds at its end (groupopen1) until the user accepts them.
+        assert.equal(live(item).status, 'todo-blocked');
+        assert.deepEqual(live(item).groupOpen?.members.map((m) => `${m.id}:${m.reason}`), ['sel1_x:unchecked by hand', 'sel3_x:unchecked by hand']);
+        assert.equal(queue().acceptGroupOpen(item.id).ok, true);
+        await settleQueue();
         assert.equal(live(item).status, 'sent');
         assert.deepEqual(marks(), ['sel1_x:todo:false', 'sel2_x:sent:completed', 'sel3_x:todo:false', 'sel4_x:sent:completed']);
         assert.equal(queue().setGroupSelection(item.id, { all: true }), false, 'a sent item\'s selection is fixed');

@@ -13,6 +13,7 @@
  * and writes YAML that conforms to it.
  */
 
+import { groupCompletionWarning, memberDone } from '../utils/groupOpenMembers';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -1897,6 +1898,31 @@ setGroupCompletedHook((questId, todoId) => {
         todoCompleted(questId, group);
     }
 });
+
+/**
+ * The open members of group todo `groupId` of `questId` (groupopen1, utils/groupOpenMembers.ts): its `comprised_of`
+ * members that are neither completed nor cancelled, each with its status (a member not found has none), in their
+ * order. Empty for a todo that is no group or whose members are all done.
+ */
+export function openGroupMembers(questId: string, groupId: string): Array<{ id: string; status?: string }> {
+    const group = findTodoById(questId, groupId);
+    const members = Array.isArray(group?.comprised_of) ? group!.comprised_of : [];
+    return members.flatMap((ref) => {
+        const slash = ref.indexOf('/');
+        const [quest, id] = slash > 0 ? [ref.slice(0, slash), ref.slice(slash + 1)] : [questId, ref];
+        let status: string | undefined;
+        try { status = findTodoById(quest, id)?.status; } catch { status = undefined; }
+        return memberDone(status) ? [] : [{ id: ref, ...(status ? { status } : {}) }];
+    });
+}
+
+/**
+ * The warning when group todo `groupId` of `questId` is set completed by hand while members are open (groupopen1):
+ * allowed, the warning names them; undefined when none is open (or it is no group).
+ */
+export function groupCompletionWarningOf(questId: string, groupId: string): string | undefined {
+    return groupCompletionWarning(groupId, openGroupMembers(questId, groupId));
+}
 
 /**
  * Settle the groups naming todos `todoIds` of quest `questId` as they stand

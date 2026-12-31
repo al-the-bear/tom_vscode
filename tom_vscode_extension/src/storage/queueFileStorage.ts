@@ -274,6 +274,10 @@ export interface QueuePromptYaml {
     'blocked-on'?: string;
     /** While the item is `todo-blocked`: the id of the todo it is held at. */
     'blocked-todo'?: string;
+    /** Held at its end with open members (groupopen1): the group, its groups, the open members with their reasons. */
+    'group-open'?: { group: string; groups: string[]; members: Array<{ id: string; reason: string; detail?: string }>; since: string; attention?: string };
+    /** The user accepted the open members (groupopen1). */
+    'group-open-accepted'?: boolean;
     /** The hold switched the run's auto-send off: the queue switches it on again once the hold is over. */
     'hold-paused-run'?: boolean;
     /** Items were placed in front of the held item and the queue switched the run's auto-send on for them; held again after them, it goes off again. */

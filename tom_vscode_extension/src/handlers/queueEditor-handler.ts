@@ -505,6 +505,23 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
             if (yes && !qm.proceedAnywayPhaseHold(String(msg.id ?? ''))) { say('info', 'The item no longer waits at a phase hold.'); }
             return true;
         }
+        case 'acceptGroupOpen': {
+            // A walk held at its end with open members (groupopen1): the user's, after a confirmation naming them.
+            const id = String(msg.id ?? '');
+            const open = qm.getById(id)?.groupOpen?.members ?? [];
+            if (!open.length) { say('info', 'The item is no longer held with open members.'); return true; }
+            const yes = await host.confirm({
+                title: `Finish ${id} with ${open.length} open member${open.length === 1 ? '' : 's'}?`,
+                text: `${open.map((m) => `${m.id} (${m.reason}${m.detail ? `: ${m.detail}` : ''})`).join(', ')}. They are written into the group's notes; the group stays open, so what waits for it still waits.`,
+                confirmLabel: 'Accept with open members',
+            });
+            if (yes) {
+                const r = qm.acceptGroupOpen(id);
+                if (!r.ok) { say('info', `Not accepted: ${r.reason ?? 'the item is no longer held with open members'}.`); }
+            }
+            refresh();
+            return true;
+        }
         case 'proceedAnywayLeases': {
             // The user's Proceed anyway past a lease wait (06_cex5): asked once more, it is logged.
             const yes = await host.confirm({ title: 'Proceed without the leases another run holds? The item claims what is free and works on the rest unprotected; the holders keep their leases.', text: '', confirmLabel: 'Proceed anyway' });
@@ -646,7 +663,7 @@ export const QUEUE_REMOTE_MESSAGES: readonly string[] = [
     'getState', 'renderMarkdown', 'setSettingsRun', 'setDetailsExpanded', 'setAllDetailsExpanded',
     'runControl', 'toggleAutoSend', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
     'continueOnProfile', 'retryAllWaiting', 'resumeAtReset', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
-    'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
+    'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'acceptGroupOpen', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
     'messageRunningItem', 'messageWaitingItem', 'answerItemAsk', 'moveUp', 'moveDown', 'moveToFront',
 ];
 

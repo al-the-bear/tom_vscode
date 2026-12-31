@@ -56,6 +56,8 @@ const ITEM: Required<QueuedPrompt> = {
     waitingFor: { reason: 'pub.dev', details: 'limit', since: AT, until: AT },
     blockedOn: 'todo x2 waits for x1 (in-progress)',
     blockedTodo: 'x2',
+    groupOpen: { group: 'g1', groups: ['q1/g1'], members: [{ id: 'x5', reason: 'blocked', detail: 'waits for x1' }, { id: 'x6', reason: 'user action' }], since: AT, attention: 'att-1' },
+    groupOpenAccepted: true,
     holdPausedRun: true,
     holdLentAutoSend: true,
     skippedTodos: ['x3'],

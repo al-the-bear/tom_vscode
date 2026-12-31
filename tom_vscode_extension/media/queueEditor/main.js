@@ -1218,6 +1218,8 @@ function interruptForContinuation(id) { vscode.postMessage({ type: 'interruptFor
 function skipBlockedTodo(id) { vscode.postMessage({ type: 'skipBlockedTodo', id }); }
 // eslint-disable-next-line no-unused-vars -- called by a held item's Run anyway button (queueEntryRenderFunctions.js)
 function runBlockedTodoAnyway(id) { vscode.postMessage({ type: 'runBlockedTodoAnyway', id }); }
+// eslint-disable-next-line no-unused-vars -- called by a walk held with open members (queueEntryRenderFunctions.js, groupopen1)
+function acceptGroupOpen(id) { vscode.postMessage({ type: 'acceptGroupOpen', id }); }
 // eslint-disable-next-line no-unused-vars -- called by the soft interrupt panel (queueEntryRenderFunctions.js)
 function hardInterruptNow(id) { vscode.postMessage({ type: 'hardInterruptNow', id }); }
 // eslint-disable-next-line no-unused-vars -- called by the soft interrupt panel (queueEntryRenderFunctions.js)

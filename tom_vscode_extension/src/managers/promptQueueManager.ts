@@ -200,6 +200,8 @@ import { ACTIVE_QUEUE_STATUSES, PARKED_QUEUE_STATUSES, canRelocateQueueItem, lan
 import { orderForYield, yieldTarget, yieldUnavailableReason } from '../utils/queueYield';
 import { groupItemMembers, memberDetailsOf, parseGroupSelection, selectionOf, withMemberChoice, withSelectionFlags, type GroupMemberView, type GroupSelection, type MemberDetails, type MemberDetailsSource } from '../utils/groupItemSelection';
 import { todayLocalDate } from '../utils/todoDates';
+import { groupOpenAcceptedNote, groupOpenHoldText, memberDone, openMemberText, openWalkMembers, userActionGate, type OpenMember, type WalkMemberState } from '../utils/groupOpenMembers';
+import { closeGroupOpenAttention, reportGroupOpen } from '../services/groupOpenAttention';
 import { claimTodo, reclaimForResend, releaseTodoClaim, settleGroupClaim, todoClaimFromYaml, todoClaimToYaml, type TodoClaim, type TodoStatusPort } from '../utils/queueTodoClaim';
 import { resolveVariables } from '../utils/variableResolver.js';
 import { computeHealthCheckDecisions } from '../utils/queueStep4Utils';
@@ -587,6 +589,16 @@ export interface QueuedPrompt {
     blockedOn?: string;
     /** While the item is `todo-blocked`: the id of the todo it is held at. Persisted as `blocked-todo`. */
     blockedTodo?: string;
+    /**
+     * Held at its end with open members (groupopen1, utils/groupOpenMembers.ts): a walk over a group (a GROUP item, a
+     * `<prefix>*` walk of group members) or a process item over a group has nothing left to send while members are
+     * neither completed nor cancelled. The item is `todo-blocked`; `members` the open ones with the reason each was
+     * passed, `groups` the groups (`<quest>/<id>`) whose notes an acceptance writes, `attention` its Needs attention
+     * entry. Persisted as `group-open`.
+     */
+    groupOpen?: { group: string; groups: string[]; members: OpenMember[]; since: string; attention?: string };
+    /** The user accepted the open members (groupopen1): the walk or process finishes. Persisted as `group-open-accepted`. */
+    groupOpenAccepted?: boolean;
     /**
      * The item's hold (`todo-blocked` or `decision-needed`) switched its run's auto-send off: once the hold is
      * over (the blocker completed, the todo out of decision-needed), the queue switches it on again by itself, unless the
@@ -2492,6 +2504,19 @@ export class PromptQueueManager {
             // A process item (04_cex4) is looked at again by its runner; an open ask waits for its decision.
             if (item.processHold) {
                 if (item.processHold.kind === 'ask-user') { continue; }
+            } else if (item.groupOpen && questId) {
+                // Held at its end with open members (groupopen1): released once a member can be sent again or none is open.
+                const still = this._groupOpenStill(item, questId);
+                if (still) {
+                    const why = groupOpenHoldText(still.group, still.open);
+                    if (item.blockedOn !== why) {
+                        item.blockedOn = why;
+                        item.groupOpen = { ...item.groupOpen, members: still.open };
+                        textChanged = true;
+                    }
+                    continue;
+                }
+                this._endGroupOpen(item);
             } else if (item.leaseWork?.wait) {
                 // Why: a lease wait is retried by its own timer, with its back-off. Released here, every todo-file
                 // change (its own claim's among them) would send it again at once (heldlease1).
@@ -2534,8 +2559,12 @@ export class PromptQueueManager {
     private _todoBlockOf(item: QueuedPrompt, questId: string): { id: string; why: string } | undefined {
         if (parseTodoWalk(item.repeatCount) !== undefined) {
             releaseUnblockedTodos(item.repeatCount, questId, QUEST_TODO_UNBLOCK_PORT);
-            const blocked = blockHoldingWalk(item.repeatCount, walkEntriesOf(item, questId));
-            return blocked.length ? { id: blocked[0].id, why: `todo ${blocked[0].id} ${blocked[0].blockedReason}` } : undefined;
+            const entries = walkEntriesOf(item, questId);
+            const blocked = blockHoldingWalk(item.repeatCount, entries);
+            if (blocked.length) { return { id: blocked[0].id, why: `todo ${blocked[0].id} ${blocked[0].blockedReason}` }; }
+            // The user's todo a later member depends on (groupopen1) holds it until it is done.
+            const plan = planMainStageDispatch(item.repeatCount, item.repeatIndex || 0, item.resolvedRepeatCount ?? 0, entries);
+            return plan.mode === 'todo' ? this._userActionGateOf(item, questId, entries, plan.todo.id) : undefined;
         }
         const ids = (item.todoIdPattern ?? '').split(',').map((p) => p.trim()).filter((p) => p && !p.endsWith('*'));
         if (!ids.length) { return undefined; }
@@ -2642,10 +2671,162 @@ export class PromptQueueManager {
     }
 
     /** Which actions a held item offers (the queue editor's buttons): Continue only for a walk or a GROUP item. */
-    blockedItemActions(id: string): { canSkip: boolean; canRunAnyway: boolean } {
+    blockedItemActions(id: string): { canSkip: boolean; canRunAnyway: boolean; canAcceptOpen?: boolean } {
         const item = this._items.find((i) => i.id === id);
         if (!item || item.status !== 'todo-blocked') { return { canSkip: false, canRunAnyway: false }; }
+        // Held at its end with open members: the one way on by hand is Accept with open members (groupopen1).
+        if (item.groupOpen) { return { canSkip: false, canRunAnyway: false, canAcceptOpen: true }; }
         return { canSkip: parseTodoWalk(item.repeatCount) !== undefined && parseTodoWalk(item.repeatCount)?.kind !== 'todo', canRunAnyway: !!this._blockedTodoOf(item) };
+    }
+
+    /**
+     * **Accept with open members** (groupopen1): the user's, after a confirmation naming them (the queue editor) or the
+     * click on the Needs attention entry that lists them; never a deputy's. The item held at its end with open members
+     * finishes: the open members, the reason each was passed and the date are written into its groups' notes, and the
+     * groups stay open (a group completes only once every member is done), so what waits for them still waits.
+     */
+    acceptGroupOpen(id: string): { ok: boolean; reason?: string; open?: OpenMember[] } {
+        const item = this._items.find((i) => i.id === id);
+        if (!item?.groupOpen || item.status !== 'todo-blocked') { return { ok: false, reason: `${id} is not held with open members` }; }
+        const open = item.groupOpen.members;
+        const line = groupOpenAcceptedNote(todayLocalDate(), item.id, open);
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+            const store = require('./questTodoManager') as typeof import('./questTodoManager');
+            for (const ref of item.groupOpen.groups) {
+                const slash = ref.indexOf('/');
+                const [quest, groupId] = slash > 0 ? [ref.slice(0, slash), ref.slice(slash + 1)] : [this.activeQuestId() ?? '', ref];
+                const group = store.findTodoById(quest, groupId);
+                if (!group) { continue; }
+                const notes = typeof group.notes === 'string' && group.notes.trim() ? `${group.notes.trimEnd()}\n\n${line}` : line;
+                store.updateTodo(quest, groupId, { notes } as never);
+            }
+        } catch (err) { logQueueError(`writing the acceptance of ${item.id} into its groups' notes`, err); }
+        logQueue(`Item ${item.id}: accepted with open members by the user — ${open.map(openMemberText).join(', ')}`);
+        item.groupOpenAccepted = true;
+        this._endGroupOpen(item);
+        delete item.processHold;
+        this._releaseHeldByUser(item);
+        return { ok: true, open };
+    }
+
+    /**
+     * The open members of walk `item` at its end (groupopen1), or undefined when none is open: a GROUP walk's group
+     * members (its own walked ones with the reason each was passed, another quest's or a partner's as run elsewhere, a
+     * reference whose record is gone); a `<prefix>*` walk's todos that are members of a group.
+     */
+    private _walkGroupOpen(item: QueuedPrompt, questId: string, entries: readonly TodoIterationSource[]): { group: string; groups: string[]; open: OpenMember[] } | undefined {
+        const walk = parseTodoWalk(item.repeatCount);
+        if (!walk || walk.kind === 'todo') { return undefined; }
+        const walked = collectWalkTodos(walk, entries);
+        const state = (e: TodoIterationEntry): WalkMemberState => ({ id: e.id, status: e.status, ...(e.userAction ? { userAction: true } : {}), ...(e.blockedReason ? { blockedReason: e.blockedReason } : {}) });
+        const ctx = { unchecked: item.groupSelection?.unchecked, skipped: item.skippedTodos, sent: walkableRepeatIds(item) };
+        if (walk.kind === 'group') {
+            const group = entries.find((e) => e.id === walk.id && (e.quest === undefined || e.quest === walk.quest));
+            if (!group?.comprisedOf?.length) { return undefined; }
+            const byId = new Map(walked.map((e) => [e.id, e]));
+            const members = group.comprisedOf.map((ref): WalkMemberState => {
+                const own = byId.get(ref);
+                if (own) { return state(own); }
+                const slash = ref.indexOf('/');
+                const found = slash > 0
+                    ? entries.find((e) => e.id === ref || (e.quest === ref.slice(0, slash) && e.id === ref.slice(slash + 1)))
+                    : entries.find((e) => e.id === ref && e.quest === undefined);
+                return found ? { id: ref, status: found.status, elsewhere: true } : { id: ref, missing: true };
+            });
+            const open = openWalkMembers(members, ctx);
+            return open.length ? { group: walk.id, groups: [`${group.recordQuest ?? walk.quest}/${walk.id}`], open } : undefined;
+        }
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+        const { todoPartOf } = require('./questTodoManager') as typeof import('./questTodoManager');
+        const inGroup = walked.filter((e) => todoPartOf(questId, e.id).length > 0);
+        const open = openWalkMembers(inGroup.map(state), ctx);
+        if (!open.length) { return undefined; }
+        const groups = [...new Set(inGroup.filter((e) => open.some((o) => o.id === e.id)).flatMap((e) => todoPartOf(questId, e.id)).map((g) => (g.includes('/') ? g : `${questId}/${g}`)))];
+        return { group: `${walk.kind === 'prefix' ? walk.prefix : ''}*`, groups, open };
+    }
+
+    /** Hold walk `item` at its end with `open` members (groupopen1): `todo-blocked`, and its Needs attention entry once. */
+    private _holdGroupOpen(item: QueuedPrompt, questId: string, open: { group: string; groups: string[]; open: OpenMember[] }): void {
+        this._recordGroupOpen(item, questId, open);
+        this._holdTodoBlocked(item, groupOpenHoldText(open.group, open.open));
+    }
+
+    /** Record the open members on `item` and post its Needs attention entry, unless the same members are recorded. */
+    private _recordGroupOpen(item: QueuedPrompt, questId: string, open: { group: string; groups: string[]; open: OpenMember[] }): void {
+        const prev = item.groupOpen;
+        const same = !!prev && JSON.stringify(prev.members) === JSON.stringify(open.open);
+        item.groupOpen = { group: open.group, groups: open.groups, members: open.open, since: same ? prev!.since : new Date().toISOString(), ...(same && prev!.attention ? { attention: prev!.attention } : {}) };
+        if (same && prev!.attention) { return; }
+        if (prev?.attention) { closeGroupOpenAttention(prev.attention); }
+        try {
+            const attention = reportGroupOpen({ itemId: item.id, quest: questId, run: itemRun(item), group: open.group, open: open.open }, this);
+            if (attention) { item.groupOpen.attention = attention; }
+        } catch (err) { logQueueError(`posting the open members of ${item.id}`, err); }
+        logQueue(`Item ${item.id}: holds at its end — ${groupOpenHoldText(open.group, open.open)}`);
+    }
+
+    /** The hold with open members is over: its Needs attention entry closed, its record gone. */
+    private _endGroupOpen(item: QueuedPrompt): void {
+        if (!item.groupOpen) { return; }
+        closeGroupOpenAttention(item.groupOpen.attention);
+        delete item.groupOpen;
+    }
+
+    /** A walk held with open members, looked at again: still held (its open members), or undefined to release it. */
+    private _groupOpenStill(item: QueuedPrompt, questId: string): { group: string; groups: string[]; open: OpenMember[] } | undefined {
+        if (item.process) { return undefined; }
+        const entries = walkEntriesOf(item, questId);
+        const plan = planMainStageDispatch(item.repeatCount, item.repeatIndex || 0, item.resolvedRepeatCount ?? 0, entries);
+        // A member it can send again (unblocked, decided, checked by hand): released, the walk sends it.
+        if (plan.mode !== 'exhausted') { return undefined; }
+        return this._walkGroupOpen(item, questId, entries);
+    }
+
+    /**
+     * The user's todo walk `item` may not pass before `target` (groupopen1, utils/groupOpenMembers.ts userActionGate):
+     * an open user-action member that a later open member depends on. Members the user skipped or ran anyway on
+     * this item are passed.
+     */
+    private _userActionGateOf(item: QueuedPrompt, questId: string, entries: readonly TodoIterationSource[], target: string): { id: string; why: string } | undefined {
+        const walk = parseTodoWalk(item.repeatCount);
+        if (!walk || walk.kind === 'todo') { return undefined; }
+        const passed = new Set([...(item.skippedTodos ?? []), ...(item.ignoreBlockTodos ?? [])]);
+        const walked = collectWalkTodos(walk, entries).filter((e) => !passed.has(e.id));
+        if (!walked.some((e) => e.userAction && !memberDone(e.status))) { return undefined; }
+        const waitsFor = new Map<string, string[]>();
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+            const { readAllTodos } = require('./questTodoManager') as typeof import('./questTodoManager');
+            for (const t of readAllTodos(questId)) { waitsFor.set(t.id, [...(t.dependencies ?? []), ...(t.blocked_by ?? [])]); }
+        } catch { return undefined; }
+        const gate = userActionGate(walked.map((e) => ({ id: e.id, status: e.status, ...(e.userAction ? { userAction: true } : {}), waitsFor: waitsFor.get(e.id) ?? [] })), target);
+        if (!gate) { return undefined; }
+        return { id: gate.id, why: `todo ${gate.id} is the user's own (user action) and ${gate.dependents.join(', ')} ${gate.dependents.length === 1 ? 'depends' : 'depend'} on it: the walk waits until it is done` };
+    }
+
+    /** The open members of process item `item`'s group at its end (groupopen1), or undefined: no group (a release kind counts as none), or none open. */
+    private _processGroupOpen(item: QueuedPrompt, quest: string): { group: string; groups: string[]; open: OpenMember[] } | undefined {
+        const [todoQuest, todoId] = processTodoOf(item.process!, quest);
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+            const store = require('./questTodoManager') as typeof import('./questTodoManager');
+            const group = store.findTodoById(todoQuest, todoId);
+            const members = group?.comprised_of ?? [];
+            if (!group || !members.length) { return undefined; }
+            // Release todos, release phase todos and candidates groups finish by their own rules (releaseTodoControl:
+            // phase holds, Proceed anyway, a deleted record counts as cancelled).
+            if (['release', 'release_phase', 'candidates'].includes(String((group as { group_kind?: unknown }).group_kind ?? ''))) { return undefined; }
+            const states = members.map((ref): WalkMemberState => {
+                const slash = ref.indexOf('/');
+                const [q, id] = slash > 0 ? [ref.slice(0, slash), ref.slice(slash + 1)] : [todoQuest, ref];
+                const t = store.findTodoById(q, id);
+                if (!t) { return { id: ref, missing: true }; }
+                return { id: ref, status: t.status, ...(t.user_action === true ? { userAction: true } : {}), ...(q !== todoQuest ? { elsewhere: true } : {}) };
+            });
+            const open = openWalkMembers(states, {});
+            return open.length ? { group: todoId, groups: [`${todoQuest}/${todoId}`], open } : undefined;
+        } catch { return undefined; }
     }
 
     /**
@@ -3648,7 +3829,8 @@ export class PromptQueueManager {
     setGroupSelection(id: string, change: { member: string; checked: boolean } | { all: true } | { rules: true } | { checked: readonly string[] }): boolean {
         const item = this.getById(id);
         // An item held because its walk had nothing to send may change too: checking a member gives it work.
-        if (!item || !(['staged', 'pending', 'sending'].includes(item.status) || this.isEmptyIterationItem(item))) { return false; }
+        // Held at its end with open members (groupopen1): checking a member gives it work again.
+        if (!item || !(['staged', 'pending', 'sending'].includes(item.status) || this.isEmptyIterationItem(item) || (item.status === 'todo-blocked' && !!item.groupOpen))) { return false; }
         const members = this.groupMembers(id);
         if (!members) { return false; }
         const open = members.filter((m) => m.marker === 'todo').map((m) => m.id);
@@ -8888,6 +9070,24 @@ export class PromptQueueManager {
             mainRepeatCount,
             walkEntries,
         );
+        // The user's todo the walk may not pass (groupopen1): a later member depends on it.
+        if (plan.mode === 'todo' && iterationQuestId) {
+            const gate = this._userActionGateOf(item, iterationQuestId, walkEntries, plan.todo.id);
+            if (gate) {
+                this._holdTodoBlocked(item, gate.why, gate.id);
+                return 'paused';
+            }
+        }
+        // Nothing left to send while members are open (groupopen1): the walk holds instead of finishing — no group
+        // end, nothing waiting for it released — until they are done or the user accepts them.
+        if (plan.mode === 'exhausted' && iterationQuestId && !item.groupOpenAccepted) {
+            const open = this._walkGroupOpen(item, iterationQuestId, walkEntries);
+            if (open) {
+                this._holdGroupOpen(item, iterationQuestId, open);
+                return 'paused';
+            }
+        }
+        if (plan.mode === 'exhausted' && item.groupOpen) { this._endGroupOpen(item); }
         if (plan.mode === 'exhausted' && iterationQuestId) { this._settleWalkGroups(item, iterationQuestId, walkEntries); }
         if (plan.mode === 'todo-blocked') {
             // The todo the walk would take next waits for a todo that is not completed: hold the item there
@@ -10264,6 +10464,16 @@ export class PromptQueueManager {
                     this._holdProcess(item, { kind: action.hold, text: action.text });
                     return 'paused';
                 case 'finished':
+                    // Not while its group has open members (groupopen1): it holds at its end until they are done or accepted.
+                    if (!item.groupOpenAccepted) {
+                        const open = this._processGroupOpen(item, quest);
+                        if (open) {
+                            this._recordGroupOpen(item, quest, open);
+                            this._holdProcess(item, { kind: 'group-open', text: groupOpenHoldText(open.group, open.open) });
+                            return 'paused';
+                        }
+                    }
+                    this._endGroupOpen(item);
                     service.finish(item, quest);
                     this._erasePromptTodo(item);
                     this._restoreProcessSettings(item, 'ended');
@@ -11546,6 +11756,8 @@ export class PromptQueueManager {
                 ...(typeof main['needs-attention'] === 'string' && main['needs-attention'] ? { needsAttention: main['needs-attention'] } : {}),
                 ...(typeof main['blocked-on'] === 'string' && main['blocked-on'] ? { blockedOn: main['blocked-on'] } : {}),
                 ...(typeof main['blocked-todo'] === 'string' && main['blocked-todo'] ? { blockedTodo: main['blocked-todo'] } : {}),
+                ...(parseGroupOpen(main['group-open']) ? { groupOpen: parseGroupOpen(main['group-open']) } : {}),
+                ...(main['group-open-accepted'] === true ? { groupOpenAccepted: true } : {}),
                 ...(main['hold-paused-run'] === true ? { holdPausedRun: true } : {}),
                 ...(main['hold-lent-auto-send'] === true ? { holdLentAutoSend: true } : {}),
                 ...(Array.isArray(main['skipped-todos']) ? { skippedTodos: main['skipped-todos'].filter((t): t is string => typeof t === 'string') } : {}),
@@ -11756,6 +11968,8 @@ export class PromptQueueManager {
             ...(item.needsAttention ? { 'needs-attention': item.needsAttention } : {}),
             ...(item.blockedOn ? { 'blocked-on': item.blockedOn } : {}),
             ...(item.blockedTodo ? { 'blocked-todo': item.blockedTodo } : {}),
+            ...(item.groupOpen ? { 'group-open': { ...item.groupOpen, members: item.groupOpen.members.map((m) => ({ ...m })) } } : {}),
+            ...(item.groupOpenAccepted ? { 'group-open-accepted': true } : {}),
             ...(item.holdPausedRun ? { 'hold-paused-run': true } : {}),
             ...(item.holdLentAutoSend ? { 'hold-lent-auto-send': true } : {}),
             ...(item.skippedTodos?.length ? { 'skipped-todos': [...item.skippedTodos] } : {}),
@@ -12073,6 +12287,21 @@ function todoChatRestoreFromYaml(raw: unknown): QueuedPrompt['todoChatRestore'] 
     const r = raw as { run?: unknown; values?: unknown };
     if (typeof r.run !== 'string' || !r.values || typeof r.values !== 'object') { return undefined; }
     return { run: r.run, values: Object.fromEntries(Object.entries(r.values as Record<string, unknown>).map(([k, v]) => [k, v === null || v === undefined ? '' : String(v)])) };
+}
+
+/** `group-open` read back (groupopen1); undefined when it is none. */
+function parseGroupOpen(raw: unknown): QueuedPrompt['groupOpen'] {
+    if (!raw || typeof raw !== 'object') { return undefined; }
+    const r = raw as Record<string, unknown>;
+    if (typeof r.group !== 'string' || !Array.isArray(r.members)) { return undefined; }
+    const members = r.members
+        .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object' && typeof (m as Record<string, unknown>).id === 'string' && typeof (m as Record<string, unknown>).reason === 'string')
+        .map((m) => ({ id: String(m.id), reason: m.reason as OpenMember['reason'], ...(typeof m.detail === 'string' ? { detail: m.detail } : {}) }));
+    return {
+        group: r.group, members, since: typeof r.since === 'string' ? r.since : '',
+        groups: Array.isArray(r.groups) ? r.groups.filter((g): g is string => typeof g === 'string') : [],
+        ...(typeof r.attention === 'string' ? { attention: r.attention } : {}),
+    };
 }
 
 function walkEntriesOf(item: QueuedPrompt, questId: string): TodoIterationSource[] {

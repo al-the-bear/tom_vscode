@@ -1513,7 +1513,14 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                     return true;
                 }
             }
-            _saveTodo(effectiveQuestId(msg.questId), msg.todoId, msg.updates, post);
+            {
+                // A group set completed in the form while members are open (groupopen1): saved, with a warning naming them.
+                const quest = effectiveQuestId(msg.questId);
+                const current = msg.updates?.status === 'completed' && quest && !quest.startsWith('__') ? questTodo.findTodoById(quest, msg.todoId) : undefined;
+                const groupWarning = current && current.status !== 'completed' ? questTodo.groupCompletionWarningOf(quest, msg.todoId) : undefined;
+                _saveTodo(quest, msg.todoId, msg.updates, post);
+                if (groupWarning) { _note('warning', groupWarning); }
+            }
             return true;
         case 'qtCreateTodo':
             if (isSessionMode) {
@@ -1743,12 +1750,19 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                     confirmedInProgress = true;
                 }
             }
-            if (isComplete && !confirmedInProgress) {
+            // A group with members open (groupopen1): completing it by hand is allowed, the confirmation names them.
+            const groupWarnings = isComplete
+                ? validEntries.map((e) => questTodo.groupCompletionWarningOf(_todoQuestOf(effectiveQuestId(msg.questId), e.sourceFile, String(e.todoId)), String(e.todoId))).filter((w): w is string => !!w)
+                : [];
+            if (isComplete && confirmedInProgress && groupWarnings.length) {
+                const ok = await webview.host.confirm({ title: 'Complete a group with open members?', text: groupWarnings.join('\n'), confirmLabel: 'Complete anyway' });
+                if (!ok) { return true; }
+            } else if (isComplete && !confirmedInProgress) {
                 const whom = count === 1 ? String(validEntries[0].todoId) : `${count} todos`;
                 const ok = await webview.host.confirm({
                     title: `Mark ${whom} completed with completion date ${stamp}${completedBy ? ' by ' + completedBy : ''}?`,
-                    text: 'A repeated todo is not completed: it waits for its next repetition.',
-                    confirmLabel: 'Complete',
+                    text: groupWarnings.length ? groupWarnings.join('\n') : 'A repeated todo is not completed: it waits for its next repetition.',
+                    confirmLabel: groupWarnings.length ? 'Complete anyway' : 'Complete',
                 });
                 if (!ok) { return true; }
             } else if (isStack) {
