@@ -12,20 +12,22 @@
  *   held on it brings it back.
  */
 
-import { findTodoById, releaseDecisions, updateTodo } from '../managers/questTodoManager';
+import { findTodoRecordById, releaseDecisions, updateTodoRecord } from '../managers/questTodoManager';
+import { TodoDecision } from 'tom_aiom_ts';
 import { setDecisionText } from 'tom_aiom_ts_api';
 import { skipDecisionTodo } from './qaPageData';
 
 /** Write the answer of decision `index` of todo `todoId` of quest `quest` (see the module comment). */
 export function writeTodoDecision(quest: string, todoId: string, index: number, text: string): { ok: true } | { ok: false; error: string } {
-    const todo = findTodoById(quest, todoId);
+    const todo = findTodoRecordById(quest, todoId);
     if (!todo) { return { ok: false, error: `No todo ${todoId} in quest ${quest}.` }; }
     if (['in-progress', 'completed', 'cancelled'].includes(String(todo.status))) {
         return { ok: false, error: `Todo ${todoId} is ${todo.status}: its decisions are read-only.` };
     }
-    const decisions = setDecisionText(todo.decisions, index, text);
+    // The API's decision helpers take and give the file form.
+    const decisions = setDecisionText(todo.decisions?.map((d) => d.toJson()), index, text);
     if (!decisions) { return { ok: false, error: `Todo ${todoId} has no decision ${index + 1}.` }; }
-    const after = updateTodo(quest, todoId, { decisions });
+    const after = updateTodoRecord(quest, todoId, { decisions: decisions.map((d) => TodoDecision.fromJson(d)) });
     return after ? { ok: true } : { ok: false, error: `Todo ${todoId} could not be updated.` };
 }
 
@@ -36,6 +38,6 @@ export function releaseTodoDecisions(quest: string, todoId: string): { ok: true;
 
 /** Skip: todo `todoId` of quest `quest` leaves the Decisions list and stays as it is; a queue held on it brings it back. */
 export function skipTodoDecisions(quest: string, todoId: string): { ok: true } | { ok: false; error: string } {
-    if (!findTodoById(quest, todoId)) { return { ok: false, error: `Todo ${quest}/${todoId} was not found.` }; }
+    if (!findTodoRecordById(quest, todoId)) { return { ok: false, error: `Todo ${quest}/${todoId} was not found.` }; }
     return skipDecisionTodo(`${quest}|${todoId}`) ? { ok: true } : { ok: false, error: 'There is no place to keep it on this machine.' };
 }

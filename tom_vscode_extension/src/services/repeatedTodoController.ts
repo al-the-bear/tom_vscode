@@ -53,7 +53,7 @@ export function liveRepeatedTodoPort(): RepeatedTodoPort {
         listQuestIds: () => manager.listQuestIds(),
         readTodos: (questId) => manager.readAllTodos(questId),
         setStatus: (questId, todoId, status) => {
-            try { return manager.updateTodo(questId, todoId, { status }) !== undefined; } catch { return false; }
+            try { return manager.updateTodoRecord(questId, todoId, { status }) !== undefined; } catch { return false; }
         },
     };
 }

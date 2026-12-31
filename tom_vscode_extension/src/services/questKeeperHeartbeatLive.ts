@@ -60,8 +60,8 @@ function openSuggestionsOf(quest: string): NonNullable<StatusCheck['openSuggesti
 
 /** The status check from the quest's todos and the queue. */
 export function liveStatusCheck(quest: string, since: Date | undefined, now: Date): StatusCheck {
-    const all = questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES);
-    const live = all.filter((t) => !/-(archived|deleted)\./.test(t._sourceFile ?? ''));
+    const all = questTodo.readAllTodoRecords(quest, questTodo.ALL_TODO_FILES);
+    const live = all.filter((t) => !/-(archived|deleted)\./.test(t.sourceFile ?? ''));
     const sinceDay = since ? since.toISOString().slice(0, 10) : undefined;
     let stuck: StatusCheck['stuckItems'] = [];
     try {
@@ -75,7 +75,7 @@ export function liveStatusCheck(quest: string, since: Date | undefined, now: Dat
     } catch { stuck = []; }
     return {
         openDecisions: live.filter((t) => t.status === 'decision-needed').map((t) => ({ id: t.id, title: t.title ?? '' })),
-        blocked: live.filter((t) => t.status === 'blocked').map((t) => ({ id: t.id, title: t.title ?? '', ...(t.blocked_by?.length ? { why: `blocked by ${t.blocked_by.join(', ')}` } : {}) })),
+        blocked: live.filter((t) => t.status === 'blocked').map((t) => ({ id: t.id, title: t.title ?? '', ...(t.blockedBy?.length ? { why: `blocked by ${t.blockedBy.join(', ')}` } : {}) })),
         cancelledSince: sinceDay
             ? all.filter((t) => t.status === 'cancelled' && (t.updated ?? '') >= sinceDay).map((t) => ({ id: t.id, title: t.title ?? '' }))
             : [],

@@ -8,7 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { PromptQueueManager } from '../managers/promptQueueManager';
-import { readTodoFile } from '../managers/questTodoManager';
+import { readTodoFileRecords } from '../managers/questTodoManager';
 import { WsPaths } from '../utils/workspacePaths';
 import { clearSessionId, createSession, readSession } from './agentSdkSessionStore';
 import { hostTrailFile } from './hostTrail';
@@ -72,12 +72,6 @@ function isoDay(value: unknown): string {
     return typeof value === 'string' ? value.slice(0, 10) : '';
 }
 
-/** A todo's `archived` date: the read todo keeps the fields it does not model in `_extra`. */
-function archivedOf(t: object): unknown {
-    const r = t as { archived?: unknown; _extra?: Record<string, unknown> };
-    return r.archived ?? r._extra?.archived;
-}
-
 /** What the read-in names, from the quest's files. */
 export function liveReadInSources(quest: string, historyFolder: string, now: Date, root: string | undefined, repositories: () => ResourceRepository[] = () => []): ReadInSources {
     const folder = questFolder(quest);
@@ -86,11 +80,11 @@ export function liveReadInSources(quest: string, historyFolder: string, now: Dat
     const live = todoFiles.filter((f) => !/-(archived|deleted)\./.test(f) && !f.startsWith('todos-suggested'));
     const archived = todoFiles.filter((f) => /-archived\./.test(f));
     const since = new Date(now.getTime() - READ_IN_ARCHIVED_DAYS * 86_400_000).toISOString().slice(0, 10);
-    const openTodos = live.flatMap((f) => readTodoFile(path.join(folder, f)))
-        .filter((t) => !CLOSED.has(String(t.status ?? 'not-started')))
-        .map((t) => ({ id: String(t.id), title: String(t.title ?? ''), status: String(t.status ?? 'not-started') }));
-    const archivedTodos = archived.flatMap((f) => readTodoFile(path.join(folder, f)))
-        .map((t) => ({ id: String(t.id), title: String(t.title ?? ''), archived: isoDay(archivedOf(t) ?? t.completed_date) }))
+    const openTodos = live.flatMap((f) => readTodoFileRecords(path.join(folder, f)))
+        .filter((t) => !CLOSED.has(t.status || 'not-started'))
+        .map((t) => ({ id: t.id, title: t.title ?? '', status: t.status || 'not-started' }));
+    const archivedTodos = archived.flatMap((f) => readTodoFileRecords(path.join(folder, f)))
+        .map((t) => ({ id: t.id, title: t.title ?? '', archived: isoDay(t.archived ?? t.completedDate) }))
         .filter((t) => t.archived >= since);
     return {
         quest,

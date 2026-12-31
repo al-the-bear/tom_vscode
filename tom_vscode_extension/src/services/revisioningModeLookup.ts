@@ -7,18 +7,20 @@
 
 /* eslint-disable @typescript-eslint/naming-convention -- `revisioning_mode`, `group_kind`: the todo schema's YAML keys */
 
-import { findTodoById, todoPartOf } from '../managers/questTodoManager';
+import { findTodoRecordById, todoPartOf } from '../managers/questTodoManager';
 import { readQuestRevisioningMode } from '../managers/extensionConfigStore';
 import { modeChainOf, resolveRevisioningMode, type ModeTodo, type ResolvedRevisioningMode } from '../utils/revisioningMode';
 
 /** A todo of `quest` as the mode resolver reads it, with the groups it is a member of; undefined when it does not exist. */
 export function liveModeTodo(quest: string, id: string): (ModeTodo & { partOf: readonly string[] }) | undefined {
-    const t = findTodoById(quest, id) as (Record<string, unknown> & { id: string; status?: string }) | undefined;
+    const t = findTodoRecordById(quest, id);
     if (!t) { return undefined; }
     const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
-    const mode = text(t.revisioning_mode);
-    const kind = text(t.group_kind);
+    const mode = text(t.revisioningMode);
+    const kind = text(t.groupKind);
     const release = text(t.release);
+    // The resolver's todo is the file form (utils/revisioningMode.ts).
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML keys
     return { id: t.id, ...(mode ? { revisioning_mode: mode } : {}), ...(kind ? { group_kind: kind } : {}), ...(release ? { release } : {}), partOf: todoPartOf(quest, id) };
 }
 
@@ -36,8 +38,8 @@ export function liveUnitMode(quest: string, unit: { kind: 'todo' | 'group'; id: 
  * prompt todo (no todo of the quest) takes the quest's mode.
  */
 export function liveProcessTodoMode(quest: string, id: string, run?: string): ResolvedRevisioningMode {
-    const t = findTodoById(quest, id) as { status?: string; comprised_of?: unknown } | undefined;
-    const isGroup = t?.status === 'group' || (Array.isArray(t?.comprised_of) && t!.comprised_of.length > 0);
+    const t = findTodoRecordById(quest, id);
+    const isGroup = t?.status === 'group' || (t?.comprisedOf?.length ?? 0) > 0;
     return t ? liveUnitMode(quest, { kind: isGroup ? 'group' : 'todo', id }, run) : liveQuestUnitMode(quest, run);
 }
 

@@ -8,7 +8,7 @@ import { livePartnerOf } from './partnerPlacementsLive';
 import { ProcessRepository } from '../utils/processRepository';
 import * as fs from 'fs';
 import { WsPaths } from '../utils/workspacePaths';
-import { createTodo, deleteTodos, findTodoById, questTodoSourcePath, readAllTodos, resolveTodoPointer, todoPartOf, updateTodo, type QuestTodoItem } from '../managers/questTodoManager';
+import { createTodo, deleteTodos, findTodoRecordById, questTodoSourcePath, readAllTodoRecords, resolveTodoPointer, todoJsonOf, todoPartOf, todoRecordOf, updateTodo, updateTodoRecord, type QuestTodoRecord } from '../managers/questTodoManager';
 import { buildIdPrefix } from '../utils/idPrefix';
 import { groupWalkOrder, type WalkMember } from '../utils/todoWalkOrder';
 import { walkRecordOf, type TodoIterationSource } from '../utils/queueStep3Utils';
@@ -78,38 +78,45 @@ export function liveProcessDefinitions(): Map<string, ProcessDefinition> {
 /** A todo record (a pointer resolved) as the service reads it. */
 function recordOf(quest: string, id: string): ProcessTodoRecord | undefined {
     if (isPromptTodoId(id)) { return promptRecordOf(quest, id); }
-    const raw = findTodoById(quest, id);
-    if (!raw) { return undefined; }
-    let q = quest;
-    let t: QuestTodoItem = raw;
-    if (raw.ref) {
-        const r = resolveTodoPointer(quest, id);
-        if (!r) { return undefined; }
-        q = r.quest;
-        t = r.item;
-    }
+    const resolved = resolvedRecord(quest, id);
+    if (!resolved) { return undefined; }
+    const { quest: q, todo: t } = resolved;
     return {
         quest: q,
         id: t.id,
         status: t.status,
-        ...(t.group_kind ? { groupKind: t.group_kind } : {}),
+        ...(t.groupKind ? { groupKind: t.groupKind } : {}),
         ...(t.issue ? { issue: true } : {}),
-        entries: [...(t.processes ?? [])],
+        entries: entriesOf(t),
         ...(/_review$|-review$/.test(t.id) || (t.tags ?? []).includes('review') ? { review: true } : {}),
-        ...(typeof (t as { review?: unknown }).review === 'string' ? { reviewFlag: (t as { review?: string }).review } : {}),
+        ...(typeof t.review === 'string' ? { reviewFlag: t.review } : {}),
         ...(t.title ? { title: t.title } : {}),
-        ...(Array.isArray(t.comprised_of) ? { comprisedOf: [...t.comprised_of] } : {}),
+        ...(t.comprisedOf ? { comprisedOf: [...t.comprisedOf] } : {}),
         ...(t.generated === true ? { generated: true } : {}),
     };
 }
 
+/** Todo `id` of `quest` as its record, a pointer entry resolved to its record (in the record's quest). */
+function resolvedRecord(quest: string, id: string): { quest: string; todo: QuestTodoRecord; pointer?: QuestTodoRecord } | undefined {
+    const raw = findTodoRecordById(quest, id);
+    if (!raw) { return undefined; }
+    if (!raw.ref) { return { quest, todo: raw }; }
+    const r = resolveTodoPointer(quest, id);
+    return r ? { quest: r.quest, todo: todoRecordOf(r.item), pointer: raw } : undefined;
+}
+
+/** A todo's process entries in their file form, as the process service reads and writes them. */
+function entriesOf(t: QuestTodoRecord): TodoProcessEntry[] {
+    return (t.processes ?? []).map((e) => e.toJson() as unknown as TodoProcessEntry);
+}
+
 /** A todo as a walk source (its members and phases). */
-function sourceOf(t: QuestTodoItem): TodoIterationSource {
+function sourceOf(t: QuestTodoRecord, id: string = t.id): TodoIterationSource {
     return {
-        id: t.id, title: t.title || t.description, status: t.status,
-        ...(t.user_action === true ? { userAction: true } : {}),
-        ...(Array.isArray(t.comprised_of) ? { comprisedOf: t.comprised_of } : {}),
-        ...(Array.isArray(t.phases) ? { phases: t.phases as string[][] } : {}),
+        id, title: t.title || t.description, status: t.status,
+        ...(t.userAction === true ? { userAction: true } : {}),
+        ...(t.comprisedOf ? { comprisedOf: [...t.comprisedOf] } : {}),
+        ...(t.phases ? { phases: t.phases.map((p) => [...p.value]) } : {}),
     };
 }
 
@@ -134,14 +141,14 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
         return defs.map;
     };
     const lookup = (quest: string, id: string) => {
-        const t = findTodoById(quest, id);
-        if (!t) { return undefined; }
-        const r = t.ref ? resolveTodoPointer(quest, id) : undefined;
+        const resolved = resolvedRecord(quest, id);
+        if (!resolved) { return undefined; }
+        const entry = resolved.pointer ?? resolved.todo;
         // A member placed in a todo-based partner quest is run there: a hold member here (02b_rcy7).
         const partner = livePartnerOf(quest, id);
         // A record in a `-deleted` file counts as cancelled, as the release todo's plan counts it (08_cex12).
-        const deleted = /-deleted\./.test(String((t as { _sourceFile?: string })._sourceFile ?? ''));
-        return walkRecordOf({ ...sourceOf(r ? { ...r.item, id: t.id } : t), ...(deleted ? { status: 'cancelled' } : {}), ...(partner ? { partnerQuest: partner } : {}) }, quest);
+        const deleted = /-deleted\./.test(entry.sourceFile ?? '');
+        return walkRecordOf({ ...sourceOf(resolved.todo, id), ...(deleted ? { status: 'cancelled' } : {}), ...(partner ? { partnerQuest: partner } : {}) }, quest);
     };
     return {
         definition: (id) => definitions().get(id),
@@ -166,20 +173,20 @@ export function liveQueuedProcessPorts(): QueuedProcessPorts {
             const members = m.record?.comprisedOf ?? [];
             return !members.some((ref) => {
                 const [q, id] = ref.includes('/') ? [ref.slice(0, ref.indexOf('/')), ref.slice(ref.indexOf('/') + 1)] : [m.quest, ref];
-                return OPEN(findTodoById(q, id)?.status);
+                return OPEN(findTodoRecordById(q, id)?.status);
             });
         },
-        todosWithEntries: (quest) => readAllTodos(quest).filter((t) => t.processes?.length).map((t) => ({ id: t.id, entries: [...t.processes!] })),
+        todosWithEntries: (quest) => readAllTodoRecords(quest).filter((t) => t.processes?.length).map((t) => ({ id: t.id, entries: entriesOf(t) })),
         // A wrapper (04_cex6): filed in its member's own todo file, so it is archived with it.
         createTodo: (quest, record, nearId) => {
-            const near = findTodoById(quest, nearId);
-            createTodo(quest, { ...record, priority: 'medium' } as never, near?._sourceFile);
+            const near = findTodoRecordById(quest, nearId);
+            // The service's record is the file form: the file-form writer takes it.
+            createTodo(quest, { ...record, priority: 'medium' } as never, near?.sourceFile);
         },
         // A prompt todo's status stays: it is erased once the item has finished (promptQueueManager).
-        setTodoStatus: (quest, id, status) => { if (!isPromptTodoId(id)) { updateTodo(quest, id, { status }); } },
+        setTodoStatus: (quest, id, status) => { if (!isPromptTodoId(id)) { updateTodoRecord(quest, id, { status }); } },
         deleteTodo: (quest, id) => {
-            // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-            updateTodo(quest, id, { comprised_of: [] } as never);
+            updateTodoRecord(quest, id, { comprisedOf: null });
             const file = questTodoSourcePath(quest, id);
             if (file) { deleteTodos(file, [id], { anyStatus: true }); }
         },
@@ -229,8 +236,8 @@ function liveParentOf(ref: string): string | undefined {
     const quest = ref.slice(0, slash);
     const id = ref.slice(slash + 1);
     const names = (members: unknown[], q: string): boolean => members.some((m) => String(m) === id && q === quest || String(m) === ref);
-    for (const t of readAllTodos(quest)) {
-        const members = [...(Array.isArray(t.comprised_of) ? t.comprised_of : []), ...(Array.isArray(t.phases) ? (t.phases as unknown[][]).flat() : [])];
+    for (const t of readAllTodoRecords(quest)) {
+        const members = [...(t.comprisedOf ?? []), ...(t.phases ?? []).flatMap((p) => p.value)];
         if (t.id !== id && names(members, quest)) { return `${quest}/${t.id}`; }
     }
     return undefined;
@@ -250,8 +257,8 @@ export function liveProcessTree(item: QueuedPrompt, items: readonly QueuedPrompt
         if (slash <= 0) { return undefined; }
         const r = recordOf(ref.slice(0, slash), ref.slice(slash + 1));
         if (!r) { return undefined; }
-        const raw = findTodoById(r.quest, r.id);
-        const review = reviewStateOfTodo(r.quest, r.id, raw as unknown as Record<string, unknown> | undefined);
+        const raw = findTodoRecordById(r.quest, r.id);
+        const review = reviewStateOfTodo(r.quest, r.id, raw ? todoJsonOf(raw) : undefined);
         return { quest: r.quest, id: r.id, status: r.status, ...(raw?.title ? { title: raw.title } : {}), ...(r.groupKind ? { groupKind: r.groupKind } : {}), ...(review ? { review } : {}) };
     };
     const started = item.processProgress?.started?.at ?? '';
@@ -266,10 +273,10 @@ export function liveProcessTree(item: QueuedPrompt, items: readonly QueuedPrompt
         items: items.map((i) => ({ id: i.id, status: i.status, originalText: i.originalText, answerText: i.answerText })),
         filed: (ref) => {
             const slash = ref.indexOf('/');
-            return readAllTodos(ref.slice(0, slash)).filter((t) => {
-                const by = t.filed_by;
-                return (by?.todo === ref || by?.todo === ref.slice(slash + 1)) && (t.status === 'group' || t.group_kind === 'candidates') && (!started || !by.at || !(Date.parse(by.at) < Date.parse(started) - 60000));
-            }).map((t) => ({ quest: ref.slice(0, slash), id: t.id, status: t.status, ...(t.title ? { title: t.title } : {}), ...(t.group_kind ? { groupKind: t.group_kind } : {}) }));
+            return readAllTodoRecords(ref.slice(0, slash)).filter((t) => {
+                const by = t.filedBy;
+                return (by?.todo === ref || by?.todo === ref.slice(slash + 1)) && (t.status === 'group' || t.groupKind === 'candidates') && (!started || !by.at || !(Date.parse(by.at) < Date.parse(started) - 60000));
+            }).map((t) => ({ quest: ref.slice(0, slash), id: t.id, status: t.status, ...(t.title ? { title: t.title } : {}), ...(t.groupKind ? { groupKind: t.groupKind } : {}) }));
         },
     });
 }
