@@ -32,6 +32,8 @@ export interface CleanupTodo {
     group: boolean;
     /** It holds a decision without an answer. */
     openDecisions: boolean;
+    /** A reference entry's `ref` (`<quest>/<id>`): it stands for that record, which is judged instead. */
+    ref?: string;
 }
 
 /** Why a `blocked_by` entry goes. */
@@ -66,6 +68,12 @@ export function planDependencyCleanup(
     quests: ReadonlySet<string>,
 ): CleanupChange[] {
     const live = new Map(all.map((t) => [`${t.quest}/${t.id}`, t]));
+    // A reference entry stands for the record it names (blkref1): a blocker that is one is judged by its record.
+    const recordOf = (t: CleanupTodo | undefined): CleanupTodo | undefined => {
+        if (!t?.ref) { return t; }
+        const slash = t.ref.indexOf('/');
+        return slash > 0 ? live.get(t.ref) : live.get(`${t.quest}/${t.ref}`);
+    };
     const changes = new Map<string, CleanupChange>();
     const changeOf = (t: CleanupTodo): CleanupChange => {
         const key = `${t.quest}/${t.id}`;
@@ -76,13 +84,16 @@ export function planDependencyCleanup(
     // 1. The blocked_by entries that go, and the todos they release.
     const keptBlockedBy = new Map<string, string[]>();
     for (const t of all) {
-        if (!inScope(t.quest, t.id)) { keptBlockedBy.set(`${t.quest}/${t.id}`, t.blockedBy); continue; }
+        if (!inScope(t.quest, t.id) || t.ref) { keptBlockedBy.set(`${t.quest}/${t.id}`, t.blockedBy); continue; }
         const kept: string[] = [];
         const removed: Array<{ entry: string; reason: RemovalReason }> = [];
         for (const entry of t.blockedBy) {
             const target = blockerOf(entry, t.quest, quests);
             if (!target) { kept.push(entry); continue; }
-            const blocker = live.get(`${target.quest}/${target.id}`);
+            const named = live.get(`${target.quest}/${target.id}`);
+            const blocker = recordOf(named);
+            // A reference entry whose record is not found here is left alone (its quest may not be read).
+            if (named?.ref && !blocker) { kept.push(entry); continue; }
             if (!blocker) { removed.push({ entry, reason: 'gone' }); continue; }
             if (isDone(blocker.status)) { removed.push({ entry, reason: 'done' }); continue; }
             kept.push(entry);
@@ -94,9 +105,12 @@ export function planDependencyCleanup(
         }
     }
     // 2. `blocking`, from the blocked_by lists as they are after the removals.
+    // A reference entry is in the records with its `ref`: expectedBlocking follows it to its record, and gives the
+    // entry itself nothing, so a stray `blocking` on it goes.
     const records: TodoRelationRecord[] = all.map((t) => ({
         scopeKey: `quest:${t.quest}`, quest: t.quest, id: t.id,
         blockedBy: keptBlockedBy.get(`${t.quest}/${t.id}`) ?? t.blockedBy, blocking: t.blocking,
+        ...(t.ref ? { ref: t.ref } : {}),
     }));
     for (const t of all) {
         if (!inScope(t.quest, t.id)) { continue; }

@@ -14,6 +14,9 @@
  *   DC-5 the pass on files: the scope (todos / quests / all), one write per changed file, blocked_by, status,
  *        blocking, notes and updated written, the other keys and the YAML's form kept; the progress counts every
  *        todo in scope up to m
+ *   DC-6 (blkref1) a reference entry (`ref: <quest>/<id>`) stands for its record: a blocked_by naming it is judged by
+ *        the record's status (done: it goes; open: it stays), the record gets the `blocking`, the entry never does and
+ *        a stray one on it is dropped; an entry whose record is not read keeps the blocked_by
  */
 
 import { describe, test, after } from 'node:test';
@@ -85,6 +88,24 @@ describe('todo dependency cleanup: the rules', () => {
         const onlyA = planDependencyCleanup(todos, (q, id) => q === 'qa' && id === 'a', QUESTS);
         assert.deepEqual(onlyA.map((c) => c.id), ['a'], 'only the todos in scope change');
         assert.deepEqual(byId(onlyA, 'a')!.blocking!.to, ['b', 'qb/x'], 'judged against every todo');
+    });
+
+    test('TDC-6: a reference entry stands for its record', () => {
+        const todos = [
+            todo('qa', 'p1', { ref: 'qb/p1', status: 'not-started', blocking: ['x2'] }),
+            todo('qa', 'p2', { ref: 'qb/p2' }),
+            todo('qa', 'p3', { ref: 'qc/p3' }),
+            todo('qb', 'p1', { status: 'in-progress' }),
+            todo('qb', 'p2', { status: 'completed' }),
+            todo('qa', 'x1', { blockedBy: ['p1', 'p2', 'p3'] }),
+        ];
+        const changes = planDependencyCleanup(todos, all, new Set(['qa', 'qb', 'qc']));
+        assert.deepEqual(byId(changes, 'x1')?.removed, [{ entry: 'p2', reason: 'done' }], 'p2\'s record is done; p1\'s is open; p3\'s is not read');
+        const rec = changes.find((c) => c.quest === 'qb' && c.id === 'p1');
+        assert.deepEqual(rec?.blocking?.to, ['qa/x1'], 'the record carries it');
+        const ptr = changes.find((c) => c.quest === 'qa' && c.id === 'p1');
+        assert.deepEqual(ptr?.blocking?.to, [], 'the stray blocking on the reference entry goes');
+        assert.equal(changes.find((c) => c.quest === 'qa' && c.id === 'p2'), undefined, 'a clean reference entry is not touched');
     });
 
     test('TDC-4: the note and the summary', () => {

@@ -27,6 +27,7 @@ import {
     addressKey,
     affectedByWrite,
     expectedBlocking,
+    recordAddress,
     sameRefs,
     todoScopeOf,
 } from './todoBlocking';
@@ -57,11 +58,13 @@ export function relationsOfText(filePath: string, text: string | undefined, ques
     for (const t of todos) {
         const id = (t as { id?: unknown } | null)?.id;
         if (typeof id !== 'string' || !id) { continue; }
+        const ref = (t as Record<string, unknown>).ref;
         out.push({
             ...scope,
             id,
             blockedBy: strings((t as Record<string, unknown>).blocked_by),
             blocking: strings((t as Record<string, unknown>).blocking),
+            ...(typeof ref === 'string' && ref.trim() !== '' ? { ref } : {}),
         });
     }
     return out;
@@ -216,14 +219,21 @@ export function syncBlockingAfterWrite(
     }
 
     const byFile = new Map<string, Map<string, string[]>>();
-    for (const target of targets) {
+    const schedule = (file: string, id: string, blocking: string[]): void => {
+        const perFile = byFile.get(file) ?? new Map<string, string[]>();
+        perFile.set(id, blocking);
+        byFile.set(file, perFile);
+    };
+    for (const named of targets) {
+        // A reference entry carries no `blocking` (a stray one goes); the relation belongs to its record.
+        const pointer = where.get(addressKey(named));
+        if (pointer?.record.ref !== undefined && pointer.record.blocking.length) { schedule(pointer.file, named.id, []); }
+        const target = recordAddress(named, records);
         const found = where.get(addressKey(target));
-        if (!found) { continue; }
+        if (!found || found.record.ref !== undefined) { continue; }
         const expected = expectedBlocking(target as TodoAddress, records);
         if (sameRefs(found.record.blocking, expected)) { continue; }
-        const perFile = byFile.get(found.file) ?? new Map<string, string[]>();
-        perFile.set(target.id, expected);
-        byFile.set(found.file, perFile);
+        schedule(found.file, target.id, expected);
     }
 
     const changes: BlockingChange[] = [];

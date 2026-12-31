@@ -15,6 +15,12 @@
  * Terminal siblings (`-archived` / `-deleted`) are not live: a todo in one
  * neither blocks nor is blocked, and those files are never rewritten.
  *
+ * A REFERENCE ENTRY (`{id, ref: <quest>/<id>}`) stands in its quest for a todo
+ * of another quest: it has exactly `id` and `ref`. An address that lands on one
+ * is followed to the record it names ({@link recordAddress}): a `blocked_by`
+ * naming it blocks the record, and the record carries the `blocking`; the
+ * reference entry never does.
+ *
  * vscode-free.
  */
 
@@ -29,6 +35,8 @@ export interface TodoRelationRecord {
     id: string;
     blockedBy: string[];
     blocking: string[];
+    /** A reference entry's `ref` (`<quest>/<id>`): the record it stands for. */
+    ref?: string;
 }
 
 export interface TodoScope {
@@ -77,6 +85,16 @@ export function resolveTodoRef(ref: string, from: TodoScope): TodoAddress | unde
 }
 
 /**
+ * The address `address` stands for: the record a reference entry of `records`
+ * names (its `ref`), else `address` itself.
+ */
+export function recordAddress(address: TodoAddress, records: readonly TodoRelationRecord[]): TodoAddress {
+    const key = addressKey(address);
+    const pointer = records.find((r) => r.ref !== undefined && addressKey(r) === key);
+    return (pointer ? resolveTodoRef(pointer.ref!, pointer) : undefined) ?? address;
+}
+
+/**
  * How `blocker` is named in the `blocking` list of a todo in `targetScopeKey`:
  * its bare id in the same scope, `<quest>/<id>` from another; nothing when it
  * lives in a file scope (no other scope can name it).
@@ -88,14 +106,16 @@ export function blockingRefFor(blocker: TodoRelationRecord, targetScopeKey: stri
 
 /**
  * The `blocking` list `target` should carry: every live todo in `records`
- * whose `blocked_by` names it, sorted and without repeats.
+ * whose `blocked_by` names it (or a reference entry standing for it), sorted
+ * and without repeats.
  */
 export function expectedBlocking(target: TodoAddress, records: readonly TodoRelationRecord[]): string[] {
     const refs = new Set<string>();
     const key = addressKey(target);
     for (const r of records) {
         for (const ref of r.blockedBy) {
-            const named = resolveTodoRef(ref, r);
+            const resolved = resolveTodoRef(ref, r);
+            const named = resolved ? recordAddress(resolved, records) : undefined;
             if (!named || addressKey(named) !== key) { continue; }
             const name = blockingRefFor(r, target.scopeKey);
             if (name) { refs.add(name); }

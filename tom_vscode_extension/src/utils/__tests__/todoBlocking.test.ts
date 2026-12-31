@@ -14,6 +14,11 @@
  *   TB-7  a blocked todo that is renamed appears under its new id in the blocker's blocking
  *   TB-8  a todo arriving in a file with a stale blocking is corrected; an untouched todo elsewhere is
  *         not rewritten (the corpus is migrated by the format migration, not by unrelated saves)
+ *   TB-9  (blkref1) a reference entry (`{id, ref: <quest>/<id>}`): a `blocked_by` naming it lands on the record it
+ *         names, which carries the `blocking`; the reference entry keeps only `id` and `ref`, a stray `blocking` on it
+ *         is removed when the sync touches it; the ref removed again removes the record's entry
+ *   TB-10 (blkref1) the rules: recordAddress follows a reference entry to its record; expectedBlocking counts a
+ *         `blocked_by` that names the reference entry for the record
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- `blocked_by` is the todo schema's YAML key */
@@ -27,6 +32,7 @@ import { parse } from 'yaml';
 import {
     TodoRelationRecord,
     expectedBlocking,
+    recordAddress,
     resolveTodoRef,
     todoScopeOf,
 } from '../todoBlocking';
@@ -96,6 +102,13 @@ function write(file: string, todos: Array<Record<string, unknown>>, quests: stri
     return syncBlockingAfterWrite(file, before, after, quests);
 }
 
+/** Write a todo file's text as it stands (a reference entry has only `id` and `ref`), then sync. */
+function writeText(file: string, after: string, quests: string) {
+    const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
+    fs.writeFileSync(file, after, 'utf8');
+    return syncBlockingAfterWrite(file, before, after, quests);
+}
+
 function todoOf(file: string, id: string): Record<string, unknown> {
     const data = parse(fs.readFileSync(file, 'utf8')) as { todos: Array<Record<string, unknown>> };
     return data.todos.find((t) => t.id === id)!;
@@ -141,6 +154,35 @@ describe('todoBlocking sync', () => {
         write(qa, [{ id: 'blocker' }, { id: 'old', blocked_by: ['blocker'] }], quests);
         write(qa, [{ id: 'blocker', blocking: ['old'] }, { id: 'new', blocked_by: ['blocker'] }], quests);
         assert.deepEqual(todoOf(qa, 'blocker').blocking, ['new']);
+    });
+
+    test('TB-9: a reference entry is followed to its record; it never carries blocking', () => {
+        const { quests } = sandbox();
+        const qa = path.join(quests, 'qa', 'todos.qa.todo.yaml');
+        const qb = path.join(quests, 'qb', 'todos.qb.todo.yaml');
+        fs.writeFileSync(qb, todosYaml([{ id: 'p1' }]), 'utf8');
+        const pointer = '  - id: p1\n    ref: qb/p1\n';
+        const x1 = (blocked: boolean) => `  - id: x1\n    description: x1\n    status: not-started\n${blocked ? '    blocked_by:\n      - p1\n' : ''}`;
+        writeText(qa, `todos:\n${pointer}${x1(true)}`, quests);
+        assert.deepEqual(todoOf(qb, 'p1').blocking, ['qa/x1'], 'the record carries it');
+        assert.deepEqual(Object.keys(todoOf(qa, 'p1')), ['id', 'ref'], 'the reference entry keeps id and ref only');
+        // A stray blocking on the reference entry goes when the sync touches it.
+        writeText(qa, `todos:\n${pointer}    blocking:\n      - x1\n${x1(true)}`, quests);
+        assert.deepEqual(Object.keys(todoOf(qa, 'p1')), ['id', 'ref'], 'the stray key removed');
+        assert.deepEqual(todoOf(qb, 'p1').blocking, ['qa/x1']);
+        // The ref removed: the record's entry goes.
+        writeText(qa, `todos:\n${pointer}${x1(false)}`, quests);
+        assert.equal('blocking' in todoOf(qb, 'p1'), false);
+        assert.deepEqual(Object.keys(todoOf(qa, 'p1')), ['id', 'ref']);
+    });
+
+    test('TB-10: the rules follow a reference entry', () => {
+        const pointer: TodoRelationRecord = { ...rec('quest:qa', 'p1'), ref: 'qb/p1' };
+        const records = [pointer, rec('quest:qa', 'x1', ['p1']), rec('quest:qb', 'p1'), rec('quest:qb', 'y1', ['p1'])];
+        assert.deepEqual(recordAddress({ scopeKey: 'quest:qa', id: 'p1' }, records), { scopeKey: 'quest:qb', id: 'p1' });
+        assert.deepEqual(recordAddress({ scopeKey: 'quest:qa', id: 'x1' }, records), { scopeKey: 'quest:qa', id: 'x1' }, 'a plain todo is itself');
+        assert.deepEqual(expectedBlocking({ scopeKey: 'quest:qb', id: 'p1' }, records), ['qa/x1', 'y1']);
+        assert.deepEqual(expectedBlocking({ scopeKey: 'quest:qa', id: 'p1' }, records), [], 'nothing for the reference entry');
     });
 
     test('TB-8: an arriving todo is corrected; an untouched one elsewhere is not', () => {
