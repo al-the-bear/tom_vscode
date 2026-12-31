@@ -123,7 +123,7 @@ describe('a walk\'s member rows', () => {
         assert.match(css, /\.group-members \.gm-row \{[^}]*white-space: nowrap;[^}]*overflow: hidden;/, 'the row never wraps');
         assert.match(css, /\.group-members \.gm-title \{[^}]*text-overflow: ellipsis;[^}]*flex: 1 1 auto; min-width: 0;/, 'the title gives way first');
         const narrow = css.slice(css.indexOf('@media (max-width: 600px) {\n  .group-members'));
-        assert.match(narrow, /\.gm-after, \.group-members \.gm-own, \.group-members \.gm-due, \.group-members \.gm-blockers \{ max-width: 6em; \}/, 'the details narrower on the phone');
+        assert.match(narrow, /\.gm-after, \.group-members \.gm-own, \.group-members \.gm-due, \.group-members \.gm-blockers, \.group-members \.gm-blocks \{ max-width: 6em; \}/, 'the details narrower on the phone');
         const w = page(t);
         w.document.body.classList.add('qe-remote');
         const [row] = rows(w, [todo('b1', { title: 'A long title', priority: 'high', after: ['a1'], due: '2020-01-01', overdue: true, profile: 'opus' })]);

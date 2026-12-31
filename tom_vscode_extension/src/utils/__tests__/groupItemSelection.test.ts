@@ -30,6 +30,8 @@
  *        quest dropped, another quest's as written) and blocked_until, a decision-needed one its open decisions'
  *        summaries; the lease wait on the member the item waits at, the unprotected resources on the member working
  *        after Proceed anyway; a sent member none of these
+ *   GS-12 (qmemicons2) every row carries the open todos it blocks (a done one of this quest dropped, another quest's
+ *        as written) and `userAction` for the user's own
  */
 
 import test, { describe } from 'node:test';
@@ -101,6 +103,22 @@ describe('the members of a GROUP item', () => {
         assert.equal(by('f1').blockedBy, undefined, 'a sent member shows no hold');
         assert.equal(by('f1').decisions, undefined);
         assert.equal(by('a1').leaseWait, undefined);
+    });
+
+    test('GS-12: the open todos it blocks, and the user\'s own', () => {
+        assert.deepEqual(memberDetailsOf({ id: 'x', blocking: ['a1', ''] }).blocking, ['a1']);
+        const details = new Map([
+            ['a1', memberDetailsOf({ id: 'a1', blocking: ['b1', 'q2/z9'] })],
+            ['b1', memberDetailsOf({ id: 'b1', blocking: ['a1'] })],
+            ['e1', memberDetailsOf({ id: 'e1', blocking: ['a1'] })],
+        ]);
+        const rows = groupItemMembers({ walk: WALK, todos: TODOS, sent: new Set(['a1']), sendingId: 'b1', details });
+        const by = (id: string) => rows.find((r) => r.id === id)!;
+        assert.deepEqual(by('a1').blocking, ['b1', 'q2/z9'], 'a sent member too; another quest\'s as written');
+        assert.equal(by('b1').blocking, undefined, 'a1 is completed: nothing open');
+        assert.equal(by('e1').blocking, undefined);
+        assert.equal(by('d1').userAction, true, 'the user\'s own');
+        assert.equal(by('c1').userAction, undefined);
     });
 
     test('GS-1: markers and the rules', () => {

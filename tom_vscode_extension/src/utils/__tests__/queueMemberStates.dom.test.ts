@@ -10,6 +10,10 @@
  *   QMS-5 a sent or sending member shows no blocked or decision mark
  *   QMS-6 a prefix walk, a GROUP walk and a group run by a process render the same row
  *   QMS-7 the legend names the state marks; the slot is fixed-width, before the id
+ *   QMS-8 (qmemicons2) blocking: ⛓️ with the open todos it blocks in the tooltip, each linked (another quest's with
+ *         its quest), on any row
+ *   QMS-9 user action: 👤 saying the walk passes it; its checkbox says the same (checked by hand: the walk sends it)
+ *   QMS-10 the fixed order: state marks, then ⛓️, then 👤, still one row; the legend names both
  */
 
 import test, { describe } from 'node:test';
@@ -127,5 +131,54 @@ describe('what holds a member', () => {
         const [row] = rows(w, [todo('b', { status: 'blocked', blockedBy: ['x'] })]);
         const order = [...row.children].map((c: Win) => c.className.split(' ')[0]);
         assert.ok(order.indexOf('gm-states') < order.indexOf('gm-id'), 'before the id');
+    });
+
+    test('QMS-8: blocking', (t) => {
+        const w = page(t);
+        const [row, sent, plain] = rows(w, [
+            todo('a', { blocking: ['b1', 'q2/c2'] }),
+            { id: 's', status: 'completed', marker: 'sent', outcome: 'completed', blocking: ['b1'] },
+            todo('p'),
+        ]);
+        const mark = row.querySelector('.gm-states .gm-blocking');
+        assert.equal(mark.textContent, '⛓️', 'the todo panel\'s mark (qtBlockingMark)');
+        assert.equal(mark.title, 'Blocks: b1, q2/c2');
+        const links = [...row.querySelectorAll('.gm-blocks a.todo-id-link')];
+        assert.deepEqual(links.map((x: Win) => [x.dataset.todoLink, x.dataset.todoLinkQuest, x.textContent]), [['b1', 'q1', 'b1'], ['c2', 'q2', 'q2/c2']], 'linked; another quest\'s shows its quest');
+        assert.match(row.title, /blocks: b1, q2\/c2/);
+        assert.ok(sent.querySelector('.gm-blocking'), 'on any row, as the todo panel marks it');
+        assert.equal(plain.querySelector('.gm-blocking'), null);
+        assert.equal(plain.querySelector('.gm-blocks'), null);
+    });
+
+    test('QMS-9: user action', (t) => {
+        const w = page(t);
+        const [byRule, byHand] = rows(w, [
+            todo('u', { userAction: true, checked: false, byRule: false }),
+            todo('v', { userAction: true, checked: true, chosen: true }),
+        ]);
+        const mark = byRule.querySelector('.gm-states .gm-user');
+        assert.equal(mark.textContent, '👤');
+        assert.equal(mark.title, 'Your own todo (user_action): the walk passes it, it is not sent to a model');
+        assert.equal(byRule.querySelector('.gm-box').title, mark.title, 'the checkbox says the same');
+        assert.equal(byHand.querySelector('.gm-user').title, 'Your own todo (user_action), checked by hand: the walk sends it to a model');
+        assert.equal(byHand.querySelector('.gm-box').title, byHand.querySelector('.gm-user').title);
+        assert.equal(rows(w, [todo('n')])[0].querySelector('.gm-user'), null);
+    });
+
+    test('QMS-10: the fixed order, one row', (t) => {
+        const w = page(t);
+        w.document.body.classList.add('qe-remote');
+        const [row] = rows(w, [todo('a', { status: 'blocked', blockedBy: ['x1'], leaseWait, blocking: ['b1'], userAction: true })], { status: 'todo-blocked' });
+        const marks = [...row.querySelectorAll('.gm-states .gm-state')].map((x: Win) => x.className.replace('gm-state ', ''));
+        assert.deepEqual(marks, ['gm-blocked', 'gm-lease', 'gm-blocking', 'gm-user']);
+        const order = [...row.children].map((c: Win) => c.className.split(' ')[0]);
+        assert.deepEqual(order.slice(0, 5), ['gm-box', 'gm-states', 'gm-id', 'gm-blockers', 'gm-blocks']);
+        assert.match(media('shared', 'queueEntryStyles.css'), /\.group-members \.gm-row \{[^}]*white-space: nowrap;/, 'one line');
+        const legend = w.document.querySelector('.gm-head .gm-legend').title;
+        assert.ok(legend.includes('⛓️  blocks open todos'));
+        assert.ok(legend.includes('👤  your own todo (user_action)'));
+        const keys = w.eval('GROUP_MEMBER_MARKS.slice(0, 6).map(function(m) { return m.key; }).join()') as string;
+        assert.equal(keys, 'blocked,decision,lease,unprotected,blocking,user');
     });
 });

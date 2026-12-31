@@ -309,9 +309,9 @@ body.queue-editor-page > .queue-scroll { flex: 1 1 auto; min-height: 0; overflow
 .group-members .gm-states { flex: none; min-width: 1.4em; display: inline-flex; gap: 1px; }
 .group-members .gm-state { cursor: help; }
 .group-members .gm-unprotected { opacity: 0.55; }
-.group-members .gm-blockers { flex: none; opacity: 0.8; max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
+.group-members .gm-blockers, .group-members .gm-blocks { flex: none; opacity: 0.8; max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 600px) {
-  .group-members .gm-after, .group-members .gm-own, .group-members .gm-due, .group-members .gm-blockers { max-width: 6em; }
+  .group-members .gm-after, .group-members .gm-own, .group-members .gm-due, .group-members .gm-blockers, .group-members .gm-blocks { max-width: 6em; }
 }
 .group-members .gm-chosen .gm-id { font-style: italic; }
 .group-members .gm-bar { display: flex; gap: 6px; margin-top: 4px; }

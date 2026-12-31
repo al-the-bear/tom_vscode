@@ -64,6 +64,10 @@ export interface GroupMemberView {
     leaseWait?: MemberLeaseWait;
     /** The member whose claim was made without protection (Proceed anyway): the resources it works on unprotected. */
     leaseUnprotected?: string[];
+    /** The open todos it blocks (qmemicons2): its `blocking` entries not done (another quest's as written). */
+    blocking?: string[];
+    /** The user's own todo (`user_action`): the walk passes it unless it is checked by hand. */
+    userAction?: boolean;
 }
 
 /** A lease wait as a member row shows it (qmemicons1; services/queueLeases.ts LeaseWork.wait). */
@@ -86,6 +90,8 @@ export interface MemberDetails {
     blockedUntil?: string[];
     /** The summaries of its decisions without an answer. */
     decisions?: string[];
+    /** Its `blocking` list (derived from the others' `blocked_by`), as written (qmemicons2). */
+    blocking?: string[];
 }
 
 /** A todo record as the details read it (questTodoManager's QuestTodoItem). */
@@ -97,6 +103,7 @@ export interface MemberDetailsSource {
     blocked_by?: string[]; // eslint-disable-line @typescript-eslint/naming-convention -- the todo schema's YAML key
     blocked_until?: string[]; // eslint-disable-line @typescript-eslint/naming-convention -- the todo schema's YAML key
     decisions?: ReadonlyArray<{ summary?: string; decision?: string }>;
+    blocking?: string[];
     profile?: string;
     role?: string;
 }
@@ -111,6 +118,7 @@ export function memberDetailsOf(t: MemberDetailsSource): MemberDetails {
     const role = str(t.role);
     const blockedBy = list(t.blocked_by);
     const blockedUntil = list(t.blocked_until);
+    const blocking = list(t.blocking);
     const decisions = (Array.isArray(t.decisions) ? t.decisions : [])
         .filter((d) => d && typeof d === 'object' && !str(d.decision))
         .map((d) => str(d.summary) ?? 'a decision');
@@ -119,6 +127,7 @@ export function memberDetailsOf(t: MemberDetailsSource): MemberDetails {
         waitsFor: [...list(t.dependencies), ...blockedBy],
         ...(profile ? { profile } : {}), ...(role ? { role } : {}),
         ...(blockedBy.length ? { blockedBy } : {}), ...(blockedUntil.length ? { blockedUntil } : {}), ...(decisions.length ? { decisions } : {}),
+        ...(blocking.length ? { blocking } : {}),
     };
 }
 
@@ -195,7 +204,12 @@ export function groupItemMembers(input: {
         const source = byId.get(e.id);
         const extra = rowDetails(e.id, e.status, input, earlier);
         earlier.push(e.id);
-        const base = { id: e.id, ...(source?.title ? { title: source.title } : {}), status: e.status, ...extra };
+        // Every row: the open todos it blocks and whether it is the user's own (qmemicons2), as the todo panel marks them.
+        const blocking = openRefs(input.details?.get(e.id)?.blocking, statusById);
+        const base = {
+            id: e.id, ...(source?.title ? { title: source.title } : {}), status: e.status, ...extra,
+            ...(blocking.length ? { blocking } : {}), ...(source?.userAction === true ? { userAction: true } : {}),
+        };
         const lease = leaseMarks(e.id, input.lease);
         if (e.id === input.sendingId) { return { ...base, ...lease, marker: 'sending' }; }
         if (input.sent.has(e.id)) { return { ...base, marker: 'sent', outcome: e.status === 'completed' ? 'completed' : 'needs attention' }; }
@@ -215,14 +229,19 @@ function holdMarks(id: string, status: string | undefined, details: ReadonlyMap<
     const s = String(status ?? '').trim().toLowerCase();
     if (!d) { return {}; }
     if (s === 'blocked') {
-        const open = (d.blockedBy ?? []).filter((ref) => {
-            const st = ref.includes('/') ? undefined : String(statusOf.get(ref) ?? '').toLowerCase();
-            return st !== 'completed' && st !== 'cancelled';
-        });
+        const open = openRefs(d.blockedBy, statusOf);
         return { ...(open.length ? { blockedBy: open } : {}), ...(d.blockedUntil?.length ? { blockedUntil: d.blockedUntil } : {}) };
     }
     if (s === 'decision-needed' && d.decisions?.length) { return { decisions: d.decisions }; }
     return {};
+}
+
+/** The refs whose todo is not done: a bare ref of this quest by its status; another quest's kept as written. */
+function openRefs(refs: readonly string[] | undefined, statusOf: ReadonlyMap<string, string | undefined>): string[] {
+    return (refs ?? []).filter((ref) => {
+        const st = ref.includes('/') ? undefined : String(statusOf.get(ref) ?? '').toLowerCase();
+        return st !== 'completed' && st !== 'cancelled';
+    });
 }
 
 /** The lease marks of member `id` (qmemicons1): the lease wait it is held at, the resources it works on unprotected. */

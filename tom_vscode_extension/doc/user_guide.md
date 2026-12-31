@@ -1658,6 +1658,11 @@ Before the id, in a slot of its own, a member still to come shows what holds it,
 - **⏳🔒** the member its item waits at for leases another run holds: the tooltip names the resources and who holds them (quest, run, todo, machine, since when, *stale* when no longer renewed); the item's own lease line stays;
 - **🔓** (muted) the member working without protection after **Proceed anyway**: the tooltip names the resources it works on unprotected.
 
+After these marks, in this order, as the todo panel marks them, on any row:
+
+- **⛓️** the member blocks open todos (its `blocking` list): the tooltip names them, and each stands linked beside the id (another quest's with its quest);
+- **👤** your own todo (`user_action`): the walk passes it, it is not sent to a model; its checkbox says the same. Checked by hand, the walk sends it.
+
 A member that was sent or is being sent shows no ⛔ or ❓. The **ⓘ** in the list's head is the legend of these marks. A row stays one line, on the phone too: the title gives way first, and the row's tooltip lists everything.
 
 The checkboxes start from the walk's rules, the same as a `<prefix>*` walk's: every open member — a blocked or decision-needed one too, the walk holds there until its blocker is completed or its decision taken —, not your own. You may check any member — a completed one too — (a checked blocked member is sent without waiting) and uncheck any; **Select all** checks every member still to come, **Reset to rules** drops your choices. The walk then sends exactly the checked members, in their order, each once. Your choices are stored on the item (`group-selection` in its entry file); a member added to the group later starts as the rules say, and a member removed from it is gone from the list. The list can be changed while the item is staged, pending or sending (for the members still to come), and while it waits because its walk had nothing to send. Agents read the members with their marker in `tomAi_listQueue` (`members`: → being sent, ✓ sent, ☑ will be sent, ☐ will not) and set them with `tomAi_updateQueueItem` (`groupSelection`: the member ids to send).

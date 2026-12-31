@@ -913,6 +913,9 @@ var GROUP_MEMBER_MARKS = [
   { key: 'decision', mark: '\u2753', text: 'decision-needed: the tooltip names its open decisions' },
   { key: 'lease', mark: '\u23f3\ud83d\udd12', text: 'its item waits here for leases another run holds: the tooltip names the resources and who holds them' },
   { key: 'unprotected', mark: '\ud83d\udd13', text: 'its claim was made without protection (Proceed anyway): the tooltip names the resources it works on unprotected' },
+  // Then, as in the todo panel (qmemicons2): what it holds up, and the user's own.
+  { key: 'blocking', mark: '\u26d3\ufe0f', text: 'blocks open todos: the tooltip and the links beside it name them' },
+  { key: 'user', mark: '\ud83d\udc64', text: 'your own todo (user_action): the walk passes it, it is not sent to a model' },
   { key: 'sending', mark: '\u2192', text: 'being sent now' },
   { key: 'sent', mark: '\u2713', text: 'sent by this item and completed; the tooltip is the first line of its answer and the time it took' },
   { key: 'attention', mark: '\u26a0', text: 'sent by this item, not completed: it needs attention' },
@@ -990,7 +993,29 @@ function memberStateMarks(m, item) {
     state += '<span class="gm-state gm-unprotected" title="' + escapeHtml(unTip) + '">' + groupMemberMark('unprotected').mark + '</span>';
     tips.push(unTip.charAt(0).toLowerCase() + unTip.slice(1));
   }
+  // Fixed order after the state marks (qmemicons2): ⛓️ the open todos it blocks, then 👤 the user's own.
+  var blocking = Array.isArray(m.blocking) ? m.blocking : [];
+  if (blocking.length) {
+    var blocksTip = 'Blocks: ' + blocking.join(', ');
+    state += '<span class="gm-state gm-blocking" title="' + escapeHtml(blocksTip) + '">' + groupMemberMark('blocking').mark + '</span>';
+    links += '<span class="gm-blocks" title="' + escapeHtml(blocksTip) + '">\u26d3\ufe0f ' + blocking.map(function(b) { return queueTodoLink(b, queueWalkQuest(item)); }).join(', ') + '</span>';
+    tips.push(blocksTip.charAt(0).toLowerCase() + blocksTip.slice(1));
+  }
+  if (m.userAction) {
+    var userTip = memberUserActionText(m);
+    state += '<span class="gm-state gm-user" title="' + escapeHtml(userTip) + '">' + groupMemberMark('user').mark + '</span>';
+    tips.push(userTip.charAt(0).toLowerCase() + userTip.slice(1));
+  }
   return { state: state, links: links, tips: tips };
+}
+
+/**
+ * What a user-action member's 👤 and its checkbox say (one text, qmemicons2): the walk passes it, it is the user's
+ * and not sent to a model — unless it was checked by hand, when the walk sends it.
+ */
+function memberUserActionText(m) {
+  if (m.marker === 'todo' && m.chosen && m.checked) { return 'Your own todo (user_action), checked by hand: the walk sends it to a model'; }
+  return 'Your own todo (user_action): the walk passes it, it is not sent to a model';
 }
 
 /** A member row's detail marks (qmeminfo1): priority dot, "after X", due date, own profile or role. */
@@ -1053,6 +1078,8 @@ function renderGroupMembers(item, safeId, expanded) {
       var held = m.status === 'blocked' || m.status === 'decision-needed';
       var why = m.chosen ? (m.checked ? 'Checked by hand' : 'Unchecked by hand')
         : (m.checked ? (held ? 'The walk sends it once it is no longer ' + m.status + ' (it waits there, as a prefix walk does)' : 'The walk sends it (its rules)') : 'The walk passes it (its rules)');
+      // A user-action member: the checkbox says what its 👤 says (qmemicons2).
+      if (m.userAction) { why = (m.chosen && !m.checked ? 'Unchecked by hand. ' : '') + memberUserActionText(m); }
       mark = '<input type="checkbox" class="gm-box" data-member="' + escapeHtml(m.id) + '"' + (m.checked ? ' checked' : '') + (editable ? '' : ' disabled')
         + ' onchange="setGroupMember(\'' + safeId + '\', \'' + escapeHtml(m.id) + '\', this.checked)" title="' + escapeHtml(why) + '">';
     }
