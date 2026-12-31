@@ -3817,9 +3817,21 @@ export class PromptQueueManager {
         // The rows' details (qmeminfo1) from the records the walk's read reads anyway: no second read.
         const details = new Map<string, MemberDetails>();
         const todos = readQuestTodoEntries(questId, undefined, (t) => { details.set(t.id, memberDetailsOf(t)); });
+        // Its leases (qmemicons1): the member it waits at, and the one working unprotected after Proceed anyway.
+        const work = item.leaseWork;
+        const lease = work ? {
+            ...(item.status === 'todo-blocked' && work.wait ? {
+                member: work.wait.todo ?? work.skip?.trying,
+                wait: {
+                    text: work.wait.text, resources: work.wait.resources ?? [],
+                    holders: (work.wait.holders ?? []).map((h) => ({ resource: h.resource, quest: h.quest, run: h.run, machine: h.machine, ...(h.todo ? { todo: h.todo } : {}), ...(h.since ? { since: h.since } : {}), ...(h.stale ? { stale: true } : {}) })),
+                },
+            } : {}),
+            ...(work.notProtected?.length && work.currentTodo ? { unprotectedMember: work.currentTodo, unprotected: work.notProtected } : {}),
+        } : undefined;
         return groupItemMembers({
             walk, todos, selection: item.groupSelection, sent, sendingId, details, today: todayLocalDate(),
-            itemProfile: item.anthropicProfileId, itemRole: item.role,
+            itemProfile: item.anthropicProfileId, itemRole: item.role, ...(lease ? { lease } : {}),
         });
     }
 

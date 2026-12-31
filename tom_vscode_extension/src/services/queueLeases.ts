@@ -47,7 +47,7 @@ export interface LeaseWork {
     /** Package names the listing does not know (not claimed). */
     unknownPackages?: string[];
     /** While it waits: since when, the attempt, what it waits for, and who holds it (RUNS opens the holder's run). */
-    wait?: { since: string; attempt: number; text: string; resources?: string[]; holders?: LeaseWaitHolder[] };
+    wait?: { since: string; attempt: number; text: string; resources?: string[]; holders?: LeaseWaitHolder[]; todo?: string };
     /**
      * What the item gave back when it was held before its work ran (a blocked todo, an open decision): the leases
      * are claimed again before it is sent once the hold ends.
@@ -137,6 +137,12 @@ export interface LeaseWaitHolder {
     quest: string;
     run: string;
     item?: string;
+    /** The todo it holds the lease for, when its claim names one. */
+    todo?: string;
+    /** When the lease was claimed. */
+    since?: string;
+    /** No renewal for 30 minutes (it still holds). */
+    stale?: boolean;
 }
 
 export interface QueueLeasePorts {
@@ -212,8 +218,15 @@ export async function acquireLeases(p: QueueLeasePorts, work: LeaseWork, req: Ac
         const holders = conflicts.map((c) => ({
             resource: c.held, machine: c.lease.holder.machine, window: c.lease.holder.window, quest: c.lease.holder.quest, run: c.lease.holder.run,
             ...(c.lease.holder.item ? { item: c.lease.holder.item } : {}),
+            ...(c.lease.holder.todo ? { todo: c.lease.holder.todo } : {}),
+            ...(c.lease.claimedAt ? { since: c.lease.claimedAt } : {}),
+            ...(c.stale ? { stale: true } : {}),
         }));
-        work.wait = { since: work.wait?.since ?? p.now().toISOString(), attempt, text, resources: [...req.resources], ...(holders.length ? { holders } : {}) };
+        // The todo the waiting claim is for (the member a walk is at): the member list marks it (qmemicons1).
+        work.wait = {
+            since: work.wait?.since ?? p.now().toISOString(), attempt, text, resources: [...req.resources], ...(holders.length ? { holders } : {}),
+            ...(req.holder.todo ? { todo: req.holder.todo } : {}),
+        };
         return { go: false, wait: text };
     };
     const conflictText = (conflicts: readonly LeaseConflict[]): string => waitingText(conflicts);

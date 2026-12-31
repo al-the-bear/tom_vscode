@@ -908,6 +908,11 @@ function queueWalkQuest(item) {
  * head) and the source of the marks' tooltips. The state marks of qmemicons1 / qmemicons2 join it.
  */
 var GROUP_MEMBER_MARKS = [
+  // The state marks first, before the id (qmemicons1): the todo panel's own marks for these statuses.
+  { key: 'blocked', mark: '\u26d4', text: 'blocked: the tooltip and the links beside it name its open blockers' },
+  { key: 'decision', mark: '\u2753', text: 'decision-needed: the tooltip names its open decisions' },
+  { key: 'lease', mark: '\u23f3\ud83d\udd12', text: 'its item waits here for leases another run holds: the tooltip names the resources and who holds them' },
+  { key: 'unprotected', mark: '\ud83d\udd13', text: 'its claim was made without protection (Proceed anyway): the tooltip names the resources it works on unprotected' },
   { key: 'sending', mark: '\u2192', text: 'being sent now' },
   { key: 'sent', mark: '\u2713', text: 'sent by this item and completed; the tooltip is the first line of its answer and the time it took' },
   { key: 'attention', mark: '\u26a0', text: 'sent by this item, not completed: it needs attention' },
@@ -938,6 +943,54 @@ function memberAnswerSummary(item, memberId) {
     took = mins < 1 ? '< 1 min' : mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min';
   }
   return { first: first, took: took };
+}
+
+/** The mark of `key` in GROUP_MEMBER_MARKS (one legend for the marks and their tooltips). */
+function groupMemberMark(key) {
+  for (var i = 0; i < GROUP_MEMBER_MARKS.length; i++) { if (GROUP_MEMBER_MARKS[i].key === key) { return GROUP_MEMBER_MARKS[i]; } }
+  return { key: key, mark: '', text: '' };
+}
+
+/**
+ * A member row's state mark (qmemicons1), before the id in a fixed-width slot: ⛔ blocked (its open blockers and
+ * blocked_until in the tooltip, each blocker linked beside it), ❓ decision-needed (its open decisions), ⏳🔒 the member
+ * its item waits at for leases (the resources and who holds them), 🔓 the member working unprotected after Proceed
+ * anyway. Only a member still to come is blocked or decision-needed here; a sent or sending one shows none of these.
+ */
+function memberStateMarks(m, item) {
+  var state = '';
+  var links = '';
+  var tips = [];
+  var status = String(m.status || '').toLowerCase();
+  if (m.marker === 'todo' && status === 'blocked') {
+    var blockers = Array.isArray(m.blockedBy) ? m.blockedBy : [];
+    var until = Array.isArray(m.blockedUntil) ? m.blockedUntil : [];
+    var why = (blockers.length ? 'Blocked by ' + blockers.join(', ') : 'Blocked') + (until.length ? (blockers.length ? '; ' : ': ') + 'until ' + until.join(', ') : '') + (blockers.length || until.length ? '' : ' (nothing names what it waits for)');
+    state = '<span class="gm-state gm-blocked" title="' + escapeHtml(why) + '">' + groupMemberMark('blocked').mark + '</span>';
+    if (blockers.length) {
+      links = '<span class="gm-blockers" title="' + escapeHtml(why) + '">' + blockers.map(function(b) { return queueTodoLink(b, queueWalkQuest(item)); }).join(', ') + '</span>';
+    }
+    tips.push(why.charAt(0).toLowerCase() + why.slice(1));
+  } else if (m.marker === 'todo' && status === 'decision-needed') {
+    var decisions = Array.isArray(m.decisions) ? m.decisions : [];
+    var open = decisions.length ? 'Open decisions: ' + decisions.join('; ') : 'Decision needed';
+    state = '<span class="gm-state gm-decision" title="' + escapeHtml(open) + '">' + groupMemberMark('decision').mark + '</span>';
+    tips.push(open.charAt(0).toLowerCase() + open.slice(1));
+  }
+  if (m.leaseWait) {
+    var holders = Array.isArray(m.leaseWait.holders) ? m.leaseWait.holders : [];
+    var held = holders.length
+      ? holders.map(function(h) { return h.resource + ' held by ' + h.quest + '/' + h.run + (h.todo ? '/' + h.todo : '') + ' on ' + h.machine + (h.since ? ' since ' + h.since : '') + (h.stale ? ' (stale)' : ''); }).join('; ')
+      : String(m.leaseWait.text || '');
+    var leaseTip = 'Waits for leases: ' + held;
+    state += '<span class="gm-state gm-lease" title="' + escapeHtml(leaseTip) + '">' + groupMemberMark('lease').mark + '</span>';
+    tips.push(leaseTip.charAt(0).toLowerCase() + leaseTip.slice(1));
+  } else if (Array.isArray(m.leaseUnprotected) && m.leaseUnprotected.length) {
+    var unTip = 'Works unprotected (Proceed anyway): ' + m.leaseUnprotected.join(', ');
+    state += '<span class="gm-state gm-unprotected" title="' + escapeHtml(unTip) + '">' + groupMemberMark('unprotected').mark + '</span>';
+    tips.push(unTip.charAt(0).toLowerCase() + unTip.slice(1));
+  }
+  return { state: state, links: links, tips: tips };
 }
 
 /** A member row's detail marks (qmeminfo1): priority dot, "after X", due date, own profile or role. */
@@ -1005,10 +1058,13 @@ function renderGroupMembers(item, safeId, expanded) {
     }
     // One line (the phone too): what does not fit is cut, and the row's tooltip says it all.
     var details = memberDetailMarks(m);
-    var rowTip = [m.id, m.status, m.title].filter(Boolean).concat(details.tips).join(' \u00b7 ');
+    var states = memberStateMarks(m, item);
+    var rowTip = [m.id, m.status, m.title].filter(Boolean).concat(states.tips, details.tips).join(' \u00b7 ');
     return '<div class="gm-row gm-' + escapeHtml(m.marker) + (m.chosen ? ' gm-chosen' : '') + '" data-member="' + escapeHtml(m.id) + '" title="' + escapeHtml(rowTip) + '">'
       + mark
+      + '<span class="gm-states">' + states.state + '</span>'
       + ' <span class="gm-id">' + queueTodoLink(m.id, queueWalkQuest(item)) + '</span>'
+      + states.links
       + details.html
       + ' <span class="gm-status">' + escapeHtml(m.status || '') + '</span>'
       + ' <span class="gm-title">' + escapeHtml(m.title || '') + '</span>'

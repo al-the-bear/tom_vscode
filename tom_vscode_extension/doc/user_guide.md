@@ -1651,7 +1651,14 @@ Beside the id, each row shows what the member's record says, only where it has s
 - **📅** its target date (`due`), red once it has passed while the member is open;
 - **⚙** the profile or role it names when that is not the item's own.
 
-The **ⓘ** in the list's head is the legend of these marks. A row stays one line, on the phone too: the title gives way first, and the row's tooltip lists everything.
+Before the id, in a slot of its own, a member still to come shows what holds it, with the todo panel's marks:
+
+- **⛔** blocked: the tooltip names its open blockers (its `blocked_by` entries not yet done, and its `blocked_until`), and each blocker stands linked beside the id;
+- **❓** decision-needed: the tooltip lists its open decisions;
+- **⏳🔒** the member its item waits at for leases another run holds: the tooltip names the resources and who holds them (quest, run, todo, machine, since when, *stale* when no longer renewed); the item's own lease line stays;
+- **🔓** (muted) the member working without protection after **Proceed anyway**: the tooltip names the resources it works on unprotected.
+
+A member that was sent or is being sent shows no ⛔ or ❓. The **ⓘ** in the list's head is the legend of these marks. A row stays one line, on the phone too: the title gives way first, and the row's tooltip lists everything.
 
 The checkboxes start from the walk's rules, the same as a `<prefix>*` walk's: every open member — a blocked or decision-needed one too, the walk holds there until its blocker is completed or its decision taken —, not your own. You may check any member — a completed one too — (a checked blocked member is sent without waiting) and uncheck any; **Select all** checks every member still to come, **Reset to rules** drops your choices. The walk then sends exactly the checked members, in their order, each once. Your choices are stored on the item (`group-selection` in its entry file); a member added to the group later starts as the rules say, and a member removed from it is gone from the list. The list can be changed while the item is staged, pending or sending (for the members still to come), and while it waits because its walk had nothing to send. Agents read the members with their marker in `tomAi_listQueue` (`members`: → being sent, ✓ sent, ☑ will be sent, ☐ will not) and set them with `tomAi_updateQueueItem` (`groupSelection`: the member ids to send).
 

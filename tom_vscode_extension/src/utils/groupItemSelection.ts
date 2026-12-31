@@ -55,6 +55,22 @@ export interface GroupMemberView {
     /** The profile or role it names when that is not the item's own: a chip. */
     profile?: string;
     role?: string;
+    /** For a `blocked` member to come (qmemicons1): its open `blocked_by` entries and its `blocked_until` conditions. */
+    blockedBy?: string[];
+    blockedUntil?: string[];
+    /** For a `decision-needed` member to come: the summaries of its open decisions. */
+    decisions?: string[];
+    /** The member its item waits at for leases another run holds: what it waits for and who holds it. */
+    leaseWait?: MemberLeaseWait;
+    /** The member whose claim was made without protection (Proceed anyway): the resources it works on unprotected. */
+    leaseUnprotected?: string[];
+}
+
+/** A lease wait as a member row shows it (qmemicons1; services/queueLeases.ts LeaseWork.wait). */
+export interface MemberLeaseWait {
+    text: string;
+    resources: string[];
+    holders: Array<{ resource: string; quest: string; run: string; todo?: string; machine: string; since?: string; stale?: boolean }>;
 }
 
 /** What a member's row shows beside its state (qmeminfo1), read from its record. */
@@ -65,6 +81,11 @@ export interface MemberDetails {
     waitsFor: string[];
     profile?: string;
     role?: string;
+    /** Its `blocked_by` and `blocked_until`, as written (qmemicons1). */
+    blockedBy?: string[];
+    blockedUntil?: string[];
+    /** The summaries of its decisions without an answer. */
+    decisions?: string[];
 }
 
 /** A todo record as the details read it (questTodoManager's QuestTodoItem). */
@@ -74,6 +95,8 @@ export interface MemberDetailsSource {
     due?: string;
     dependencies?: string[];
     blocked_by?: string[]; // eslint-disable-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+    blocked_until?: string[]; // eslint-disable-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+    decisions?: ReadonlyArray<{ summary?: string; decision?: string }>;
     profile?: string;
     role?: string;
 }
@@ -86,10 +109,16 @@ export function memberDetailsOf(t: MemberDetailsSource): MemberDetails {
     const due = str(t.due);
     const profile = str(t.profile);
     const role = str(t.role);
+    const blockedBy = list(t.blocked_by);
+    const blockedUntil = list(t.blocked_until);
+    const decisions = (Array.isArray(t.decisions) ? t.decisions : [])
+        .filter((d) => d && typeof d === 'object' && !str(d.decision))
+        .map((d) => str(d.summary) ?? 'a decision');
     return {
         ...(priority ? { priority } : {}), ...(due ? { due } : {}),
-        waitsFor: [...list(t.dependencies), ...list(t.blocked_by)],
+        waitsFor: [...list(t.dependencies), ...blockedBy],
         ...(profile ? { profile } : {}), ...(role ? { role } : {}),
+        ...(blockedBy.length ? { blockedBy } : {}), ...(blockedUntil.length ? { blockedUntil } : {}), ...(decisions.length ? { decisions } : {}),
     };
 }
 
@@ -150,23 +179,59 @@ export function groupItemMembers(input: {
     today?: string;
     itemProfile?: string;
     itemRole?: string;
+    /**
+     * The item's leases (qmemicons1): the member it waits at for leases another run holds (`member`, `wait`), and the
+     * member whose claim was made without protection (`unprotectedMember`, `unprotected`).
+     */
+    lease?: { member?: string; wait?: MemberLeaseWait; unprotectedMember?: string; unprotected?: string[] };
 }): GroupMemberView[] {
     if (input.walk.kind === 'todo') { return []; }
     const checked = new Set(input.selection?.checked ?? []);
     const unchecked = new Set(input.selection?.unchecked ?? []);
     const byId = new Map(input.todos.map((t) => [t.id, t]));
+    const statusById = new Map(input.todos.filter((t) => t.quest === undefined).map((t) => [t.id, t.status]));
     const earlier: string[] = [];
     return collectWalkTodos(input.walk, input.todos).map((e): GroupMemberView => {
         const source = byId.get(e.id);
         const extra = rowDetails(e.id, e.status, input, earlier);
         earlier.push(e.id);
         const base = { id: e.id, ...(source?.title ? { title: source.title } : {}), status: e.status, ...extra };
-        if (e.id === input.sendingId) { return { ...base, marker: 'sending' }; }
+        const lease = leaseMarks(e.id, input.lease);
+        if (e.id === input.sendingId) { return { ...base, ...lease, marker: 'sending' }; }
         if (input.sent.has(e.id)) { return { ...base, marker: 'sent', outcome: e.status === 'completed' ? 'completed' : 'needs attention' }; }
         const byRule = walkRuleSends(source ?? e) || walkHoldsAt(source ?? e);
         const chosen = checked.has(e.id) || unchecked.has(e.id);
-        return { ...base, marker: 'todo', checked: chosen ? checked.has(e.id) : byRule, byRule, ...(chosen ? { chosen: true } : {}) };
+        return { ...base, ...holdMarks(e.id, e.status, input.details, statusById), ...lease, marker: 'todo', checked: chosen ? checked.has(e.id) : byRule, byRule, ...(chosen ? { chosen: true } : {}) };
     });
+}
+
+/**
+ * What holds a member still to come (qmemicons1): a `blocked` one names its open blockers (its `blocked_by` entries
+ * whose todo, in this quest, is not done — another quest's are named as written) and its `blocked_until`; a
+ * `decision-needed` one the summaries of its open decisions. Only from the records already read.
+ */
+function holdMarks(id: string, status: string | undefined, details: ReadonlyMap<string, MemberDetails> | undefined, statusOf: ReadonlyMap<string, string | undefined>): Partial<GroupMemberView> {
+    const d = details?.get(id);
+    const s = String(status ?? '').trim().toLowerCase();
+    if (!d) { return {}; }
+    if (s === 'blocked') {
+        const open = (d.blockedBy ?? []).filter((ref) => {
+            const st = ref.includes('/') ? undefined : String(statusOf.get(ref) ?? '').toLowerCase();
+            return st !== 'completed' && st !== 'cancelled';
+        });
+        return { ...(open.length ? { blockedBy: open } : {}), ...(d.blockedUntil?.length ? { blockedUntil: d.blockedUntil } : {}) };
+    }
+    if (s === 'decision-needed' && d.decisions?.length) { return { decisions: d.decisions }; }
+    return {};
+}
+
+/** The lease marks of member `id` (qmemicons1): the lease wait it is held at, the resources it works on unprotected. */
+function leaseMarks(id: string, lease: { member?: string; wait?: MemberLeaseWait; unprotectedMember?: string; unprotected?: string[] } | undefined): Partial<GroupMemberView> {
+    if (!lease) { return {}; }
+    return {
+        ...(lease.wait && lease.member === id ? { leaseWait: lease.wait } : {}),
+        ...(lease.unprotected?.length && lease.unprotectedMember === id ? { leaseUnprotected: lease.unprotected } : {}),
+    };
 }
 
 /** A member's row details (groupItemMembers): only what it has, and a profile or role only when not the item's. */

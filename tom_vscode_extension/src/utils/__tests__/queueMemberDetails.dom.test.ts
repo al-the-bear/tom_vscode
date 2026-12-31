@@ -123,11 +123,11 @@ describe('a walk\'s member rows', () => {
         assert.match(css, /\.group-members \.gm-row \{[^}]*white-space: nowrap;[^}]*overflow: hidden;/, 'the row never wraps');
         assert.match(css, /\.group-members \.gm-title \{[^}]*text-overflow: ellipsis;[^}]*flex: 1 1 auto; min-width: 0;/, 'the title gives way first');
         const narrow = css.slice(css.indexOf('@media (max-width: 600px) {\n  .group-members'));
-        assert.match(narrow, /\.gm-after, \.group-members \.gm-own, \.group-members \.gm-due \{ max-width: 6em; \}/, 'the details narrower on the phone');
+        assert.match(narrow, /\.gm-after, \.group-members \.gm-own, \.group-members \.gm-due, \.group-members \.gm-blockers \{ max-width: 6em; \}/, 'the details narrower on the phone');
         const w = page(t);
         w.document.body.classList.add('qe-remote');
         const [row] = rows(w, [todo('b1', { title: 'A long title', priority: 'high', after: ['a1'], due: '2020-01-01', overdue: true, profile: 'opus' })]);
         assert.equal(row.title, 'b1 · not-started · A long title · priority high · after a1 · overdue since 2020-01-01 · its own profile opus', 'the tooltip says it all');
-        assert.deepEqual([...row.children].map((c: Win) => c.className.split(' ')[0]), ['gm-box', 'gm-id', 'gm-prio', 'gm-after', 'gm-due', 'gm-own', 'gm-status', 'gm-title'], 'the order on the row');
+        assert.deepEqual([...row.children].map((c: Win) => c.className.split(' ')[0]), ['gm-box', 'gm-states', 'gm-id', 'gm-prio', 'gm-after', 'gm-due', 'gm-own', 'gm-status', 'gm-title'], 'the order on the row');
     });
 });

@@ -487,6 +487,13 @@ describe('leases in the queue: a waiting walk', () => {
         assert.deepEqual(statuses(), { w1: 'not-started', w2: 'not-started', w3: 'not-started' }, 'no member left in-progress while it waits');
         assert.deepEqual(turns.filter((t) => /^Do w\d/.test(t)), [], 'nothing sent while it waits');
         assert.ok(live(item).leaseWork?.wait, 'the item waits');
+        // Its member list marks the member it waits at, naming the resource and the holder (qmemicons1).
+        await waitForQueue(() => live(item).status === 'todo-blocked', { what: 'held between its retries' });
+        const members = queue().groupMembers(item.id) ?? [];
+        const w1 = members.find((m) => m.id === 'w1');
+        assert.deepEqual(w1?.leaseWait?.resources, [`${R}#busy/w1`], 'w1 waits for its lease');
+        assert.equal(w1?.leaseWait?.holders[0]?.run, OTHER.run, 'held by the other run');
+        assert.deepEqual(members.filter((m) => m.leaseWait).map((m) => m.id), ['w1'], 'only the member it waits at');
         // The lease is free: every member once, in order, then the walk ends.
         table = releaseInTable(table, OTHER).table;
         await waitForQueue(() => turns.some((t) => /^\*\*Group end\*\*/.test(t)), { what: 'the group end sent' });
