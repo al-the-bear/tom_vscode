@@ -428,7 +428,7 @@ function postState(session: QueueEditorSession): void {
 
 /**
  * The messages handled the same way for the desk and a remote page, through the session's host: the run bar (Pause /
- * Resume / Interrupt, Proceed), resend and retry, a checkpoint, an interrupt, a blocked todo, Proceed anyway, a message to
+ * Resume / Interrupt, Proceed), an item's moves (up, down, to the top), resend and retry, a checkpoint, an interrupt, a blocked todo, Proceed anyway, a message to
  * the running item, the item's own ask, the view state. Answers whether `msg` was one of them.
  */
 export async function handleControlMessage(session: QueueEditorSession, msg: any): Promise<boolean> {
@@ -553,6 +553,16 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
             refresh();
             return true;
         }
+        // An item one place up or down, or to the top of its lane: the same at the desk and on a phone (rmcfollow19).
+        case 'moveUp':
+            qm.move(String(msg.id), 'up');
+            return true;
+        case 'moveDown':
+            qm.move(String(msg.id), 'down');
+            return true;
+        case 'moveToFront':
+            qm.move(String(msg.id), 'front');
+            return true;
         case 'resendLastPrompt':
             try { await qm.resendLastPrompt(msg.id); } catch (err) { failed('Resend', err); }
             return true;
@@ -637,7 +647,7 @@ export const QUEUE_REMOTE_MESSAGES: readonly string[] = [
     'runControl', 'toggleAutoSend', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
     'continueOnProfile', 'retryAllWaiting', 'resumeAtReset', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
     'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
-    'messageRunningItem', 'messageWaitingItem', 'answerItemAsk',
+    'messageRunningItem', 'messageWaitingItem', 'answerItemAsk', 'moveUp', 'moveDown', 'moveToFront',
 ];
 
 /** The control messages that act on the queue (the view-state ones above them need no queue). */
@@ -1162,15 +1172,6 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
     switch (msg.type) {
         case 'remove':
             qm.remove(msg.id);
-            break;
-        case 'moveUp':
-            qm.move(msg.id, 'up');
-            break;
-        case 'moveDown':
-            qm.move(msg.id, 'down');
-            break;
-        case 'moveToFront':
-            qm.move(msg.id, 'front');
             break;
         case 'toggleSendBetween':
             qm.toggleSendBetween(msg.id);

@@ -90,18 +90,21 @@ window.__tomVscodeApi = vscode; // shared completion.js reads this
 var __INIT = window.__INIT__ || {};
 var __INITIAL__ = __INIT.state || {};
 
-/* ---- On the remote (part-queue): the toolbar's inline `onclick="fn()"` handlers are blocked by the remote page's
-   policy (scripts only with the page's nonce), so each is bound as a listener calling the named function; the toolbar
-   folds into a menu on a narrow screen (media/queueEditor/phone.css). ---- */
+/* ---- On the remote (part-queue): inline `onclick="fn(...)"` handlers — the toolbar's and every item's — are blocked
+   by the remote page's policy (scripts only with the page's nonce), so one delegated listener calls the function a
+   handler names with its literal arguments (queueInlineCall; rmcfollow19); the toolbar folds into a menu on a narrow
+   screen (media/queueEditor/phone.css). ---- */
 if (window.__TOM_REMOTE__ || __INIT.remote) {
   document.body.classList.add('qe-remote');
+  document.addEventListener('click', function(e) {
+    var node = e.target && e.target.closest ? e.target.closest('[onclick]') : null;
+    var call = node ? queueInlineCall(node.getAttribute('onclick')) : null;
+    if (!call || typeof window[call.name] !== 'function') { return; }
+    e.preventDefault();
+    e.stopPropagation();
+    window[call.name].apply(null, call.args.map(function(a) { return a && a.ref === 'this' ? node : a && a.ref === 'event' ? e : a; }));
+  });
   var __bindInline = function() {
-    Array.prototype.forEach.call(document.querySelectorAll('[onclick]'), function(node) {
-      var m = /^\s*([A-Za-z_$][\w$]*)\(\)\s*;?\s*$/.exec(node.getAttribute('onclick') || '');
-      if (!m || node.dataset.remoteBound) { return; }
-      node.dataset.remoteBound = '1';
-      node.addEventListener('click', function(e) { e.preventDefault(); if (typeof window[m[1]] === 'function') { window[m[1]](); } });
-    });
     var toolbar = document.querySelector('.toolbar');
     if (toolbar && !document.getElementById('qeMenuBtn')) {
       var menu = document.createElement('button');

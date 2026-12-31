@@ -153,6 +153,39 @@ function queueMoveEndsFn(items) {
   return function(item) { return out[item.id]; };
 }
 
+/**
+ * The call an inline handler makes (rmcfollow19), for the remote page, whose policy blocks inline handlers: `fn(args)`,
+ * optionally after `event.stopPropagation();` / `event.preventDefault();`, the arguments literals — quoted strings,
+ * numbers, true / false / null — or `this` / `event` (answered as `{ref: 'this'}` / `{ref: 'event'}`). Answers
+ * `{name, args}`, or null for any other shape (it is not run).
+ */
+/* exported queueInlineCall -- used by media/queueEditor/main.js and the tests */
+function queueInlineCall(code) {
+  var s = String(code || '').trim().replace(/^(?:event\.(?:stopPropagation|preventDefault)\(\)\s*;\s*)+/, '');
+  var m = /^([A-Za-z_$][\w$]*)\(([\s\S]*)\)\s*;?$/.exec(s);
+  if (!m) { return null; }
+  var rest = m[2].trim();
+  var args = [];
+  while (rest.length) {
+    var lit;
+    if ((lit = /^'((?:[^'\\]|\\.)*)'/.exec(rest)) || (lit = /^"((?:[^"\\]|\\.)*)"/.exec(rest))) {
+      args.push(lit[1].replace(/\\(.)/g, '$1'));
+    } else if ((lit = /^-?\d+(?:\.\d+)?(?![\w$])/.exec(rest))) {
+      args.push(Number(lit[0]));
+    } else if ((lit = /^(true|false|null|this|event)(?![\w$])/.exec(rest))) {
+      args.push(lit[1] === 'true' ? true : lit[1] === 'false' ? false : lit[1] === 'null' ? null : { ref: lit[1] });
+    } else {
+      return null;
+    }
+    rest = rest.slice(lit[0].length).trim();
+    if (!rest.length) { break; }
+    if (rest.charAt(0) !== ',') { return null; }
+    rest = rest.slice(1).trim();
+    if (!rest.length) { return null; }
+  }
+  return { name: m[1], args: args };
+}
+
 /** The rank of a parked item (`waiting`, `retry`, `error`) in a run that sends: after the sending item, before pending. */
 var PARKED_BEHIND_SENDING_RANK = 5.5;
 
