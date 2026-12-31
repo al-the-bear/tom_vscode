@@ -13,6 +13,10 @@
  *   QB-5 (pefix2a) a held head item offers the move-in-front controls: on the held item "Let the next pending item
  *        go first" (moveDown), on the pending items Move up and Send next (moveUp, moveToFront); an item placed in
  *        front of a held item is listed above it, the others below
+ *   QB-7 (rmcfollow17) a held item has the position controls of a pending item: Move up, Move down (its tooltip: the
+ *        next item goes first, the held item checks its todo again when it is the head) and Move to top; the first
+ *        item of its lane (after the item sending) has no Move up and no Move to top, the last no Move down; the list
+ *        shows the pending and held items in their stored order
  */
 
 import test, { describe } from 'node:test';
@@ -130,6 +134,33 @@ describe('an item held at open decisions', () => {
         const { w: w2 } = editor(t, [P1, HELD, P2]);
         const order = [...w2.document.querySelectorAll('.queue-item')].map((e: Win) => ['p1', 'h1', 'p2'].find((id) => e.innerHTML.includes(`'${id}'`)));
         assert.deepEqual(order, ['p1', 'h1', 'p2'], 'p1 stands in front of the held item: listed above it');
+    });
+});
+
+describe('a held item moves like a pending one (rmcfollow17)', () => {
+    test('QBI-7: Move up, Move down, Move to top; the lane\'s ends; the stored order', (t) => {
+        const S = { ...base, id: 's0', status: 'sending', originalText: 's0', expandedText: 's0' };
+        const H1 = { ...base, id: 'h1', status: 'decision-needed', originalText: 'h1', expandedText: 'h1', repeatCount: 'tk*' };
+        const P1 = { ...base, id: 'p1', status: 'pending', originalText: 'p1', expandedText: 'p1' };
+        const H2 = { ...base, id: 'h2', status: 'todo-blocked', originalText: 'h2', expandedText: 'h2', todoIdPattern: 'tl1_x' };
+        const OTHER = { ...base, id: 'o1', status: 'pending', originalText: 'o1', expandedText: 'o1', run: 'r2' };
+        const { w, posted } = editor(t, [S, H1, P1, OTHER, H2]);
+        const ids = ['s0', 'h1', 'p1', 'h2'];
+        const itemOf = (id: string): Win => [...w.document.querySelectorAll('.queue-item')].find((e: Win) => e.innerHTML.includes(`'${id}'`));
+        const order = [...w.document.querySelectorAll('.queue-item')].map((e: Win) => ids.find((id) => e.innerHTML.includes(`'${id}'`)));
+        assert.deepEqual(order, ['s0', 'h1', 'p1', 'h2'], 'the stored order: h2 below the pending item it follows');
+        const CONTROLS: Record<string, string> = { up: '.codicon-chevron-up[onclick^="moveUp"]', down: '.codicon-chevron-down[onclick^="moveDown"]', top: '.move-to-top-btn' };
+        const control = (id: string, which: string): Win => itemOf(id).querySelector(CONTROLS[which]);
+        const controls = (id: string): string[] => Object.keys(CONTROLS).filter((c) => control(id, c));
+        assert.deepEqual(controls('h1'), ['down'], 'the first of its lane after the item sending: no Move up, no Move to top');
+        assert.deepEqual(controls('p1'), ['up', 'down', 'top']);
+        assert.deepEqual(controls('h2'), ['up', 'top'], 'the last of its lane (o1 is another run\'s): no Move down');
+        assert.match(control('h1', 'down').getAttribute('title'), /next pending item go first.*checks its todo again when it becomes the head/);
+        click(w, control('h2', 'up'));
+        click(w, control('h2', 'top'));
+        click(w, control('h1', 'down'));
+        assert.deepEqual(posted.filter((m) => ['moveDown', 'moveUp', 'moveToFront'].includes(m.type)).map((m) => [m.type, m.id]),
+            [['moveUp', 'h2'], ['moveToFront', 'h2'], ['moveDown', 'h1']]);
     });
 });
 

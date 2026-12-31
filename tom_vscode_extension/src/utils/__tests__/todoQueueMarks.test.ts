@@ -19,6 +19,9 @@
  *        `error`) after it in queue order; a run without one keeps its parked items at its head; each run by its own
  *        rule; `decision-needed` stays at the head — the extension's order, its webview twin (queueDisplayRankFn in
  *        media/shared/queueEntryUtils.js) and the queue editor's list (jsdom) agree
+ *   QM-10 (rmcfollow17) the pending and held items of a run with a held item are listed in queue order (a held item
+ *        moved below a pending one is listed below it), an item in front of the first held one above it; the
+ *        extension's numbers and the webview twin agree
  */
 
 import test, { describe } from 'node:test';
@@ -197,6 +200,29 @@ describe('queued todos', () => {
             assert.match(w.document.querySelector('.qt-group-header[data-qt-group="chg"] .qt-group-queued').getAttribute('title'), /^Queued: #3 \(first\), #1 \(run run7\) — 2 of 2 todos$/);
         } finally {
             w.close();
+        }
+    });
+
+    test('QM-10: pending and held items in queue order', () => {
+        type Item = { id: string; status: string; run?: string };
+        const context: Record<string, unknown> = {};
+        vm.createContext(context);
+        vm.runInContext(media('shared', 'queueEntryUtils.js'), context);
+        const twinRankFn = context.queueDisplayRankFn as (items: Item[]) => (item: Item) => number;
+        const numbered = (items: Item[]): string[] => [...queueDisplayNumbers(items)].filter(([id]) => !id.startsWith('o')).sort((a, b) => a[1] - b[1]).map(([id]) => id);
+        const twin = (items: Item[]): string[] => {
+            const own = items.filter((i) => (i.run ?? 'default') === 'default');
+            const rank = twinRankFn(own);
+            return own.map((item, idx) => ({ item, idx })).sort((a, b) => rank(a.item) - rank(b.item) || a.idx - b.idx).map((x) => x.item.id);
+        };
+        const cases: Array<[Item[], string[]]> = [
+            [[{ id: 'h1', status: 'decision-needed' }, { id: 'p1', status: 'pending' }, { id: 'h2', status: 'todo-blocked' }, { id: 'p2', status: 'pending' }], ['h1', 'p1', 'h2', 'p2']],
+            [[{ id: 'p1', status: 'pending' }, { id: 'h1', status: 'todo-blocked' }, { id: 'o1', status: 'pending', run: 'r2' }, { id: 'p2', status: 'pending' }, { id: 'st', status: 'staged' }], ['p1', 'h1', 'p2', 'st']],
+            [[{ id: 's0', status: 'sending' }, { id: 'p1', status: 'pending' }, { id: 'h1', status: 'decision-needed' }], ['s0', 'p1', 'h1']],
+        ];
+        for (const [items, expected] of cases) {
+            assert.deepEqual(numbered(items), expected, 'the extension\'s numbers');
+            assert.deepEqual(twin(items), expected, 'the webview twin');
         }
     });
 

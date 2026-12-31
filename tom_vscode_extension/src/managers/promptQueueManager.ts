@@ -3245,34 +3245,40 @@ export class PromptQueueManager {
     }
 
     /**
-     * Move item up (index - 1), down (index + 1), or to the front of the pending
-     * queue (`'front'`).
+     * Move a pending or held (todo-blocked, decision-needed) item one place up
+     * or down, or to the top (`'front'`), within the pending-or-held items of
+     * its lane (queueMove.ts; rmcfollow17). Its status, walk position and hold
+     * notices stay; the held-lane review then sends what now stands in front of
+     * a held item, or holds the lane again when a held item is the head.
      *
-     * `'front'` only applies to pending items: it relocates the item to the index
-     * of the first *other* pending item, so it becomes the next one `sendNext()`
-     * will dispatch (sendNext picks the first item with status === 'pending').
+     * `'front'` places it before the first other pending or held item of its
+     * lane: next to be sent (or to hold the lane), right after the item running
+     * — an item sending, also one waiting in an ask, is never overtaken.
      */
     move(id: string, direction: 'up' | 'down' | 'front'): void {
         const idx = this._items.findIndex(i => i.id === id);
         if (idx < 0) { return; }
+        const item = this._items[idx];
+        if (item.status !== 'pending' && !HELD_LANE_STATUSES.includes(item.status)) { return; }
 
         if (direction === 'front') {
-            const item = this._items[idx];
-            if (item.status !== 'pending') { return; }
-            // In front of the first pending item — or of a held one (todo-blocked, decision-needed): it runs first,
-            // the held item goes on after it (pefix2a). An item sending, also one waiting in an ask, is not overtaken.
-            const firstPendingIdx = this._items.findIndex(i => (i.status === 'pending' || HELD_LANE_STATUSES.includes(i.status)) && i.id !== id);
-            if (firstPendingIdx < 0 || firstPendingIdx >= idx) { return; }
-            this._items.splice(idx, 1);
-            this._items.splice(firstPendingIdx, 0, item);
+            const lane = laneOf(item);
+            const inLane = (i: QueuedPrompt): boolean => i !== item && laneOf(i) === lane;
+            const firstWaiting = this._items.findIndex(i => inLane(i) && (i.status === 'pending' || HELD_LANE_STATUSES.includes(i.status)));
+            if (firstWaiting < 0 || firstWaiting >= idx) { return; }
+            const rest = this._items.filter(i => i !== item);
+            const afterRunning = rest.reduce((at, i, k) => (inLane(i) && i.status === 'sending' ? k + 1 : at), 0);
+            const at = Math.max(rest.indexOf(this._items[firstWaiting]), afterRunning);
+            rest.splice(at, 0, item);
+            this._items = rest;
             this.persist();
             this._onDidChange.fire();
             return;
         }
 
-        // One place as the editor shows it: past the nearest item of the same status (queueMove.ts),
+        // One place as the editor shows it: past the nearest item of the same move group in its lane (queueMove.ts),
         // not the array neighbour — often a sent item, so the swap changed nothing visible.
-        const swap = queueMoveTarget(this._items, idx, direction);
+        const swap = queueMoveTarget(this._items, idx, direction, laneOf);
         if (swap < 0) { return; }
         [this._items[idx], this._items[swap]] = [this._items[swap], this._items[idx]];
         this.persist();
@@ -3496,8 +3502,8 @@ export class PromptQueueManager {
 
     /**
      * "Let the next item go first" (src/utils/queueYield.ts): a pending
-     * iteration item moves at once behind the next pending item of its lane
-     * (`moved`); a sending one is armed and yields after its running
+     * iteration item, or a held one (rmcfollow17), moves at once behind the
+     * next pending item of its lane (`moved`); a sending one is armed and yields after its running
      * iteration (`armed`); pressed again while armed, it is cancelled
      * (`cancelled`). Refused (`{ok: false, reason}`) without a following
      * pending item in its lane, or on an item that does not iterate.
@@ -3516,9 +3522,9 @@ export class PromptQueueManager {
         const reason = yieldUnavailableReason(lane, item);
         if (reason) { return { ok: false, reason }; }
         const target = yieldTarget(lane, item)!;
-        if (item.status === 'pending') {
+        if (item.status === 'pending' || HELD_LANE_STATUSES.includes(item.status)) {
             this._items = orderForYield(this._items, item, target);
-            logQueue(`Let the next item go first: pending ${id} moved behind ${target.id}`);
+            logQueue(`Let the next item go first: ${item.status} ${id} moved behind ${target.id}`);
             this.persist();
             this._onDidChange.fire();
             return { ok: true, mode: 'moved', behind: target.id };

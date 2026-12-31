@@ -11,6 +11,8 @@
  *        survives a reload (written to the queue files)
  *   LY-4 no following pending item in its lane, or not an iteration item: refused, with the reason
  *   LY-5 tomAi_updateQueueItem `letNextGoFirst` arms and cancels it
+ *   LY-6 (rmcfollow17) a held item (todo-blocked, decision-needed), iterating or not, moves at once behind the next
+ *        pending item of its lane, through the tool too; its status kept; without a pending item behind it, refused
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- config keys */
@@ -242,6 +244,29 @@ describe('Let the next item go first', () => {
         assert.equal(r.letNextGoFirst?.mode, 'cancelled');
         queue().autoSendEnabled = false;
         while (running.length) { await answer(); }
+        reset();
+    });
+
+    test('LY-6: a held item', async () => {
+        reset();
+        writeTodos('yf', 2);
+        const w = await walkItem('yf');
+        const h = await plainItem('heldsingle');
+        const p = await plainItem('behind');
+        (queue().getById(w.id) as Json).status = 'decision-needed';
+        (queue().getById(h.id) as Json).status = 'todo-blocked';
+        const access = {
+            getById: (id: string) => queue().getById(id) as never,
+            letNextGoFirst: (id: string) => queue().letNextGoFirst(id),
+        } as unknown as PromptQueueAccess;
+        assert.equal(queue().letNextGoFirstUnavailable(h.id), undefined, 'a held item that does not iterate is offered it too');
+        const r = JSON.parse(await updateQueueItemImpl(access, { queueItemId: h.id, letNextGoFirst: true }));
+        assert.deepEqual(r.letNextGoFirst, { mode: 'moved', behind: p.id }, JSON.stringify(r));
+        assert.deepEqual(order(), [w.id, p.id, h.id]);
+        assert.deepEqual(queue().letNextGoFirst(w.id), { ok: true, mode: 'moved', behind: p.id });
+        assert.deepEqual(order(), [p.id, w.id, h.id]);
+        assert.deepEqual([queue().getById(w.id)?.status, queue().getById(h.id)?.status], ['decision-needed', 'todo-blocked'], 'statuses kept');
+        assert.match(queue().letNextGoFirstUnavailable(h.id) ?? '', /no pending item follows it in its lane/);
         reset();
     });
 });

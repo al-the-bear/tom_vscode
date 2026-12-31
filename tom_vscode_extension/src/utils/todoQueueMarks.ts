@@ -112,7 +112,8 @@ const PARKED = new Set(['waiting', 'retry', 'error']);
 
 /**
  * The rank each item is listed by in its run's list (rmcfollow13): statusSortRank, except that an item placed in front
- * of a held item runs first (-1, pefix2a) and that the parked items (`waiting`, `retry`, `error`) of a run with a
+ * of a held item runs first (-1, pefix2a), that a pending item behind its run's first held item ranks with the held
+ * items (0: pending and held items listed in queue order, the order they run in; rmcfollow17) and that the parked items (`waiting`, `retry`, `error`) of a run with a
  * sending (or chat) item stand after it — a parked item no longer halts its run, and it must not cover the item that
  * runs; a run that sends nothing keeps them at its head. The webview twin is queueDisplayRankFn in
  * media/shared/queueEntryUtils.js (QM-9).
@@ -120,8 +121,16 @@ const PARKED = new Set(['waiting', 'retry', 'error']);
 export function queueDisplayRank(items: readonly QueueItemForMarks[]): (item: QueueItemForMarks) => number {
     const ahead = aheadOfHeldIds(items);
     const sendingRuns = new Set(items.filter((i) => i.status === 'sending' || i.status === 'chat').map(queueItemRun));
+    // A pending item behind its run's first held item ranks with the held items: listed in queue order (rmcfollow17).
+    const heldRuns = new Set<string>();
+    const behindHeld = new Set<string>();
+    for (const i of items) {
+        if (i.status === 'todo-blocked' || i.status === 'decision-needed') { heldRuns.add(queueItemRun(i)); }
+        if (i.status === 'pending' && heldRuns.has(queueItemRun(i))) { behindHeld.add(i.id); }
+    }
     return (item) => {
         if (ahead.has(item.id)) { return -1; }
+        if (behindHeld.has(item.id)) { return 0; }
         const status = item.status || 'staged';
         if (PARKED.has(status) && sendingRuns.has(queueItemRun(item))) { return PARKED_BEHIND_SENDING_RANK; }
         return statusSortRank(status);

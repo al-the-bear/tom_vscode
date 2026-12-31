@@ -760,7 +760,9 @@ function render() {
   const editFocus = active && active.classList && (active.classList.contains('qe-text-edit') || active.classList.contains('keep-focus'))
     ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, scroll: active.scrollTop }
     : null;
-  list.innerHTML = displayItems.map(function(item, idx) { return renderEntry(item, idx); }).join('');
+  // The first and last of the run's pending and held items get no Move up / Move down (rmcfollow17).
+  const moveEnds = queueMoveEndsFn(runItems);
+  list.innerHTML = displayItems.map(function(item, idx) { return renderEntry(item, idx, moveEnds(item)); }).join('');
   if (editFocus) {
     const ta = document.getElementById(editFocus.id);
     if (ta) {

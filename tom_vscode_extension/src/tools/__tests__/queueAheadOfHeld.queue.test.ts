@@ -10,6 +10,10 @@
  *        it the walk's gate releases it and the walk goes on at the same todo
  *   AH-3 moving an item in front: Send next and the up arrow place a pending item before a held one; an item
  *        sending (waiting in an ask) is not overtaken — the item moved to the front waits until it is done
+ *   AH-4 (rmcfollow17) a held GROUP walk moved down below a pending item: that item runs first (the run's auto-send
+ *        lent), then the walk holds again; moved to the top while an item sends, it is placed right after it, and
+ *        once that item is done it holds the lane again (the loan ended, the pending item behind it waits); its walk
+ *        position is kept throughout
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -74,6 +78,21 @@ fs.writeFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), `todos:
   - id: blk1_x
     title: the blocker
     status: not-started
+  - id: grpc1_x
+    title: the moved group
+    status: group
+    comprised_of:
+      - dc1_x
+      - dc2_x
+  - id: dc1_x
+    title: moved walk one
+    status: not-started
+  - id: dc2_x
+    title: moved walk two
+    status: decision-needed
+    decisions:
+      - summary: which one
+        decision_needed: (a) or (b)
 `);
 
 import { installVscodeStub } from './_vscode-stub.js';
@@ -233,6 +252,52 @@ describe('items in front of a held item', () => {
             release();
             await settleQueue();
             assert.deepEqual(turns.map(walkedIn), ['ask', 'later']);
+        } finally {
+            handler.sendMessage = async (opts: Json) => { turns.push(opts); return { text: script(opts, turns.length), turnsUsed: 1, toolCallCount: 0 }; };
+        }
+    });
+
+    test('AH-4: a held walk moved down, then back to the top', async () => {
+        reset();
+        let release: () => void = () => undefined;
+        const asking = new Promise<void>((r) => { release = r; });
+        handler.sendMessage = async (opts: Json) => {
+            turns.push(opts);
+            const id = walkedIn(opts);
+            if (id === 'slow') { await asking; }
+            if (id && id.endsWith('_x')) { setStatus(id, 'completed'); }
+            return { text: `did ${id}`, turnsUsed: 1, toolCallCount: 0 };
+        };
+        try {
+            const walk = await run(todoWalkValue('group', QUEST, 'grpc1_x'));
+            assert.deepEqual(turns.map(walkedIn), ['dc1_x'], 'held at dc2_x');
+            assert.equal(live(walk).status, 'decision-needed');
+            assert.equal(runAutoSend(), false, 'the hold switched the run off');
+            const slow = await queue().enqueue({ originalText: 'other slow', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-other', deferSend: true, initialStatus: 'pending' } as never);
+            const later = await queue().enqueue({ originalText: 'other after', transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-later', deferSend: true, initialStatus: 'pending' } as never);
+            await settleQueue();
+            assert.deepEqual(turns.map(walkedIn), ['dc1_x'], 'behind the held walk: they wait');
+
+            queue().move(walk.id, 'down');
+            await settleQueue();
+            assert.deepEqual(turns.map(walkedIn), ['dc1_x', 'slow'], 'the item now in front runs first');
+            assert.equal(live(slow).status, 'sending');
+            assert.equal(live(walk).status, 'decision-needed', 'the walk keeps its hold');
+            assert.equal(live(walk).holdLentAutoSend, true, 'the run\'s auto-send lent');
+
+            queue().move(walk.id, 'down');
+            queue().move(walk.id, 'front');
+            const order = queue().items.map((i) => i.id);
+            assert.deepEqual([order.indexOf(slow.id), order.indexOf(walk.id), order.indexOf(later.id)], [0, 1, 2], 'to the top: right after the item sending');
+            release();
+            await settleQueue();
+            assert.deepEqual(turns.map(walkedIn), ['dc1_x', 'slow'], 'the walk holds the lane again: the item behind it waits');
+            assert.equal(live(walk).status, 'decision-needed');
+            assert.equal(live(walk).holdLentAutoSend, undefined, 'the loan is over');
+            assert.equal(runAutoSend(), false, 'auto-send off again');
+            assert.equal(live(later).status, 'pending');
+            assert.equal(live(walk).repeatTodoId, 'dc1_x', 'the walk position kept');
+            queue().remove(later.id);
         } finally {
             handler.sendMessage = async (opts: Json) => { turns.push(opts); return { text: script(opts, turns.length), turnsUsed: 1, toolCallCount: 0 }; };
         }

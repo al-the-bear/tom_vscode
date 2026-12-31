@@ -1453,9 +1453,10 @@ export const UPDATE_QUEUE_ITEM_DESCRIPTION =
     'for follow-ups use `tomAi_updateQueueFollowUp`. `doneNotificationPrompt` (\'\' removes it), ' +
     '`doneNotificationDisabled` and where the notification goes (`doneNotificationQuest`, `doneNotificationRun`; \'\' resets) ' +
     'can be changed until the item is finished, also while it is sending. ' +
-    '`letNextGoFirst: true` on a pending or sending iteration item (a `<prefix>*` walk or a repeat count) lets the ' +
-    'next pending item of its lane go first — a pending one moves behind it now, a sending one after its running ' +
-    'iteration, the walk resuming after it; `false` cancels it. Refused without a following item in its lane. ' +
+    '`letNextGoFirst: true` on a pending or sending iteration item (a `<prefix>*` walk or a repeat count), or on a held ' +
+    'item (todo-blocked, decision-needed), lets the next pending item of its lane go first — a pending or held one moves ' +
+    'behind it now (a held one keeps its hold), a sending one after its running iteration, the walk resuming after it; ' +
+    '`false` cancels it. Refused without a following item in its lane. ' +
     '`groupSelection: [ids]`: the todos a GROUP item\'s or a `<prefix>*` walk sends (staged, pending or sending).';
 
 export const UPDATE_QUEUE_ITEM_TOOL: SharedToolDefinition<UpdateQueueItemInput> = {
@@ -1487,7 +1488,7 @@ export const UPDATE_QUEUE_ITEM_TOOL: SharedToolDefinition<UpdateQueueItemInput> 
             doneNotificationQuest: { type: 'string', description: DONE_NOTIFICATION_QUEST_DOC },
             doneNotificationRun: { type: 'string', description: DONE_NOTIFICATION_RUN_DOC },
             doneNotificationDisabled: { type: 'boolean', description: 'Keep the done-notification prompt but do not queue it.' },
-            letNextGoFirst: { type: 'boolean', description: 'An iteration item lets the next pending item of its lane go first (a sending one after its running iteration); false cancels it.' },
+            letNextGoFirst: { type: 'boolean', description: 'An iteration item, or a held one, lets the next pending item of its lane go first (a sending one after its running iteration); false cancels it.' },
             groupSelection: { type: 'array', items: { type: 'string' }, description: 'A GROUP item (or a `<prefix>*` walk): the member (todo) ids its walk sends, in the walk\'s order; the others still to come are not sent.' },
             workType: { type: 'string', description: `${WORK_TYPE_PIN_DOC} '' removes it.` },
             process: { type: 'string', description: 'The process of a todo, group or <prefix>* walk item: a process id, `none`, \'\' for the work type (looked up when it runs); checked as on tomAi_addQueueItem; only staged or pending items that have not started.' },

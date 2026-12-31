@@ -127,24 +127,57 @@ function aheadOfHeldIds(items) {
   return out;
 }
 
+/**
+ * For each pending or held item of `items` (one run, in queue order): `{first, last}` — no pending or held item before
+ * it up to the item running (it is never overtaken), none after it; Move up / Move to top and Move down are left out
+ * there (rmcfollow17; the manager's rule: utils/queueMove.ts queueMoveTarget). Answers a lookup by item.
+ */
+/* exported queueMoveEndsFn -- used by media/queueEditor/main.js */
+function queueMoveEndsFn(items) {
+  var movable = function(s) { return s === 'pending' || s === 'todo-blocked' || s === 'decision-needed'; };
+  var out = {};
+  var seenSinceRunning = false;
+  for (var i = 0; i < items.length; i++) {
+    var s = items[i].status;
+    if (s === 'sending' || s === 'chat') { seenSinceRunning = false; continue; }
+    if (!movable(s)) { continue; }
+    out[items[i].id] = { first: !seenSinceRunning, last: true };
+    seenSinceRunning = true;
+  }
+  var later = false;
+  for (var j = items.length - 1; j >= 0; j--) {
+    if (!movable(items[j].status)) { continue; }
+    out[items[j].id].last = !later;
+    later = true;
+  }
+  return function(item) { return out[item.id]; };
+}
+
 /** The rank of a parked item (`waiting`, `retry`, `error`) in a run that sends: after the sending item, before pending. */
 var PARKED_BEHIND_SENDING_RANK = 5.5;
 
 /**
  * The rank each item is listed by in its run's list (rmcfollow13): statusSortRank, except that an item placed in front
- * of a held item runs first (-1, aheadOfHeldIds) and that the parked items of a run with a sending (or chat) item
- * stand after it (PARKED_BEHIND_SENDING_RANK). `items` are the queue's (any runs); answers the rank function. The
+ * of a held item runs first (-1, aheadOfHeldIds), that a pending item behind its run's first held item ranks with the
+ * held items (0: the pending and held items are listed in their queue order, the order they run in; rmcfollow17) and
+ * that the parked items of a run with a sending (or chat) item stand after it (PARKED_BEHIND_SENDING_RANK). `items` are the queue's (any runs); answers the rank function. The
  * extension's twin is utils/todoQueueMarks.ts `queueDisplayRank` (QM-9 holds them equal).
  */
 function queueDisplayRankFn(items) {
   var runOf = function(i) { return (i.processRun && i.processRun.run) || i.run || 'default'; };
   var ahead = aheadOfHeldIds(items);
   var sendingRuns = {};
+  var heldRuns = {};
+  var behindHeld = {};
   for (var k = 0; k < items.length; k++) {
-    if (items[k].status === 'sending' || items[k].status === 'chat') { sendingRuns[runOf(items[k])] = true; }
+    var st = items[k].status;
+    if (st === 'sending' || st === 'chat') { sendingRuns[runOf(items[k])] = true; }
+    if (st === 'todo-blocked' || st === 'decision-needed') { heldRuns[runOf(items[k])] = true; }
+    if (st === 'pending' && heldRuns[runOf(items[k])]) { behindHeld[items[k].id] = true; }
   }
   return function(item) {
     if (ahead[item.id]) { return -1; }
+    if (behindHeld[item.id]) { return 0; }
     var status = item.status || 'staged';
     if ((status === 'waiting' || status === 'retry' || status === 'error') && sendingRuns[runOf(item)]) { return PARKED_BEHIND_SENDING_RANK; }
     return statusSortRank(status);

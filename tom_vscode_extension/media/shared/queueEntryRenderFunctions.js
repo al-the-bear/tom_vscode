@@ -40,7 +40,11 @@ function itemHasRunningTurn(item) {
   return !!item && (item.status === 'sending' || (item.status === 'chat' && item.runningTurn === true));
 }
 
-function renderEntry(item, idx) {
+/**
+ * One queue item. `ends` (optional, queueMoveEndsFn): whether it is the first / last of its run's pending and held
+ * items, so its Move up / Move to top or Move down are left out; without it every control is drawn.
+ */
+function renderEntry(item, idx, ends) {
   var safeId = escapeJsSingleQuoted(item.id);
   var safeStatus = normalizeQueueStatus(item.status);
   // A chat send (status `chat` while it runs, `chat-sent` after; src/utils/chatQueueItems.ts): drawn like
@@ -82,6 +86,9 @@ function renderEntry(item, idx) {
   var isInterrupted = safeStatus === 'interrupted';
   var isTodoBlocked = safeStatus === 'todo-blocked';
   var isDecisionNeeded = safeStatus === 'decision-needed';
+  // Held at its todo; it moves with the pending items of its run (rmcfollow17).
+  var isHeld = isTodoBlocked || isDecisionNeeded;
+  var isMovable = isPending || isHeld;
   var pauseAfter = item.pauseAfter === true;
   var isEditable = isStaged && !isControl;
   // A pending item's text opened for editing in the queue editor (queueTextEdits,
@@ -527,19 +534,23 @@ function renderEntry(item, idx) {
           (isPending && textEditDraft === undefined
             ? '<span class="codicon codicon-edit" style="cursor:pointer;color:#000;" onclick="startTextEdit(\'' + safeId + '\')" title="Edit the prompt (the item keeps its place; the queue waits until you save or cancel)"></span>'
             : '') +
-          // One place up or down: chevrons (the arrow up is the queue's top, vscimpb181).
-          (isPending ? '<span class="codicon codicon-chevron-up" style="cursor:pointer;color:#000;" onclick="moveUp(\'' + safeId + '\')" title="Move up (closer to queue top — sent sooner)"></span>' : '') +
-          (isPending ? '<span class="codicon codicon-chevron-down" style="cursor:pointer;color:#000;" onclick="moveDown(\'' + safeId + '\')" title="Move down (closer to queue end — sent later)"></span>' : '') +
-          // A held item (todo-blocked, decision-needed): the next pending item of its run goes in front of it and is
-          // sent meanwhile; this item keeps its hold and walk position and runs its check again after it (pefix2a).
-          ((isTodoBlocked || isDecisionNeeded) ? '<span class="codicon codicon-chevron-down held-let-ahead" style="cursor:pointer;color:#000;" onclick="moveDown(\'' + safeId + '\')" title="Let the next pending item go first: it is sent in front of this held item, which checks its todo again afterwards"></span>' : '') +
+          // One place up or down within the run's pending and held items: chevrons (the arrow up is the queue's
+          // top, vscimpb181); none up at the first of them (after the item sending), none down at the last (rmcfollow17).
+          (isMovable && !(ends && ends.first) ? '<span class="codicon codicon-chevron-up" style="cursor:pointer;color:#000;" onclick="moveUp(\'' + safeId + '\')" title="Move up (closer to queue top — sent sooner)"></span>' : '') +
+          // A held item (todo-blocked, decision-needed) moved down: the pending item now in front of it is sent meanwhile;
+          // it keeps its hold and walk position and checks its todo again once it is the head (pefix2a).
+          (isMovable && !(ends && ends.last)
+            ? (isHeld
+              ? '<span class="codicon codicon-chevron-down held-let-ahead" style="cursor:pointer;color:#000;" onclick="moveDown(\'' + safeId + '\')" title="Move down. Let the next pending item go first: it is sent in front of this held item, which checks its todo again when it becomes the head"></span>'
+              : '<span class="codicon codicon-chevron-down" style="cursor:pointer;color:#000;" onclick="moveDown(\'' + safeId + '\')" title="Move down (closer to queue end — sent later)"></span>')
+            : '') +
           // The queue places (vscimpb181): next — between two of a running loop's iterations, directly under it (the
           // host flags it: canSendBetween) — with the next icon; otherwise to the top (the front of the pending queue)
-          // with the arrow up.
+          // with the arrow up, also for a held item (it holds the run there again).
           (isPending && (item.canSendBetween || item.sendBetween)
             ? '<span class="codicon codicon-debug-step-out send-between-btn" style="cursor:pointer;color:' + (item.sendBetween ? '#b5179e' : '#000') + ';" onclick="toggleSendBetween(\'' + safeId + '\')" title="' +
               (item.sendBetween ? 'Marked: sent after the running loop\'s current iteration, before its next one. Click to unmark.' : 'Send between iterations: after the running loop\'s current iteration, before its next one') + '"></span>'
-            : (isPending ? '<span class="codicon codicon-arrow-up move-to-top-btn" style="cursor:pointer;color:#000;" onclick="moveToFront(\'' + safeId + '\')" title="Move to the top: the front of the pending queue, sent after the item running"></span>' : '')) +
+            : (isMovable && !(ends && ends.first) ? '<span class="codicon codicon-arrow-up move-to-top-btn" style="cursor:pointer;color:#000;" onclick="moveToFront(\'' + safeId + '\')" title="' + (isHeld ? 'Move to the top: this held item becomes the head of its run again, after the item running, and holds it' : 'Move to the top: the front of the pending queue, sent after the item running') + '"></span>' : '')) +
           // Let the next item go first (vscimpb60e; the next icon, vscimpb181): an iteration item, pending or sending. Disabled (with the
           // reason) when no pending item follows it in its lane; armed (inverted) until it yields.
           ((isPending || isSending) && (item.canLetNextGoFirst !== undefined || item.yieldAfterIteration)
