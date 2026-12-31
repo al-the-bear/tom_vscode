@@ -23,6 +23,8 @@ import { parse as parseYaml } from 'yaml';
 import { incomingRepositories, issueIntakeOf, githubRepoOf, unownedRepositories, type IntakeRepository, type IntakeResult } from '../utils/issueIntake';
 import { aggregateRows, incomingRows, issueFileInfo, issueRows, verificationGroups, type IncomingReportInput, type IncomingRow, type IssueRow, type VerificationGroup } from '../utils/issueItems';
 import { BatchedLoader } from '../utils/issueViewEngine';
+import { pomContextForAi } from '../utils/pomContext';
+import { readIssueItems, TodoText, type TodoFileRead } from 'tom_aiom_ts_api';
 
 /** What the states read. */
 export interface IssueViewsPorts {
@@ -177,22 +179,33 @@ export interface AcceptedState {
     files: string[];
 }
 
-/** The quest's issue files (their names), the archive with `archived`. */
-export function issueFilesOf(ports: IssueViewsPorts, quest: string, archived: boolean): string[] {
+/**
+ * The quest's issue files as tom_aiom_ts_api's todos module reads them (`readIssueItems` over the quest folder the ports
+ * name, `<_ai>/quests/<folder>`), the archive with `archived`; only the files whose name names the quest, sorted.
+ */
+function readIssueFiles(ports: IssueViewsPorts, quest: string, archived: boolean): TodoFileRead[] {
     const folder = ports.questFolder(quest);
     if (!folder || !fs.existsSync(folder)) { return []; }
-    return fs.readdirSync(folder).filter((n) => { const i = issueFileInfo(n, quest); return !!i && (archived || !i.archived); }).sort();
+    const context = pomContextForAi(path.dirname(path.dirname(folder)));
+    return readIssueItems(context, path.basename(folder), archived ? ['live', 'archived'] : ['live'])
+        .files.filter((f) => !!issueFileInfo(path.basename(f.path), quest))
+        .sort((a, b) => path.basename(a.path).localeCompare(path.basename(b.path)));
+}
+
+/** The quest's issue files (their names), the archive with `archived`. */
+export function issueFilesOf(ports: IssueViewsPorts, quest: string, archived: boolean): string[] {
+    return readIssueFiles(ports, quest, archived).map((f) => path.basename(f.path));
 }
 
 export function acceptedState(ports: IssueViewsPorts, quest: string, archived: boolean): AcceptedState {
-    const folder = ports.questFolder(quest);
-    const files = issueFilesOf(ports, quest, archived);
-    const parsed = files.map((name) => {
-        const doc = folder ? readYaml(path.join(folder, name)) : undefined;
-        const items = doc && typeof doc === 'object' && Array.isArray((doc as Record<string, unknown>).todos) ? (doc as Record<string, unknown>).todos as unknown[] : [];
-        return { name, items };
+    const read = readIssueFiles(ports, quest, archived);
+    // Each item as written (the API's text model of the file), so an item the record definition would refuse still shows.
+    const parsed = read.map((f) => {
+        let items: unknown[] = [];
+        try { items = TodoText.parse(f.text).entries.map((e) => e.raw); } catch { items = []; }
+        return { name: path.basename(f.path), items };
     });
-    return { quest, rows: issueRows(parsed, quest), archived, files };
+    return { quest, rows: issueRows(parsed, quest), archived, files: parsed.map((p) => p.name) };
 }
 
 /** ISSUE VERIFICATION of a quest. */

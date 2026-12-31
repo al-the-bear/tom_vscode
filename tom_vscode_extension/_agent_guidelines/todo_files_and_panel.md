@@ -1,9 +1,9 @@
 # Todo Files & Quest TODO Panel (TRA series)
 
-Maintainer reference for the todo-file mechanics introduced by the TRA
-restructuring (TRA01–TRA05, 2026-07). Covers the archive/delete sibling-file
-rule, the panel's archive/delete/status/move top-bar buttons, the stable
-per-host session todo file, and the LLM/MCP move tools.
+Maintainer reference for the todo-file mechanics: the archive/delete
+sibling-file rule, the panel's archive/delete/status/move top-bar buttons, the
+session todo files (one per session), the todo record, and the LLM/MCP move
+tools.
 
 Key source files:
 
@@ -12,7 +12,7 @@ Key source files:
 | Sibling naming rule | `src/utils/todoArchiveNames.ts` |
 | Move operations (archive/delete/restore) | `tom_aiom_ts_api` (`todoArchive`, `todoWrite`), run with the extension's reactions in `src/utils/todoFileWrites.ts` |
 | The todo as a record (`TodoRecord` of `tom_aiom_ts`) | `src/managers/questTodoManager.ts` (`QuestTodoRecord`, the readers and writers) |
-| Session todo file naming | `src/utils/sessionTodoNames.ts` |
+| Session todo files | tom_aiom_ts_api `readSessionTodos`; `src/services/sessionTodoFiles.ts` (counts, paths as the panel names them) |
 | Panel handler | `src/handlers/questTodoPanel-handler.ts` |
 | Panel webview (buttons) | `media/questTodoPanel/fragment.html` + `main.js` |
 | LLM tool impls | `src/tools/quest-todo-tools.ts` |
@@ -473,8 +473,10 @@ session keeps its todos in its own storage root:
 _ai/quests/<quest>/history/<host>/sessions/<session>/session-todos.todo.yaml
 ```
 
-- `services/sessionTodoFiles.ts` names the file and counts its todos
-  (`sessionTodoCounts`); `managers/sessionTodoStore.ts` reads and writes it.
+- tom_aiom_ts_api's `readSessionTodos` finds a session's file (and every
+  session's); `managers/sessionTodoStore.ts` reads and writes it through the
+  todo manager; `services/sessionTodoFiles.ts` counts its todos
+  (`countSessionTodos`, `sessionTodoCounts`) and names it as the panel does.
   Every store method takes the session; without one it is the session the
   current tool call runs in (the active tool trail's), else the session the
   SESSION TODOS view shows (`shownSession`, set by its session switch), else
@@ -488,10 +490,6 @@ _ai/quests/<quest>/history/<host>/sessions/<session>/session-todos.todo.yaml
   (`utils/sessionSwitch.ts`, the @LOGS one) over the sessions that have
   todos, most recently written first; each chip shows the open count. The
   SESSIONS view shows `☑ <open>` per session.
-- The former per-machine file `session-todo.<host>.<quest>.todo.yaml` (and the
-  older per-window `{YYYYMMDD}_{HHMM}_win-*.todo.yaml`) is taken over once
-  when the store starts: its open todos go to `default`, and it is removed
-  with its `-archived` / `-deleted` siblings.
 
 ### A product's todos: the quest/product picker and Move to product
 

@@ -10,8 +10,11 @@
  * - **Test states** come from `issuekit :aggregate -n --output=json` (each issue-linked test with its results per testkit
  *   run): a test's state is its latest run's result; a test id of an entry no run names is `not run`.
  *
- * Pure: the files' parsed items and issuekit's output come in as arguments.
+ * Pure: the files' parsed items and issuekit's output come in as arguments; a file's name is read by tom_aiom_ts_api
+ * (`todoFileNameOf`, the todo file kinds).
  */
+
+import { todoFileNameOf } from 'tom_aiom_ts_api';
 
 /** The issue flow's statuses in lifecycle order, then the side statuses. */
 export const ISSUE_LIFECYCLE = ['new', 'analyzed', 'assigned', 'testing', 'verifying', 'resolved', 'closed'] as const;
@@ -36,15 +39,14 @@ export interface IssueFileInfo {
     archived: boolean;
 }
 
-/** `issues[-archived][.<product>].<quest>.todo.yaml` of `quest`; undefined for any other file. */
+/**
+ * `issues[-archived][.<product>].<quest>.todo.yaml` of `quest`, as the API reads the name (an issue items file of that
+ * quest; issue files have no `-deleted` sibling); undefined for any other file.
+ */
 export function issueFileInfo(name: string, quest: string): IssueFileInfo | undefined {
-    const suffix = `.${quest}.todo.yaml`;
-    if (!name.endsWith(suffix)) { return undefined; }
-    const head = name.slice(0, -suffix.length).split('.');
-    const first = head[0];
-    if (first !== 'issues' && first !== 'issues-archived') { return undefined; }
-    if (head.length > 2) { return undefined; }
-    return { archived: first === 'issues-archived', ...(head[1] ? { product: head[1] } : {}) };
+    const file = todoFileNameOf(name);
+    if (file.kind !== 'issueItems' || file.quest !== quest || file.sibling === 'deleted') { return undefined; }
+    return { archived: file.sibling === 'archived', ...(file.product ? { product: file.product } : {}) };
 }
 
 /** A test entry of an issue (`issue.tests[]`). */

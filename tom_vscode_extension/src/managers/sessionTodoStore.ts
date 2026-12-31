@@ -4,38 +4,34 @@
  * A session todo belongs to ONE session: the small steps an agent notes for
  * itself while carrying out a quest todo, in the flow of that session (a
  * quest todo is a quest todo; this is not where they go). Each session keeps
- * its own file, `history/<host>/sessions/<session>/session-todos.todo.yaml`
- * (services/sessionTodoFiles.ts), unversioned and deleted with the session.
+ * its own file, `history/<host>/sessions/<session>/session-todos.todo.yaml`,
+ * unversioned and deleted with the session. The files are found and read
+ * through tom_aiom_ts_api's todos module (`readSessionTodos`), the records
+ * written and read through the todo manager.
  *
  * Every method takes the session it works on; without one it is the session
  * the current tool call runs in (the active tool trail's), else the session
  * the SESSION TODOS view shows, else `default`.
  *
- * The former single file per machine and quest (`session-todo.<host>.<quest>.todo.yaml`,
- * and the per-window files before it) is taken over once: its open todos go
- * to `default`, and it is removed with its siblings.
- *
  * Spec reference: chat_enhancements.md §1.4
  */
 
 import * as vscode from 'vscode';
-import * as fs from 'fs';
 import * as path from 'path';
 import { WsPaths } from '../utils/workspacePaths';
-import { isSessionTodoFileName } from '../utils/sessionTodoNames';
 import type { ChangeSource } from './chatVariablesStore';
 import {
     createTodoInFile,
     ensureTodoFile,
     findTodoByIdInFile,
-    listTodoFiles,
     readTodoFile,
     updateTodoInFile,
     type QuestTodoRecord,
 } from './questTodoManager';
-import { sessionTodoCounts, sessionTodoFile, type SessionTodoCount } from '../services/sessionTodoFiles';
+import { readSessionTodos, type TodoFileRead } from 'tom_aiom_ts_api';
+import { countSessionTodos, type SessionTodoCount } from '../services/sessionTodoFiles';
+import { pomContext } from '../utils/pomContext';
 import { getActiveToolTrail } from '../services/tool-trail';
-import { questHistoryRoot } from '../services/trailService';
 import { DEFAULT_RUN_SESSION, canonicalSessionName } from '../utils/runSessions';
 
 // ============================================================================
@@ -85,7 +81,6 @@ export class SessionTodoStore {
     }
 
     private readonly questId: string;
-    private readonly historyRoot: string;
     /** The session the SESSION TODOS view shows; the default of a call outside any session. */
     private viewSession = DEFAULT_RUN_SESSION;
 
@@ -97,8 +92,6 @@ export class SessionTodoStore {
 
     private constructor() {
         this.questId = WsPaths.getWorkspaceQuestId();
-        this.historyRoot = questHistoryRoot(this.questId);
-        this.takeOverFormerFiles();
     }
 
     /** The session a call works on: the one named, else the tool call's, else the view's. */
@@ -113,14 +106,24 @@ export class SessionTodoStore {
     get shownSession(): string { return this.viewSession; }
     set shownSession(session: string) { this.viewSession = canonicalSessionName(session || DEFAULT_RUN_SESSION); }
 
-    /** The todo file of `session` (default: {@link sessionOf}). */
+    /** The todo file of `session` (default: {@link sessionOf}) as the API names it; it may not exist yet. */
     filePathFor(session?: string): string {
-        return sessionTodoFile(this.historyRoot, this.sessionOf(session));
+        return readSessionTodos(pomContext(), this.questId, this.sessionOf(session)).files[0].path;
     }
 
-    /** Every session with a session todo file and its counts, most recently written first. */
+    /** Every session with a session todo file (the API's) and its counts, most recently written first. */
     counts(): SessionTodoCount[] {
-        return sessionTodoCounts(this.historyRoot, (file) => readTodoFile(file).map((t) => t.status));
+        const out: SessionTodoCount[] = [];
+        for (const file of readSessionTodos(pomContext(), this.questId).files) {
+            const counts = countSessionTodos(file.path, (f) => readTodoFile(f).map((t) => t.status));
+            if (counts) { out.push({ session: SessionTodoStore.sessionOfFile(file), ...counts }); }
+        }
+        return out.sort((a, b) => b.lastWrite - a.lastWrite || a.session.localeCompare(b.session));
+    }
+
+    /** The session a session todo file belongs to: the folder it is in (`sessions/<session>/`). */
+    private static sessionOfFile(file: TodoFileRead): string {
+        return path.basename(path.dirname(file.path));
     }
 
     /** The open (not done) todos of `session`. */
@@ -128,43 +131,8 @@ export class SessionTodoStore {
         return this.list({ status: 'pending' }, session).length;
     }
 
-    /**
-     * Take over the former per-machine file once: its open todos go to the
-     * `default` session, then it and its siblings (and any older per-window
-     * file) are removed.
-     */
-    private takeOverFormerFiles(): void {
-        let former: string[] = [];
-        try { former = listTodoFiles(this.questId).filter(isSessionTodoFileName); } catch { return; }
-        if (!former.length) { return; }
-        const questDir = WsPaths.ai('quests', this.questId) ?? path.dirname(this.historyRoot);
-        for (const fileName of former) {
-            const file = path.join(questDir, fileName);
-            try {
-                for (const t of readTodoFile(file)) {
-                    if (!t || t.status === 'cancelled' || t.status === 'completed') { continue; }
-                    this.add(String(t.title ?? t.description ?? t.id), 'agent', {
-                        details: t.description,
-                        // As the item typed it: the file's value, passed on.
-                        priority: t.priority as 'low' | 'medium' | 'high' | 'critical' | undefined,
-                        tags: Array.isArray(t.tags) ? t.tags : [],
-                    }, DEFAULT_RUN_SESSION);
-                }
-                fs.unlinkSync(file);
-                const stem = fileName.split('.')[0];
-                for (const sibling of [`${stem}-archived`, `${stem}-deleted`]) {
-                    const siblingFile = path.join(questDir, [sibling, ...fileName.split('.').slice(1)].join('.'));
-                    if (fs.existsSync(siblingFile)) { fs.unlinkSync(siblingFile); }
-                }
-                console.log(`[SessionTodo] Took over ${fileName}: its open todos are now the default session's`);
-            } catch (e) {
-                console.error(`[SessionTodo] Could not take over ${fileName}:`, e);
-            }
-        }
-    }
-
+    /** The session's file with its header (the folders created with it). */
     private ensureFile(file: string): void {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
         ensureTodoFile(file, { quest: this.questId });
     }
 

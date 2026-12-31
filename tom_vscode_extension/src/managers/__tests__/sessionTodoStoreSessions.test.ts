@@ -6,8 +6,6 @@
  *        only its own todos; ids count per session
  *   ST-2 the counts per session (open, all, most recently written first) and a session's file path as the
  *        panel names it (relative to the quest folder, and back)
- *   ST-3 the former per-machine file is taken over once: its open todos go to `default`, done ones are
- *        dropped, the file and its siblings are removed
  *   ST-4 the session's storage removed (a deleted session) takes its todos with it
  */
 
@@ -22,9 +20,7 @@ import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 const tmpRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'session-todos-')));
 installVscodeStub({ workspaceFolders: [tmpRoot] });
 
-import { WsPaths } from '../../utils/workspacePaths.js';
-import { sessionTodoFilename } from '../../utils/sessionTodoNames.js';
-import { createTodoFromJsonInFile, ensureTodoFile, readTodoFile } from '../questTodoManager.js';
+import { readTodoFile } from '../questTodoManager.js';
 import { SessionTodoStore } from '../sessionTodoStore.js';
 import { sessionOfTodoSourceFile, sessionTodoCounts, sessionTodoSourceFile } from '../../services/sessionTodoFiles.js';
 import { removeSessionStorage } from '../../services/sessionStorage.js';
@@ -36,29 +32,16 @@ const questDir = path.join(tmpRoot, '_ai', 'quests', QUEST);
 const historyRoot = path.join(questDir, 'history');
 const statuses = (file: string): string[] => readTodoFile(file).map((t) => String(t.status));
 
-// The former per-machine file, with an open and a done todo, before the store starts.
 fs.mkdirSync(questDir, { recursive: true });
-const formerName = sessionTodoFilename(WsPaths.hostSlug(), QUEST);
-const former = path.join(questDir, formerName);
-ensureTodoFile(former, { quest: QUEST });
-createTodoFromJsonInFile(former, { id: 'wt-1', title: 'carried over', description: 'carried over', status: 'not-started' }, { quest: QUEST });
-createTodoFromJsonInFile(former, { id: 'wt-2', title: 'already done', description: 'already done', status: 'completed' }, { quest: QUEST });
-const formerArchived = path.join(questDir, formerName.replace(/^session-todo\./, 'session-todo-archived.'));
-ensureTodoFile(formerArchived, { quest: QUEST });
 
 const store = SessionTodoStore.init();
+// One open todo of the `default` session, before the cases (the counts below include it).
+store.add('carried over', 'agent', undefined, 'default');
 const onTrail = (session: string | undefined): void => { setActiveToolTrail({ session } as never); };
 
 after(() => { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* best effort */ } });
 
 describe('session todos per session', () => {
-    test('STSS-3: the former per-machine file is taken over', () => {
-        assert.equal(fs.existsSync(former), false);
-        assert.equal(fs.existsSync(formerArchived), false, 'its siblings go too');
-        const defaults = store.list({ status: 'all' }, 'default');
-        assert.deepEqual(defaults.map((t) => t.title), ['carried over'], 'the open one; the done one is dropped');
-    });
-
     test('STSS-1: the session a todo goes to', () => {
         onTrail('alpha');
         const a = store.add('in alpha', 'agent');

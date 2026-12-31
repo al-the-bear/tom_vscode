@@ -100,10 +100,6 @@ export const AI_CONCEPTS: readonly AiConcept[] = [
 /* eslint-disable @typescript-eslint/naming-convention -- the keys are source file paths */
 export const STORE_MODULES: Readonly<Record<string, string>> = {
     'src/managers/questTodoManager.ts': 'todos',
-    'src/managers/suggestedTodoStore.ts': 'todos',
-    'src/managers/sessionTodoStore.ts': 'todos',
-    'src/utils/issueItems.ts': 'todos',
-    'src/services/releaseCandidates.ts': 'todos',
     'src/utils/questRegistry.ts': 'questRecords',
     'src/utils/questProducts.ts': 'questRecords',
     'src/utils/lockedConfigWrite.ts': 'questConfig',
@@ -137,7 +133,6 @@ export const STORE_MODULES: Readonly<Record<string, string>> = {
  */
 export const PATH_MODULES: Readonly<Record<string, string>> = {
     todoArchiveNames: 'todos',
-    sessionTodoNames: 'todos',
     sessionTodoFiles: 'todos',
     questConfigFiles: 'questConfig',
     questConfigLayer: 'questConfig',

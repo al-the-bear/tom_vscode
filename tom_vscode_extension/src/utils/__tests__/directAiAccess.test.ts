@@ -28,7 +28,7 @@ const ALLOW_LIST = path.join(SRC, 'utils', '__tests__', 'directAiAccess.allowlis
 /**
  * The "→" lines the list started with (02c_agkit1, 2026-12-29). Lower it whenever lines are deleted; never raise it.
  */
-const MAX_TO_REPLACE = 118;
+const MAX_TO_REPLACE = 114;
 
 const allow = parseAllowList(fs.readFileSync(ALLOW_LIST, 'utf8'));
 const conceptIds = new Set(AI_CONCEPTS.map((c) => c.id));

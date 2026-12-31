@@ -3,7 +3,9 @@
  * instead of landing in the quest's list. Each quest keeps them in `todos-suggested.<quest>.todo.yaml` beside its todo
  * files — the complete record as tomAi_createQuestTodo takes it, with `filed_by` (the quest, run, session and todo it
  * came from) and `created`. The file is none of the quest's todo files (utils/todoArchiveNames.ts
- * `isSuggestedTodoFile`): no list, walk or id group reads it, and a suggestion reserves no id.
+ * `isSuggestedTodoFile`): no list, walk or id group reads it, and a suggestion reserves no id. The files are found and
+ * read through tom_aiom_ts_api's todos module (`readSuggestedTodos`, the sibling names), the records through the todo
+ * manager.
  *
  * - **Added** (the Q&A editor's Add todo): the suggestion moves to `todos-suggested-archived.<quest>.todo.yaml`, its
  *   notes naming the id it was added as.
@@ -18,10 +20,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { listQuestIds, persistentTodoPath } from './questTodoManager';
+import { questFolder, readSuggestedTodos, todoFileNameOf, todoSiblingName, type TodoSibling } from 'tom_aiom_ts_api';
+
+import { listQuestIds } from './questTodoManager';
 import * as questTodo from './questTodoManager';
 import { archiveTodos, deleteTodos } from '../utils/todoFileWrites';
-import { archivedTodoFileName, deletedTodoFileName, suggestedTodoFileName } from '../utils/todoArchiveNames';
+import { suggestedTodoFileName } from '../utils/todoArchiveNames';
+import { pomContext } from '../utils/pomContext';
 import { localDateOf } from '../utils/todoDates';
 import type { EntryAction } from '../utils/entryActions';
 import { recordToCreate, splitSuggestionNotes, suggestionActionsLine } from '../utils/suggestedTodoRecord';
@@ -53,11 +58,14 @@ export interface SuggestedTodoEntry {
 }
 
 
-/** The file of a quest's suggestions in state `state`. */
+/** The sibling a suggestion in state `state` is kept in. */
+const SIBLING_OF: Readonly<Record<SuggestionState, TodoSibling>> = { open: 'live', added: 'archived', dismissed: 'deleted' };
+
+/** The file of a quest's suggestions in state `state` (it may not exist yet). */
 export function suggestionFilePath(quest: string, state: SuggestionState = 'open'): string {
-    const open = path.join(path.dirname(persistentTodoPath(quest)), suggestedTodoFileName(quest));
-    if (state === 'added') { return archivedTodoFileName(open); }
-    if (state === 'dismissed') { return deletedTodoFileName(open); }
+    const open = path.join(questFolder(pomContext(), quest), suggestedTodoFileName(quest));
+    if (state === 'added') { return todoSiblingName(open, 'archive'); }
+    if (state === 'dismissed') { return todoSiblingName(open, 'delete'); }
     return open;
 }
 
@@ -94,11 +102,13 @@ export function listSuggestedTodos(quests: readonly string[] = listQuestIds(), s
     const out: SuggestedTodoEntry[] = [];
     for (const quest of quests) {
         for (const s of states) {
-            const file = suggestionFilePath(quest, s);
-            if (!fs.existsSync(file)) { continue; }
-            let items: questTodo.QuestTodoRecord[] = [];
-            try { items = questTodo.readTodoFile(file); } catch { continue; }
-            for (const item of items) { out.push(entryOf(quest, s, file, item)); }
+            // The quest's suggestion file of that sibling, as the API finds it (none when it does not exist).
+            const files = readSuggestedTodos(pomContext(), quest, [SIBLING_OF[s]]).files.filter((f) => todoFileNameOf(f.path).quest === quest);
+            for (const file of files) {
+                let items: questTodo.QuestTodoRecord[] = [];
+                try { items = questTodo.readTodoFile(file.path); } catch { continue; }
+                for (const item of items) { out.push(entryOf(quest, s, file.path, item)); }
+            }
         }
     }
     return out.sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')));

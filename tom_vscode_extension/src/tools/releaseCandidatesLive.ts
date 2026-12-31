@@ -131,9 +131,9 @@ export function liveCandidatePorts(): CandidatePorts {
         },
         update: (quest, id, fields) => { todos().updateTodoFromJson(quest, id, fields); },
         remove: (quest, id) => {
-            const t = todos().findTodoById(quest, id);
-            if (!t?.sourceFile) { throw new Error(`${quest}/${id} was not found`); }
-            const result = todos().deleteTodos(path.join(questsRoot, quest, t.sourceFile), [id]);
+            const file = todos().questTodoSourcePath(quest, id);
+            if (!file) { throw new Error(`${quest}/${id} was not found`); }
+            const result = todos().deleteTodos(file, [id]);
             if (result.error || !result.moved.includes(id)) { throw new Error(result.error ?? result.skipped.find((x) => x.id === id)?.reason ?? `${quest}/${id} was not deleted`); }
         },
         facetOf: (flow) => facets.get(flow),
