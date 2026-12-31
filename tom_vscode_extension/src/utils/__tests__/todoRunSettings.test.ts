@@ -124,6 +124,6 @@ describe('a todo\'s profile and chat variables', () => {
         assert.deepEqual(stored.get('p2_a')?.chat_variables, {}, 'null: the writer removes them');
         // The list summary (the live store's toSummary) carries them.
         const live = fs.readFileSync(path.join(EXT_ROOT, 'src', 'tools', 'chat-enhancement-tools.ts'), 'utf8');
-        assert.match(live, /\.\.\.\(t\.profile \? \{ profile: t\.profile \} : \{\}\),\s*\.\.\.\(t\.chat_variables \? \{ chat_variables: t\.chat_variables \} : \{\}\),/);
+        assert.match(live, /\.\.\.\(t\.profile \? \{ profile: t\.profile \} : \{\}\),\s*\.\.\.\(t\.chatVariables \? \{ chat_variables: t\.chatVariables\.toJson\(\)/);
     });
 });

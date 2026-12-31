@@ -125,7 +125,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
-import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoRecordById, updateTodo } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
@@ -266,7 +266,7 @@ describe('a todo\'s profile and chat variables', () => {
         assert.equal(turns.length, 0, 'nothing sent');
         assert.equal(live(item).status, 'error');
         assert.match(String(live(item).error), /Todo tp2_x names the profile "gone-profile"/);
-        assert.equal(findTodoById(QUEST, 'tp2_x')?.status, 'not-started', 'not claimed');
+        assert.equal(findTodoRecordById(QUEST, 'tp2_x')?.status, 'not-started', 'not claimed');
         updateTodo(QUEST, 'tp2_x', { profile: '' } as never);
     });
 

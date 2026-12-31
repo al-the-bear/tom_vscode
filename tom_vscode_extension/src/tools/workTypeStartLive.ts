@@ -11,7 +11,7 @@
 
 import { createPromptTodo, erasePromptTodo, findPromptTodo, isPromptTodoId, promptTodoId } from '../utils/promptTodos';
 import { processTodoOf, type QueuedProcess } from '../utils/processItem';
-import { findTodoById, todoPartOf } from '../managers/questTodoManager';
+import { findTodoRecordById, todoPartOf, type QuestTodoRecord } from '../managers/questTodoManager';
 import { questSessionTodoFiles } from '../services/queuedProcessLive';
 import { sessionTodoFile } from '../services/sessionTodoFiles';
 import { questHistoryRoot } from '../services/trailService';
@@ -20,6 +20,15 @@ import { processChoiceRefusal, processPickerModel, type ProcessChoiceRefusal, ty
 import { workTypeGroupChain } from '../utils/workTypeItems';
 import { normalizeRun } from '../utils/processRuns';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
+
+/** A todo as the process choice reads it (utils/queueProcessChoice.ts): its processes in their file form. */
+function choiceTodoOf(t: QuestTodoRecord): { id: string; status: string; groupKind?: string; processes: TodoProcessEntry[] } {
+    return {
+        id: t.id, status: t.status,
+        ...(t.groupKind ? { groupKind: t.groupKind } : {}),
+        processes: (t.processes ?? []).map((e) => e.toJson() as unknown as TodoProcessEntry),
+    };
+}
 
 /** The live ports; `quest` is the window's. */
 export function liveWorkTypeStartPorts(quest: string): WorkTypeStartPorts {
@@ -31,10 +40,10 @@ export function liveWorkTypeStartPorts(quest: string): WorkTypeStartPorts {
         runWorkType: (run) => wt.runWorkType(run),
         questWorkType: (q) => wt.questWorkType(q),
         todo: (q, id) => {
-            const t = findTodoById(q, id);
+            const t = findTodoRecordById(q, id);
             if (!t) { return undefined; }
-            const raw = (t as { work_type?: unknown }).work_type;
-            const workType = typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+            const workType = t.workType?.trim() || undefined;
+            // eslint-disable-next-line @typescript-eslint/naming-convention -- the port's file-form key (services/workTypeStart.ts)
             return { ...(workType ? { work_type: workType } : {}), partOf: todoPartOf(q, id) };
         },
         createPromptTodo: (itemId, prompt, session) => {
@@ -96,12 +105,8 @@ export function liveProcessPickerModel(quest: string, unit: QueuedUnit, run: str
     const lane = normalizeRun(run);
     const mode = ports.questMode(quest);
     const runSettings = ports.runWorkType(lane);
-    const raw = unit.kind === 'walk' ? undefined : findTodoById(unit.quest, unit.id);
-    const todo = raw ? {
-        id: raw.id, status: raw.status,
-        ...(raw.group_kind ? { groupKind: raw.group_kind } : {}),
-        processes: (raw.processes ?? []) as TodoProcessEntry[],
-    } : undefined;
+    const raw = unit.kind === 'walk' ? undefined : findTodoRecordById(unit.quest, unit.id);
+    const todo = raw ? choiceTodoOf(raw) : undefined;
     return processPickerModel({
         unit,
         ...(todo ? { todo } : {}),
@@ -117,10 +122,10 @@ export function liveProcessPickerModel(quest: string, unit: QueuedUnit, run: str
 export function processChoiceRefusalFor(quest: string, unit: QueuedUnit, run: string, process: string, ownQuest = true): ProcessChoiceRefusal | undefined {
     // The lane's work type is this window's to read: another quest's release lane refuses every process but none.
     const model = ownQuest ? liveProcessPickerModel(quest, unit, run) : undefined;
-    const raw = unit.kind === 'walk' ? undefined : findTodoById(unit.quest, unit.id);
+    const raw = unit.kind === 'walk' ? undefined : findTodoRecordById(unit.quest, unit.id);
     return processChoiceRefusal({
         unit, process, run,
-        ...(raw ? { todo: { id: raw.id, status: raw.status, ...(raw.group_kind ? { groupKind: raw.group_kind } : {}), processes: (raw.processes ?? []) as TodoProcessEntry[] } } : {}),
+        ...(raw ? { todo: choiceTodoOf(raw) } : {}),
         ...(model ? { effective: model.workType.value } : {}),
         processes: liveWorkTypeStartPorts(quest).processes(),
     });

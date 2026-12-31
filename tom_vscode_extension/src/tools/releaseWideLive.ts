@@ -191,7 +191,7 @@ function liveMigrationPorts(base: SpecReleaseDeps): RootMigrationPorts | undefin
             return (def?.phases ?? []).map((p) => ({ id: p.id, steps: p.steps.map((s) => s.id) }));
         },
         laneBusy: (run) => (queue()?.items ?? []).some((i) => itemRun(i) === run && (i.status === 'pending' || i.status === 'sending')),
-        openTodoTags: (quest) => todos.readAllTodosShared(quest).filter((t) => t.status !== 'completed' && t.status !== 'cancelled').map((t) => (Array.isArray(t.tags) ? t.tags.map(String) : [])),
+        openTodoTags: (quest) => todos.readAllTodoRecords(quest).filter((t) => t.status !== 'completed' && t.status !== 'cancelled').map((t) => (t.tags ?? []).map(String)),
         productsOf: (quest) => readQuestProducts(questsRoot, quest).map((p) => ({ id: p.id, name: p.name, ...(p.folder ? { folder: p.folder } : {}) })),
         git,
         writeFile: (abs, text) => { fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, text); },
@@ -237,8 +237,7 @@ function liveMigrationPorts(base: SpecReleaseDeps): RootMigrationPorts | undefin
             return t ? path.join(questsRoot, quest, t.fileName) : undefined;
         },
         writeReleaseFields: (quest, todoId, f) => {
-            // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's key
-            todos.updateTodo(quest, todoId, { title: f.title, group_kind: f.groupKind, release: f.release, product: f.product } as Parameters<typeof todos.updateTodo>[2]);
+            todos.updateTodoRecord(quest, todoId, { title: f.title, groupKind: f.groupKind, release: f.release, product: f.product });
         },
         writeProcessEntry: (quest, todoId, run, variables) => {
             const key = { quest, todoId, process: 'tom_specs' };
@@ -248,10 +247,9 @@ function liveMigrationPorts(base: SpecReleaseDeps): RootMigrationPorts | undefin
             positions.writeTodoProcessVariables(key, variables);
         },
         readRelease: (quest, todoId) => {
-            // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's key
-            const t = todos.findTodoById(quest, todoId) as unknown as { group_kind?: string; release?: string } | undefined;
+            const t = todos.findTodoRecordById(quest, todoId);
             const record = positions.readTodoProcess({ quest, todoId, process: 'tom_specs' });
-            return t ? { groupKind: t.group_kind, release: t.release, ...(record ? { run: record.run } : {}) } : undefined;
+            return t ? { groupKind: t.groupKind, release: t.release, ...(record ? { run: record.run } : {}) } : undefined;
         },
         laneSnapshot: (quest, run, todoId) => ({
             otherTodos: positions.listTodoProcesses(quest).filter((r) => r.run === run && r.todoId !== todoId && r.levels[0]?.completed !== true).map((r) => r.todoId),

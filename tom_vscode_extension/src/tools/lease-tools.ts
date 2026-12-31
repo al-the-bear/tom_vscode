@@ -12,7 +12,7 @@
 import type { SharedToolDefinition } from './shared-tool-registry';
 import { liveLeaseRepositories, liveLeaseStore, liveReleaseLeasePorts } from './leasesLive';
 import { claimReleaseLease, lineOfVersion, parseReleaseLeaseResource, releaseLeaseResource, releaseReleaseLease, type ReleaseLeasePorts } from '../services/releaseLease';
-import { findTodoById } from '../managers/questTodoManager';
+import { findTodoRecordById } from '../managers/questTodoManager';
 import { readTodoProcess } from '../managers/todoProcessPositions';
 import { processTodoOf } from '../utils/processItem';
 import { queueLeasePorts, type HeldLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
@@ -384,10 +384,9 @@ export const liveReleaseLeaseToolDeps: ReleaseLeaseToolDeps = {
         return item.todo ? { quest: item.quest, todoId: item.todo } : undefined;
     },
     releaseTodo: (quest, todoId) => {
-        // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-        const t = findTodoById(quest, todoId) as unknown as { release?: string; group_kind?: string } | undefined;
+        const t = findTodoRecordById(quest, todoId);
         if (!t) { return undefined; }
         const rec = readTodoProcess({ quest, todoId, process: 'tom_specs' });
-        return { release: t.release, groupKind: t.group_kind, ...(rec ? { specs: { run: rec.run, variables: rec.variables } } : {}) };
+        return { release: t.release, groupKind: t.groupKind, ...(rec ? { specs: { run: rec.run, variables: rec.variables } } : {}) };
     },
 };

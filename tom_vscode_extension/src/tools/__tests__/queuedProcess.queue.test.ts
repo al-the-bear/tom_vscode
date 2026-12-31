@@ -91,7 +91,7 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
-import { archiveTodos, findTodoById, readAllTodos, updateTodo } from '../../managers/questTodoManager.js';
+import { archiveTodos, findTodoById, findTodoRecordById, readAllTodos, updateTodo } from '../../managers/questTodoManager.js';
 import { ALL_TODO_FILES } from '../../utils/todoArchiveNames.js';
 import { processSettingsRuntime } from '../../services/processSettingsRuntime.js';
 import { WHAT_CHANGED_APPLIER, whatChangedSettings } from '../../handlers/whatChangedLive.js';
@@ -406,7 +406,7 @@ describe('the process item', () => {
         const entry = entryOf(wrapperAtFirst.id, 'group_main');
         assert.deepEqual(entry.variables, { 'todogroup-pseudo': 'true', 'todogroup-todo-count': '1' });
         assert.equal(where(wrapperAtFirst.id, 'group_main'), 'group_main:a/todos (completed)');
-        assert.equal(findTodoById(QUEST, wrapperAtFirst.id)!.status, 'completed', 'completed with its member');
+        assert.equal(findTodoRecordById(QUEST, wrapperAtFirst.id)!.status, 'completed', 'completed with its member');
         assert.equal(live(item).status, 'sent');
         // Archived with its member.
         archiveTodos(path.join(QDIR, `todos.${QUEST}.todo.yaml`), ['t1']);
@@ -452,7 +452,7 @@ describe('the process item', () => {
         const deleted = YAML.parse(fs.readFileSync(path.join(QDIR, `todos-deleted.${QUEST}.todo.yaml`), 'utf8')).todos.find((t: Json) => t.id === w1.id);
         assert.ok(deleted, 'moved to the -deleted sibling');
         assert.deepEqual(deleted.comprised_of ?? [], [], 'its member taken out');
-        assert.equal(findTodoById(QUEST, 't1')!.status, 'decision-needed', 'the todo itself unchanged');
+        assert.equal(findTodoRecordById(QUEST, 't1')!.status, 'decision-needed', 'the todo itself unchanged');
 
         reset();
         writeTodos([{ id: 't2', status: 'not-started' }]);
@@ -462,7 +462,7 @@ describe('the process item', () => {
         assert.equal(turns.length, 1);
         const w2 = wrapperOf('t2');
         queue().remove(later.id);
-        assert.equal(findTodoById(QUEST, w2.id)!.status, 'cancelled', 'the wrapper is cancelled');
+        assert.equal(findTodoRecordById(QUEST, w2.id)!.status, 'cancelled', 'the wrapper is cancelled');
         assert.ok(findTodoById(QUEST, 't2'), 'the member stays');
     });
 
@@ -498,7 +498,7 @@ describe('the process item', () => {
         await runLane();
         assert.equal(turns.length, 2, JSON.stringify({ status: live(inGroup).status, answer: live(inGroup).answerText, error: live(inGroup).error, process: live(inGroup).process, hold: live(inGroup).processHold }));
         assert.ok(wrapperOf('t1'), 'wrapped for this run');
-        assert.deepEqual(findTodoById(QUEST, 'g0')!.comprised_of, ['t1'], 'its real group unchanged');
+        assert.deepEqual(findTodoRecordById(QUEST, 'g0')!.comprisedOf, ['t1'], 'its real group unchanged');
 
         reset();
         writeTodos([{ id: 't3', status: 'completed' }]);

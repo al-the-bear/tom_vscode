@@ -89,7 +89,7 @@ export function liveReleaseControlPorts(): ReleaseControlPorts {
                 await new Promise((r) => setTimeout(r, 500));
             }
         },
-        setTodoStatus: (quest, id, status) => { todos().updateTodo(quest, id, { status } as never); },
+        setTodoStatus: (quest, id, status) => { todos().updateTodoRecord(quest, id, { status }); },
         sendEvent: (quest, todo, text, data) => { liveReleaseEvent(quest, todo, text, data); },
         messageQuestMaster: (quest, text, data) => {
             try { void messages().sendEvent({ quest, run: QUEST_MASTER_RUN }, text, { data }); } catch { /* no messages here */ }

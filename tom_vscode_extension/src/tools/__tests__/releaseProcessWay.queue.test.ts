@@ -67,7 +67,7 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
-import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, findTodoRecordById, updateTodo } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { livePhaseHoldLook } from '../release-todo-queue-tools.js';
@@ -198,7 +198,7 @@ describe('the process way of a release phase todo', () => {
         queue().recheckPhaseHolds();
         await until('the item finished', () => live(item)?.status === 'sent', item);
         assert.deepEqual(walked(), ['a1', 'a2']);
-        assert.equal(findTodoById(QUEST, 'g2')?.status, 'completed');
+        assert.equal(findTodoRecordById(QUEST, 'g2')?.status, 'completed');
     });
 
     test('RPW-2: a second release phase todo waits for the first', async () => {
@@ -267,7 +267,7 @@ describe('the process way of a release phase todo', () => {
         await until('the item finished', () => live(item)?.status === 'sent', item);
         assert.deepEqual(walked(), ['a1', 'a2'], 'phase 2 walked while q2\'s group is still open');
         assert.deepEqual(live(item)!.processProgress?.phaseHoldPassed, ['ph4#1']);
-        assert.match(String(findTodoById(QUEST, 'ph4')?.notes), /hand change — Proceed anyway \(by the user\) past the phase hold before phase 2 of ph4/);
+        assert.match(String(findTodoRecordById(QUEST, 'ph4')?.notes), /hand change — Proceed anyway \(by the user\) past the phase hold before phase 2 of ph4/);
         assert.equal(queue().proceedAnywayPhaseHold(item.id), false, 'no longer held');
     });
 

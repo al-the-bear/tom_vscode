@@ -75,7 +75,7 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { ProcessStateStore } from '../../managers/processStateStore.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
-import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, findTodoRecordById, updateTodo } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { NotificationStore, setNotificationStore } from '../../services/notificationStore.js';
@@ -163,7 +163,7 @@ async function until(what: string, cond: () => boolean, ms = 8000): Promise<void
     }
 }
 const DW = 'Work on it.\n\nDONE WHEN done.';
-const status = (id: string, quest = QUEST): string | undefined => findTodoById(quest, id)?.status;
+const status = (id: string, quest = QUEST): string | undefined => findTodoRecordById(quest, id)?.status;
 const recordPath = (todo: string): string => path.join(QUESTS, QUEST, 'config', `release-todo-run.${todo}.yaml`);
 
 /** The todo files: the release todo rel1 with ph4 (`phases`), own groups g1 (a1, a9), g2 (a2), g3 (a3), empty ge. */

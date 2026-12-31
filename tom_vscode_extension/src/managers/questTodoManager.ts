@@ -18,6 +18,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { AiomFormatError, TodoRecord } from 'tom_aiom_ts';
+import type { TodoForQueueItem } from '../utils/todoQueueItems';
 import { commitTodoText, filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, TodoText, TodoTextFormatError, yamlEntry, type TodoDecisionEntry as TodoDecision } from 'tom_aiom_ts_api';
 import { WsPaths } from '../utils/workspacePaths';
 import { normalizeAspectChoices } from '../utils/aspectChoices';
@@ -3170,6 +3171,12 @@ export function updateTodoRecordInFile(filePath: string, todoId: string, changes
 }
 
 /** A todo record's file form (the keys as the file writes them), the keys the definition does not know included. */
+/** A todo as a TODO / GROUP item's spec reads it (utils/todoQueueItems.ts: its id, status and members, file keys). */
+export function todoForQueueItemOf(todo: QuestTodoRecord | undefined): TodoForQueueItem | undefined {
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+    return todo ? { id: todo.id, status: todo.status, ...(todo.comprisedOf ? { comprised_of: [...todo.comprisedOf] } : {}) } : undefined;
+}
+
 export function todoJsonOf(todo: QuestTodoRecord): Record<string, unknown> {
     return { ...todo.extra, ...todo.toJson() };
 }

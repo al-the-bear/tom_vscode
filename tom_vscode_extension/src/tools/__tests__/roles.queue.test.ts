@@ -77,7 +77,7 @@ import { runInProcessPosition } from '../../services/processRunContext.js';
 import { livePromptRole, runWithQueueRole } from '../../services/queueRoleContext.js';
 import { currentRoleTools } from '../../services/roleTools.js';
 import { resolveVariables } from '../../utils/variableResolver.js';
-import { findTodoById } from '../../managers/questTodoManager.js';
+import { findTodoRecordById } from '../../managers/questTodoManager.js';
 import {
     ADD_TO_PROMPT_QUEUE_TOOL as ADD_QUEUE_ITEM_TOOL,
     CREATE_TODO_TOOL as CREATE_QUEST_TODO_TOOL,
@@ -292,13 +292,13 @@ describe('roles per todo, item and run default', () => {
         // tomAi_createQuestTodo / tomAi_updateQuestTodo.
         const created = JSON.parse(await CREATE_QUEST_TODO_TOOL.execute({ questId: QUEST, todo: { id: 't3_aktl-made', title: 'Made', description: 'D', status: 'not-started', role: 'planner' } } as never));
         assert.equal(created.ok, true, JSON.stringify(created));
-        assert.equal(findTodoById(QUEST, 't3_aktl-made')?.role, 'planner');
+        assert.equal(findTodoRecordById(QUEST, 't3_aktl-made')?.role, 'planner');
         assert.match(fs.readFileSync(path.join(WS, '_ai', 'quests', QUEST, `todos.${QUEST}.todo.yaml`), 'utf8'), /role: planner/);
         assert.match(await CREATE_QUEST_TODO_TOOL.execute({ questId: QUEST, todo: { id: 't4_aktl-bad', title: 'Bad', description: 'D', status: 'not-started', role: 'nobody' } } as never), /not a role/);
         await UPDATE_QUEST_TODO_TOOL.execute({ questId: QUEST, todoId: 't3_aktl-made', updates: { role: 'writer' } } as never);
-        assert.equal(findTodoById(QUEST, 't3_aktl-made')?.role, 'writer');
+        assert.equal(findTodoRecordById(QUEST, 't3_aktl-made')?.role, 'writer');
         await UPDATE_QUEST_TODO_TOOL.execute({ questId: QUEST, todoId: 't3_aktl-made', updates: { role: '' } } as never);
-        assert.equal(findTodoById(QUEST, 't3_aktl-made')?.role, undefined, '"" removes it');
+        assert.equal(findTodoRecordById(QUEST, 't3_aktl-made')?.role, undefined, '"" removes it');
         // tomAi_sendItemToQuest: carried in the inbox item, which the target enqueues with it.
         let delivered: unknown;
         const access = {

@@ -56,7 +56,7 @@ import { ChatVariablesStore } from '../../managers/chatVariablesStore.js';
 import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueueManager.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
-import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
+import { findTodoById, findTodoRecordById, updateTodo } from '../../managers/questTodoManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { NotificationStore, setNotificationStore } from '../../services/notificationStore.js';
@@ -186,7 +186,7 @@ describe('the manual way of a release phase todo', () => {
         assert.deepEqual(names(), ['g1-ph4', 'g2-ph4', 'done-ph4', 'done-rel1']);
         assert.equal(byId(lane[2].item)!.answerText, 'notified: g1-ph4', 'the Wait released by the Notify');
         assert.equal(byId(lane[3].item)!.answerText, 'phase 2 of ph4 may start');
-        assert.equal(findTodoById(QUEST, 'g2')!.status, 'completed', 'the walk completed its group');
+        assert.equal(findTodoRecordById(QUEST, 'g2')!.status, 'completed', 'the walk completed its group');
     });
 
     test('RML-2: the phase hold waits for another quest\'s group and a partner member', async () => {

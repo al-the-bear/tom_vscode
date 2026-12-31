@@ -110,11 +110,12 @@ describe('the live quest-todo store returns the whole record', () => {
             /\bid:\s*t\.id/,
             'toFull() is rebuilding the todo from individual fields. That whitelist dropped '
             + '`decisions`, so a decision-needed todo came back with its questions missing — '
-            + 'spread the item and rename `_sourceFile` instead.',
+            + 'spread the record\'s file form (`todoJsonOf`) instead.',
         );
         assert.match(
             body,
-            /\.\.\.rest|\.\.\.t\b/,
+            // The record's whole file form (04c_agkit4: `todoJsonOf`, its `toJson` with the keys the definition does not know).
+            /\.\.\.rest|\.\.\.t\b|\.\.\.\(?questTodo\.todoJsonOf\(t\)/,
             'toFull() must spread the stored item so a field added to the todo model later '
             + 'reaches the tools without a second list having to be updated.',
         );

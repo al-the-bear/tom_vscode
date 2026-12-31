@@ -35,6 +35,7 @@ import {
     applyDependencyPlan, depPlanProblem, type DepApplyPart, type DepApplyResult, type DepPlan, type DependencyApplyPorts,
 } from '../services/dependencyPlanApply';
 import { parseProposal, resolveProposals, type DependencyProposal, type ProposalPorts } from '../services/dependencyProposals';
+import { TodoDecision } from 'tom_aiom_ts';
 
 // ---------------------------------------------------------------------------
 // Dependencies
@@ -651,14 +652,14 @@ export function liveDependencyProposalPorts(deps: DependencyToolDeps, r: Resolve
                 const ref = todoRefParts(p.todo);
                 if (!ref) { return { ok: false, error: 'the proposal names no filed todo' }; }
                 if (!p.ours?.trim()) { return { ok: false, error: 'the proposal carries no interface of ours' }; }
-                const updated = questTodo().updateTodo(ref[0], ref[1], { body: p.ours, body_type: 'application/vnd.tom.tomspecs.fragment+yaml' });
+                const updated = questTodo().updateTodoRecord(ref[0], ref[1], { body: p.ours, bodyType: 'application/vnd.tom.tomspecs.fragment+yaml' });
                 return updated ? { ok: true, detail: `${p.todo}'s body replaced with our interface section` } : { ok: false, error: `${p.todo} was not found` };
             }
             const held = readPrm();
             const current = plainOf(embedded(held.loaded.document, held.rel.dependencyChangesPath));
             const ref = p.kind === 'memberAdded' ? (p.theirs ?? p.todo ?? undefined) : (p.ours ?? p.todo ?? undefined);
             const parts = todoRefParts(ref);
-            const title = parts ? questTodo().findTodoById(parts[0], parts[1])?.title : undefined;
+            const title = parts ? questTodo().findTodoRecordById(parts[0], parts[1])?.title : undefined;
             const next = entriesAfter(Array.isArray(current) ? current as EntryRecord[] : [], p.entry, option, ref ?? undefined, title);
             if (!next) { return { ok: false, error: `the option ${option} changes nothing that can be written` }; }
             await writeEntries(p.entry, next);
@@ -681,7 +682,7 @@ export function liveDependencyProposalPorts(deps: DependencyToolDeps, r: Resolve
             // A question on a todo: into that todo's decisions; a deleted todo's goes to the release todo.
             const live = (ref: string | null | undefined) => {
                 const parts = todoRefParts(ref);
-                const t = parts ? questTodo().findTodoById(parts[0], parts[1]) : undefined;
+                const t = parts ? questTodo().findTodoRecordById(parts[0], parts[1]) : undefined;
                 return parts && t && !['completed', 'cancelled'].includes(t.status) ? { quest: parts[0], todo: t } : undefined;
             };
             let target = p.kind === 'todoDeleted' ? undefined : live(p.theirs ?? p.todo);
@@ -691,11 +692,11 @@ export function liveDependencyProposalPorts(deps: DependencyToolDeps, r: Resolve
                 target = rel ? live(`${r.quest}/${String(rel.entry.id)}`) : undefined;
             }
             if (!target) { return { ok: false, error: 'no live todo to hold the question (the proposal\'s todo is gone and the release has no release todo)' }; }
-            const decision = {
+            const decision = new TodoDecision({
                 summary: `${release} ${p.entry}: ${p.kind} — ${q.options.map((o) => o.label).join(' / ')}`,
-                decision_needed: `${q.text}\n\nWritten as a question because ${why}.`,
-            };
-            questTodo().updateTodo(target.quest, target.todo.id, { decisions: [...(target.todo.decisions ?? []), decision], status: 'decision-needed' });
+                decisionNeeded: `${q.text}\n\nWritten as a question because ${why}.`,
+            });
+            questTodo().updateTodoRecord(target.quest, target.todo.id, { decisions: [...(target.todo.decisions ?? []), decision], status: 'decision-needed' });
             return { ok: true, where: `${target.quest}/${target.todo.id} (decisions)` };
         },
         rerun: async () => rerunSummary(await rerun()),

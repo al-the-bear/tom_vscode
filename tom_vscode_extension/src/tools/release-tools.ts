@@ -394,7 +394,7 @@ export function liveReleaseStartPorts(ask?: (question: string) => Promise<boolea
             const p = leasePorts();
             if (p) { await lease().releaseReleaseLease(p, product, line, owner, 'the release start was undone'); }
         },
-        retargetChangeSet: (quest, groupId, release) => { todos().updateTodo(quest, groupId, { release } as never); },
+        retargetChangeSet: (quest, groupId, release) => { todos().updateTodoRecord(quest, groupId, { release }); },
         materialise: async (release) => {
             const { materialiseChangeSet } = require('../services/releasePlanning') as typeof import('../services/releasePlanning');
             const { livePlanningPorts } = require('./release-planning-tools') as typeof import('./release-planning-tools');

@@ -295,7 +295,7 @@ function liveDeps(): AspectGuidelineToolsDeps {
         levels: (input) => {
             const levelsMod = require('../services/aspectChoiceLevels') as typeof import('../services/aspectChoiceLevels');
             const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager');
-            const { findTodoById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+            const { findTodoRecordById } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
             const { livePromptRole } = require('../services/queueRoleContext') as typeof import('../services/queueRoleContext');
             const quest = input.questId || WsPaths.getWorkspaceQuestId();
             const notes: string[] = [];
@@ -310,7 +310,7 @@ function liveDeps(): AspectGuidelineToolsDeps {
                 run = run ?? item.run;
                 if (input.run && input.run !== item.run) { queued = { ...queued, runGuidelines: normalizeAspectChoices(manager.runQueueSettings(input.run).guidelines) }; }
             } else if (input.todoId || input.groupId) {
-                const todo = quest && input.todoId ? findTodoById(quest, input.todoId) : undefined;
+                const todo = quest && input.todoId ? findTodoRecordById(quest, input.todoId) : undefined;
                 if (input.todoId && !todo) { return { error: `No todo "${input.todoId}" in quest "${quest}" (tomAi_listQuestTodos).` }; }
                 // The chain (07_cex5): the group (given, else the one holding the todo) and the release todo above it.
                 const { liveTodoSource } = require('../services/todoResolverLive') as typeof import('../services/todoResolverLive');

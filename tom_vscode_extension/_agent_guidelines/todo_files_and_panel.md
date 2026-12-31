@@ -32,9 +32,13 @@ as written so no todo disappears):
   `updateTodoRecord` / `updateTodoRecordInFile` take field changes (`TodoRecordChanges`, `null` removes a field),
   each mapped to its file key through the record's `toJson` (`todoUpdatesOf`, `todoFileKeyOf`).
 - **The file form** of a record, where one is needed: `todoJsonOf` (its `toJson` with `extra`).
+- **A tool's answer** is the file form: the quest todo tools answer `todoJsonOf` of the record (snake_case keys, as
+  the file holds them) with `sourceFile` and `recordQuest`; their input, the file form the caller sends, goes to the
+  file-form writers (`fileTodo`, `updateTodo`), which check and write it as given.
 
 Code that hands a todo on in its file form keeps the file-form functions (`readTodoFile`, `findTodoById`,
-`updateTodo`, ...): ports and functions typed by `src/services/` and `src/utils/`, the todo panel's webview payload
+`updateTodo`, ...): ports and functions typed by `src/services/` and `src/utils/` (a port that only passes a
+caller's fields on, and a pointer entry `{id, ref}`, which is no complete record), the todo panel's webview payload
 and form updates, the scripting bridge's wire contract, the completion and `on_done` hooks.
 
 ## 1. Archive / delete sibling files (TRA01)

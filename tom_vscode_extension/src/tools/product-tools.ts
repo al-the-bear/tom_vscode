@@ -25,15 +25,15 @@ import {
 } from '../utils/productFolder';
 import { readQuestRepositories } from '../utils/aiWorkspace';
 
-/** A todo as the product tools read it. */
+/** A todo as the product tools read it: the fields of the todo record (`TodoRecord` of tom_aiom_ts) they use. */
 export interface ProductTodo {
-    id: string;
-    status?: string;
-    product?: string;
-    release?: string;
-    group_kind?: string;
-    comprised_of?: string[];
-    processes?: Array<{ status?: string }>;
+    readonly id: string;
+    readonly status?: string;
+    readonly product?: string;
+    readonly release?: string;
+    readonly groupKind?: string;
+    readonly comprisedOf?: readonly string[];
+    readonly processes?: ReadonlyArray<{ readonly status?: string }>;
 }
 
 /** What the product tools read and write, live or in a test. */
@@ -90,7 +90,7 @@ const isClosed = (status: string | undefined): boolean => status === 'completed'
 
 /** The release todos of a product: `group_kind: release` naming it. */
 function releaseTodosOf(todos: readonly ProductTodo[], id: string): ProductTodo[] {
-    return todos.filter((t) => t.group_kind === 'release' && (t.product === id || (t.release ?? '').startsWith(`${id}@`)));
+    return todos.filter((t) => t.groupKind === 'release' && (t.product === id || (t.release ?? '').startsWith(`${id}@`)));
 }
 
 /** Whether a release todo is still in work: open, and some process of it (or none yet) not completed. */
@@ -102,7 +102,7 @@ export function releaseInWork(t: ProductTodo): boolean {
 
 /** The members of the product's candidates group(s). */
 function candidatesOf(todos: readonly ProductTodo[], id: string): number {
-    return todos.filter((t) => t.group_kind === 'candidates' && t.product === id).reduce((n, t) => n + (t.comprised_of?.length ?? 0), 0);
+    return todos.filter((t) => t.groupKind === 'candidates' && t.product === id).reduce((n, t) => n + (t.comprisedOf?.length ?? 0), 0);
 }
 
 /** Every todo that goes with a product when it moves: its todos, its candidates group and its release todos. */
@@ -509,7 +509,7 @@ export const liveProductToolsDeps: ProductToolsDeps = {
     },
     questTodos: (quest) => {
         const questTodo = require('../managers/questTodoManager.js') as typeof import('../managers/questTodoManager');
-        return questTodo.readAllTodos(quest).map((t) => t as unknown as ProductTodo);
+        return questTodo.readAllTodoRecords(quest);
     },
     transferTodos: async (fromQuest, ids, toQuest) => {
         const { transferTodosImpl } = require('./todo-transfer-tools.js') as typeof import('./todo-transfer-tools');

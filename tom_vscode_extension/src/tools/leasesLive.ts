@@ -18,7 +18,7 @@ import { processSettingsRuntime } from '../services/processSettingsRuntime';
 import { projectByName, resourceOfProject, type ListedRepository } from '../services/projectLookups';
 import type { WorkspaceProject } from '../services/workspaceProjects';
 import { liveModeTodo, liveUnitMode } from '../services/revisioningModeLookup';
-import { findTodoById, todoPartOf } from '../managers/questTodoManager';
+import { findTodoRecordById, todoPartOf, type QuestTodoRecord } from '../managers/questTodoManager';
 import { readDefaultResources, readQuestLeasesEnabled } from '../managers/extensionConfigStore';
 import { hostSlugOf } from '../utils/hostSlug';
 import { LEASES_SWITCH, resolveLeaseSwitch, todoLeaseNeeds, type LeaseNeeds } from '../utils/leasePolicy';
@@ -111,9 +111,9 @@ export function liveReleaseLeasePorts(): ReleaseLeasePorts | undefined {
  * says so), else `active`.
  */
 export function liveReleaseTodoState(quest: string, todoId: string): ReleaseTodoState {
-    const t = findTodoById(quest, todoId) as unknown as ({ release?: string; _sourceFile?: string } | undefined);
-    if (!t || /-deleted\./.test(t._sourceFile ?? '')) { return 'gone'; }
-    if (/-archived\./.test(t._sourceFile ?? '')) { return 'completed'; }
+    const t = findTodoRecordById(quest, todoId);
+    if (!t || /-deleted\./.test(t.sourceFile ?? '')) { return 'gone'; }
+    if (/-archived\./.test(t.sourceFile ?? '')) { return 'completed'; }
     if (t.release) {
         try { if (resolveRelease(liveReleaseDeps(), t.release).facts.status === 'withdrawn') { return 'withdrawn'; } } catch { /* no release folder yet: not withdrawn */ }
     }
@@ -136,16 +136,8 @@ export async function reconcileLiveReleaseLeases(): Promise<void> {
 // The queue's lease ports (06_cex5, services/queueLeases.ts)
 // ---------------------------------------------------------------------------
 
-/** A todo's lease fields as the needs read them (the todo schema's YAML keys). */
-/* eslint-disable @typescript-eslint/naming-convention */
-interface LeaseTodo {
-    id: string;
-    scope?: { projects?: string[] };
-    resources?: string[];
-    claim_hold?: boolean;
-    claim_free?: boolean;
-}
-/* eslint-enable @typescript-eslint/naming-convention */
+/** A todo's lease fields as the needs read them: the todo record's. */
+type LeaseTodo = Pick<QuestTodoRecord, 'id' | 'scope' | 'resources' | 'claimHold' | 'claimFree'>;
 
 /** The repositories of repos.yaml as the project lookups take them (absolute folder and remote). */
 function listedRepositories(): ListedRepository[] {
@@ -167,16 +159,16 @@ const repositoryResourceOf = (resource: string): string => resource.replace(/#.*
 
 /** What a todo needs (06_cex5, utils/leasePolicy.ts `todoLeaseNeeds`): its packages and resources, else its group's, release's, the quest's defaults. */
 export async function liveTodoLeaseNeeds(quest: string, todoId: string): Promise<LeaseNeeds> {
-    const todo = findTodoById(quest, todoId) as unknown as LeaseTodo | undefined;
+    const todo: LeaseTodo | undefined = findTodoRecordById(quest, todoId);
     if (!todo) { return { resources: [], source: 'none', unknownPackages: [] }; }
     const listed = await listQuestProjects(quest).catch(() => undefined);
     const projects = listed?.projects ?? [];
     const repositories = listedRepositories();
-    const own = (t: LeaseTodo): { packages: string[]; resources?: string[] } => ({ packages: t.scope?.projects ?? [], ...(Array.isArray(t.resources) ? { resources: t.resources } : {}) });
+    const own = (t: LeaseTodo): { packages: string[]; resources?: string[] } => ({ packages: [...(t.scope?.projects ?? [])], ...(Array.isArray(t.resources) ? { resources: [...t.resources] } : {}) });
     return todoLeaseNeeds(own(todo), {
         packageResources: (name) => packageResourcesIn(projects, repositories, name),
         groupOf: () => {
-            const group = todoPartOf(quest, todoId).map((ref) => findTodoById(quest, ref) as unknown as LeaseTodo | undefined).find((g) => !!g);
+            const group = todoPartOf(quest, todoId).map((ref): LeaseTodo | undefined => findTodoRecordById(quest, ref)).find((g) => !!g);
             return group ? own(group) : undefined;
         },
         releaseRepositories: () => {
@@ -231,8 +223,8 @@ export function liveQueueLeasePorts(): QueueLeasePorts {
         release: async (holder, repositories, resources) => liveLeaseStore()?.release(holder, repositories, resources) ?? { released: [], failures: [] },
         needs: liveTodoLeaseNeeds,
         flags: (quest, id) => {
-            const t = findTodoById(quest, id) as unknown as LeaseTodo | undefined;
-            return { claimHold: t?.claim_hold === true, claimFree: t?.claim_free === true };
+            const t = findTodoRecordById(quest, id);
+            return { claimHold: t?.claimHold === true, claimFree: t?.claimFree === true };
         },
         leaseSwitch: (quest, run) => {
             let runValue: unknown;
