@@ -217,16 +217,19 @@ export function queueItemsOfQuest(quest: string): QueueItemForMarks[] {
     return quest === _windowQuest() ? _queueItemsForMarks() : questEntryMarksOf(quest);
 }
 
-/** The live ports of "Add into a running / queued group" (rmcfollow4): the quest's queue and the member a GROUP item runs. */
+/** The member a sending GROUP item over group todo `groupId` of `quest` works on now, in this window; undefined when none. */
+export function runningGroupMember(quest: string, groupId: string): string | undefined {
+    if (quest !== _windowQuest()) { return undefined; }
+    const walk = `group:${quest}/${groupId}`;
+    const sending = (_queueItemsForMarks() as unknown as Array<QueueItemForMarks & { todoClaim?: { todoId?: string; released?: boolean } }>)
+        .find((i) => i.status === 'sending' && i.repeatCount === walk && i.todoClaim && !i.todoClaim.released);
+    return sending?.todoClaim?.todoId;
+}
+
+/** The live ports of "Add into a running / queued group" (rmcfollow4): the place step's (todoPlacement.ts groupPlacePorts) and a date code. */
 const LIVE_ADD_INTO_GROUP_PORTS: AddIntoGroupPorts = {
-    queueItems: queueItemsOfQuest,
-    runningMember: (quest, groupId) => {
-        if (quest !== _windowQuest()) { return undefined; }
-        const walk = `group:${quest}/${groupId}`;
-        const sending = (_queueItemsForMarks() as unknown as Array<QueueItemForMarks & { todoClaim?: { todoId?: string; released?: boolean } }>)
-            .find((i) => i.status === 'sending' && i.repeatCount === walk && i.todoClaim && !i.todoClaim.released);
-        return sending?.todoClaim?.todoId;
-    },
+    queueItems: (quest) => groupPlacePorts().queueItems(quest),
+    runningMember: (quest, groupId) => groupPlacePorts().runningMember(quest, groupId),
     dateCode: () => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { buildIdPrefix } = require('../tools/id-prefix-tools.js') as typeof import('../tools/id-prefix-tools');
@@ -1044,7 +1047,7 @@ import { latestTodoAnswer } from '../utils/todoAgentAnswer';
 import { todayLocalDate } from '../utils/todoDates';
 import { appendTodoNote, guideMeClosingAsk, interpretGuideMeReply } from '../utils/guideMeClosing';
 import { GROUP_STATUS } from '../utils/todoGroups';
-import { askNewGroupTodo, createGroupTodoWith, joinGroupTodo, pickGroupTodo, pickIdGroup, placeInIdGroup } from './todoPlacement';
+import { askGroupPlace, askNewGroupTodo, createGroupTodoWith, groupPlacePorts, joinGroupTodo, pickGroupTodo, pickIdGroup, placeInIdGroup } from './todoPlacement';
 export { getQuestTodoCss, getQuestTodoHtmlFragment };
 
 
@@ -2160,7 +2163,7 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                 return true;
             }
             if (picked.choice.kind === 'pickGroupTodo') {
-                await _moveTodosToGroupTodo(picked.choice.questId, membershipIds);
+                await moveTodosIntoGroupTodo(picked.choice.questId, membershipIds);
                 post({ type: 'qtArchiveResult', success: true, moved: [], refreshDetail: true });
                 return true;
             }
@@ -3934,11 +3937,18 @@ async function _moveTodosToNewGroupTodo(questId: string, ids: readonly string[])
     return asked.id;
 }
 
-async function _moveTodosToGroupTodo(questId: string, ids: readonly string[]): Promise<void> {
+/**
+ * Move into group todo (the todo panel's move button): the group todo picked, then the place step (askGroupPlace —
+ * right after the member its walk runs now, or at the end); the todos join it in their given order and leave the
+ * group todos they were in. Through `port` when given.
+ */
+export async function moveTodosIntoGroupTodo(questId: string, ids: readonly string[], port?: PickerPort): Promise<void> {
     const count = ids.length === 1 ? `todo ${ids[0]}` : `the ${ids.length} todos`;
-    const groupId = await pickGroupTodo(questId, ids);
+    const groupId = await pickGroupTodo(questId, ids, port);
     if (!groupId) { return; }
-    const joined = joinGroupTodo(questId, groupId, ids);
+    const place = await askGroupPlace(questId, groupId, ids, port ? { port } : {});
+    if (!place) { return; }
+    const joined = joinGroupTodo(questId, groupId, ids, place.after);
     if (joined.failed.length) { vscode.window.showWarningMessage(`Could not update the group todo${joined.failed.length === 1 ? '' : 's'} ${joined.failed.join(', ')}.`); return; }
     const left = joined.changed.filter((id) => id !== groupId);
     vscode.window.showInformationMessage(joined.changed.length

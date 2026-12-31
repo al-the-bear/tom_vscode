@@ -10,8 +10,10 @@
  *   group todos they were in; they stay where they are.
  * - **A new group todo** ({@link askNewGroupTodo}, {@link createGroupTodoWith}): its id (the date code appended) and
  *   title asked; created in the quest's own file with the todos as its members.
- * - **A place in a group todo** ({@link joinGroupTodoAt}): a new todo right after a given member (the one a running
- *   walk works on), else at the end.
+ * - **A place in a group todo** ({@link askGroupPlace}, rmcfollow20): every Add path that puts todos into a group todo
+ *   asks it after the group was picked — right after the member its walk runs now (next, preselected) or at the end;
+ *   only At the end when its walk is queued but not running (or runs in another window), no question when the queue
+ *   does not walk it. {@link joinGroupTodo} / {@link joinGroupTodoAt} write it (`after`), the member's phase kept.
  *
  * A picker asks through `port` when one is given (a page host's pick and text input, utils/pageHost.ts), else through
  * VS Code's QuickPick and input box.
@@ -28,7 +30,9 @@ import {
     todoRenames, validateTodoPrefix,
 } from '../utils/todoDestinationPicker';
 import { GROUP_STATUS, moveIntoGroupTodo } from '../utils/todoGroups';
-import { insertMember } from '../utils/runningGroupTargets';
+import { insertMember, runningGroupTargets } from '../utils/runningGroupTargets';
+import type { QueueItemForMarks } from '../utils/todoQueueMarks';
+import { pickQueueTargetItem } from './queueTargetPicker';
 
 /** `the todo`, `todo <id>` or `the <n> todos`, for the pickers' titles. */
 function countLabel(ids: readonly string[], named = false): string {
@@ -164,20 +168,95 @@ export interface GroupTodoJoin {
     failed: string[];
 }
 
-/** `ids` become members of group todo `groupId` (at the end) and leave the other group todos of the quest they were in. */
-export function joinGroupTodo(questId: string, groupId: string, ids: readonly string[]): GroupTodoJoin {
+/**
+ * `ids` become members of group todo `groupId` and leave the other group todos of the quest they were in: at the end,
+ * or — `after`, a member of the group (askGroupPlace) — right after it, in their given order, in its phase when the
+ * group has `phases`. A todo already a member stays where it is.
+ */
+export function joinGroupTodo(questId: string, groupId: string, ids: readonly string[], after?: string): GroupTodoJoin {
     const groups = questTodo.readAllTodos(questId).filter((t) => t.status === GROUP_STATUS && !ids.includes(t.id));
-    const changes = moveIntoGroupTodo(groups.map((g) => ({ id: g.id, comprisedOf: g.comprised_of ?? [] })), groupId, ids, questId);
+    const changes: Array<{ id: string; comprisedOf: string[]; phases?: string[][] }> = moveIntoGroupTodo(groups.map((g) => ({ id: g.id, comprisedOf: g.comprised_of ?? [] })), groupId, ids, questId);
+    const target = groups.find((g) => g.id === groupId);
+    if (target && after !== undefined && (target.comprised_of ?? []).includes(after)) {
+        const phases = Array.isArray(target.phases) ? (target.phases as string[][]) : undefined;
+        let placed: { comprisedOf: string[]; phases?: string[][] } = { comprisedOf: [...(target.comprised_of ?? [])], ...(phases ? { phases } : {}) };
+        let prev = after;
+        for (const id of ids.filter((i) => i !== groupId && !(target.comprised_of ?? []).includes(i))) {
+            placed = insertMember(placed, id, prev);
+            prev = id;
+        }
+        const at = changes.findIndex((c) => c.id === groupId);
+        if (at >= 0) { changes[at] = { id: groupId, ...placed }; }
+    }
     const result: GroupTodoJoin = { changed: [], failed: [] };
     for (const c of changes) {
         try {
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
-            if (questTodo.updateTodo(questId, c.id, { comprised_of: c.comprisedOf } as never)) { result.changed.push(c.id); } else { result.failed.push(c.id); }
+            if (questTodo.updateTodo(questId, c.id, { comprised_of: c.comprisedOf, ...(c.phases ? { phases: c.phases } : {}) } as never)) { result.changed.push(c.id); } else { result.failed.push(c.id); }
         } catch (e) {
             result.failed.push(`${c.id}: ${(e as Error).message}`);
         }
     }
     return result;
+}
+
+/** What the place step reads of the queue (the live one: questTodoPanel-handler's; tests set their own). */
+export interface GroupPlacePorts {
+    /** The quest's queue items: its window's live queue, else its queue entry files. */
+    queueItems(quest: string): QueueItemForMarks[];
+    /** The member a sending GROUP item over `groupId` works on now, in this window; undefined when none is known. */
+    runningMember(quest: string, groupId: string): string | undefined;
+}
+
+let groupPlacePortsOverride: GroupPlacePorts | undefined;
+
+/** Test seam: the ports the place step reads; undefined restores the live ones. */
+export function setGroupPlacePorts(ports: GroupPlacePorts | undefined): void {
+    groupPlacePortsOverride = ports;
+}
+
+/** The ports the place step reads: a test's, else the window's live queue (questTodoPanel-handler.ts). */
+export function groupPlacePorts(): GroupPlacePorts {
+    if (groupPlacePortsOverride) { return groupPlacePortsOverride; }
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the panel imports this module
+    const panel = require('./questTodoPanel-handler') as typeof import('./questTodoPanel-handler');
+    return { queueItems: panel.queueItemsOfQuest, runningMember: panel.runningGroupMember };
+}
+
+/**
+ * The place of `ids` in group todo `groupId` (rmcfollow20), asked after the group was picked in every Add path:
+ * - its walk runs one of its members now (in this window): **Right after `<member> — <title>` (next)**, preselected,
+ *   or **At the end** — answered `{after: <member>}` or `{}`;
+ * - its walk is queued but not running, or runs in another window: only **At the end**, the placeholder saying why
+ *   the next place is missing;
+ * - the queue does not walk it: no question, `{}` (the end).
+ * Through `port` when given (a page host's picker), else VS Code's. Undefined when cancelled (nothing is written).
+ */
+export async function askGroupPlace(questId: string, groupId: string, ids: readonly string[], opts: { port?: PickerPort; ports?: GroupPlacePorts; title?: string } = {}): Promise<{ after?: string } | undefined> {
+    const ports = opts.ports ?? groupPlacePorts();
+    const todos = questTodo.readAllTodos(questId);
+    const group = todos.find((t) => t.id === groupId && t.status === GROUP_STATUS);
+    if (!group) { return {}; }
+    const members = group.comprised_of ?? [];
+    const title = opts.title ?? `${ids.length === 1 ? `Todo ${ids[0]}` : `The ${ids.length} todos`}: its place in ${groupId}`;
+    const end = { label: '$(list-ordered) At the end', description: 'after every member listed now', value: 'end' as const };
+    const running = ports.runningMember(questId, groupId);
+    if (running && members.includes(running)) {
+        const memberTitle = todos.find((t) => t.id === running)?.title;
+        const place = await pickQueueTargetItem<'next' | 'end'>([
+            { label: `$(debug-step-over) Right after ${running}${memberTitle ? ` — ${memberTitle}` : ''} (next)`, description: 'the member the walk runs now: the walk reaches it next', value: 'next', active: true },
+            end,
+        ], title, `Where in ${groupId}'s members ${ids.length === 1 ? 'it goes' : 'they go'}`, opts.port);
+        if (!place) { return undefined; }
+        return place === 'next' ? { after: running } : {};
+    }
+    const walk = runningGroupTargets(questId, ports.queueItems(questId), todos).find((t) => t.kind === 'groupTodo' && t.id === groupId);
+    if (!walk || walk.kind !== 'groupTodo' || !walk.queue) { return {}; }
+    const why = walk.queue.running
+        ? `Its walk runs in another window (#${walk.queue.number}, run ${walk.queue.run}): right after its running member is offered only there`
+        : `Its walk is queued (#${walk.queue.number}, run ${walk.queue.run}) but not running: no member runs now, so it goes to the end`;
+    const place = await pickQueueTargetItem<'end'>([{ ...end, active: true }], title, why, opts.port);
+    return place ? {} : undefined;
 }
 
 /**

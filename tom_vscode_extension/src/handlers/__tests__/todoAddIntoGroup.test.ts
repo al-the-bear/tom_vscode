@@ -10,6 +10,19 @@
  *   AIG-3 Escape at any step writes nothing; a quest with no group todo and no walk answers why
  *   AIG-4 on the phone: `qtAddIntoRunningGroup` is on the remote's allow-list; sent from a remote session it asks
  *         every step through the page's pickers and files the todo into the group todo picked, a toast saying where
+ *
+ * The place step every Add path shares (rmcfollow20; handlers/todoPlacement.ts askGroupPlace):
+ *
+ *   AIG-5 askGroupPlace: a member running now → Right after `<id> — <title>` (next, preselected) or At the end; a walk
+ *         queued but not running, or running elsewhere → only At the end, the placeholder saying why; a group the
+ *         queue does not walk → no question (the end); Escape → cancelled
+ *   AIG-6 the regular Add todo (the panel's form, the Q&A editor's suggested todo: addTodoWithPickers) into a group
+ *         todo with a running member: Next writes it right after the member, phase kept; At the end appends; Escape at
+ *         the place writes nothing; no running member: no question, the end
+ *   AIG-7 File into group (the `fileIntoGroup` entry action's preset group): the same place step
+ *   AIG-8 Mass Add (fileTodosWithPickers) and Move into group todo (moveTodosIntoGroupTodo): several todos right after
+ *         the running member, in their given order; a todo already a member stays where it is
+ *   AIG-9 on the phone: Add into a running group from a remote session asks the place through the page's pickers
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- todo YAML keys */
@@ -52,6 +65,10 @@ import { setExtensionPath } from '../handler_shared.js';
 import { findTodoById, readAllTodos } from '../../managers/questTodoManager.js';
 import { createRemoteTodoSession, setQuestTodoContext } from '../questTodoPanel-handler.js';
 import { addTodoIntoRunningGroup, type AddIntoGroupPorts } from '../todoAddIntoGroup.js';
+import { askGroupPlace, setGroupPlacePorts } from '../todoPlacement.js';
+import { addTodoWithPickers, fileTodosWithPickers } from '../todoAddFlow.js';
+import { moveTodosIntoGroupTodo } from '../questTodoPanel-handler.js';
+import { createTodo } from '../../managers/questTodoManager.js';
 import { QUEST_TODO_REMOTE_MESSAGES } from '../../utils/questTodoRemote.js';
 import type { PageHost, PageNotifyLevel, PickerPort } from '../../utils/pageHost.js';
 import type { QueueItemForMarks } from '../../utils/todoQueueMarks.js';
@@ -76,7 +93,7 @@ function scriptedPort(script: Array<string | undefined>): { port: PickerPort; as
     const asked: Json[] = [];
     const port: PickerPort = {
         pick: async (req: Json) => {
-            asked.push({ kind: 'pick', title: req.title, labels: req.items.map((i: Json) => (i.separator ? `-- ${i.label}` : i.label)), active: req.items.find((i: Json) => i.active)?.label });
+            asked.push({ kind: 'pick', title: req.title, placeholder: req.placeholder, labels: req.items.map((i: Json) => (i.separator ? `-- ${i.label}` : i.label)), active: req.items.find((i: Json) => i.active)?.label });
             const a = script.shift();
             if (a === undefined) { return undefined; }
             return a === '.' ? req.items.find((i: Json) => i.active) : req.items.find((i: Json) => !i.separator && String(i.label).includes(a));
@@ -121,7 +138,7 @@ describe('add into a running or queued group', () => {
         assert.equal(r.where, 'a member of the group todo grp1_x, right after m1_x');
         const place = next.asked[4];
         assert.match(place.title, /— its place in grp1_x$/);
-        assert.deepEqual([place.labels, place.active], [['$(debug-step-over) Next — right after m1_x', '$(list-ordered) At the end of the group'], '$(debug-step-over) Next — right after m1_x']);
+        assert.deepEqual([place.labels, place.active], [['$(debug-step-over) Right after m1_x — M1 (next)', '$(list-ordered) At the end'], '$(debug-step-over) Right after m1_x — M1 (next)']);
         assert.deepEqual(findTodoById('q3', 'grp1_x')!.comprised_of, ['m1_x', 'grp2_alßk-follow-up', 'm2_x'], 'right after the member the walk runs');
         assert.equal(findTodoById('q3', 'grp2_alßk-follow-up')!.description, 'Do it. DONE WHEN done.');
 
@@ -149,6 +166,99 @@ describe('add into a running or queued group', () => {
         assert.deepEqual(ids('q3'), before, 'nothing written');
         const none = await addTodoIntoRunningGroup('q4', ports([]), scriptedPort([]).port);
         assert.deepEqual(none, { ok: false, error: 'Quest q4 has no group todo, and its queue walks no group: add the todo with Add.' });
+    });
+
+    test('AIG-5: the place step', async () => {
+        createTodo('q3', { id: 'pgrp1_x', title: 'Phased', status: 'group', priority: 'medium', comprised_of: ['pa1_x', 'pb1_x'], phases: [['pa1_x'], ['pb1_x']] } as never);
+        for (const id of ['pa1_x', 'pb1_x']) { createTodo('q3', { id, title: id.toUpperCase(), status: 'not-started', priority: 'medium' } as never); }
+        const sending: QueueItemForMarks[] = [{ id: 'i5', status: 'sending', repeatCount: 'group:q3/pgrp1_x' }];
+        const asked = scriptedPort(['.']);
+        assert.deepEqual(await askGroupPlace('q3', 'pgrp1_x', ['n1'], { port: asked.port, ports: ports(sending, 'pa1_x') }), { after: 'pa1_x' });
+        assert.deepEqual(asked.asked[0].labels, ['$(debug-step-over) Right after pa1_x — PA1_X (next)', '$(list-ordered) At the end']);
+        assert.equal(asked.asked[0].active, '$(debug-step-over) Right after pa1_x — PA1_X (next)', 'next preselected');
+        assert.deepEqual(await askGroupPlace('q3', 'pgrp1_x', ['n1'], { port: scriptedPort(['At the end']).port, ports: ports(sending, 'pa1_x') }), {});
+        assert.equal(await askGroupPlace('q3', 'pgrp1_x', ['n1'], { port: scriptedPort([undefined]).port, ports: ports(sending, 'pa1_x') }), undefined, 'Escape');
+        const queued = scriptedPort(['.']);
+        assert.deepEqual(await askGroupPlace('q3', 'pgrp1_x', ['n1'], { port: queued.port, ports: ports([{ id: 'i6', status: 'pending', repeatCount: 'group:q3/pgrp1_x' }]) }), {});
+        assert.deepEqual(queued.asked[0].labels, ['$(list-ordered) At the end']);
+        const elsewhere = scriptedPort(['.']);
+        await askGroupPlace('q3', 'pgrp1_x', ['n1'], { port: elsewhere.port, ports: ports(sending) });
+        assert.match(elsewhere.asked[0].placeholder, /another window/, 'running, its member unknown here');
+        assert.match(queued.asked[0].placeholder, /queued .* not running/);
+        const none = scriptedPort([]);
+        assert.deepEqual(await askGroupPlace('q3', 'pgrp1_x', ['n1'], { port: none.port, ports: ports([]) }), {}, 'not walked: no question');
+        assert.equal(none.asked.length, 0);
+    });
+
+    test('AIG-6: the regular Add todo', async () => {
+        const sending: QueueItemForMarks[] = [{ id: 'i5', status: 'sending', repeatCount: 'group:q3/pgrp1_x' }];
+        setGroupPlacePorts(ports(sending, 'pa1_x'));
+        try {
+            const next = scriptedPort(['=', 'Into a group todo', 'Phased', '.']);
+            const r = await addTodoWithPickers({ quest: 'q3', todo: { id: 'add1_x', title: 'Added', description: 'd', status: 'not-started', priority: 'medium' } }, undefined, next.port);
+            assert.ok(r.ok, JSON.stringify(r));
+            assert.deepEqual(findTodoById('q3', 'pgrp1_x')!.comprised_of, ['pa1_x', 'add1_x', 'pb1_x'], 'right after the running member');
+            assert.deepEqual(findTodoById('q3', 'pgrp1_x')!.phases, [['pa1_x', 'add1_x'], ['pb1_x']], 'in its phase');
+            assert.match(next.asked.at(-1).title, /its place in pgrp1_x/);
+            const end = scriptedPort(['=', 'Into a group todo', 'Phased', 'At the end']);
+            assert.ok((await addTodoWithPickers({ quest: 'q3', todo: { id: 'add2_x', title: 'Added 2', description: 'd', status: 'not-started', priority: 'medium' } }, undefined, end.port)).ok);
+            assert.equal(findTodoById('q3', 'pgrp1_x')!.comprised_of!.at(-1), 'add2_x');
+            const before = ids('q3');
+            const esc = scriptedPort(['=', 'Into a group todo', 'Phased', undefined]);
+            assert.deepEqual(await addTodoWithPickers({ quest: 'q3', todo: { id: 'add3_x', title: 'No', description: 'd', status: 'not-started', priority: 'medium' } }, undefined, esc.port), { ok: false, cancelled: true });
+            assert.deepEqual(ids('q3'), before, 'Escape at the place: nothing written');
+            setGroupPlacePorts(ports([]));
+            const quiet = scriptedPort(['=', 'Into a group todo', 'Phased']);
+            assert.ok((await addTodoWithPickers({ quest: 'q3', todo: { id: 'add4_x', title: 'Quiet', description: 'd', status: 'not-started', priority: 'medium' } }, undefined, quiet.port)).ok);
+            assert.equal(quiet.asked.length, 3, 'no running member: no place step');
+            assert.equal(findTodoById('q3', 'pgrp1_x')!.comprised_of!.at(-1), 'add4_x');
+        } finally { setGroupPlacePorts(undefined); }
+    });
+
+    test('AIG-7: File into group', async () => {
+        setGroupPlacePorts(ports([{ id: 'i5', status: 'sending', repeatCount: 'group:q3/grp1_x' }], 'm1_x'));
+        try {
+            const p = scriptedPort(['=', '.']);
+            const r = await addTodoWithPickers({ quest: 'q3', todo: { id: 'fig1_x', title: 'Filed', description: 'd', status: 'not-started', priority: 'medium' } }, { groupTodo: true, group: 'grp1_x' }, p.port);
+            assert.ok(r.ok, JSON.stringify(r));
+            assert.equal(findTodoById('q3', 'grp1_x')!.comprised_of![1], 'fig1_x', 'right after m1_x');
+            assert.match(r.where, /right after m1_x/);
+        } finally { setGroupPlacePorts(undefined); }
+    });
+
+    test('AIG-8: Mass Add and Move into group todo', async () => {
+        createTodo('q3', { id: 'mgrp1_x', title: 'Mass', status: 'group', priority: 'medium', comprised_of: ['ma1_x', 'mb1_x'] } as never);
+        for (const id of ['ma1_x', 'mb1_x', 'mv1_x', 'mv2_x']) { createTodo('q3', { id, title: id, status: 'not-started', priority: 'medium' } as never); }
+        setGroupPlacePorts(ports([{ id: 'i8', status: 'sending', repeatCount: 'group:q3/mgrp1_x' }], 'ma1_x'));
+        try {
+            const mass = scriptedPort(['Into a group todo', 'Mass', '.']);
+            const r = await fileTodosWithPickers('q3', [{ id: 'mm1_x', title: 'one', description: 'one', status: 'not-started', priority: 'medium' }, { id: 'mm2_x', title: 'two', description: 'two', status: 'not-started', priority: 'medium' }], undefined, mass.port);
+            assert.ok(r.ok, JSON.stringify(r));
+            assert.deepEqual(findTodoById('q3', 'mgrp1_x')!.comprised_of, ['ma1_x', 'mm1_x', 'mm2_x', 'mb1_x'], 'in their given order, right after the running member');
+            const move = scriptedPort(['Mass', '.']);
+            await moveTodosIntoGroupTodo('q3', ['mv1_x', 'mv2_x', 'mb1_x'], move.port);
+            assert.deepEqual(findTodoById('q3', 'mgrp1_x')!.comprised_of, ['ma1_x', 'mv1_x', 'mv2_x', 'mm1_x', 'mm2_x', 'mb1_x'], 'moved in order; mb1_x, already a member, stays where it is');
+        } finally { setGroupPlacePorts(undefined); }
+    });
+
+    test('AIG-9: the place step on the phone', async () => {
+        setGroupPlacePorts(ports([{ id: 'i9', status: 'sending', repeatCount: 'group:q3/grp1_x' }], 'm1_x'));
+        try {
+            const { port, asked } = scriptedPort(['Build work', 'Phone next', '', '=', '.']);
+            const host: PageHost = {
+                origin: { kind: 'remote', deviceId: 'd1', deviceName: 'iPhone' }, post: () => true, notify: () => undefined,
+                pick: port.pick, input: port.input, confirm: port.confirm,
+            };
+            const r = createRemoteTodoSession(host, { questId: 'q3' }, {
+                openQuests: () => ['q3'], watchTodos: () => undefined, every: () => ({ dispose: () => undefined }), seed: () => context.workspaceState,
+            });
+            await r.onMessage({ type: 'qtInitConfig', config: {} }, 1);
+            await r.onMessage({ type: 'qtAddIntoRunningGroup', questId: 'q3' }, 1);
+            assert.match(asked.at(-1).title, /its place in grp1_x/, 'the place asked through the page');
+            const added = readAllTodos('q3').find((t) => t.title === 'Phone next')!;
+            assert.equal(findTodoById('q3', 'grp1_x')!.comprised_of![1], added.id, 'right after m1_x');
+            r.dispose();
+        } finally { setGroupPlacePorts(undefined); }
     });
 
     test('AIG-4: on the phone', async () => {

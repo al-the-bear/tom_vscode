@@ -7,8 +7,8 @@
  *    number and run, then the quest's other group todos (utils/runningGroupTargets.ts).
  * 2. **The title**, 3. **the description** (empty: the title), 4. **the id** — the group's next free number with a
  *    fresh date code and the title's slug prefilled, checked as every Add todo checks it (handlers/todoAddFlow.ts).
- * 5. **The place** — only for a group todo whose walk runs one of its members now: right after that member (next,
- *    preselected) or at the end. Otherwise an id group gives the next free number and a group todo the end.
+ * 5. **The place** — for a group todo, the place step every Add path shares (handlers/todoPlacement.ts askGroupPlace):
+ *    right after the member its walk runs now (next, preselected) or at the end. An id group gives the next free number.
  *
  * Nothing is written before every step is answered. Then the todo is created (`not-started`, priority medium) through
  * tomAi_createQuestTodo's own create and placed (handlers/todoPlacement.ts).
@@ -16,18 +16,13 @@
 
 import * as questTodo from '../managers/questTodoManager';
 import type { PickerPort } from '../utils/pageHost';
-import type { QueueItemForMarks } from '../utils/todoQueueMarks';
 import { runningGroupPickItems, runningGroupTargets, suggestedTodoId, type RunningGroupTarget } from '../utils/runningGroupTargets';
 import { askTodoId, createAs, type AddTodoResult } from './todoAddFlow';
-import { askText, joinGroupTodoAt, placeInIdGroup } from './todoPlacement';
+import { askGroupPlace, askText, joinGroupTodoAt, placeInIdGroup, type GroupPlacePorts } from './todoPlacement';
 import { pickQueueTargetItem } from './queueTargetPicker';
 
-/** What the flow reads of the queue (injected for the tests). */
-export interface AddIntoGroupPorts {
-    /** The quest's queue items: its window's live queue, else its queue entry files. */
-    queueItems(quest: string): QueueItemForMarks[];
-    /** The member a sending GROUP item over `groupId` works on now; undefined when none is known. */
-    runningMember(quest: string, groupId: string): string | undefined;
+/** What the flow reads of the queue (injected for the tests): the place step's ports and a fresh date code. */
+export interface AddIntoGroupPorts extends GroupPlacePorts {
     /** The date code of a fresh id (tomAi_generateIdPrefix). */
     dateCode(): string;
 }
@@ -60,19 +55,12 @@ export async function addTodoIntoRunningGroup(quest: string, ports: AddIntoGroup
     const ids = questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES).map((t) => t.id);
     const id = await askTodoId(quest, suggestedTodoId(target, todoTitle.trim(), ports.dateCode(), ids), undefined, undefined, port, `${title} — its id`);
     if (!id) { return { ok: false, cancelled: true }; }
-    // A group todo whose walk works on one of its members now: next after it, or at the end.
+    // A group todo: the shared place step — right after the member its walk runs now, or at the end.
     let after: string | undefined;
     if (target.kind === 'groupTodo') {
-        const running = ports.runningMember(quest, target.id);
-        const members = todos.find((t) => t.id === target.id)?.comprised_of ?? [];
-        if (running && members.includes(running)) {
-            const place = await pickQueueTargetItem<'next' | 'end'>([
-                { label: `$(debug-step-over) Next — right after ${running}`, description: 'the member the walk runs now: the walk reaches it next', value: 'next', active: true },
-                { label: '$(list-ordered) At the end of the group', description: 'after every member listed now', value: 'end' },
-            ], `${title} — its place in ${target.id}`, 'Where in the group\'s members it goes', port);
-            if (!place) { return { ok: false, cancelled: true }; }
-            if (place === 'next') { after = running; }
-        }
+        const place = await askGroupPlace(quest, target.id, [id], { ports, title: `${title} — its place in ${target.id}`, ...(port ? { port } : {}) });
+        if (!place) { return { ok: false, cancelled: true }; }
+        after = place.after;
     }
     const record = { id, title: todoTitle.trim(), description: description.trim() || todoTitle.trim(), status: 'not-started', priority: 'medium' };
     const created = await createAs({ quest, todo: record }, record, true);
