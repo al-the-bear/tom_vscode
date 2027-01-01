@@ -6,6 +6,7 @@
  * and integration with the Timer system.
  */
 
+import { checkKeeperPrompt, KEEPER_PROMPT_TOKEN_BUDGET, parseRefusalSizes } from '../services/keeperOverLimit';
 import { partnerOfMember } from '../utils/releaseTodoMembers';
 import { canUpdateRunningPrompt, sendUpdateToRunningPrompt } from '../services/agentSdkLiveInputs';
 import { mergeDependencyUpdate } from '../services/dependencyEvents';
@@ -202,7 +203,7 @@ import {
     type BudgetFallback, type OutOfBudgetMark, type SubscriptionLimitInfo, type SubscriptionLimitMark,
 } from '../utils/outOfBudget';
 import { RATE_LIMIT_RESET_SKEW_MS } from '../services/agent-sdk-retry';
-import { applyRetryScheduling, applyStopRetrying, clearRetryBookkeeping, computeRetryDecision, fireRetry, isPreviousMessageIdError, isRetryDue, isUnretryableRequestError, rollbackInFlightRepetition, type InFlightRepetition } from '../utils/queueRetryTransitions';
+import { applyRetryScheduling, applyStopRetrying, clearRetryBookkeeping, computeRetryDecision, fireRetry, isPreviousMessageIdError, isPromptTooLong, isRetryDue, isUnretryableRequestError, rollbackInFlightRepetition, type InFlightRepetition } from '../utils/queueRetryTransitions';
 import { parseResetClause } from '../utils/queueResetClause';
 import { apiRateLimitClause, readRetryNotBefore } from '../utils/rateLimitHeaders';
 import type { RetryWait } from '../utils/retryBudgetLoop';
@@ -6754,6 +6755,15 @@ export class PromptQueueManager {
             this._onDidChange.fire();
             return;
         }
+        // A quest keeper prompt over its budget is not sent (keepersize1, services/keeperOverLimit.ts).
+        if (item.keeperKind) {
+            const check = checkKeeperPrompt(item.originalText ?? '');
+            if (check.over) {
+                this._stopKeeperOverLimit(item, 'budget', check.promptTokens, undefined,
+                    new Error(`the quest keeper's ${item.keeperKind} prompt is ~${check.promptTokens} tokens, over its budget of ${check.budget}`));
+                return;
+            }
+        }
         // Its turn has come: a "send between iterations" mark has done its job.
         if (item.sendBetween) { item.sendBetween = undefined; }
         // A message item's data as chat variables of its run (07_cex2).
@@ -7227,7 +7237,11 @@ export class PromptQueueManager {
         // every retry would send the same messages and be refused the same way.
         // Fails like an exhausted retry schedule: error, auto-send off.
         if (isUnretryableRequestError(searchText)) {
-            this._failUnretried(item, err, scope, { interruption: interruption ?? null }, 'the API refused the request (400 invalid_request_error)');
+            if (item.keeperKind && isPromptTooLong(searchText)) {
+                this._stopKeeperOverLimit(item, 'refused', checkKeeperPrompt(item.originalText ?? '').promptTokens, searchText, err, scope);
+                return;
+            }
+            this._failUnretried(item, err, scope, { interruption: interruption ?? null }, isPromptTooLong(searchText) ? 'the prompt is too long for the model\'s context' : 'the API refused the request (400 invalid_request_error)');
             return;
         }
         // An inconsistent phase hold, a refused start (08_cex12/13): a retry would fail the same way.
@@ -9947,6 +9961,24 @@ export class PromptQueueManager {
 
     /** Run a process item: prompt after prompt, moving its todo's entry, until it holds, steps aside or ends. */
     /** Fail `item` without a retry (the same send would fail the same way): error, its run paused when auto-send went off. */
+    /**
+     * A quest keeper item too large for the context (keepersize1): stopped in `error`, not retried, and a Needs
+     * attention entry names the parts and their sizes, with Start the quest keeper fresh / Resend / Leave it.
+     */
+    private _stopKeeperOverLimit(item: QueuedPrompt, cause: 'budget' | 'refused', promptTokens: number, refusal: string | undefined, err: unknown, scope = `sendItem(${item.id})`): void {
+        this._failUnretried(item, err, scope, { interruption: null }, cause === 'budget' ? 'the quest keeper prompt is over its budget' : 'the prompt is too long for the model\'s context');
+        try {
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const live = require('../handlers/keeperOverLimitLive') as typeof import('../handlers/keeperOverLimitLive');
+            live.reportKeeperOverLimit({
+                quest: this.activeQuestId() ?? '', itemId: item.id, keeperKind: String(item.keeperKind ?? 'quest keeper'), cause,
+                promptTokens, budget: KEEPER_PROMPT_TOKEN_BUDGET, ...(refusal ? { sizes: parseRefusalSizes(refusal) } : {}),
+            }, { getById: (id) => this.getById(id), remove: (id) => this.remove(id), resendLastPrompt: (id) => this.resendLastPrompt(id) });
+        } catch (e) {
+            logQueue(`Quest keeper: no Needs attention entry for ${item.id}: ${String(e)}`);
+        }
+    }
+
     private _failUnretried(item: QueuedPrompt, err: unknown, scope: string, opts: Parameters<typeof applyErrorTransition>[2], why: string): void {
         clearRetryBookkeeping(item);
         const refused = applyErrorTransition(item, err, opts);

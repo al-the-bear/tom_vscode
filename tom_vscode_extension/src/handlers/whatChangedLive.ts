@@ -5,7 +5,6 @@
  * switch the Prompt Queue panel toggles; and the calls the release and merge parts make.
  */
 
-import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -21,12 +20,11 @@ import { KEEPER_ROLE, KEEPER_RUN, KEEPER_SESSION } from '../services/questKeeper
 import { currentQueueItemId } from '../services/userWaits';
 import {
     WhatChanged, effectiveWhatChangedSettings, normalizeWhatChangedState,
-    type RepoCommits, type WhatChangedEvent, type WhatChangedPort, type WhatChangedResult, type WhatChangedSettings,
+    type WhatChangedEvent, type WhatChangedPort, type WhatChangedResult, type WhatChangedSettings,
 } from '../services/whatChanged';
 import { writeFileAtomic } from '../utils/atomicWrite';
 import { hostSlugOf } from '../utils/hostSlug';
 import { logQueue } from '../utils/queueLogger';
-import { recordedQuestRepositories } from '../utils/questRegistry';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { WsPaths } from '../utils/workspacePaths';
 import { normalizeRun } from '../utils/processRuns';
@@ -68,23 +66,6 @@ export function setWhatChangedEnabled(quest: string, enabled: boolean): void {
         config[SETTINGS_KEY] = { ...current, enabled };
         return config;
     }, quest);
-}
-
-/** The quest's repositories' commits since `since` (ISO), one line each: `git log` per repository the quest records. */
-function commitsSince(quest: string, since: string | undefined): RepoCommits[] {
-    const aiRoot = WsPaths.aiRoot;
-    const root = WsPaths.tomRoot ?? WsPaths.wsRoot;
-    if (!since || !aiRoot || !root) { return []; }
-    const out: RepoCommits[] = [];
-    for (const repo of recordedQuestRepositories(aiRoot, quest)) {
-        const dir = path.resolve(root, repo);
-        if (!fs.existsSync(path.join(dir, '.git'))) { continue; }
-        try {
-            const text = execFileSync('git', ['-C', dir, 'log', `--since=${since}`, '--format=%h %s'], { encoding: 'utf8', timeout: 10_000 });
-            out.push({ repository: repo, commits: text.split('\n').map((l) => l.trim()).filter(Boolean) });
-        } catch { /* a repository git cannot read lists nothing */ }
-    }
-    return out;
 }
 
 /**
@@ -140,21 +121,23 @@ function livePort(quest: string, historyFolder: string): WhatChangedPort {
 
 let active: { quest: string; whatChanged: WhatChanged } | undefined;
 
-/** The event a completed todo raises: a group, or a todo with its commits (none recorded when completed by hand). */
-export function completionEvent(quest: string, todo: questTodo.QuestTodoItem, item: { startedAt?: string } | undefined, lastPromptAt: string | undefined): WhatChangedEvent {
+/**
+ * The event a completed todo raises: a group with its members, or a todo by id and title (marked when no queue item
+ * completed it). No commits: an entry names what finished, never a commit list (keepersize1).
+ */
+export function completionEvent(quest: string, todo: questTodo.QuestTodoItem, item: object | undefined): WhatChangedEvent {
     const members = todo.comprised_of ?? [];
     if (todo.status === 'completed' && members.length) {
         const all = questTodo.readAllTodosShared(quest, questTodo.ALL_TODO_FILES);
         return {
             kind: 'finishedGroup', quest, groupId: todo.id, title: todo.title ?? '',
             members: members.map((id) => ({ id, status: all.find((t) => t.id === id)?.status ?? 'unknown' })),
-            commits: commitsSince(quest, item?.startedAt ?? lastPromptAt),
         };
     }
     return {
         kind: 'finishedTodo', quest, todoId: todo.id, title: todo.title ?? '',
         groups: questTodo.todoPartOf(quest, todo.id),
-        ...(item ? { commits: commitsSince(quest, item.startedAt ?? lastPromptAt) } : { byHand: true }),
+        ...(item ? {} : { byHand: true }),
     };
 }
 
@@ -172,7 +155,7 @@ export function startWhatChanged(quest: string, historyFolder: string): () => vo
         // The item whose turn completed it: a walk holding its claim, else the item whose turn runs now.
         const current = currentQueueItemId();
         const item = queue?.todoClaimHolder(questId, todo.id) ?? (current ? queue?.getById(current) : undefined);
-        const event = completionEvent(questId, todo, item, whatChanged.lastPromptAt());
+        const event = completionEvent(questId, todo, item);
         // The run it happened in: a process item's settings override the switches there (04_cex7).
         const run = item ? normalizeRun(item.processRun?.run ?? item.run) : undefined;
         void whatChanged.notify(event, { ...(item?.processItem ? { processItem: item.id } : {}), ...(run ? { run } : {}) })

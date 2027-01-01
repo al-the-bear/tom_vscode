@@ -38,7 +38,7 @@ export const READ_IN_ARCHIVED_DAYS = 30;
 export const SUMMARY_HEADING = '## Summary';
 
 /** Why the informed session is needed now (logged and kept with the read-in). */
-export type KeeperNeed = 'based item' | 'planning' | 'release' | 'review' | 'judge' | 'heartbeat' | 'inform now';
+export type KeeperNeed = 'based item' | 'planning' | 'release' | 'review' | 'judge' | 'heartbeat' | 'inform now' | 'fresh start';
 
 /** One kept summary. */
 export interface KeeperSummary {
@@ -337,6 +337,22 @@ export class QuestKeeper {
         const open = this.open('read-in');
         if (open.length) { return { queued: false, reason: `the read-in ${open[0].id} is queued already` }; }
         return this.queueReadIn('inform now');
+    }
+
+    /**
+     * **Start the quest keeper fresh** (keepersize1): the informed session's conversation is forgotten, a running
+     * compaction and the read-in record are dropped, and a new read-in is queued (unless one is queued already).
+     */
+    async startFresh(): Promise<{ queued: boolean; readInId?: string; reason?: string }> {
+        this.port.clearKeeperConversation();
+        const state = this.port.readState();
+        delete state.readIn;
+        delete state.compaction;
+        this.port.writeState(state);
+        this.port.log('Quest keeper: started fresh (conversation forgotten)');
+        const open = this.open('read-in');
+        if (open.length) { return { queued: false, reason: `the read-in ${open[0].id} is queued already` }; }
+        return this.queueReadIn('fresh start');
     }
 
     private async queueReadIn(need: KeeperNeed): Promise<{ queued: boolean; readInId?: string }> {

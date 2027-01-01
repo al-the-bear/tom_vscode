@@ -13,6 +13,7 @@ import {
     clearRetryBookkeeping,
     applyStopRetrying,
     isPreviousMessageIdError,
+    isPromptTooLong,
     isUnretryableRequestError,
     rollbackInFlightRepetition,
     type RetryTransitionItem,
@@ -327,13 +328,18 @@ function pick(d: ReturnType<typeof computeRetryDecision>): { delayMs: number; at
 }
 
 describe('isUnretryableRequestError', () => {
-    test('a 400 invalid_request_error is not retried; the two 400s a retry can fix are', () => {
+    test('a 400 invalid_request_error is not retried; the stale session a retry can fix is', () => {
         const signature = 'Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.11.content.13: Invalid `signature` in `thinking` block. The block is bound to a different conversation."}}';
         assert.equal(isUnretryableRequestError(signature), true);
         assert.equal(isUnretryableRequestError('Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"previous_message_id not found"}}'), false,
             'the stale Agent SDK session: cleared, then retried');
-        assert.equal(isUnretryableRequestError('Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 1012345 tokens > 1000000 maximum"}}'), false,
-            'compaction can shrink it before the retry');
+        assert.equal(isUnretryableRequestError('Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 1012345 tokens > 1000000 maximum"}}'), true,
+            'a prompt too long is refused the same way again (keepersize1)');
+        assert.equal(isUnretryableRequestError('AgentSdkFailureError: Agent SDK failed: invalid_request — Prompt is too long · the request is ~1059021 tokens (limit 1000000) but this conversation is only ~414902 tokens'), true,
+            'the Agent SDK\'s form (webwork, 2026-12-28: resent eight times)');
+        assert.equal(isUnretryableRequestError('Agent SDK failed: invalid_request — Invalid model'), true, 'the Agent SDK\'s invalid_request');
+        assert.equal(isPromptTooLong('Prompt is too long'), true);
+        assert.equal(isPromptTooLong('rate limited'), false);
         assert.equal(isUnretryableRequestError('Error: 529 {"type":"error","error":{"type":"overloaded_error"}}'), false);
         assert.equal(isUnretryableRequestError(undefined), false);
     });

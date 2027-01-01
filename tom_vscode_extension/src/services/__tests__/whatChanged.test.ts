@@ -6,18 +6,22 @@
  *        tagged on, merge off; the master switch; the quest layer winning per key
  *   WC-2 the combining: events while a prompt waits go into it; a prompt being sent takes no more; a todo whose
  *        group is in the same prompt is listed once
- *   WC-3 the hand-completed todo: "no commits recorded"; a todo's commits per repository; the release and phase
+ *   WC-3 an entry names the todo by id and title, never its commits (keepersize1); the hand-completed mark; the
+ *        group, release and phase; a long title is cut
  *   WC-4 the walk's one prompt: a process item's todos are held and sent once at its end; an empty walk sends none
  *   WC-5 a flow-status change and a dependency event never reach the quest keeper
  *   WC-6 a merge and a tag reach the quests whose default resources name the repository; another quest's todo goes
  *        to its quest
+ *   WC-7 the bound (keepersize1): a prompt lists at most 100 entries, the newest; the older ones are counted by kind;
+ *        a waiting prompt that keeps collecting keeps its stored events bounded too; a group's members and a merge's
+ *        commits are capped
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    WHAT_CHANGED_DEFAULTS, WhatChanged, combineEvents, effectiveWhatChangedSettings, normalizeWhatChangedState, whatChangedEntry, whatChangedPrompt,
+    WHAT_CHANGED_DEFAULTS, WHAT_CHANGED_MAX_ENTRIES, WhatChanged, combineEvents, keepNewest, effectiveWhatChangedSettings, normalizeWhatChangedState, whatChangedEntry, whatChangedPrompt,
     type WhatChangedEvent, type WhatChangedPort, type WhatChangedSettings, type WhatChangedState,
 } from '../whatChanged.js';
 
@@ -107,20 +111,20 @@ describe('what-changed prompts', () => {
         assert.deepEqual(combineEvents([todo('x'), todo('x')]).length, 1, 'the same todo once');
     });
 
-    test('WHCH-3: the hand-completed todo and the commits', async () => {
-        assert.match(whatChangedEntry(todo('a1', { byHand: true })), /no commits recorded \(completed by hand\)/);
+    test('WHCH-3: an entry names the todo, not its commits', async () => {
+        assert.equal(whatChangedEntry(todo('a1', { byHand: true })), '- **Todo completed:** `a1` — Todo a1 (completed by hand)');
         const entry = whatChangedEntry(todo('a2', {
             groups: ['g1'], release: 'tom_uam@1.1.0', phase: 'build',
-            commits: [{ repository: 'tom_ai/vscode', commits: ['1a2b3c Add x', '4d5e6f Fix y'] }, { repository: 'tom_ai/core', commits: [] }],
+            commits: [{ repository: 'tom_ai/vscode', commits: ['1a2b3c Add x', '4d5e6f Fix y'] }],
         }));
-        assert.match(entry, /\(group `g1`\) \(release tom_uam@1\.1\.0, phase build\)/);
-        assert.match(entry, /- tom_ai\/vscode:\n {4}- 1a2b3c Add x\n {4}- 4d5e6f Fix y/);
-        assert.ok(!entry.includes('tom_ai/core'), 'a repository without commits is left out');
-        assert.match(whatChangedEntry(todo('a3')), /- no commits/);
+        assert.equal(entry, '- **Todo completed:** `a2` — Todo a2 (group `g1`) (release tom_uam@1.1.0, phase build)', 'stored commits are not listed');
+        assert.ok(!entry.includes('\n'), 'one line per todo');
+        const long = whatChangedEntry(todo('a3', { title: 'x'.repeat(500) }));
+        assert.ok(long.length < 260 && long.endsWith('…'), 'a long title is cut');
         const w = new WhatChanged(fake());
         assert.equal(w.lastPromptAt(), undefined);
         await w.notify(todo('a1'));
-        assert.equal(w.lastPromptAt(), '2026-12-08T12:00:00.000Z', 'the range of a todo without an item starts there');
+        assert.equal(w.lastPromptAt(), '2026-12-08T12:00:00.000Z');
     });
 
     test('WHCH-4: the walk\'s one prompt', async () => {
@@ -164,5 +168,31 @@ describe('what-changed prompts', () => {
         assert.equal(other.sent, false);
         assert.equal(f.posted.at(-1)?.quest, 'q9', 'another quest\'s todo goes to its quest');
         assert.equal(whatChangedPrompt('q1', [phase]).split('\n')[0], 'What changed in the quest `q1`:');
+    });
+
+    test('WHCH-7: the bound', async () => {
+        assert.equal(WHAT_CHANGED_MAX_ENTRIES, 100);
+        const many = Array.from({ length: 250 }, (_, i) => todo(`t${i}`));
+        const prompt = whatChangedPrompt('q1', [...many, merge]);
+        assert.equal((prompt.match(/^- \*\*Todo completed:\*\*/gm) ?? []).length, 99, 'the newest 100 entries: 99 todos and the merge');
+        assert.match(prompt, /^- \*\*Earlier, not listed:\*\* 151 todos completed — the todo files and the trail have them\.$/m);
+        assert.ok(prompt.includes('`t249`') && !prompt.includes('`t150`'), 'the newest are listed');
+        assert.ok(prompt.length < 20_000, `bounded: ${prompt.length} characters`);
+        assert.match(whatChangedPrompt('q1', many.slice(0, 3)), /^What changed in the quest `q1`:\n\n- \*\*Todo completed:\*\* `t0`/, 'no count line when nothing is counted');
+        // A waiting prompt that collects keeps its stored events bounded.
+        const kept = keepNewest(many, { finishedGroup: 2 });
+        assert.equal(kept.events.length, 100);
+        assert.deepEqual(kept.earlier, { finishedGroup: 2, finishedTodo: 150 });
+        const f = fake();
+        const w = new WhatChanged(f);
+        for (const e of many.slice(0, 120)) { await w.notify(e); }
+        assert.equal(f.items.size, 1, 'one waiting prompt');
+        assert.equal(f.state.open?.events.length, 100);
+        assert.deepEqual(f.state.open?.earlier, { finishedTodo: 20 });
+        assert.match([...f.items.values()][0].text, /Earlier, not listed:\*\* 20 todos completed/);
+        // Capped lines inside an entry.
+        const group: WhatChangedEvent = { kind: 'finishedGroup', quest: 'q1', groupId: 'g', title: 'G', members: Array.from({ length: 30 }, (_, i) => ({ id: `m${i}`, status: 'completed' })) };
+        assert.match(whatChangedEntry(group), /- … and 10 more members$/);
+        assert.match(whatChangedEntry({ ...merge, commits: Array.from({ length: 25 }, (_, i) => `c${i} x`) } as WhatChangedEvent), /- … and 5 more commits$/);
     });
 });

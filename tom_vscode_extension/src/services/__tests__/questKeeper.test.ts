@@ -14,6 +14,8 @@
  *   QK-7 the read-in's state follows the queue: recorded `queued` while its item was sent (its finish missed), it is
  *        done (with its summary) and nothing waits; its item in error: failed; its item gone: forgotten, a new
  *        read-in queued on the next need; while its item is pending it still waits
+ *   QUKE-8 Start the quest keeper fresh (keepersize1): the conversation forgotten, the read-in and a running
+ *        compaction dropped, a new read-in queued (not a second one while one is queued)
  *   QUKE-9 (keepercompact1) the compaction follows the queue: its item gone, it is dropped and nothing waits (the next
  *        heartbeat starts a new one); its summary item sent unrecorded, the summary is added, the conversation
  *        cleared and the re-seed queued (once); its re-seed sent unrecorded, it ends; its item open, it still waits;
@@ -329,5 +331,24 @@ describe('the informed session', () => {
             assert.match(k.waitReason('default@planning')!, /its summary item k\d+ failed; retry it in the quest-keeper lane/);
             assert.equal(f.state.compaction?.itemId, summarise.id, 'the marker stays');
         }
+    });
+
+    test('QUKE-8: Start the quest keeper fresh', async () => {
+        const f = fake();
+        const k = new QuestKeeper(f);
+        const first = await k.informNow();
+        await finish(k, f, first.readInId!, '## Summary\ninformed');
+        f.state.compaction = { itemId: 'k9', stage: 'summarise', after: 'x' } as never;
+        const fresh = await k.startFresh();
+        assert.equal(fresh.queued, true);
+        assert.equal(f.cleared, 1, 'the conversation is forgotten');
+        assert.equal(f.state.compaction, undefined, 'a running compaction is dropped');
+        assert.equal(f.state.readIn?.need, 'fresh start');
+        assert.equal(f.state.readIn?.itemId, fresh.readInId);
+        assert.equal(k.isInformed(), false, 'not informed until the new read-in is done');
+        const again = await k.startFresh();
+        assert.equal(again.queued, false);
+        assert.match(again.reason!, /queued already/);
+        assert.equal(f.cleared, 2);
     });
 });

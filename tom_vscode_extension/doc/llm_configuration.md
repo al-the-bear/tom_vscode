@@ -1030,8 +1030,8 @@ What reaches the quest keeper in its hidden `quest-keeper` lane as a **what-chan
 | Key | Default | Sends |
 | --- | --- | --- |
 | `enabled` | on | every what-changed prompt; off: none |
-| `finishedTodo` | on | a todo completed: the todo, its group, its commits per repository since its queue item started (else since the last what-changed prompt); *no commits recorded* when it was completed by hand |
-| `finishedGroup` | off | a group todo completed: the group, its members with their status, the commits; a member todo in the same prompt is listed once, with the group |
+| `finishedTodo` | on | a todo completed: its id and title, its group, release and phase; *completed by hand* when no queue item completed it. No commits: a prompt lists at most 100 entries, the newest, and counts the older ones |
+| `finishedGroup` | off | a group todo completed: the group and its members with their status (at most 20, the rest counted); a member todo in the same prompt is listed once, with the group |
 | `releasePhaseFinished` | on | the release todo's process completed a phase: the release, the phase, the release todo |
 | `releaseTagged` | on | the release step tagged the version: the release, the tag, the repository |
 | `merge` | off | a merge into a followed branch: the repository, the branch, the merged commits |
