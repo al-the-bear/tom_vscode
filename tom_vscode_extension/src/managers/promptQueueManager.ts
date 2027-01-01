@@ -44,7 +44,7 @@ import {
     type BarrierParticipant, type ControlProgressRow, type ControlReportEntry, type ControlRequestReply, type HoldTarget, type QueueControl,
 } from '../utils/queueControlItems';
 import { barrierFilesOf, readBarrierParticipant, readBarrierParticipants, removeBarrierParticipant, writeBarrierParticipant } from '../services/queueBarriers';
-import { readSilenceRestore, readWorkspaceSilence, writeSilenceRestore, type SilenceRestore, type WorkspaceSilence } from '../services/workspaceSilence';
+import { COMMAND_SILENCE_ID, readSilenceRestore, readWorkspaceSilence, silenceBanner, sparedRunOf, writeSilenceRestore, type SilenceRestore, type WorkspaceSilence } from '../services/workspaceSilence';
 import { overlayTitle } from '../utils/reloadOverlayRows';
 import {
     readAllWindowRoundStates, readReloadRound, readWindowRoundState, ReadyForReloadRegistry, RELOAD_CANCELLED_TEXT, RELOAD_ROUND_MESSAGE,
@@ -3218,7 +3218,7 @@ export class PromptQueueManager {
         if (this._silence && item.status === 'pending' && (opts.automatic || item.type === 'timed' || item.notificationOf)) {
             item.status = 'staged';
             this._noteSilenceStaged(item.id);
-            logQueue(`Item ${item.id} staged: the workspace is silenced (${this._silence.quest}/${this._silence.run})`);
+            logQueue(`Item ${item.id} staged: the workspace is silenced (${silenceBanner(this._silence)})`);
         }
 
         // A walk with nothing to walk over is held in error at once, with the
@@ -5850,12 +5850,7 @@ export class PromptQueueManager {
                 return `${action === 'start' ? 'started' : action === 'pause' ? 'paused' : action === 'resume' ? 'resumed' : 'interrupted'} ${where}${PromptQueueManager._confirmed(replies)}`;
             }
             case 'silence': {
-                const silence: WorkspaceSilence = {
-                    quest: this.activeQuestId() || 'default', run: itemRun(item), windowId: this._controlHost?.ownWindowId() ?? '',
-                    itemId: item.id, since: new Date().toISOString(), ...(control.hard ? { hard: true } : {}),
-                };
-                const told = this._controlHost?.publishSilence(silence) ?? [];
-                this.applySilence(silence, { sparedRun: itemRun(item) });
+                const { told } = this.startSilence({ run: itemRun(item), itemId: item.id, hard: !!control.hard });
                 const replies = await this._awaitReplies(item, token, told);
                 const targets = this._runControlTargets(item, { kind: 'run-interrupt', run: ALL_RUNS });
                 await this._waitUntilHeld(item, targets, !!control.hard, token);
@@ -6655,11 +6650,29 @@ export class PromptQueueManager {
      * later. What it switched off is recorded (services/workspaceSilence.ts)
      * so lifting it puts back exactly that.
      */
+    /**
+     * Silence the workspace from this window — the one path of the `silence` control item and of the command
+     * @T: Silence the Workspace (silencecmd1): the silence recorded and told to every other open window
+     * (`publishSilence`), then applied here, `run` left working (none: every run of this window held too). The
+     * command passes its marker as `itemId` ({@link COMMAND_SILENCE_ID}) and `by: command`. Answers the silence and
+     * the requests sent to the other windows.
+     */
+    startSilence(input: { run: string; itemId: string; hard?: boolean; by?: 'command' }): { silence: WorkspaceSilence; told: RequestHandle[] } {
+        const silence: WorkspaceSilence = {
+            quest: this.activeQuestId() || 'default', run: input.run, windowId: this._controlHost?.ownWindowId() ?? '',
+            itemId: input.itemId, since: new Date().toISOString(), ...(input.by ? { by: input.by } : {}), ...(input.hard ? { hard: true } : {}),
+        };
+        const told = this._controlHost?.publishSilence(silence) ?? [];
+        const spared = sparedRunOf(silence);
+        this.applySilence(silence, spared !== undefined ? { sparedRun: spared } : {});
+        return { silence, told };
+    }
+
     applySilence(silence: WorkspaceSilence, opts: { sparedRun?: string } = {}): boolean {
         const quest = this.activeQuestId() || 'default';
         const restore = readSilenceRestore(quest);
         this._silence = { ...silence };
-        const by = `${silence.quest}/${silence.run}`;
+        const by = silence.itemId === COMMAND_SILENCE_ID ? 'you (command)' : `${silence.quest}/${silence.run}`;
         for (const r of this._knownRuns()) {
             if (opts.sparedRun !== undefined && r === normalizeRun(opts.sparedRun)) { continue; }
             if (!this._settingsOf(r).autoSend) { continue; }
@@ -6723,7 +6736,8 @@ export class PromptQueueManager {
     /** At start: a silence still on (the file) is kept by this window too. */
     private _resumeSilenceAtStart(): void {
         const silence = readWorkspaceSilence();
-        if (silence) { this.applySilence(silence, silence.windowId === this._controlHost?.ownWindowId() ? { sparedRun: silence.run } : {}); }
+        const spared = silence ? sparedRunOf(silence) : undefined;
+        if (silence) { this.applySilence(silence, silence.windowId === this._controlHost?.ownWindowId() && spared !== undefined ? { sparedRun: spared } : {}); }
     }
 
     // ----- the reload round (reloadready1, services/reloadRound.ts) ------------------------------------------------

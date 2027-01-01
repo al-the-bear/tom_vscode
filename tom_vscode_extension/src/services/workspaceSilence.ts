@@ -1,14 +1,18 @@
 /**
- * The workspace silence (vscimpb187): a `silence` control item silences every
- * open window of this machine for a reconcile (or a binary build), an
- * `unsilence` item — or **Lift silence** in a window's Prompt Queue or RUNS —
- * lifts it.
+ * The workspace silence (vscimpb187): a `silence` control item — or the
+ * command **@T: Silence the Workspace** (silencecmd1) — silences every open
+ * window of this machine for a reconcile (or a binary build), an `unsilence`
+ * item — or **Lift silence** in a window's Prompt Queue or RUNS, or the command
+ * **@T: Lift the Workspace Silence** — lifts it.
  *
  * Machine-wide state, beside the window requests (services/windowRequests.ts):
  *
  *   - `silence.json` — the silence while it is on: who set it (quest, run,
  *     window, item) and since when. A window opened while it is on silences
- *     itself at start; the file is removed when the silence is lifted.
+ *     itself at start; the file is removed when the silence is lifted. A
+ *     silence the user set with the command has `by: command`, the item id
+ *     {@link COMMAND_SILENCE_ID} and, as `run`, the run left working — empty
+ *     when none is ({@link sparedRunOf}).
  *   - `silence-restore/<quest>.json` — what the silence switched off in the
  *     queue of quest `<quest>` (the runs whose auto-send it turned off, the
  *     items it staged): exactly what lifting it puts back, so a run the user
@@ -21,13 +25,19 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+/** The item id of a silence the user set with the command (no queue item matches it). */
+export const COMMAND_SILENCE_ID = 'command';
+
 /** Who silenced the workspace, and since when. */
 export interface WorkspaceSilence {
     quest: string;
+    /** The run left working (the silence item's run); '' for a command silence that left none. */
     run: string;
     windowId: string;
-    /** The silence item. */
+    /** The silence item; {@link COMMAND_SILENCE_ID} for the command's. */
     itemId: string;
+    /** `command`: the user set it with @T: Silence the Workspace. */
+    by?: 'command';
     /** ISO time. */
     since: string;
     /** The running turns were cancelled, not held. */
@@ -69,7 +79,21 @@ function parseSilence(raw: unknown): WorkspaceSilence | undefined {
     const r = raw as Record<string, unknown>;
     const str = (k: string): string => (typeof r[k] === 'string' ? r[k] as string : '');
     if (!str('since') || !str('itemId')) { return undefined; }
-    return { quest: str('quest'), run: str('run') || 'default', windowId: str('windowId'), itemId: str('itemId'), since: str('since'), ...(r.hard === true ? { hard: true } : {}) };
+    const command = r.by === 'command';
+    return {
+        quest: str('quest'), run: str('run') || (command ? '' : 'default'), windowId: str('windowId'), itemId: str('itemId'), since: str('since'),
+        ...(command ? { by: 'command' as const } : {}), ...(r.hard === true ? { hard: true } : {}),
+    };
+}
+
+/** Whether the user set the silence with the command (not a silence item). */
+export function isCommandSilence(silence: WorkspaceSilence): boolean {
+    return silence.by === 'command';
+}
+
+/** The run the silence leaves working in its own window, if any ('' of a command silence: none). */
+export function sparedRunOf(silence: WorkspaceSilence): string | undefined {
+    return silence.run ? silence.run : undefined;
 }
 
 /** The silence that is on, if any. */
@@ -109,10 +133,16 @@ export function writeSilenceRestore(quest: string, restore: SilenceRestore): voi
     } catch { /* best effort: lifting then puts back what is in memory */ }
 }
 
-/** The banner every window shows while silenced: `Silenced by <quest>/<run> since <time>`. */
+/**
+ * The banner every window shows while silenced: `Silenced by <quest>/<run> since <time>`; the command's
+ * `Silenced by you (command) since <time>`, with `, <quest>/<run> left working` when it left one.
+ */
 export function silenceBanner(silence: WorkspaceSilence, now: Date = new Date()): string {
     const at = new Date(silence.since);
     const time = Number.isNaN(at.getTime()) ? silence.since
         : at.toDateString() === now.toDateString() ? at.toTimeString().slice(0, 5) : `${at.toISOString().slice(0, 10)} ${at.toTimeString().slice(0, 5)}`;
+    if (isCommandSilence(silence)) {
+        return `Silenced by you (command) since ${time}${silence.run ? `, ${silence.quest || '?'}/${silence.run} left working` : ''}`;
+    }
     return `Silenced by ${silence.quest || '?'}/${silence.run} since ${time}`;
 }

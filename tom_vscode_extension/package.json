@@ -637,6 +637,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.queue.silence",
+        "title": "@T: Silence the Workspace",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.queue.liftSilence",
         "title": "@T: Lift the Workspace Silence",
         "category": "@Tom"
@@ -1204,6 +1209,14 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "tomAi.queue.silence",
+          "when": "!tomAi.workspaceSilenced"
+        },
+        {
+          "command": "tomAi.queue.liftSilence",
+          "when": "tomAi.workspaceSilenced"
+        },
         {
           "command": "tomAi.openProcess",
           "when": "false"

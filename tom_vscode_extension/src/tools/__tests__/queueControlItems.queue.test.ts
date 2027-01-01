@@ -65,6 +65,19 @@
  *   CQ-17 a silence lifted by hand while its silence item waits ends the item (`sent`, `…; lifted by hand at HH:MM`),
  *         its unanswered requests withdrawn, its lane going on; removing a sending control item withdraws its
  *         unanswered requests, the confirmation first saying what it did already (the silence in force)
+ *   CQ-18 (silencecmd1) @T: Silence the Workspace with no run left working: the confirmation names what is held; every
+ *         run with auto-send on is paused, this window's included; a timed request and an on_done follow-up are
+ *         staged; the other windows told; the file records it as the command's (`by: command`, the item id `command`,
+ *         no run), the banner *Silenced by you (command) since …*; Lift silence puts back exactly that, a run the
+ *         user had paused stays paused; Escape at any question changes nothing
+ *   CQ-19 with one run of this window left working, that run keeps sending; the banner names it; the silence survives
+ *         a restart of the queue's silence (the file read back, the run still spared)
+ *   CQ-20 hard cancels a running turn (interrupted); called while silenced, the command changes nothing, says who
+ *         silenced and since when, and offers Lift silence, which lifts it
+ *   CQ-22 the command is contributed beside the lift command (same category), registered by the control host, and
+ *         the palette offers it while no silence is on (`!tomAi.workspaceSilenced`) and Lift while one is
+ *   CQ-21 the failure notice (a failed item of the silencing run after the silence item) is raised for a silence
+ *         item, never for a command silence; an unsilence item lifts a command silence as before
  */
 
 import test, { after, describe } from 'node:test';
@@ -113,7 +126,8 @@ import { configureWorkspaceSilence, readWorkspaceSilence, type WorkspaceSilence 
 import { configureQueueBarriers, readBarrierParticipants, writeBarrierParticipant } from '../../services/queueBarriers.js';
 import { runActivityEntries } from '../../utils/runActivity.js';
 import { controlText, readStoredControl, validateQueueControl } from '../../utils/queueControlItems.js';
-import { controlTargetPicks, liveQueueControlHost, pickAndQueueControlItem, requestTargetOf } from '../../handlers/queueControlHost.js';
+import { controlTargetPicks, liveQueueControlHost, pickAndQueueControlItem, requestTargetOf, runSilenceCommand, SILENCE_HOLDS, silenceFailures, type SilenceCommandPorts } from '../../handlers/queueControlHost.js';
+import { COMMAND_SILENCE_ID, silenceBanner } from '../../services/workspaceSilence.js';
 import { registerToolPorts } from '../toolPorts.js';
 import { NotificationStore, setNotificationStore } from '../../services/notificationStore.js';
 import { markerVerdict } from '../../utils/processMoveMarker.js';
@@ -916,5 +930,134 @@ describe('control items over a reload (ctrlstuck1)', () => {
         queue().remove(again.id);
         await until('withdrawn', () => pending.every((id) => withdrawn.includes(id)));
         queue().liftSilence();
+    });
+
+    /** The command's ports over this window's queue; `answers` picks the rows (a predicate per question; none: Escape). */
+    function commandPorts(answers: Array<((row: { label: string; value: unknown }) => boolean) | undefined>, asked: string[][] = [], infos: string[] = []): SilenceCommandPorts {
+        return {
+            current: () => queue().silence,
+            pick: async (title, placeholder, rows) => {
+                asked.push([title, placeholder, ...rows.map((r) => `${r.label}${r.detail ? ` — ${r.detail}` : ''}`)]);
+                const want = answers.shift();
+                return want ? rows.find((r) => want(r))?.value : undefined;
+            },
+            runs: () => queue().knownRuns(),
+            start: (input) => queue().startSilence(input),
+            lift: () => ({ told: (host.publishSilence(undefined), others.length), ...queue().liftSilence({ by: 'by hand' }) }),
+            info: (m) => { infos.push(m); },
+        };
+    }
+    const yes = (r: { value: unknown }): boolean => r.value === true;
+    const soft = (r: { value: unknown }): boolean => r.value === 'soft';
+    const none = (r: { label: string }): boolean => r.label === 'None';
+
+    test('QCIQ-18: the command, no run left working', async () => {
+        clear();
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
+        for (const run of ['default', 'r3', 'r2']) { await queue().enqueue({ originalText: `idle in ${run}`, run, initialStatus: 'staged' }); }
+        queue().setRunAutoSend('default', true, 'test');
+        queue().setRunAutoSend('r3', true, 'test');
+        queue().setRunAutoSend('r2', false, 'test'); // paused by the user before the silence
+        // Escape at each question: nothing changes.
+        for (let n = 0; n < 3; n++) {
+            const answers = [yes, soft, none].slice(0, n);
+            assert.equal(await runSilenceCommand(commandPorts([...answers, undefined])), 'cancelled', `escape at question ${n + 1}`);
+            assert.equal(queue().silence, undefined);
+            assert.equal(published.length, 0);
+        }
+        const asked: string[][] = [];
+        const infos: string[] = [];
+        assert.equal(await runSilenceCommand(commandPorts([yes, soft, none], asked, infos)), 'silenced');
+        assert.ok(asked[0].some((l) => l.includes(SILENCE_HOLDS)), 'the confirmation says what is held');
+        assert.match(SILENCE_HOLDS, /interrupted and paused.*timers, on_done follow-ups, done notifications and incoming items are held; the chat panels still send, with a warning/);
+        assert.deepEqual(asked[1].slice(2), ['Hold them at their next hold point', 'Cancel them now']);
+        assert.equal(asked[2][2], 'None', 'none is the first (default) answer');
+        const file = readWorkspaceSilence()!;
+        assert.deepEqual([file.by, file.itemId, file.run, file.quest, file.windowId], ['command', COMMAND_SILENCE_ID, '', 'q1', 'w-own']);
+        assert.equal(published.length, 1, 'the other windows told');
+        assert.match(silenceBanner(file), /^Silenced by you \(command\) since \d\d:\d\d$/);
+        assert.match(infos[0], /^Silenced by you \(command\) since \d\d:\d\d: 2 window\(s\) told/);
+        assert.ok(['default', 'r3', 'r2'].every((r) => queue().heldRuns.includes(r)), 'every run of this window held');
+        const timed = await queue().enqueue({ originalText: 'a timer', type: 'timed', initialStatus: 'pending' });
+        const onDone = await queue().enqueueNext({ originalText: 'an on_done', automatic: true });
+        assert.deepEqual([timed, onDone].map((i) => byId(i.id).status), ['staged', 'staged']);
+        // Lift silence: exactly what it switched off comes back.
+        assert.equal(await runSilenceCommand(commandPorts([yes])), 'lifted', 'the command offers Lift silence while silenced');
+        assert.equal(queue().silence, undefined);
+        assert.equal(readWorkspaceSilence(), undefined);
+        assert.ok(!queue().heldRuns.includes('default') && !queue().heldRuns.includes('r3'), 'what it paused resumes');
+        assert.ok(queue().heldRuns.includes('r2'), 'a run the user had paused stays paused');
+        for (const i of [timed, onDone]) { assert.ok(['pending', 'sending'].includes(byId(i.id).status), `${i.originalText}: ${byId(i.id).status}`); }
+    });
+
+    test('QCIQ-19: a run left working', async () => {
+        clear();
+        queue().setRunAutoSend('default', true, 'test');
+        await queue().enqueue({ originalText: 'idle in rk', run: 'rk', initialStatus: 'staged' });
+        assert.equal(await runSilenceCommand(commandPorts([yes, soft, (r) => r.label === 'rk'])), 'silenced');
+        assert.equal(readWorkspaceSilence()?.run, 'rk');
+        assert.match(silenceBanner(readWorkspaceSilence()!), /^Silenced by you \(command\) since \d\d:\d\d, q1\/rk left working$/);
+        assert.ok(queue().heldRuns.includes('default'));
+        const work = await turnInFlight('rk');
+        assert.equal(byId(work.id).status, 'sending', 'the run left working keeps sending');
+        // The silence read back at a restart spares the same run.
+        queue().applySilence(readWorkspaceSilence()!, { sparedRun: 'rk' });
+        assert.ok(!queue().heldRuns.includes('rk'));
+        SoftInterruptRegistry.instance.clear(work.id);
+        queue().liftSilence();
+    });
+
+    test('QCIQ-20: hard; already silenced', async () => {
+        clear();
+        const work = await turnInFlight('r5');
+        assert.equal(await runSilenceCommand(commandPorts([yes, (r) => r.value === 'hard', none])), 'silenced');
+        assert.equal(readWorkspaceSilence()?.hard, true);
+        await until('cancelled', () => byId(work.id).status === 'interrupted');
+        const before = JSON.stringify(readWorkspaceSilence());
+        const infos: string[] = [];
+        const asked: string[][] = [];
+        assert.equal(await runSilenceCommand(commandPorts([(r) => r.value === false], asked, infos)), 'kept');
+        assert.equal(asked[0][0], 'The workspace is silenced already');
+        assert.match(asked[0][1], /^Silenced by you \(command\) since \d\d:\d\d — lift it\?$/, 'who silenced and since when');
+        assert.equal(asked[0][2], '$(unmute) Lift silence', 'Lift silence offered');
+        assert.equal(JSON.stringify(readWorkspaceSilence()), before, 'nothing changed');
+        assert.match(infos[0], /stays silenced: Silenced by you \(command\)/);
+        queue().liftSilence();
+    });
+
+    test('QCIQ-21: the failure notice; an unsilence item lifts it', async () => {
+        clear();
+        const items = [{ id: 's1', status: 'sent', run: 'rec' }, { id: 'f1', status: 'error', run: 'rec' }, { id: 'f2', status: 'error', run: 'other' }];
+        const itemSilence = { quest: 'q1', run: 'rec', windowId: 'w-own', itemId: 's1', since: new Date().toISOString() };
+        assert.deepEqual(silenceFailures(itemSilence, items, 'w-own', new Set()).map((i) => i.id), ['f1'], 'a silence item: its run\'s failure');
+        assert.deepEqual(silenceFailures(itemSilence, items, 'w-other', new Set()), [], 'another window\'s silence');
+        const commandSilence = { ...itemSilence, itemId: COMMAND_SILENCE_ID, by: 'command' as const };
+        assert.deepEqual(silenceFailures(commandSilence, items, 'w-own', new Set()), [], 'a command silence: never');
+        assert.deepEqual(silenceFailures({ ...commandSilence, run: '' }, [{ id: 'x', status: 'error' }], 'w-own', new Set()), [], 'nor a default-run error');
+        // An unsilence item lifts a command silence as before.
+        const idle = await queue().enqueue({ originalText: 'idle in rl', run: 'rl', initialStatus: 'staged' });
+        assert.equal(await runSilenceCommand(commandPorts([yes, soft, (r) => r.label === 'rl'])), 'silenced');
+        queue().remove(idle.id); // the run is known now; its lane holds only the unsilence item
+        const lift = await control('rl', { kind: 'unsilence' });
+        await done(lift);
+        assert.equal(byId(lift.id).status, 'sent', String(byId(lift.id).error));
+        assert.equal(queue().silence, undefined);
+        assert.equal(readWorkspaceSilence(), undefined);
+    });
+
+    test('QCIQ-22: contributed, registered, offered by state', () => {
+        const pkg = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8')) as { contributes: { commands: Array<{ command: string; title: string; category?: string }>; menus: { commandPalette: Array<{ command: string; when?: string }> } } };
+        const commands = pkg.contributes.commands;
+        const silence = commands.findIndex((c) => c.command === 'tomAi.queue.silence');
+        const lift = commands.findIndex((c) => c.command === 'tomAi.queue.liftSilence');
+        assert.ok(silence >= 0 && lift === silence + 1, 'next to the lift command');
+        assert.deepEqual([commands[silence].title, commands[silence].category], ['@T: Silence the Workspace', commands[lift].category]);
+        const when = (c: string): string | undefined => pkg.contributes.menus.commandPalette.find((m) => m.command === c)?.when;
+        assert.equal(when('tomAi.queue.silence'), '!tomAi.workspaceSilenced');
+        assert.equal(when('tomAi.queue.liftSilence'), 'tomAi.workspaceSilenced');
+        const hostSource = fs.readFileSync(path.join(EXT_ROOT, 'src', 'handlers', 'queueControlHost.ts'), 'utf8');
+        assert.match(hostSource, /export const SILENCE_COMMAND = 'tomAi\.queue\.silence';/);
+        assert.match(hostSource, /registerCommand\(SILENCE_COMMAND, /);
+        assert.match(hostSource, /export const SILENCED_CONTEXT_KEY = 'tomAi\.workspaceSilenced';/);
     });
 });
