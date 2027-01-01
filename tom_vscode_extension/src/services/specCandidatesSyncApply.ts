@@ -5,7 +5,9 @@
  * written through the candidates write path (services/releaseCandidates.ts, 08a_rcy1):
  *
  * - **`ensureGroups`:** the candidates group (`ensureCandidatesGroup`, created on first use), one group per stage
- *   (`ensureStageGroup`) and one for every deferred feature (`ensureDeferredGroup`), found again by their `source`.
+ *   (`ensureStageGroup`) and one for every deferred feature (`ensureDeferredGroup`), found again by their `source`. A
+ *   stage or deferred group is written with the plan's `source`, `title` and `description` as given (candwrite1): the
+ *   next sync finds it as it planned it and plans nothing for it.
  * - **`create`:** a candidate per feature in the candidates file, id `<stem><n>_<date code>-<feature>` (the plan's stem,
  *   `uamcand`; `<n>` the next free number of that stem in the quest, archived and deleted ids counted), with `source`,
  *   `product`, its status (`blocked` with `blocked_by` when it waits for a dependency change) and the candidate flow
@@ -184,9 +186,12 @@ export function applyCandidatesSyncPlan(ports: CandidatePorts, plan: CandSyncPla
             : (() => {
                 const src = sourceParts(g.source);
                 if (!src) { return { ok: false as const, code: 'missingSource', error: `the group ${g.key} has no source tomspecs:<blueprint>#<anchor>` }; }
+                // The group as the plan gives it (candwrite1): its source, title and description written as they are, so the
+                // next sync finds it by that source and plans nothing.
+                const asPlanned = { title: g.title, source: g.source, ...(g.description ? { description: g.description } : {}) };
                 return g.kind === 'stage'
-                    ? ensureStageGroup(ports, { product: productRef, blueprint: src.blueprint, stage: src.anchor, title: g.title })
-                    : ensureDeferredGroup(ports, { product: productRef, blueprint: src.blueprint, title: g.title });
+                    ? ensureStageGroup(ports, { product: productRef, blueprint: src.blueprint, stage: src.anchor, ...asPlanned })
+                    : ensureDeferredGroup(ports, { product: productRef, blueprint: src.blueprint, ...asPlanned });
             })();
         if (!r.ok) { out.errors.push({ op: 'ensureGroup', todo: g.key, error: `${r.code}: ${r.error}` }); continue; }
         keyToRef.set(g.key, `${r.quest}/${r.id}`);

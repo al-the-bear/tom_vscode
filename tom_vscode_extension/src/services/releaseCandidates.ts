@@ -409,20 +409,38 @@ export interface StageGroupInput {
     blueprint: string;
     stage: string;
     title?: string;
+    /**
+     * As the candidates sync's plan gives them (candwrite1): written as given, so the next sync finds the group as it
+     * planned it and plans nothing. Without them the defaults below.
+     */
+    source?: string;
+    description?: string;
 }
 
-/** The stage group of `input.stage` (`source: tomspecs:<blueprint>#<stage>`), created on first use. */
+/**
+ * The stage group of `input.stage`, created on first use and found again by its `source` (default
+ * `tomspecs:<blueprint>#<stage>`).
+ */
 export function ensureStageGroup(ports: CandidatePorts, input: StageGroupInput): { ok: true; quest: string; id: string; created: boolean } | CandidateRefusal {
     if (!str(input.blueprint) || !str(input.stage)) { return refuse('missingSource', 'A stage group needs the Blueprint path and the stage id.'); }
-    return ensureScopeGroup(ports, input.product, `tomspecs:${input.blueprint.trim()}#${input.stage.trim()}`, 'candstg', slug(input.stage),
-        input.title ?? `Stage ${input.stage.trim()}`, `The features of the stage ${input.stage.trim()} of the specification's open scope (${input.blueprint.trim()}), written by the specification sync.`);
+    return ensureScopeGroup(ports, input.product, str(input.source) ?? `tomspecs:${input.blueprint.trim()}#${input.stage.trim()}`, 'candstg', slug(input.stage),
+        input.title ?? `Stage ${input.stage.trim()}`, str(input.description) ?? `The open features of stage ${input.stage.trim()} of the Solution Blueprint.`);
 }
 
-/** The deferred group (`source: tomspecs:<blueprint>#deferred`): every deferred feature, created on first use. */
-export function ensureDeferredGroup(ports: CandidatePorts, input: { product: string; blueprint: string; title?: string }): { ok: true; quest: string; id: string; created: boolean } | CandidateRefusal {
+/**
+ * The deferred group — every deferred feature —, created on first use and found again by its `source` (the plan's,
+ * e.g. `tomspecs:<blueprint>#DFSCP-DEFE-LST`; default `tomspecs:<blueprint>#deferred`).
+ */
+export function ensureDeferredGroup(ports: CandidatePorts, input: { product: string; blueprint: string; title?: string; source?: string; description?: string }): { ok: true; quest: string; id: string; created: boolean } | CandidateRefusal {
     if (!str(input.blueprint)) { return refuse('missingSource', 'The deferred group needs the Blueprint path.'); }
-    return ensureScopeGroup(ports, input.product, `tomspecs:${input.blueprint.trim()}#deferred`, 'canddef', 'deferred',
-        input.title ?? 'Deferred features', `The deferred features of the specification (${input.blueprint.trim()}), written by the specification sync.`);
+    return ensureScopeGroup(ports, input.product, str(input.source) ?? `tomspecs:${input.blueprint.trim()}#deferred`, 'canddef', 'deferred',
+        input.title ?? 'Deferred features', str(input.description) ?? 'The deferred features of the Solution Blueprint.');
+}
+
+/** Whether a group is the deferred group: its source's anchor is `deferred` or the Blueprint's deferred list (`DFSCP-…`). */
+export function isDeferredGroupSource(source: unknown): boolean {
+    const anchor = String(source ?? '').split('#').pop() ?? '';
+    return String(source ?? '').startsWith('tomspecs:') && (anchor === 'deferred' || anchor.startsWith('DFSCP-'));
 }
 
 function ensureScopeGroup(ports: CandidatePorts, productRef: string, source: string, stem: string, tail: string, title: string, description: string): { ok: true; quest: string; id: string; created: boolean } | CandidateRefusal {
@@ -825,7 +843,7 @@ export function listCandidates(ports: CandidatePorts, productRef: string): { ok:
         const flow = e ? entryOf(e.processes as TodoProcessEntry[] | undefined, CANDIDATE_FLOW, p.product) : undefined;
         const h = m.holder.entry;
         const holderKind = h.group_kind === 'candidates' ? 'candidates' : h.group_kind === 'change_set' ? 'change_set'
-            : String(h.source ?? '').endsWith('#deferred') ? 'deferred' : String(h.source ?? '').startsWith('tomspecs:') ? 'stage' : 'group';
+            : isDeferredGroupSource(h.source) ? 'deferred' : String(h.source ?? '').startsWith('tomspecs:') ? 'stage' : 'group';
         return {
             member: m.entryRef, holder: ref(m.holder), holderKind,
             ...(holderKind === 'change_set' ? { release: String(h.release) } : {}),

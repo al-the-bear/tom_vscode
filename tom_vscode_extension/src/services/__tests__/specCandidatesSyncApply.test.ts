@@ -11,12 +11,17 @@
  *         its note (never deleted)
  *   CSA-4 a taken candidate is never touched: its own change_item, or its group's — left, named with the reason
  *   CSA-5 a plan of another format named; a create whose group was not made fails alone
+ *   CSA-6 (candwrite1) a stage and the deferred group written as the plan gives them — `source` (the deferred list's
+ *         `#DFSCP-DEFE-LST`, not `#deferred`), `title`, `description` — so the planner's rule for a live group (its
+ *         `title`, `description` and `source` against what it plans: spec_candidates_sync.dart) finds nothing to
+ *         update, and applying the plan again writes nothing; the candidates list reads the group as deferred
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyCandidatesSyncPlan, candSyncPlanProblem, type CandSyncPlan } from '../specCandidatesSyncApply.js';
+import { applyCandidatesSyncPlan, candSyncPlanProblem, type CandSyncGroup, type CandSyncPlan } from '../specCandidatesSyncApply.js';
+import { isDeferredGroupSource } from '../releaseCandidates.js';
 import { depFakes } from './_depApplyFakes.js';
 
 type Json = Record<string, unknown>;
@@ -145,5 +150,35 @@ describe('applying a candidates sync plan', () => {
         const r = applyCandidatesSyncPlan(f.ports.todos, plan({ ensureGroups: [group('candidates', 'candidates')], create: [create('FPE-ITEM-9', 'stage/STAGE-STAG-9'), create('FPE-ITEM-8', 'candidates')] }));
         assert.deepEqual(r.errors.map((e) => [e.op, e.todo]), [['create', 'item/FPE-ITEM-9']]);
         assert.deepEqual(r.created.map((c) => c.item), ['FPE-ITEM-8'], 'the other create goes on');
+    });
+
+    test('CSA-6: the groups written as the plan gives them', () => {
+        const f = fakes();
+        // The groups as tomspecs :spec-candidates-sync plans them (spec_candidates_sync.dart): its titles, descriptions
+        // and sources, the deferred group's source the Blueprint's deferred list.
+        const planned: CandSyncGroup[] = [
+            group('candidates', 'candidates'),
+            { ...group('stage/STAGE-STAG-P2-BLUEPRINT', 'stage', 'STAGE-STAG-P2-BLUEPRINT'), title: 'Stage Phase 2 — Solution Blueprint', description: 'The open features of stage STAGE-STAG-P2-BLUEPRINT of the Solution Blueprint.' },
+            { ...group('deferred', 'deferred', 'DFSCP-DEFE-LST'), title: 'Deferred features', description: 'The deferred features of the Solution Blueprint.' },
+        ];
+        const first = plan({ ensureGroups: planned, create: [create('FPE-ITEM-1', 'stage/STAGE-STAG-P2-BLUEPRINT'), create('DFSCP-ITEM-1', 'deferred')] });
+        const r = applyCandidatesSyncPlan(f.ports.todos, first);
+        assert.deepEqual(r.errors, []);
+        const written = (g: CandSyncGroup): Json => f.files.get(Q)!.get(FILE)!.find((e) => e.source === g.source)!;
+        for (const g of planned.slice(1)) {
+            const w = written(g);
+            assert.ok(w, `${g.key} written with the plan's source ${g.source}`);
+            // The planner's rule for a live group: an update when one of these differs from what it plans.
+            assert.deepEqual({ title: w.title, description: w.description, source: w.source }, { title: g.title, description: g.description, source: g.source }, `${g.key}: nothing for the next sync to update`);
+        }
+        assert.equal(f.files.get(Q)!.get(FILE)!.filter((e) => String(e.source ?? '').endsWith('#deferred')).length, 0, 'no `#deferred` group beside the planned one');
+        assert.ok(isDeferredGroupSource(planned[2].source) && isDeferredGroupSource(`tomspecs:${BP}#deferred`) && !isDeferredGroupSource(planned[1].source), 'read as the deferred group');
+        // The next sync, finding every group as planned, plans no group; the same plan applied again finds them all.
+        const before = JSON.stringify([...f.files.get(Q)!]);
+        const cg = f.files.get(Q)!.get(FILE)!.find((e) => e.group_kind === 'candidates')!;
+        const again = applyCandidatesSyncPlan(f.ports.todos, plan({ candidatesGroup: `${Q}/${String(cg.id)}`, ensureGroups: planned.slice(1) }));
+        assert.deepEqual(again.groups.map((g) => g.created), [false, false], 'found by the planned source, none made again');
+        assert.deepEqual([again.created, again.updated, again.moved, again.cancelled, again.errors], [[], [], [], [], []]);
+        assert.equal(JSON.stringify([...f.files.get(Q)!]), before, 'nothing written');
     });
 });
