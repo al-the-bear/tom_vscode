@@ -577,9 +577,9 @@ A release phase todo queued with a process runs as one process item in the lane:
 
 ### Queue Storage
 
-- File-per-entry: `q_<8-digit-hex-id>.yaml` in queue folder
-- Settings: `queue-settings.yaml`
-- Hostname prefix for cross-workspace safety
+- File per entry in the queue folder: `<hostname>_<workspace>_<YYMMDD_HHMMSS>[-<token>]_<quest>.<type>.entry.queue.yaml`; the hostname and workspace prefix keep the windows of the machine apart
+- Settings: `queue-settings.yaml` (a mapping; any other YAML reads as no settings)
+- Entries and settings are written atomically (a temporary file renamed over the old one): every window's watcher reads the folder and never sees a file empty or half written
 
 ## Timed Requests
 

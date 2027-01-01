@@ -24,6 +24,7 @@ import { debugLog } from '../utils/debugLogger.js';
 import { buildQueueEntryFileName, findEntryFileForId, sanitizeHostnameForFile } from '../utils/queueStep5Utils.js';
 import { getWorkspaceName } from '../utils/panelYamlStore.js';
 import { INBOX_SUFFIX } from '../utils/questInbox.js';
+import { writeFileAtomic } from '../utils/atomicWrite.js';
 
 // ============================================================================
 // Constants
@@ -517,7 +518,8 @@ export function readQueueSettings(): QueueSettings | undefined {
         const content = fs.readFileSync(settingsPath, 'utf8');
         const yaml = requireYaml();
         const raw = yaml.parse(content);
-        if (typeof raw !== 'object' || raw === null) return undefined;
+        // Why: a YAML list is an object too; only a mapping is settings.
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
         return raw as QueueSettings;
     } catch (err) {
         debugLog(`[QueueStorage] Failed to read queue settings: ${err}`, 'ERROR', 'queueStorage');
@@ -540,7 +542,8 @@ export function writeQueueSettings(settings: QueueSettings): boolean {
             ...settings,
         };
         const content = yaml.stringify(merged, { lineWidth: 120 });
-        fs.writeFileSync(settingsPath, content, 'utf8');
+        // Every window of the machine reads this folder: a reader sees the old file or the new one, never half of it.
+        writeFileAtomic(settingsPath, content);
         if (QUEUE_STORAGE_DEBUG) debugLog(`[QueueStorage] Wrote queue settings`, 'INFO', 'queueStorage');
         return true;
     } catch (err) {
@@ -620,7 +623,7 @@ export function writeEntry(
         const schemaLine = `# yaml-language-server: $schema=${SCHEMA_REL}\n`;
         const content = schemaLine + yaml.stringify(doc, { lineWidth: 120 });
 
-        fs.writeFileSync(filePath, content, 'utf-8');
+        writeFileAtomic(filePath, content);
         if (QUEUE_STORAGE_DEBUG) debugLog(`[QueueStorage] Wrote entry: ${fname}`, 'INFO', 'queueStorage');
         return filePath;
     } catch (err) {
