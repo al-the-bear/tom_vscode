@@ -148,6 +148,12 @@ export interface SendToChatConfig {
      */
     questKeeperHeartbeat?: { prompt?: string };
     /**
+     * Blocked todos (verblock1, services/versionBlockCheck.ts): how often, in minutes, each window checks the
+     * `blocked_until` conditions of its quests' blocked todos against pub.dev and releases what is met. Default 15;
+     * 0 switches the automatic check off (Check now still runs).
+     */
+    todoBlocking?: { versionCheckMinutes?: number };
+    /**
      * The workspace default of the lease switch (06_cex5, utils/leasePolicy.ts): applies to a quest whose
      * extension_config.<quest>.yaml says nothing; a run's `leases` queue setting and a running process's setting win.
      * Unset: off (the queue checks and waits, claims nothing).

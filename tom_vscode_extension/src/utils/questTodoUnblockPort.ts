@@ -4,12 +4,15 @@
  * `blocked_until`), and a status write supplied by the caller (the queue
  * passes its claim's write).
  *
+ * A `blocked_until` condition is judged from the versions the version check
+ * knows (verblock1); one not known yet asks the version check for a round.
+ *
  * questTodoManager is loaded lazily, as elsewhere in the queue, so the
  * manager stays out of the queue's import graph.
  */
 
 import type { BlockableTodo, TodoUnblockPort } from './queueStep3Utils';
-import { questStatusIndex } from './todoBlockingCascade';
+import { blockedUntilVerdict, knownVersion, questStatusIndex, requestVersionCheck } from './todoBlockingCascade';
 import { todoQuestsRoot } from './todoBlockingSync';
 import { WsPaths } from './workspacePaths';
 
@@ -38,6 +41,11 @@ export function questTodoUnblockPort(writeStatus: TodoUnblockPort['writeStatus']
             // The writers' quests folder, else the workspace's (nothing was written yet in this window).
             const root = todoQuestsRoot() ?? WsPaths.ai('quests');
             return root ? questStatusIndex(root).statusOf(questId, todoId) : undefined;
+        },
+        untilVerdict(condition: string) {
+            const verdict = blockedUntilVerdict(condition, knownVersion);
+            if (verdict === 'unknown') { requestVersionCheck(); }
+            return verdict;
         },
     };
 }

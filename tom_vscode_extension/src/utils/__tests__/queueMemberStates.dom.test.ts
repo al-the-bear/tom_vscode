@@ -67,6 +67,12 @@ describe('what holds a member', () => {
         assert.equal(bare.querySelector('.gm-blockers'), null);
     });
 
+    test('QMS-10: the version of a blocked_until condition (verblock1)', (t) => {
+        const w = page(t);
+        const [row] = rows(w, [todo('v', { status: 'blocked', blockedUntil: ['tom_x >= 1.121.0'], blockedUntilText: ['blocked until tom_x ≥ 1.121.0 — now 1.120.0 ✗ (checked 12:40)'] })]);
+        assert.equal(row.querySelector('.gm-blocked').title, 'Blocked: until tom_x ≥ 1.121.0 — now 1.120.0 ✗ (checked 12:40)');
+    });
+
     test('QMS-2: decision-needed', (t) => {
         const w = page(t);
         const [row] = rows(w, [todo('a', { status: 'decision-needed', decisions: ['Which store?', 'Keep the flag?'] })]);

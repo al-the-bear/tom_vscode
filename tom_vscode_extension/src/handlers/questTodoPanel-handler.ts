@@ -50,7 +50,8 @@ import { readQuestProducts } from '../utils/questProducts';
 import { prefixDoNextPlan, withDoNext } from '../utils/todoDoNext';
 import { groupOrderRefusal, movableMembers, moveToTop, removeCompleted, removeMember, sortMembers, type OrderMember, type OrderResult } from '../utils/groupMemberOrder';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
-import { blockedUntilVerdicts, groupListInfo, questStatusIndex } from '../utils/todoBlockingCascade';
+import { blockedUntilVerdicts, groupListInfo, questStatusIndex, versionBlockStatuses, type VersionCheckResult } from '../utils/todoBlockingCascade';
+import { versionCheckSummary } from '../services/versionBlockCheckLive';
 import { blockersNotAhead, outsideBlockers, outsideBlockersQuestion, type OutsideBlocker } from '../utils/todoBlockState';
 import { itemRun } from '../utils/queueLanes';
 import { collectPrefixTodos } from '../utils/queueStep3Utils';
@@ -364,11 +365,18 @@ function _withQueueMarks(m: any, webview: TodoPageSession): any {
     const leaseWaits = otherQuest ? new Map<string, string>() : todoLeaseWaits(_queueItemsForMarks() as QueueItemLeaseWait[]);
     const leaseWaitOf = (t: { id: string; sourceFile?: string }): string | undefined =>
         (listQuest === ALL_QUESTS_LIST && rowQuestOf(t) !== windowQuest ? undefined : leaseWaits.get(t.id));
-    if (rowMarks.size === 0 && badges.size === 0 && leaseWaits.size === 0 && !otherQuest && listQuest !== ALL_QUESTS_LIST) { return m; }
+    // A blocked todo waiting for a published version (verblock1): each condition with the version known and its check time.
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+    type VersionRow = { id: string; sourceFile?: string; status?: string; blocked_until?: unknown };
+    const versionBlocksOf = (t: VersionRow) => (t.status === 'blocked' && Array.isArray(t.blocked_until) && t.blocked_until.length
+        ? versionBlockStatuses(t.blocked_until.map(String)) : undefined);
+    const anyVersionBlock = (m.todos as VersionRow[]).some((t) => !!versionBlocksOf(t));
+    if (!anyVersionBlock && rowMarks.size === 0 && badges.size === 0 && leaseWaits.size === 0 && !otherQuest && listQuest !== ALL_QUESTS_LIST) { return m; }
     return {
         ...m,
-        todos: m.todos.map((t: { id: string; sourceFile?: string }) => {
+        todos: m.todos.map((t: VersionRow) => {
             const entries = rowMarks.get(t);
+            const versionBlocks = versionBlocksOf(t);
             const processBadges = rowProcessBadges(m.questId, windowQuest, t, badges) ?? foreignBadges(t);
             const leaseWait = leaseWaitOf(t);
             // `queued`: the numbers as each run's tab of the queue editor shows them; `queuedRuns`: their runs.
@@ -377,6 +385,7 @@ function _withQueueMarks(m: any, webview: TodoPageSession): any {
                 ...(entries ? { queued: entries.map((e) => e.number), queuedRuns: entries.map((e) => e.run), queuedTitle: todoQueueMarkTitle(entries) } : {}),
                 ...(processBadges ? { processBadges } : {}),
                 ...(leaseWait ? { leaseWait } : {}),
+                ...(versionBlocks ? { versionBlocks } : {}),
             };
         }),
     };
@@ -1474,6 +1483,16 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                 typeof msg.sourceFile === 'string' ? msg.sourceFile : undefined,
             );
             return true;
+        case 'qtCheckVersionBlocks': {
+            // Check now beside a `blocked_until` condition (verblock1): every package fetched fresh, what is met
+            // released (the list follows through the todo watcher); the detail shown again with the new versions.
+            const result = await vscode.commands.executeCommand<VersionCheckResult | undefined>('tomAi.checkVersionBlocks');
+            post({ type: 'qtVersionCheckDone', text: versionCheckSummary(result) });
+            if (typeof msg.todoId === 'string' && msg.todoId) {
+                _sendTodoDetail(effectiveQuestId(msg.questId), msg.todoId, post, typeof msg.sourceFile === 'string' ? msg.sourceFile : undefined);
+            }
+            return true;
+        }
         case 'qtSaveTodo':
             if (isSessionMode) {
                 const sessionQuestId = _getSessionQuestId();
@@ -3692,10 +3711,11 @@ function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void
         }
     }
     post({ type: 'qtTodoDetail', todo: payload, questId, todoId });
-    // blocked_until's ✓ / ✗: pub.dev's latest versions, posted once they are known (never holding up the detail).
+    // blocked_until's ✓ / ✗ with the version and the time of the last check (verblock1): pub.dev's latest versions,
+    // posted once they are known (never holding up the detail).
     const conditions: string[] = Array.isArray(payload?.blocked_until) ? payload.blocked_until.map(String) : [];
     if (conditions.length) {
-        void blockedUntilVerdicts(conditions).then((verdicts) => post({ type: 'qtBlockedUntilVerdicts', todoId, verdicts }));
+        void blockedUntilVerdicts(conditions).then((verdicts) => post({ type: 'qtBlockedUntilVerdicts', todoId, verdicts, statuses: versionBlockStatuses(conditions) }));
     }
 }
 

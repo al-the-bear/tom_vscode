@@ -510,6 +510,11 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.checkVersionBlocks",
+        "title": "@T: Check version blocks now",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.openProcess",
         "title": "@T: Open Process",
         "category": "@Tom",

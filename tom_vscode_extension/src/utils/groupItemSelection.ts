@@ -58,6 +58,8 @@ export interface GroupMemberView {
     /** For a `blocked` member to come (qmemicons1): its open `blocked_by` entries and its `blocked_until` conditions. */
     blockedBy?: string[];
     blockedUntil?: string[];
+    /** Each `blocked_until` condition with its version and the time of the last check (verblock1), when known. */
+    blockedUntilText?: string[];
     /** For a `decision-needed` member to come: the summaries of its open decisions. */
     decisions?: string[];
     /** The member its item waits at for leases another run holds: what it waits for and who holds it. */
@@ -90,6 +92,8 @@ export interface MemberDetails {
     /** Its `blocked_by` and `blocked_until`, as written (qmemicons1). */
     blockedBy?: string[];
     blockedUntil?: string[];
+    /** Its `blocked_until` conditions with their versions (verblock1), when the caller knows them. */
+    blockedUntilText?: string[];
     /** The summaries of its decisions without an answer. */
     decisions?: string[];
     /** Its `blocking` list (derived from the others' `blocked_by`), as written (qmemicons2). */
@@ -110,8 +114,8 @@ export interface MemberDetailsSource {
     role?: string;
 }
 
-/** The row details of a todo record. */
-export function memberDetailsOf(t: MemberDetailsSource): MemberDetails {
+/** The row details of a todo record; `untilText`: a `blocked_until` condition with its version (verblock1). */
+export function memberDetailsOf(t: MemberDetailsSource, untilText?: (condition: string) => string): MemberDetails {
     const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
     const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : []);
     const priority = str(t.priority);
@@ -129,6 +133,7 @@ export function memberDetailsOf(t: MemberDetailsSource): MemberDetails {
         waitsFor: [...list(t.dependencies), ...blockedBy],
         ...(profile ? { profile } : {}), ...(role ? { role } : {}),
         ...(blockedBy.length ? { blockedBy } : {}), ...(blockedUntil.length ? { blockedUntil } : {}), ...(decisions.length ? { decisions } : {}),
+        ...(blockedUntil.length && untilText ? { blockedUntilText: blockedUntil.map(untilText) } : {}),
         ...(blocking.length ? { blocking } : {}),
     };
 }
@@ -249,7 +254,10 @@ function holdMarks(id: string, status: string | undefined, details: ReadonlyMap<
     if (!d) { return {}; }
     if (s === 'blocked') {
         const open = openRefs(d.blockedBy, statusOf);
-        return { ...(open.length ? { blockedBy: open } : {}), ...(d.blockedUntil?.length ? { blockedUntil: d.blockedUntil } : {}) };
+        return {
+            ...(open.length ? { blockedBy: open } : {}), ...(d.blockedUntil?.length ? { blockedUntil: d.blockedUntil } : {}),
+            ...(d.blockedUntilText?.length ? { blockedUntilText: d.blockedUntilText } : {}),
+        };
     }
     if (s === 'decision-needed' && d.decisions?.length) { return { decisions: d.decisions }; }
     return {};

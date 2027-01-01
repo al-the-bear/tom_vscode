@@ -73,7 +73,8 @@ export function effectiveBlock(
         if ((target.quest === ctx.questId && earlier.has(target.id)) || earlier.has(`${target.quest}/${target.id}`)) { return false; }
         return !ctx.queuedAhead(target.quest, target.id);
     });
-    const until = (todo.blockedUntil ?? []).filter((c) => typeof c === 'string' && c.trim() !== '');
+    // The conditions still open: without the versions known (no `until` in the state) every one written.
+    const until = state.until ?? (todo.blockedUntil ?? []).filter((c) => typeof c === 'string' && c.trim() !== '');
     if (left.length === state.open.length) {
         // Nothing covered: the todo's own verdict stands.
         return { blocked: true, reason: state.reason, runsAsNotStarted: false };
@@ -85,7 +86,7 @@ export function effectiveBlock(
     }
     // Every open blocker runs first. A `blocked` status that also waits for a version still holds.
     if (statusBlocked && until.length > 0) {
-        return { blocked: true, reason: `is blocked until ${until.join(', ')}`, runsAsNotStarted: false };
+        return { blocked: true, reason: state.untilText?.length ? `is ${state.untilText.join('; ')}` : `is blocked until ${until.join(', ')}`, runsAsNotStarted: false };
     }
     return { blocked: false, reason: '', runsAsNotStarted: statusBlocked };
 }

@@ -367,6 +367,11 @@ function renderEntry(item, idx, ends) {
         return ' <button class="lease-proceed-btn" onclick="event.stopPropagation();releaseItemAction(\'' + safeId + '\',\'' + a + '\')" title="' + escapeHtml(tip) + '">' + label + '</button>';
       }).join('')
       : '')
+    // Held at a todo that waits for a published version (verblock1): Check now fetches the versions fresh and
+    // releases what is met; the item goes on by itself once its todo is released.
+    + (item.status === 'todo-blocked' && /blocked until /.test(String(item.blockedOn || '')) && typeof checkVersionBlocks === 'function'
+      ? ' <button class="lease-proceed-btn" onclick="event.stopPropagation();checkVersionBlocks(\'' + safeId + '\')" title="' + escapeHtml('Check the versions on pub.dev now (bypassing the cache) and release every todo whose conditions are met. ' + String(item.blockedOn)) + '">Check now</button>'
+      : '')
     // A process item at its release phase todo's phase hold (08_cex12): Proceed anyway passes it (a hand change).
     + (item.status === 'todo-blocked' && /^phase-hold: /.test(String(item.blockedOn || ''))
       ? ' <button class="lease-proceed-btn" onclick="event.stopPropagation();proceedAnywayPhaseHold(\'' + safeId + '\')" title="' + escapeHtml('Start the next phase without waiting for the earlier members (recorded as a hand change in the release phase todo\'s notes). ' + String(item.blockedOn)) + '">Proceed anyway</button>'
@@ -1018,7 +1023,12 @@ function memberStateMarks(m, item, safeId) {
   if (m.marker === 'todo' && status === 'blocked') {
     var blockers = Array.isArray(m.blockedBy) ? m.blockedBy : [];
     var until = Array.isArray(m.blockedUntil) ? m.blockedUntil : [];
-    var why = (blockers.length ? 'Blocked by ' + blockers.join(', ') : 'Blocked') + (until.length ? (blockers.length ? '; ' : ': ') + 'until ' + until.join(', ') : '') + (blockers.length || until.length ? '' : ' (nothing names what it waits for)');
+    // With the version and the time of the last check where the host knows them (verblock1): `blocked until tom_x ≥
+    // 1.121.0 — now 1.120.0 ✗ (checked 12:40)`.
+    var untilText = Array.isArray(m.blockedUntilText) && m.blockedUntilText.length
+      ? m.blockedUntilText.map(function(l) { return String(l).replace(/^blocked /, ''); }).join('; ')
+      : until.length ? 'until ' + until.join(', ') : '';
+    var why = (blockers.length ? 'Blocked by ' + blockers.join(', ') : 'Blocked') + (untilText ? (blockers.length ? '; ' : ': ') + untilText : '') + (blockers.length || untilText ? '' : ' (nothing names what it waits for)');
     state = '<span class="gm-state gm-blocked" title="' + escapeHtml(why) + '">' + groupMemberMark('blocked').mark + '</span>';
     if (blockers.length) {
       links = '<span class="gm-blockers" title="' + escapeHtml(why) + '">' + blockers.map(function(b) { return queueTodoLink(b, queueWalkQuest(item)); }).join(', ') + '</span>';

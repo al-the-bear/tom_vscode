@@ -212,6 +212,21 @@
             },
             "additionalProperties": false
         },
+        "todoBlocking": {
+            "title": "Blocked todos",
+            "type": "object",
+            "description": "Blocked todos: the version check of their blocked_until conditions (<package> >= <x.y.z> against pub.dev's latest version). One window per quest checks its quest's blocked todos and the quests its queue walks; a todo whose every condition is met is released (not-started, or decision-needed with open decisions) and the met condition leaves blocked_until.",
+            "properties": {
+                "versionCheckMinutes": {
+                    "title": "Version check interval (minutes)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 15,
+                    "description": "How often the version check runs, in minutes; it also runs at window start and when a todo file changes. 0 switches the automatic check off (the command @T: Check version blocks now and the Check now buttons still run it). Default 15."
+                }
+            },
+            "additionalProperties": false
+        },
         "leases": {
             "title": "Resource leases",
             "type": "object",

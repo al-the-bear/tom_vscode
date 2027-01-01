@@ -209,7 +209,7 @@ import { apiRateLimitClause, readRetryNotBefore } from '../utils/rateLimitHeader
 import type { RetryWait } from '../utils/retryBudgetLoop';
 import { questTodoUnblockPort } from '../utils/questTodoUnblockPort';
 import { todoBlockState } from '../utils/todoBlockState';
-import { questStatusIndex } from '../utils/todoBlockingCascade';
+import { questStatusIndex, untilStatusNow } from '../utils/todoBlockingCascade';
 import { effectiveBlock, walkBlockView, type ViewTodo, type WalkBlockContext } from '../utils/walkBlockView';
 import { todoQuestsRoot } from '../utils/todoBlockingSync';
 import { queuedByFrom, queuedByToYaml, type QueuedBy } from '../utils/queuedBy';
@@ -3852,7 +3852,7 @@ export class PromptQueueManager {
         if (sendingId) { sent.delete(sendingId); }
         // The rows' details (qmeminfo1) from the records the walk's read reads anyway: no second read.
         const details = new Map<string, MemberDetails>();
-        const todos = readQuestTodoEntries(questId, undefined, (t) => { details.set(t.id, memberDetailsOf(t)); });
+        const todos = readQuestTodoEntries(questId, undefined, (t) => { details.set(t.id, memberDetailsOf(t, (c) => untilStatusNow(c).text)); });
         // Its leases (qmemicons1): the member it waits at, and the one working unprotected after Proceed anyway.
         const work = item.leaseWork;
         const lease = work ? {
@@ -12703,7 +12703,7 @@ function walkEntriesOf(item: QueuedPrompt, questId: string): TodoIterationSource
         todos.set(e.id, qualified);
         const root = todoQuestsRoot() ?? WsPaths.ai('quests');
         const index = root ? questStatusIndex(root) : { statusOf: () => undefined, quests: new Set<string>() };
-        states.set(e.id, todoBlockState(qualified, questId, index.statusOf, index.quests));
+        states.set(e.id, todoBlockState(qualified, questId, index.statusOf, index.quests, untilStatusNow));
     }
     const viewed: ViewTodo[] = entries.map((e) => {
         const raw = e.quest === undefined ? todos.get(e.id) : undefined;
@@ -12754,7 +12754,8 @@ function questTodoBlockData(questId: string, only?: ReadonlySet<string>): { stat
         // The quests folder: the todo writers', else the workspace's (nothing was written yet in this window).
         const root = todoQuestsRoot() ?? WsPaths.ai('quests');
         const index = root ? questStatusIndex(root) : { statusOf: () => undefined, quests: new Set<string>() };
-        for (const t of todos) { out.set(t.id, todoBlockState(t, questId, index.statusOf, index.quests)); raw.set(t.id, t); }
+        // blocked_until from the versions the version check knows (verblock1): a met condition does not hold.
+        for (const t of todos) { out.set(t.id, todoBlockState(t, questId, index.statusOf, index.quests, untilStatusNow)); raw.set(t.id, t); }
     } catch { /* unreadable todos block nothing */ }
     return { states: out, todos: raw };
 }

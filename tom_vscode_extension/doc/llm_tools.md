@@ -366,8 +366,12 @@ the releases a blocked todo waits for, met when pub.dev's latest satisfies them
 (the `buildkit :check` rule `todos.blocks`). It is written, read back and verified, kept by an
 update that does not name it, replaced by one that does, and removed by `[]`. An
 entry in another form is refused (`ok: false`) with nothing written, since no
-reader could ever find it met. The queue's unblock reads it too: a todo with a
-`blocked_until` stays blocked in a `prefix*` walk.
+reader could ever find it met. The extension checks the conditions of blocked
+todos every 15 minutes (`todoBlocking.versionCheckMinutes`), at window start,
+after a todo file changed and on *@T: Check version blocks now*: a met condition
+leaves the list, a todo met throughout is released (`not-started`, or
+`decision-needed` with open decisions). The queue's unblock reads the same
+versions: a walk releases a `blocked` todo whose conditions are met.
 
 ### 4.11a Id generation
 

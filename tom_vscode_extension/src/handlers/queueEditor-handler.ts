@@ -95,6 +95,8 @@ import { collectWindowActivity } from './windowActivity-handler';
 import { controlLabel, controlOf, isControlItem } from '../utils/queueControlItems';
 import { LIFT_SILENCE_COMMAND, pickAndQueueControlItem } from './queueControlHost';
 import { readWorkspaceSilence, silenceBanner } from '../services/workspaceSilence';
+import { versionCheckSummary } from '../services/versionBlockCheckLive';
+import type { VersionCheckResult } from '../utils/todoBlockingCascade';
 
 /** The process state of the todo process a queue item belongs to (02b_rcy3): its todo, position text and light. */
 interface ItemProcessState { todoId: string; process: string; owner: string; text: string; light: string; detail: string }
@@ -507,6 +509,14 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
             if (yes && !qm.proceedAnywayPhaseHold(String(msg.id ?? ''))) { say('info', 'The item no longer waits at a phase hold.'); }
             return true;
         }
+        case 'checkVersionBlocks': {
+            // Check now beside a version blocker (verblock1): every package fetched fresh, what is met released; a held
+            // item goes on by itself once its todo is released (the todo watcher re-checks the held items).
+            const result = await vscode.commands.executeCommand<VersionCheckResult | undefined>('tomAi.checkVersionBlocks');
+            say('info', versionCheckSummary(result));
+            refresh();
+            return true;
+        }
         case 'acceptGroupOpen': {
             // A walk held at its end with open members (groupopen1): the user's, after a confirmation naming them.
             const id = String(msg.id ?? '');
@@ -746,7 +756,7 @@ export const QUEUE_REMOTE_MESSAGES: readonly string[] = [
     'runControl', 'toggleAutoSend', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
     'continueOnProfile', 'retryAllWaiting', 'resumeAtReset', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
     'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'acceptGroupOpen', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
-    'messageRunningItem', 'messageWaitingItem', 'answerItemAsk', 'moveUp', 'moveDown', 'moveToFront', 'groupMemberAction',
+    'checkVersionBlocks', 'messageRunningItem', 'messageWaitingItem', 'answerItemAsk', 'moveUp', 'moveDown', 'moveToFront', 'groupMemberAction',
 ];
 
 /** The control messages that act on the queue (the view-state ones above them need no queue). */

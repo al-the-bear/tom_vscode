@@ -1023,6 +1023,14 @@ Each quest has a system timer group `quest-keeper` with two timed requests of ki
 - **Heartbeat now:** the ANTHROPIC/LLM panel's ♥ button and the queue control item `heartbeat` run one at once, also when nothing is new.
 - **Removed settings:** `questRefresh` (its `promptInterval` and `refreshPrompt`) and the quest machine section `questRefresh` are not read; the `_ai` format migration (version 13) carries the refresh prompt into `questKeeperHeartbeat.prompt` when that is not set and removes them.
 
+### Blocked todos (`todoBlocking`)
+
+A todo blocked by a `blocked_until` condition (`<package> >= <x.y.z>`, or `>`) is looked at again by the version check (`services/versionBlockCheck.ts`): at window start, on this interval and shortly after a todo file changed. One window per quest checks (the lowest window id among the quest's open windows), over its quest's live todos and the quests its queue walks; pub.dev is asked once per package per round, and an answer is kept ten minutes. A met condition leaves `blocked_until`; a blocked todo met throughout becomes `not-started`, or `decision-needed` with open decisions, with a notes line (`unblocked: tom_build_kit 1.122.0 ≥ 1.121.0`). A version that is not known (pub.dev not reachable, a package not on pub.dev) changes nothing.
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `todoBlocking.versionCheckMinutes` | 15 | How often the version check runs, in minutes. 0 switches the automatic check off; *@T: Check version blocks now* and the Check now buttons (todo panel, Prompt Queue, phone) run it all the same. A changed interval applies from the next wait. |
+
 ### The quest keeper's what-changed prompts (`questKeeperNotifications`)
 
 What reaches the quest keeper in its hidden `quest-keeper` lane as a **what-changed prompt**: an item of the informed session `default@quest-keeper` at the front of the lane, asking for a one-line acknowledgement. Events that come while one waits are added to it (combined); the items based on the informed session wait for it, and a compaction follows it.

@@ -1185,6 +1185,8 @@ function proceedAnywayLeases(id) { vscode.postMessage({ type: 'proceedAnywayLeas
 function releaseItemAction(id, action) { vscode.postMessage({ type: 'releaseItemAction', id, action }); }
 // eslint-disable-next-line no-unused-vars -- called from the item header's inline onclick (a phase hold, 08_cex12)
 function proceedAnywayPhaseHold(id) { vscode.postMessage({ type: 'proceedAnywayPhaseHold', id }); }
+// eslint-disable-next-line no-unused-vars -- the Check now button beside a version blocker (queueEntryRenderFunctions.js, verblock1)
+function checkVersionBlocks(id) { vscode.postMessage({ type: 'checkVersionBlocks', id }); }
 function continueOnProfile(id, profileId) { vscode.postMessage({ type: 'continueOnProfile', id, profileId }); }
 // The out-of-budget panel's buttons (renderOutOfBudget): one delegated listener.
 document.addEventListener('click', function(ev) {

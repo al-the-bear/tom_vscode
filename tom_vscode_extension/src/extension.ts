@@ -111,6 +111,8 @@ import { initAgentSdkCliHelp } from './handlers/agentSdkCliHelp-handler';
 import { initProviderSdks } from './handlers/providerSdks-handler';
 import { dartScriptUnavailableMessage, isDartScriptAvailable } from './handlers/dartScriptGuard';
 import { loadSendToChatConfig } from './utils/sendToChatConfig';
+import { requestVersionCheck } from './utils/todoBlockingCascade';
+import { registerVersionBlockCheck } from './services/versionBlockCheckLive';
 import { aiFormatStartGate, startAiFormatCheck } from './handlers/aiFormatCheck-handler';
 import { registerUsageLedger } from './services/usageLedgerService';
 import { setAgentSdkUsageStoreDir } from './services/agentSdkUsageSnapshots';
@@ -1261,10 +1263,18 @@ export async function activate(context: vscode.ExtensionContext) {
                 void reconcileLiveReleaseLeases();
                 // ... and its timer group goes; a release todo started gets one (09_cex2).
                 try { reconcileReleaseTimers?.(); } catch (err) { bridgeLog(`Release timer groups: reconcile failed: ${String(err)}`, 'ERROR'); }
+                // A changed todo may name a blocked_until condition met already: the version check looks (verblock1).
+                requestVersionCheck();
             }, 1500);
         });
         if (watcher) { context.subscriptions.push(watcher, { dispose: () => { if (timer) { clearTimeout(timer); } } }); }
     }).catch((err) => bridgeLog(`Held items: the todo watcher did not start: ${String(err)}`, 'ERROR'));
+    // blocked_until version conditions, checked at start, on a timer and on Check now (verblock1).
+    try {
+        registerVersionBlockCheck(context, wsWindowId, (message) => bridgeLog(message, 'INFO'));
+    } catch (err) {
+        bridgeLog(`Version check: not started: ${String(err)}`, 'ERROR');
+    }
     // USER NOTIFICATIONS (vscimpb170): this window's asks, process decisions and queue holds go to the shared log.
     {
         const stop = startUserNotificationEmitter({
