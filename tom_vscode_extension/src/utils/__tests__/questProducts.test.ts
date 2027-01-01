@@ -12,8 +12,12 @@
  *   QP-6 a new quest's record (the scaffold) has its key, free among the quests there, and no products
  *   QP-7 (qrecfmt1) an edit keeps the user's text: an update changes only the changed fields, the comments on the
  *        other fields (and on a changed one) stay; each list keeps its own indentation (a flat `repositories:` does
- *        not flatten an indented `products:`, nor the other way round), also when the key is written; removing
- *        the last product keeps the comment above `products`; every line outside the edited one stays as it was
+ *        not flatten an indented `products:`, nor the other way round), also when the key is written; every line
+ *        outside the edited one stays as it was; removing the last product removes `products` with the comment
+ *        directly above it (qrecfmt2)
+ *   QP-8 (qrecfmt2) a removed product takes the comment lines directly above it; a comment separated from it by a blank
+ *        line stays (with the next entry, or where the list was); the last one removes `products` with the comment
+ *        lines directly above the key; the file's leading comment block and a trailing comment after the list stay
  */
 
 import test, { describe } from 'node:test';
@@ -194,14 +198,51 @@ describe('quest products', () => {
         assert.equal(fs.readFileSync(file, 'utf8'), original.replace('type: folder\n', 'type: folder\nkey: QY\n'), 'a key changed in its line');
         fs.writeFileSync(file, original);
 
-        // 3. Removing the last product keeps the comment above products.
+        // 3. Removing the last product removes `products` with the comment directly above it (qrecfmt2).
         assert.equal(removeQuestProduct(root, 'q', 'qb_app').ok, true);
         assert.equal(removeQuestProduct(root, 'q', 'qa_app').ok, true);
         assert.equal(fs.readFileSync(file, 'utf8'), [
-            '# The record.', 'type: folder', 'repositories:', '- inhouse/qa', '- inhouse/qb', '# The products below.',
+            '# The record.', 'type: folder', 'repositories:', '- inhouse/qa', '- inhouse/qb',
             '# after the products', 'tail: 1', '',
-        ].join('\n'), 'products gone; its comment, the other comments and the flat list stay');
+        ].join('\n'), 'products gone with its comment; the comment after the list, the header and the flat list stay');
         assert.deepEqual(readQuestProducts(root, 'q'), []);
+    });
+
+    test('QUESTPRO-8: a removed product takes its comments', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'quest-products-rm-'));
+        const file = path.join(root, 'q5', 'quest.yaml');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const lines = (...l: string[]): string => `${l.join('\n')}\n`;
+        const read = (): string => fs.readFileSync(file, 'utf8');
+        // As QRCH-5 on vscode_api_migration: the attached comment goes with its entry, then `products` with its own.
+        fs.writeFileSync(file, lines('type: folder', '# The products below.', 'products:', '  - id: q5_a', '    name: Q5 A', '  # the second', '  - id: q5_b', '    name: Q5 B', '    projects:', '      - Q5B', 'key: Q5'));
+        assert.equal(removeQuestProduct(root, 'q5', 'q5_b').ok, true);
+        assert.equal(read(), lines('type: folder', '# The products below.', 'products:', '  - id: q5_a', '    name: Q5 A', 'key: Q5'), 'the middle entry with its comment');
+        assert.equal(removeQuestProduct(root, 'q5', 'q5_a').ok, true);
+        assert.equal(read(), lines('type: folder', 'key: Q5'), 'the last one: `products` with the comment above it');
+        // A comment separated by a blank line stays, with the entry after it.
+        fs.writeFileSync(file, lines('type: folder', 'products:', '  - id: q5_a', '    name: Q5 A', '  # about the rest', '', '  # the second', '  - id: q5_b', '    name: Q5 B', '  - id: q5_c', '    name: Q5 C'));
+        assert.equal(removeQuestProduct(root, 'q5', 'q5_b').ok, true);
+        assert.equal(read(), lines('type: folder', 'products:', '  - id: q5_a', '    name: Q5 A', '  # about the rest', '', '  - id: q5_c', '    name: Q5 C'));
+        // The last entry with a separated comment above it: the comment stays after the entries; the only entry: where the list was.
+        fs.writeFileSync(file, lines('type: folder', 'products:', '  - id: q5_a', '    name: Q5 A', '  # about the last', '', '  - id: q5_b', '    name: Q5 B', 'key: Q5'));
+        assert.equal(removeQuestProduct(root, 'q5', 'q5_b').ok, true);
+        assert.equal(read(), lines('type: folder', 'products:', '  - id: q5_a', '    name: Q5 A', '  # about the last', '', 'key: Q5'));
+        fs.writeFileSync(file, lines('type: folder', 'products:', '  # stays', '', '  - id: q5_a', '    name: Q5 A', 'key: Q5'));
+        assert.equal(removeQuestProduct(root, 'q5', 'q5_a').ok, true);
+        assert.equal(read(), lines('type: folder', '# stays', '', 'key: Q5'));
+        // The first entry: its comment goes, a separated one stays.
+        fs.writeFileSync(file, lines('type: folder', 'products:', '  # the list', '', '  # the first', '  - id: q5_a', '    name: Q5 A', '  - id: q5_b', '    name: Q5 B'));
+        assert.equal(removeQuestProduct(root, 'q5', 'q5_a').ok, true);
+        assert.equal(read(), lines('type: folder', 'products:', '  # the list', '', '  - id: q5_b', '    name: Q5 B'));
+        // The leading comment block and a comment after a blank line above the key stay; a trailing comment on the line before too.
+        fs.writeFileSync(file, lines('# yaml-language-server: $schema=x', '# The record.', 'products:', '  - id: q5_a', '    name: Q5 A'));
+        assert.equal(removeQuestProduct(root, 'q5', 'q5_a').ok, true);
+        assert.equal(read(), lines('# yaml-language-server: $schema=x', '# The record.'), 'the header is no comment of products');
+        fs.writeFileSync(file, lines('type: folder # the type', '# kept', '', '# of products', 'products:', '  - id: q5_a', '    name: Q5 A', 'key: Q5'));
+        assert.equal(removeQuestProduct(root, 'q5', 'q5_a').ok, true);
+        assert.equal(read(), lines('type: folder # the type', '# kept', '', 'key: Q5'));
+        assert.deepEqual(readQuestProducts(root, 'q5'), []);
     });
 
     test('QUESTPRO-6: the scaffold writes the key', () => {

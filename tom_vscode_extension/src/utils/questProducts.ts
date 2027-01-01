@@ -252,8 +252,9 @@ export function writeQuestProduct(questsRoot: string, quest: string, product: Qu
 }
 
 /**
- * Remove one product from a quest's record, keeping the file's comments and order; the last one removes `products`
- * (the comment above it stays, as every line outside the list does).
+ * Remove one product from a quest's record, keeping the file's comments and order: the entry takes the comment lines
+ * directly above it, a comment separated from it by a blank line stays; the last one removes `products` with the
+ * comment lines directly above the key (not the file's leading comment block).
  * Answers the removed entry. Refused, nothing written: an unknown id (`invalidProduct`), a record that is missing or
  * does not read, a file changed since `expectedRevision` (`recordChanged`).
  */
@@ -273,8 +274,9 @@ export function removeQuestProduct(questsRoot: string, quest: string, id: string
     const at = items.findIndex((i) => isMap(i) && (i as YAMLMap).get('id') === id);
     const removed = at >= 0 ? asProduct((items[at] as YAMLMap).toJSON()) : undefined;
     if (!removed) { return { ok: false, code: 'invalidProduct', error: `Quest ${quest} has no product "${id}".` }; }
+    const leftover = detachRemovedComments(seq as YAMLSeq, at);
     items.splice(at, 1);
-    const out = spliceProducts(text, doc, items.length ? (seq as YAMLSeq) : undefined);
+    const out = spliceProducts(text, doc, items.length ? (seq as YAMLSeq) : undefined, leftover);
     fs.writeFileSync(file, out, 'utf8');
     return { ok: true, file, removed, revision: recordRevision(out) };
 }
@@ -302,6 +304,52 @@ function updateEntryInPlace(doc: Document, entry: YAMLMap, want: Record<string, 
     }
 }
 
+/** A comment as `yaml` keeps it (lines joined by newlines, a blank line an empty one) split at its last blank line. */
+function splitAtBlank(comment: string | null | undefined): { detached?: string[] } {
+    if (!comment) { return {}; }
+    const lines = comment.split('\n');
+    let last = -1;
+    lines.forEach((l, i) => { if (!l.trim()) { last = i; } });
+    return last < 0 ? {} : { detached: lines.slice(0, last + 1) };
+}
+
+/**
+ * Before entry `at` of `seq` is removed: the comment lines directly above it go with it, a part separated by a blank
+ * line stays — moved to the next entry. Answers those lines when no entry follows to carry them: they are written
+ * after the list's entries, or where the list was. The first entry's comment is the list's.
+ */
+function detachRemovedComments(seq: YAMLSeq, at: number): string[] | undefined {
+    const items = seq.items as Node[];
+    const node = items[at];
+    const own = at === 0 && seq.commentBefore ? seq.commentBefore : node.commentBefore;
+    const { detached } = splitAtBlank(own);
+    if (at === 0 && seq.commentBefore) { seq.commentBefore = undefined; }
+    if (!detached) { return undefined; }
+    const next = items[at + 1];
+    if (next) {
+        const merged = [...detached, ...(next.commentBefore ? next.commentBefore.split('\n') : [])].join('\n');
+        if (at === 0) { seq.commentBefore = merged; next.commentBefore = undefined; } else { next.commentBefore = merged; }
+        return undefined;
+    }
+    return detached;
+}
+
+/**
+ * The start of the comment lines directly above the line at `start` (no blank line between); `start` itself when there
+ * are none, or when they reach the file's start — the file's leading comment block (the schema line, the header) is
+ * no comment of the key below it.
+ */
+function attachedCommentStart(text: string, start: number): number {
+    let at = start;
+    while (at > 0) {
+        const prevStart = lineStart(text, at - 1);
+        const line = text.slice(prevStart, at - 1);
+        if (!/^\s*#/.test(line)) { break; }
+        at = prevStart;
+    }
+    return at === 0 ? start : at;
+}
+
 /** The offset of the start of the line holding `offset`. */
 const lineStart = (text: string, offset: number): number => text.lastIndexOf('\n', offset - 1) + 1;
 
@@ -327,7 +375,7 @@ function renderBlock(key: Node | string, value: unknown, indentSeq: boolean): st
  * Why: `Document.toString` takes one sequence style for the whole file, so writing the whole document again
  * re-indents lists nobody touched. The block keeps its own indentation; a new one takes the file's.
  */
-function spliceProducts(text: string, doc: Document, seq: YAMLSeq | undefined): string {
+function spliceProducts(text: string, doc: Document, seq: YAMLSeq | undefined, leftover?: readonly string[]): string {
     const pair = (doc.contents as YAMLMap).items.find((p) => isScalar(p.key) && p.key.value === 'products');
     const keyNode = pair?.key as (Node & { range?: [number, number, number] }) | undefined;
     const valueNode = pair?.value as (Node & { range?: [number, number, number] }) | undefined;
@@ -338,7 +386,13 @@ function spliceProducts(text: string, doc: Document, seq: YAMLSeq | undefined): 
     }
     const start = lineStart(text, keyNode.range[0]);
     const end = lineEnd(text, valueNode?.range ? valueNode.range[1] : keyNode.range[2]);
-    if (!seq) { return text.slice(0, start) + text.slice(end); }
+    if (!seq) {
+        // The last product: `products` goes with the comment lines directly above it; a comment that stood apart in the
+        // list stays where the list was.
+        const indent = ' '.repeat(keyNode.range[0] - start);
+        const kept = (leftover ?? []).map((l) => (l.trim() ? `${indent}#${l}` : '')).join('\n');
+        return text.slice(0, attachedCommentStart(text, start)) + (kept ? `${kept}\n` : '') + text.slice(end);
+    }
     const block = isSeq(valueNode) && !(valueNode as YAMLSeq).flow && valueNode.range;
     const indentSeq = block
         ? valueNode.range![0] - lineStart(text, valueNode.range![0]) > keyNode.range[0] - start
@@ -348,8 +402,11 @@ function spliceProducts(text: string, doc: Document, seq: YAMLSeq | undefined): 
     const keptAfter = seq.comment;
     keyNode.commentBefore = undefined;
     seq.comment = undefined;
+    // A comment that stood apart above a removed last entry stays, after the entries at their indentation.
+    const itemIndent = ' '.repeat(keyNode.range[0] - start + (indentSeq ? 2 : 0));
+    const after = (leftover ?? []).map((l) => (l.trim() ? `${itemIndent}#${l}` : '')).join('\n');
     try {
-        return text.slice(0, start) + renderBlock(keyNode, seq, indentSeq) + text.slice(end);
+        return text.slice(0, start) + renderBlock(keyNode, seq, indentSeq) + (after ? `${after}\n` : '') + text.slice(end);
     } finally {
         keyNode.commentBefore = keptBefore;
         seq.comment = keptAfter;
