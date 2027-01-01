@@ -2625,12 +2625,14 @@ export class PromptQueueManager {
      * A walk, TODO or GROUP item held before its work runs (a blocked todo, an open decision) gives back every lease it
      * holds, so a hold that lasts days keeps no resource from another run (heldlease1). The leases are claimed again
      * before it is sent: its group's at the next dispatch, its todo's when the walk takes the todo. A process item keeps
-     * its own (its holds stop a step that is running; its phase hold releases them itself).
+     * its own (its holds stop a step that is running; its phase hold releases them itself) — but at its loop's
+     * `todo-blocked` hold (`processLoop`: no step runs, a member or its todo is blocked) it gives them back too, and
+     * claims its group's again when the loop goes on ({@link _reclaimGroupLeases}, grplease2).
      */
-    private async _giveBackLeasesWhileHeld(item: QueuedPrompt, reason: string): Promise<void> {
+    private async _giveBackLeasesWhileHeld(item: QueuedPrompt, reason: string, opts: { processLoop?: boolean } = {}): Promise<void> {
         const p = queueLeasePorts();
         const work = item.leaseWork;
-        if (!p || !work?.held.length || item.process) { return; }
+        if (!p || !work?.held.length || (item.process && !opts.processLoop)) { return; }
         try {
             const released = await releaseLeases(p, work);
             const resources = [...new Set(released.flatMap((h) => h.resources))];
@@ -10431,6 +10433,22 @@ export class PromptQueueManager {
     }
 
     /** A queued todo's (`item` scope) or group's (`group` scope) leases before the item's work is sent; false: it waits. */
+    /**
+     * A group process that gave its leases back at a `todo-blocked` hold (grplease2) claims its group's again as its
+     * loop goes on — a wait holds it (`lease-wait`, Proceed anyway) like any lease wait. True: it holds them (or has
+     * nothing to claim again).
+     */
+    private async _reclaimGroupLeases(item: QueuedPrompt, quest: string): Promise<boolean> {
+        const work = item.leaseWork;
+        if (!item.process || !work?.givenBack || !work.group || work.held.some((h) => h.scope === 'group')) { return true; }
+        const [groupQuest] = processTodoOf(item.process, quest);
+        logQueue(`Process item ${item.id}: goes on after its hold — claims the leases of group ${work.group} again`);
+        if (!(await this._leasesAtStart(item, 'group', groupQuest, work.group))) { return false; }
+        // A group that names nothing of its own holds nothing after the claim: the hold's mark goes all the same.
+        delete item.leaseWork?.givenBack;
+        return true;
+    }
+
     private async _leasesAtStart(item: QueuedPrompt, kind: 'todo' | 'group', quest: string, id: string): Promise<boolean> {
         const p = queueLeasePorts();
         if (!p) { return true; }
@@ -10939,6 +10957,8 @@ export class PromptQueueManager {
                     const levels = service.levels(item, quest)!.levels;
                     const template = service.inputTemplate(item, levels);
                     const todoId = this._processTodoIdHere(service.levelTodoRef(item, quest, levels));
+                    // The group's leases given back at a hold are claimed again before the loop goes on (grplease2).
+                    if (!(await this._reclaimGroupLeases(item, quest))) { return 'paused'; }
                     // The leases of the loop's todo, before its first prompt (06_cex5); the todo before it gives back what it added.
                     if (todoId && todoId !== item.leaseWork?.group && !(await this._leasesForTodo(item, quest, todoId))) { return 'paused'; }
                     // A prompt process's input (05_cex3): the queued prompt before its first prompt, never placeholder-expanded.
@@ -11004,6 +11024,8 @@ export class PromptQueueManager {
                         const order = group ? ((require('./questTodoManager') as typeof import('./questTodoManager')).findTodoById(group.quest, group.groupId)?.comprised_of ?? []) : [];
                         if (this._pauseAtTodoReached(item, order, action.member.member.ref) && this._pauseBeforeNextDispatch(item)) { return 'paused'; }
                     }
+                    // The group's leases given back at its hold: claimed again before the loop starts the next member (grplease2).
+                    if (!(await this._reclaimGroupLeases(item, quest))) { return 'paused'; }
                     // A loop over a group's todos starting a member: the next free member first while it waits for a lease (rmcfollow23).
                     const move = action.member ? await this._leaseLoopMember(item, quest, action) : action;
                     if (!move) { return 'paused'; }
@@ -11016,6 +11038,8 @@ export class PromptQueueManager {
                 }
                 case 'hold':
                     this._holdProcess(item, { kind: action.hold, text: action.text });
+                    // Held at a blocked member (or its todo blocked), no step running: no lease is kept meanwhile (grplease2).
+                    if (action.hold === 'todo-blocked') { void this._giveBackLeasesWhileHeld(item, action.text, { processLoop: true }); }
                     return 'paused';
                 case 'finished':
                     // Not while its group has open members (groupopen1): it holds at its end until they are done or accepted.

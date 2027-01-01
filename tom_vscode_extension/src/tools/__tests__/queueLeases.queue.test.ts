@@ -54,6 +54,10 @@
  *   QLEA-21 (grplease1) two lanes, group B (its member blocked by group A) and group A naming the same resource: B,
  *           reached first, holds at its blocked member without claiming the group's lease and without sending the
  *           member; A claims it and runs; A completed, B claims it and runs — no lease wait on either side
+ *   QLEA-22 (grplease2) the same with B a group process (a process item whose loop runs over its group): B claims its
+ *           group's lease at its start, holds at its blocked member and gives the lease back there (held, not sent);
+ *           A claims it and runs; A completed, B goes on, claims the group's lease again and runs the member — no
+ *           lease wait on either side
  */
 
 import test, { after, describe } from 'node:test';
@@ -927,6 +931,40 @@ describe('leases in the queue: per member (rmcfollow21)', () => {
         assert.ok(calls.some((c) => c === `claim group gb ${R}#shared/`), `B claimed it once free: ${calls.join(' | ')}`);
         assert.ok(turns.findIndex((t) => /^Do a1/.test(t)) < turns.findIndex((t) => /^Do b1/.test(t)), 'A before B');
         assert.deepEqual(retryAttempts, [], 'no lease wait on either side');
+        for (const run of ['r1', 'r2']) { queue().setRunQueueSettings(run, { leases: 'inherit' as never }); }
+    });
+
+    test('QLEA-22: a group process held at a blocked member gives its group lease back, claims it again after', async () => {
+        fresh();
+        for (const run of ['r1', 'r2']) { queue().setRunQueueSettings(run, { leases: 'on' }); }
+        writeTodos([
+            { id: 'ha', title: 'HA', status: 'group', comprised_of: ['h1'] }, { id: 'h1', status: 'not-started' },
+            { id: 'hb', title: 'HB', status: 'group', comprised_of: ['k1'] }, { id: 'k1', status: 'blocked', blocked_by: ['ha'] },
+        ]);
+        need('ha', [`${R}#shared/`]);
+        need('hb', [`${R}#shared/`]);
+        const b = await enqueue({ run: 'r2', originalText: 'Group', repeatCount: 'group:q1/hb', processChoice: 'explicit', workType: 'group_any' });
+        await runLane('r2');
+        assert.ok(live(b).process, 'B runs as a group process');
+        assert.equal(live(b).processHold?.kind, 'todo-blocked', `B holds at its blocked member: ${JSON.stringify(live(b).processHold)}`);
+        await waitForQueue(() => calls.includes('release group hb'), { what: 'B gives its group lease back at the hold' });
+        assert.deepEqual(calls.filter((c) => /group hb/.test(c)), [`claim group hb ${R}#shared/`, 'release group hb'], 'claimed at its start, given back at the hold');
+        assert.equal(live(b).leaseWork?.held.length, 0, 'B holds no lease while held');
+        assert.deepEqual(turns.filter((t) => /^Any for k1/.test(t)), [], 'the blocked member is not sent');
+        const a = await enqueue({ run: 'r1', originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/ha', processChoice: 'none', workType: 'none' });
+        await runLane('r1');
+        assert.ok(turns.some((t) => /^Do h1/.test(t)), `A ran: ${turns.join(' | ')}`);
+        assert.equal(live(a).leaseWork?.wait, undefined, 'A did not wait for a lease');
+        await waitForQueue(() => live(a).status === 'sent', { what: 'A done' });
+        queue().recheckHeldItems();
+        await runLane('r2');
+        await waitForQueue(() => turns.some((t) => /^Any for k1/.test(t)), { what: 'B runs k1' });
+        const bCalls = calls.filter((c) => /group hb/.test(c));
+        assert.deepEqual(bCalls.slice(0, 3), [`claim group hb ${R}#shared/`, 'release group hb', `claim group hb ${R}#shared/`], `B claimed it again as it went on: ${calls.join(' | ')}`);
+        assert.ok(calls.indexOf(`claim group ha ${R}#shared/`) > calls.indexOf('release group hb'), 'A claimed after B gave it back');
+        assert.ok(turns.findIndex((t) => /^Do h1/.test(t)) < turns.findIndex((t) => /^Any for k1/.test(t)), 'A before B\'s member');
+        assert.deepEqual(retryAttempts, [], 'no lease wait on either side');
+        await settleQueue();
         for (const run of ['r1', 'r2']) { queue().setRunQueueSettings(run, { leases: 'inherit' as never }); }
     });
 });
