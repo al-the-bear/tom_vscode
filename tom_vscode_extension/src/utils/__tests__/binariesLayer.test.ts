@@ -35,6 +35,9 @@
  *        (never merged or rebased), no upstream, no layer
  *   BL-13 require: every listed platform's tom_bs and tomspecs in the layer (md_export optional); each missing one
  *        named (exit 1)
+ *   BL-14 installFile: a binary reaches the layer and bin/ as a new file renamed into place (a new inode), never
+ *        copied over the file a running process executes (on macOS that hangs every exec of it in state UE);
+ *        no `.new` file left, executables 0755, stamps plain files
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- environment variables and repository paths as written */
@@ -516,5 +519,26 @@ describe('fleet build', () => {
         r = runLayer(t, 'require', '--platforms', 'darwin-arm64');
         assert.equal(r.status, 0, 'only the listed platforms');
         fs.rmSync(t.root, { recursive: true, force: true });
+    });
+    test('BL-14: installFile renames a new file into place, never writes over the old one', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'binaries-layer-install-'));
+        const src = path.join(dir, 'src-tool');
+        const dst = path.join(dir, 'tool');
+        fs.writeFileSync(dst, 'old build');
+        const before = fs.statSync(dst).ino;
+        const held = fs.openSync(dst, 'r');
+        fs.writeFileSync(src, 'new build');
+        layer.installFile(src, dst, { executable: true });
+        assert.equal(fs.readFileSync(dst, 'utf8'), 'new build');
+        assert.notEqual(fs.statSync(dst).ino, before, 'a new inode at the path');
+        const buf = Buffer.alloc(9);
+        fs.readSync(held, buf, 0, 9, 0);
+        assert.equal(buf.toString('utf8'), 'old build', 'the running file is not written over');
+        fs.closeSync(held);
+        assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.new')), []);
+        if (process.platform !== 'win32') { assert.equal(fs.statSync(dst).mode & 0o777, 0o755); }
+        layer.installFile(src, path.join(dir, 'tool.build.json'));
+        assert.equal(fs.readFileSync(path.join(dir, 'tool.build.json'), 'utf8'), 'new build');
+        fs.rmSync(dir, { recursive: true, force: true });
     });
 });

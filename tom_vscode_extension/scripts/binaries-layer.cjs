@@ -136,6 +136,20 @@ const TYPST_ASSETS = {
     'win32-x64': 'typst-x86_64-pc-windows-msvc.zip',
 };
 /** An external tool's source record beside it in the layer. */
+/**
+ * Put `src` at `dst` as a new file: copied to `<dst>.new`, made executable when
+ * asked, then renamed into place. Never copied over `dst`: on macOS writing
+ * over an executable a running process maps hangs every exec of it (and a git
+ * add reading it) in state UE; the rename gives the path a new inode, and a
+ * process still running the old file keeps it.
+ */
+function installFile(src, dst, { executable = false } = {}) {
+    const tmp = `${dst}.new`;
+    fs.copyFileSync(src, tmp);
+    if (executable) { fs.chmodSync(tmp, 0o755); }
+    fs.renameSync(tmp, dst);
+}
+
 function sourceStampName(name) { return `${name}.source.json`; }
 /** The build tools stale-build-tools.cjs rebuilt into the layer this install, in bin/<platform>/: publish commits their files. */
 const REBUILT_TOOLS_RECORD = 'build-tools.rebuilt.json';
@@ -252,8 +266,7 @@ function publish({ push = true } = {}) {
         && fs.readFileSync(path.join(srcDir, tomBsName)).equals(fs.readFileSync(path.join(dstDir, tomBsName)));
     const written = [];
     for (const f of present) {
-        fs.copyFileSync(path.join(srcDir, f), path.join(dstDir, f));
-        if (!f.endsWith('.json') && !platform.startsWith('win32')) { fs.chmodSync(path.join(dstDir, f), 0o755); }
+        installFile(path.join(srcDir, f), path.join(dstDir, f), { executable: !f.endsWith('.json') && !platform.startsWith('win32') });
         written.push(f);
     }
     // The retired clitool binaries go from the layer, with their stamps; a
@@ -383,8 +396,7 @@ function bundle(platforms) {
         fs.mkdirSync(dstDir, { recursive: true });
         codespecsStamp.removeRetired(dstDir, platform);
         for (const f of found) {
-            fs.copyFileSync(path.join(srcDir, f), path.join(dstDir, f));
-            if (!platform.startsWith('win32')) { fs.chmodSync(path.join(dstDir, f), 0o755); }
+            installFile(path.join(srcDir, f), path.join(dstDir, f), { executable: !platform.startsWith('win32') });
             count++;
         }
         for (const stamp of [TOM_BS_STAMP, ...CLITOOL_STAMPS, MD_EXPORT_STAMP]) {
@@ -658,8 +670,7 @@ function tools(platforms) {
         fs.mkdirSync(dstDir, { recursive: true });
         for (const name of found) {
             const file = exe(platform, name);
-            fs.copyFileSync(path.join(srcDir, file), path.join(dstDir, file));
-            if (!platform.startsWith('win32')) { fs.chmodSync(path.join(dstDir, file), 0o755); }
+            installFile(path.join(srcDir, file), path.join(dstDir, file), { executable: !platform.startsWith('win32') });
             const stamp = toolStamp(layer, platform, name);
             const src = EXTERNAL_TOOLS.includes(name) ? readJson(path.join(srcDir, sourceStampName(name))) : null;
             if (src) { stamp.release = { version: src.version, asset: src.asset, url: src.url }; }
@@ -721,8 +732,7 @@ function typst(version, {
             if (found.length !== 1) { throw new Error(`${assetName}: ${found.length} ${binName} files in the archive`); }
             const dst = path.join(layer, platform);
             fs.mkdirSync(dst, { recursive: true });
-            fs.copyFileSync(found[0], path.join(dst, binName));
-            if (!platform.startsWith('win32')) { fs.chmodSync(path.join(dst, binName), 0o755); }
+            installFile(found[0], path.join(dst, binName), { executable: !platform.startsWith('win32') });
             const record = { format: 'tom-external-tool', formatVersion: 1, name: 'typst', version, platform, asset: assetName, url: asset.browser_download_url, archiveSha256: sha256, sha256: sha256Of(path.join(dst, binName)), license: 'Apache-2.0' };
             fs.writeFileSync(path.join(dst, sourceStampName('typst')), `${JSON.stringify(record, null, 2)}\n`);
             written.push(path.join(dst, binName), path.join(dst, sourceStampName('typst')));
@@ -762,7 +772,7 @@ function typst(version, {
     }
 }
 
-module.exports = { DEFAULT_PLATFORMS, BUILD_TOOLS, REBUILT_TOOLS_RECORD, exe, EXTERNAL_TOOLS, OPTIONAL_BINARIES, TYPST_ASSETS, MD_EXPORT_STAMP, typst, RETIRED_BINARIES, retiredFiles: codespecsStamp.retiredFiles, toolStampName, toolStamp, tools, layerDir, hostPlatform, bridgeSourceHash, tomBsStamp, publish, bundle, describePlatform, report, unpushed, sync, requireBinaries };
+module.exports = { DEFAULT_PLATFORMS, installFile, BUILD_TOOLS, REBUILT_TOOLS_RECORD, exe, EXTERNAL_TOOLS, OPTIONAL_BINARIES, TYPST_ASSETS, MD_EXPORT_STAMP, typst, RETIRED_BINARIES, retiredFiles: codespecsStamp.retiredFiles, toolStampName, toolStamp, tools, layerDir, hostPlatform, bridgeSourceHash, tomBsStamp, publish, bundle, describePlatform, report, unpushed, sync, requireBinaries };
 
 if (require.main === module) {
     const [cmd, ...argv] = process.argv.slice(2);
