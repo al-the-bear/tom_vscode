@@ -4,28 +4,30 @@ The extension's test stages on this branch (idea agentkit_and_om, quest ai_runti
 
 ## How the baseline was taken
 
-- **Where:** mbp, worktree `tom_ai/vscode@api_migration/tom_vscode_extension`, branch `vscode_api_migration` cut from `main` at `1908f190`; last recorded after the phase-04 merge of `main` at `3307f0e5` (04c_agkit3).
+- **Where:** mbp, worktree `tom_ai/vscode@api_migration/tom_vscode_extension`, branch `vscode_api_migration` cut from `main` at `1908f190`; last recorded after 05c_agkit1 (quest records and process definitions on the API), on the phase-04 merge of `main` at `3307f0e5`.
 - **SOM packages:** `TOM_SOM_AI_BUILD=../../ai_build@api_migration npm run som:pack -- --from-head` packs `vendor/tom_som/` from the tom_ai_build branch's committed head (`92eb7e52`, model 1.29.0), exported into `ztmp/som-pack-head`; `vendor/` is gitignored, so a fresh worktree needs this before `npm install`.
 - **Steps:** `npm install`, `npm run compile`, `npm test` (`scripts/run-test-stages.cjs`). The packaging and install scripts (`create_*_vsix.sh`, `compile_and_install.sh`, `reinstall_for_testing.sh`) and `npm run codespecs:build` are not run on the branch.
 - **At the branch's start** (01a_agkit2) the stages ran twice: on the unchanged code (identical to `main` at `1908f190`) and with the renamed copy and its activation guard; the change added no failure.
 - **Skipped tests** (tools 21, utils 2, handlers 1) all have an environmental cause: no bundled tomspecs on the branch, no PowerShell, no `ANTHROPIC_API_KEY`, a path outside the worktree.
 - **The stages:** `main` runs tools, services, utils and handlers four files at a time and moved the files that bound real time into the serial stages `test:tools-serial` and `test:handlers-serial` (`*.serial.test.ts`); a serial stage's tests are no longer counted in its parallel stage, so compare tools + tools-serial and handlers + handlers-serial with earlier records.
 
-## Stage summary (after the phase-04 merge)
+## Stage summary (after 05c_agkit1)
 
 | Stage | Result | Passed | Failed | Skipped | Time |
 | --- | --- | --- | --- | --- | --- |
-| compile | ok | — | — | — | 43.0 s |
-| typecheck:media | ok | — | — | — | 1.5 s |
-| lint:media | ok | — | — | — | 4.1 s |
-| test:tools | failed | 2140 | 20 | 21 | 99.4 s |
-| test:tools-serial | ok | 75 | 0 | 0 | 3.5 s |
-| test:services | failed | 1018 | 3 | 0 | 19.2 s |
-| test:utils | failed | 3350 | 2 | 2 | 102.4 s |
-| test:managers | ok | 238 | 0 | 0 | 11.5 s |
-| test:handlers | ok | 808 | 0 | 1 | 63.5 s |
-| test:handlers-serial | ok | 29 | 0 | 0 | 25.6 s |
-| audit:tools | ok | — | — | — | 0.5 s |
+| compile | ok | — | — | — | 71.8 s |
+| typecheck:media | ok | — | — | — | 3.0 s |
+| lint:media | ok | — | — | — | 4.4 s |
+| test:tools | failed | 2140 | 20 | 21 | 159.8 s |
+| test:tools-serial | ok | 75 | 0 | 0 | 5.1 s |
+| test:services | failed | 1016 | 5 | 0 | 26.7 s |
+| test:utils | failed | 3350 | 2 | 2 | 158.9 s |
+| test:managers | ok | 238 | 0 | 0 | 21.7 s |
+| test:handlers | ok | 808 | 0 | 1 | 70.8 s |
+| test:handlers-serial | ok | 29 | 0 | 0 | 26.9 s |
+| audit:tools | ok | — | — | — | 2.7 s |
+
+test:services passed 1018 before: CRO-1 and ROTY-1 (below) fail against the shared `_ai` since 2027-01-01, not against the branch's code.
 
 Counts are node:test's, suites included. The branch's characterization tests (02c_agkit1 … 02c_agkit8) and the tests of the replaced stores account for the higher pass counts of utils, managers and services.
 
@@ -60,6 +62,7 @@ The timed calls compare the fixture's workspace path with `tom_ai/vscode/…`; i
 | `providerSdks.test.ts` | provider SDKs | PRSD-1 | `resources/providers/providers.json` is not what the committed `package-lock.json` gives (`npm run providers:manifest`) |
 | `describe-tool.test.ts` | tomAi_describeTool | DETO-3 | the descriptions of tomAi_specConvert, tomAi_specBackfill, tomAi_specPrefill, tomAi_specDeriveFields and tomAi_specNormalize are past the length limit since `main`'s `3f5cb5ac` ("TomSpecs tools keep the rendition guard") |
 | `codespecs-tools.test.ts` | CodeSpecs tools | CS-2-B | the test compares the packed SOM model (`vendor/tom_som/`, 1.29.0, packed from the tom_ai_build branch) with the main checkout `tom_ai/ai_build`, at model 1.31.0 on `main` |
+| `coordinatorRoles.test.ts`, `roleTypes.test.ts` | coordinating roles; role types | CRO-1, ROTY-1 | the shared `_ai/role-types/coordinator/role-type.yaml` (and `roles/quest_master/role.md`) name `tomAi_placeMessage`, a tool `main` is adding (in work, not merged into the branch); the next merge of `main` takes it in |
 | `moduleCatalogue.test.ts` | the module catalogue | MOCA-1 | `main`'s `3f5cb5ac` added `src/services/rendition-guard.ts` without naming it in `_agent_guidelines/architecture.md` |
 
 ## Notes for later runs on the branch
