@@ -139,10 +139,22 @@ export function effectiveProfileId(item: string | undefined, session: string | u
     return item || session || queueDefault || undefined;
 }
 
-/** Where a session's conversation is, if it has one: an SDK session id, or its own history files. */
-export function conversationKindOf(record: SessionRecord | undefined, hasOwnHistory: boolean): ConversationKind | undefined {
-    if (record?.sessionId || record?.iteration?.sessionId) { return 'sdk'; }
-    return hasOwnHistory ? 'history' : undefined;
+/**
+ * Where a session's conversation is, if it has one (keeperkind1). The kind the last turn recorded
+ * (`record.conversation`) wins: `sdk` while an SDK session id is there, `history` while history files are. Without a
+ * recorded kind: an SDK session id is `sdk`; history files are `history`, unless they are older than the record's last
+ * update (`historyMtimeMs` before `updatedAt`: leftovers of an earlier conversation — every transport writes them — so
+ * the session counts as empty). No conversation: undefined.
+ */
+export function conversationKindOf(record: SessionRecord | undefined, hasOwnHistory: boolean, historyMtimeMs?: number): ConversationKind | undefined {
+    const sdkId = record?.sessionId || record?.iteration?.sessionId;
+    if (record?.conversation === 'sdk') { return sdkId ? 'sdk' : undefined; }
+    if (record?.conversation === 'history') { return hasOwnHistory ? 'history' : undefined; }
+    if (sdkId) { return 'sdk'; }
+    if (!hasOwnHistory) { return undefined; }
+    const updated = record?.updatedAt ? Date.parse(record.updatedAt) : NaN;
+    if (historyMtimeMs !== undefined && Number.isFinite(updated) && historyMtimeMs < updated) { return undefined; }
+    return 'history';
 }
 
 /** Why `profile` cannot continue session `name`'s conversation; undefined when it can. */

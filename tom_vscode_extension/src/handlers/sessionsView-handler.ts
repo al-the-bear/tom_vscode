@@ -42,7 +42,8 @@ import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { registerGatedWebviewViewProvider } from './webviewViewGate';
 
-import { clearSessionId, deleteSession, listSessions, onSessionsChanged, setContributesToTrailAndMemory } from '../services/agentSdkSessionStore';
+import { deleteSession, listSessions, onSessionsChanged, setContributesToTrailAndMemory } from '../services/agentSdkSessionStore';
+import { clearSessionConversation } from '../services/directSessionHistory';
 import { hostHistoryFolder, removeSessionStorage } from '../services/sessionStorage';
 import { sessionTodoCounts } from '../services/sessionTodoFiles';
 import { readTodoFile } from '../managers/questTodoManager';
@@ -192,9 +193,9 @@ class SessionsViewProvider implements vscode.WebviewViewProvider {
                 break;
             case 'reset':
                 if (folder && msg.name) {
-                    // The conversation goes (history and SDK id); trails and memory stay.
+                    // The conversation goes (history and SDK id, the history files kept aside); trails and memory stay.
+                    clearSessionConversation(folder, msg.name);
                     AnthropicHandler.instance.clearSession(msg.name);
-                    clearSessionId(folder, msg.name);
                     this.send();
                 }
                 break;

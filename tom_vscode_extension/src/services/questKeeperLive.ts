@@ -5,12 +5,19 @@
  */
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 import { PromptQueueManager } from '../managers/promptQueueManager';
 import { readTodoFile } from '../managers/questTodoManager';
 import { WsPaths } from '../utils/workspacePaths';
-import { clearSessionId, createSession, readSession } from './agentSdkSessionStore';
+import { createSession, readSession } from './agentSdkSessionStore';
+import { BUILT_IN_SESSIONS, clearSessionConversation, recoverStaleSessionHistory } from './directSessionHistory';
+import { postAttentionItem } from './attentionStore';
+import { guardKeeperEnqueue } from './questKeeperAttention';
+import { lookupProfile, type ProfileSection } from '../utils/sessionSpecs';
+import { sessionRun } from '../utils/runSessions';
+import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { hostTrailFile } from './hostTrail';
 import { hostSlugOf } from '../utils/hostSlug';
 import { writeFileAtomic } from '../utils/atomicWrite';
@@ -122,13 +129,15 @@ export function liveKeeperPort(quest: string, historyFolder: string, root: strin
         ensureKeeperSession: () => {
             if (!readSession(historyFolder, KEEPER_SESSION)) { createSession(historyFolder, KEEPER_SESSION, { mode: 'continue' }); }
         },
-        clearKeeperConversation: () => clearSessionId(historyFolder, KEEPER_SESSION),
+        // Both kinds of conversation (keeperkind1): the SDK session id and our own history files, kept aside.
+        clearKeeperConversation: () => { clearSessionConversation(historyFolder, KEEPER_SESSION); },
         items: () => queue().items.map((i) => ({
             id: i.id, status: i.status, ...(i.run ? { run: i.run } : {}),
             ...(i.keeperKind ? { keeperKind: i.keeperKind } : {}),
             ...(i.answerText ? { answerText: i.answerText } : {}),
         })),
-        enqueueKeeperItem: async (text, kind) => {
+        // A refusal (e.g. a session its profile cannot continue) leaves a Needs-attention entry, once (keeperkind1).
+        enqueueKeeperItem: guardKeeperEnqueue(async (text, kind) => {
             const item = await queue().enqueue({
                 originalText: text,
                 run: KEEPER_RUN,
@@ -141,12 +150,43 @@ export function liveKeeperPort(quest: string, historyFolder: string, root: strin
                 automatic: true,
             });
             return { id: item.id };
-        },
+        }, { quest, session: KEEPER_SESSION, attention: (title, text) => postKeeperAttention(quest, title, text, log), reported: reportedKeeperRefusals }),
         readInSources: (now) => liveReadInSources(quest, historyFolder, now, root, repositories),
         kick: () => { void queue().sendNext(); },
         now: () => new Date(),
         log,
     };
+}
+
+/** The keeper's refusals reported already (per window: the heartbeat retries them). */
+const reportedKeeperRefusals = new Set<string>();
+
+/** A Needs-attention entry of the quest keeper. */
+function postKeeperAttention(quest: string, title: string, text: string, log: (line: string) => void): void {
+    const posted = postAttentionItem({ title, text, source: { host: os.hostname(), quest, run: KEEPER_RUN, script: 'quest keeper (keeperkind1)', pid: process.pid } });
+    if (!posted.ok) { log(`Quest keeper: the Needs attention entry could not be written: ${posted.error}`); }
+}
+
+/**
+ * At the start (keeperkind1): the stale own-history files of SDK-kept sessions moved aside — a session with no SDK
+ * session id whose profile (its own, else its run's default) keeps an Agent SDK session, and whose history files are
+ * older than its last update. Such leftovers made the transport check take the session for a direct-API one, and a
+ * keeper compaction could never queue its re-seed. The built-in sessions are left alone. Logged once.
+ */
+export function recoverSessionsAtStart(historyFolder: string, log: (line: string) => void): string[] {
+    try {
+        const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
+        const queue = PromptQueueManager.instance;
+        const cleaned = recoverStaleSessionHistory(historyFolder, (r) => {
+            if (BUILT_IN_SESSIONS.includes(r.name)) { return undefined; }
+            return lookupProfile(section, r.profileId ?? queue.runQueueSettings(sessionRun(r.name)).defaultAnthropicProfileId);
+        });
+        if (cleaned.length) { log(`Sessions: stale own-history files of Agent SDK sessions moved aside (into their cleared/ folder): ${cleaned.join(', ')}`); }
+        return cleaned;
+    } catch (err) {
+        log(`Sessions: the stale history files were not checked: ${String(err)}`);
+        return [];
+    }
 }
 
 /**
@@ -157,6 +197,7 @@ export function startQuestKeeper(
     quest: string, historyFolder: string, root: string | undefined, log: (line: string) => void,
     repositories: () => ResourceRepository[] = () => [],
 ): { keeper: QuestKeeper; stop: () => void } {
+    recoverSessionsAtStart(historyFolder, log);
     const keeper = new QuestKeeper(liveKeeperPort(quest, historyFolder, root, log, repositories));
     const queue = PromptQueueManager.instance;
     const ungate = queue.setSendGate((_item, session) => keeper.waitReason(session));

@@ -208,15 +208,36 @@ export function saveSessionId(folder: string, name: string, sessionId: string, m
  * the profile's configured model stay, so the next prompt starts a new
  * conversation — a based session re-forked from the same base. The file is
  * kept, so the session stays listed; nothing is written when there is no file.
- * Only the `.session.json` is touched: a direct-API history folder stays.
+ * Only the `.session.json` is touched: a direct-API history folder stays (directSessionHistory
+ * `clearSessionConversation` clears both kinds).
  */
 export function clearSessionId(folder: string, name: string): void {
     const existing = readSession(folder, name);
     if (!existing) { return; }
-    const { sessionId: _dropped, iteration: _iteration, ...rest } = existing;
+    const { sessionId: _dropped, iteration: _iteration, conversation, ...withoutKind } = existing;
+    // The recorded kind goes with an SDK conversation; a recorded `history` stays with its files.
+    const rest = conversation === 'history' ? { ...withoutKind, conversation } : withoutKind;
     // The model the last send reported goes with the conversation; a profile's configured model stays.
     const kept = rest.profileId ? rest : (({ model: _model, ...noModel }) => noModel)(rest);
     write(folder, { ...kept, updatedAt: new Date().toISOString() });
+}
+
+/**
+ * Record where session `name`'s live conversation is, as the turn that just ended left it (keeperkind1): `sdk` or
+ * `history`. Only an existing session is written, and only when the kind changes.
+ */
+export function recordSessionConversation(folder: string, name: string, kind: 'sdk' | 'history'): void {
+    const existing = readSession(folder, name);
+    if (!existing || existing.conversation === kind) { return; }
+    write(folder, { ...existing, conversation: kind, updatedAt: new Date().toISOString() });
+}
+
+/** Drop the recorded conversation kind of `name` (its conversation is cleared); nothing when there is none. */
+export function dropSessionConversationKind(folder: string, name: string): void {
+    const existing = readSession(folder, name);
+    if (!existing?.conversation) { return; }
+    const { conversation: _dropped, ...rest } = existing;
+    write(folder, { ...rest, updatedAt: new Date().toISOString() });
 }
 
 /**

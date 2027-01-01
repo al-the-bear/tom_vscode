@@ -9,6 +9,8 @@
  *        history (every other)
  *   SP-3 the profile a prompt runs with: item -> session -> queue default
  *   SP-5 sessionInfoOf: base and lifetime per session name, what the queue editor shows
+ *   SP-6 (keeperkind1) the conversation kind: the recorded one wins (an SDK session cleared is empty, a stale SDK id under
+ *        `history` is not SDK); without it, history files older than the record's last update are leftovers
  *   SP-4 a conversation can only be continued by a profile of its kind: an SDK session id is the SDK's,
  *        a session's own history files are ours; a session without one takes any profile
  *   QI-1 iteration keys: the main prompt starts iteration n+1, a pre-prompt runs in the iteration it
@@ -119,6 +121,22 @@ describe('session specs', () => {
 });
 
 describe('session info for the queue editor', () => {
+    test('SP-6: the kind follows the live conversation (keeperkind1)', () => {
+        const at = (iso: string): number => Date.parse(iso);
+        // The recorded kind wins.
+        assert.equal(conversationKindOf({ name: 'a', mode: 'continue', sessionId: 'S', conversation: 'sdk' }, true), 'sdk', 'an SDK conversation whose turns also wrote history files');
+        assert.equal(conversationKindOf({ name: 'a', mode: 'continue', conversation: 'sdk' }, true), undefined, 'its SDK session cleared: empty, the files do not count');
+        assert.equal(conversationKindOf({ name: 'a', mode: 'continue', conversation: 'history' }, true), 'history', 'a real direct conversation');
+        assert.equal(conversationKindOf({ name: 'a', mode: 'continue', sessionId: 'S', conversation: 'history' }, true), 'history', 'a stale SDK id does not make it an SDK one');
+        assert.equal(conversationKindOf({ name: 'a', mode: 'continue', conversation: 'history' }, false), undefined);
+        // No recorded kind: files older than the record's last update are leftovers.
+        const rec = { name: 'a', mode: 'continue' as const, updatedAt: '2026-12-31T20:00:00Z' };
+        assert.equal(conversationKindOf(rec, true, at('2026-12-28T11:09:00Z')), undefined, 'the reported case: stale files, no SDK id');
+        assert.equal(conversationKindOf(rec, true, at('2027-01-01T09:00:00Z')), 'history', 'files newer than the record: a direct conversation');
+        assert.equal(conversationKindOf({ name: 'a', mode: 'continue', sessionId: 'S', updatedAt: '2026-12-31T20:00:00Z' }, true, at('2026-12-28T11:09:00Z')), 'sdk');
+        assert.equal(conversationKindOf({ name: 'a', mode: 'continue' }, true, at('2026-12-28T11:09:00Z')), 'history', 'no update time: the files count');
+    });
+
     test('SP-5: base and lifetime per name', () => {
         assert.deepEqual(sessionInfoOf([
             { name: 'prep', mode: 'continue', sessionId: 'S', profileId: 'p' },

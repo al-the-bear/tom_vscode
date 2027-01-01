@@ -138,7 +138,8 @@ describe('SESSIONS view', () => {
 
     test('SEVI-3: the host', () => {
         const handler = source('src', 'handlers', 'sessionsView-handler.ts');
-        assert.match(handler, /case 'reset':[\s\S]*?clearSessionId\(folder, msg\.name\)/);
+        // Reset clears both kinds of conversation: the SDK session and the history files, kept aside (keeperkind1).
+        assert.match(handler, /case 'reset':[\s\S]*?clearSessionConversation\(folder, msg\.name\)/);
         const del = handler.slice(handler.indexOf("case 'delete':"));
         assert.ok(del.indexOf('showWarningMessage(') < del.indexOf('deleteSession(folder, msg.name)'), 'Delete asks first');
         assert.match(handler, /registerCommand\(ADD_SESSION_COMMAND,[\s\S]*?newSessionViaPicker\(quest\)/);

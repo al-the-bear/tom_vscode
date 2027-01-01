@@ -72,6 +72,11 @@ export interface SessionRecord {
     iteration?: SessionIteration;
     /** Whether the session's turns go into the host trail, memory and the history; absent = true. */
     contributesToTrailAndMemory?: boolean;
+    /**
+     * Where its live conversation is, as the last turn left it (keeperkind1): `sdk` (an Agent SDK session) or
+     * `history` (our own history files). Written when a turn ends; dropped when the conversation is cleared.
+     */
+    conversation?: 'sdk' | 'history';
 }
 
 /** Whether session record `r` contributes to the host trail and memory: absent (or no record) = on. */
@@ -123,6 +128,7 @@ export function parseSessionRecord(name: string, raw: unknown): SessionRecord | 
         out.iteration = { key: str(i.key)!, ...(str(i.sessionId) ? { sessionId: str(i.sessionId) } : {}) };
     }
     if (typeof r.contributesToTrailAndMemory === 'boolean') { out.contributesToTrailAndMemory = r.contributesToTrailAndMemory; }
+    if (r.conversation === 'sdk' || r.conversation === 'history') { out.conversation = r.conversation; }
     return out as SessionRecord;
 }
 
@@ -139,7 +145,8 @@ function conversationOf(name: string, read: (n: string) => SessionRecord | undef
     if (r.mode !== 'continue') {
         return r.basedOn ? conversationOf(r.basedOn, read, seen) : undefined;
     }
-    return r.sessionId;
+    // A base whose live conversation is ours has no SDK session to fork (a stale id stays unused).
+    return r.conversation === 'history' ? undefined : r.sessionId;
 }
 
 /** A fresh or base-forked start that saves nothing (a per-prompt session). */

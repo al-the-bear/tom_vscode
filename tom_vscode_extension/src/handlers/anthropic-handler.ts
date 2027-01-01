@@ -35,7 +35,7 @@ import { planRequestTools, stripToolsDirectives, toolsDirectiveEntries, withTool
 import { CATEGORY_MAP } from '../utils/toolCategories';
 import { resolveCompactionTarget, type CompactionTarget } from '../utils/compactionTarget';
 import { ANTHROPIC_CLIENT_UNAVAILABLE } from '../utils/anthropicApiKeyCheck';
-import { forgetSessionId, planSessionStartIn } from '../services/agentSdkSessionStore';
+import { forgetSessionId, planSessionStartIn, recordSessionConversation } from '../services/agentSdkSessionStore';
 import type Anthropic from '@anthropic-ai/sdk';
 import { ProviderSdkMissing } from '../services/providerRuntime';
 import { noteAgentSdkCliMissing } from './agentSdkCliHelp-handler';
@@ -770,6 +770,17 @@ export class AnthropicHandler {
             // The compacted history is the quest's, not the session's: a
             // clear leaves it (the next send reads it again).
         } catch { /* best-effort */ }
+    }
+
+    /**
+     * Record in the session's file where its live conversation is as this turn leaves it (keeperkind1): the
+     * transport check then follows the live conversation, not history files every transport writes. Only a session
+     * that keeps its conversation (not a per-prompt one).
+     */
+    private recordConversationKind(questId: string | undefined, kind: 'sdk' | 'history'): void {
+        const session = this.historyScope?.session;
+        if (!session || !this.persistsHistory) { return; }
+        try { recordSessionConversation(TwoTierMemoryService.instance.historyFolder(questId), session, kind); } catch { /* best effort */ }
     }
 
     /**
@@ -2155,6 +2166,8 @@ export class AnthropicHandler {
                 // at `rawTurnsKept`. Both files plus the in-memory
                 // union are updated in one call.
                 this.persistRoundAndReloadUnion([userMsg, assistantMsg], questId, caps.rawTurnsKept);
+                // Where the live conversation is now: an SDK session (sdk-managed), else our own history (keeperkind1).
+                this.recordConversationKind(questId, useSdkManagedContinuity ? 'sdk' : 'history');
                 this.scheduleBackgroundCompactionAndExtraction([userMsg, assistantMsg], false, configuration);
             }
             // Close the live-trail block for this turn.
@@ -3321,6 +3334,8 @@ export class AnthropicHandler {
             // at `rawTurnsKept`. Both files plus the in-memory union
             // are updated in one call.
             this.persistRoundAndReloadUnion([userMsg, assistantMsg], questId, caps.rawTurnsKept);
+            // The direct transport keeps the conversation in our own history (keeperkind1).
+            this.recordConversationKind(questId, 'history');
             this.scheduleBackgroundCompactionAndExtraction([userMsg, assistantMsg], false, configuration);
         }
 
