@@ -6,8 +6,9 @@
  *
  *   RSY-1 the default folder: the newest in work or released (a planned one passed over); `:spec-candidates-sync` with
  *         its Blueprint (the document whose root is the Solution Blueprint), `--quests-root`, the product's quest and id,
- *         `--root`, every released PRM as `--prm`, `--plan-out`, `--json`, run in the product folder; the plan applied,
- *         the answer naming what was created
+ *         `--root`, every released PRM as `--prm` and then the PRM of the release in work (syncspecprm1: a feature in its
+ *         scope is taken), `--plan-out`, `--json`, run in the product folder; the plan applied, the answer naming what
+ *         was created and how many released and in-work PRMs went to the sync; a planned folder's PRM never goes
  *   RSY-2 `release` names the folder (a version or `<product>@<version>`); another product's release, an unknown one, a
  *         product without releases in work or released, a folder without a Blueprint refused
  *   RSY-3 a second sync with nothing to do answers so; `dryRun` answers the plan and writes nothing; a refusal of the
@@ -82,7 +83,9 @@ describe('tomAi_syncSpecTodos', () => {
         assert.equal(argOf(args, '--blueprint'), path.join(fx.folder('1.1.0'), 'documents', 'app.sbp.tomspecs.yaml'));
         assert.equal(argOf(args, '--quests-root'), path.join(fx.ws, '_ai', 'quests'));
         assert.deepEqual([argOf(args, '--quest'), argOf(args, '--product'), argOf(args, '--root')], ['q', 'app', fx.ws]);
-        assert.deepEqual(argsOf(args, '--prm'), [path.join(fx.folder('1.0.0'), 'app.prm.tomspecs.yaml')], 'the released PRMs only');
+        assert.deepEqual(argsOf(args, '--prm'), [path.join(fx.folder('1.0.0'), 'app.prm.tomspecs.yaml'), path.join(fx.folder('1.1.0'), 'app.prm.tomspecs.yaml')],
+            'the released PRMs, then the release in work\'s; not the planned 1.2.0');
+        assert.deepEqual([r.releasedPrms, r.inWorkPrms], [1, 1]);
         assert.ok(argOf(args, '--plan-out') && args.includes('--json'));
         assert.equal(fx.calls[0].cwd, fx.specRoot);
         assert.deepEqual((r.created as Json[]).map((c) => c.item), ['FPE-ITEM-1']);
