@@ -219,9 +219,10 @@ describe('delivering messages', () => {
             assert.ok(step.indexOf('DEP-3 filed') < step.indexOf('phase 2 of ph done'), 'in time order');
             assert.ok(step.endsWith('Do step 02 Iteration.'), 'the step\'s own prompt after it');
             assert.equal(withStageDigest({ run: REL_RUN, ofProcess: true }, 'Next stage.'), 'Next stage.', 'carried once');
-            // A quiet check and a release-master item take it too.
+            // A release-master event item takes it too; a plain message does not.
             await d.sendEvent({ quest: 'uam', run: REL_RUN }, 'lease renewed', { release: REL });
-            assert.match(withStageDigest({ run: REL_RUN, ofProcess: false, agentMessage: { kind: 'check', from: 'extension' } }, 'Quiet check.'), /lease renewed/);
+            assert.equal(withStageDigest({ run: REL_RUN, ofProcess: false, agentMessage: { kind: 'tell', from: 'q/r' } }, 'A tell.'), 'A tell.');
+            assert.match(withStageDigest({ run: REL_RUN, ofProcess: false, agentMessage: { kind: 'event', from: 'extension' } }, 'An event.'), /lease renewed/);
         } finally {
             setReleaseEventHooks({});
         }

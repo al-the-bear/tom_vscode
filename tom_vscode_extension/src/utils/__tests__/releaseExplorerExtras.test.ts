@@ -2,8 +2,8 @@
  * The RELEASE EXPLORER's sections taken over from the plan's FEATURE EXPLORER (utils/releaseExplorerExtras.ts,
  * collab_execution 10_cex6), on the fixture `_releaseExplorerExtrasFixture.ts`.
  *
- *   REX-1 the header extras: the ways, the review setting, the one-line state, the next heartbeat (the quiet check
- *         and the quest keeper's daily times, whichever comes first)
+ *   REX-1 the header extras: the ways, the review setting, the one-line state, the next heartbeat (the quest keeper's
+ *         daily times; none without them)
  *   REX-2 where each quest stands (a process item's position, a manual lane's "item i of n", another quest "in its
  *         own window") and what ends each column (Notify sent / not, hold waiting, released, inconsistent)
  *   REX-3 the dependency graph: an edge across quests dashed and labelled, one into the same or a later phase red;
@@ -30,9 +30,10 @@ describe('the RELEASE EXPLORER\'s FEATURE EXPLORER sections (10_cex6)', () => {
             nextHeartbeat: '2026-12-17T09:00:00.000Z',
         });
         assert.equal(headerExtras(undefined, undefined, {}, new Date(x.now)).state, 'no release phase todos · 0 of 0 groups done');
-        // The quest keeper's daily time comes first when it is sooner.
+        assert.equal(headerExtras(undefined, undefined, {}, new Date(x.now)).nextHeartbeat, undefined, 'no heartbeat times: no next heartbeat');
+        // The next of the quest keeper's daily times.
         const now = new Date(2026, 11, 17, 8, 30);
-        assert.equal(nextHeartbeat({ quietCheck: { lastAt: now.toISOString(), everyMinutes: 120 }, heartbeatTimes: ['09:00'] }, now), new Date(2026, 11, 17, 9, 0).toISOString());
+        assert.equal(nextHeartbeat({ heartbeatTimes: ['09:00'] }, now), new Date(2026, 11, 17, 9, 0).toISOString());
         assert.equal(nextHeartbeat({ heartbeatTimes: ['08:00'] }, now), new Date(2026, 11, 18, 8, 0).toISOString(), 'a time passed today: tomorrow');
         assert.equal(nextHeartbeat({}, now), undefined);
         assert.deepEqual(repositoriesOf(['git://github.com/me/app#lib/', 'git://github.com/me/app@release/1.0.0', 'git-release://github.com/me/bin/releases/v1', 'named://release/app@1.x']), ['app', 'bin']);

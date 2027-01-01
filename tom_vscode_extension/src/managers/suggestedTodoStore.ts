@@ -12,7 +12,11 @@
  *
  * The notes carry the store's own lines, each on a line of its own: `[suggestion] <reason>` (why it was suggested),
  * `[dismissed <date>] <reason>`, `[added as <id> <date>]`, `[suggestion-actions] <JSON>` (its buttons in the Q&A editor,
- * qaactions1).
+ * qaactions1), `[qa-archive <at> <remind at | none>]` (in the Q&A editor's TODO Archive, relevt2).
+ *
+ * - **Archived** ({@link archiveSuggestedTodo}): an open suggestion in the TODO Archive stays in its file with the
+ *   archive line; at its reminder ({@link releaseDueSuggestionReminders}) the line goes and it is on the Suggested
+ *   todos tab again.
  */
 
 import * as fs from 'fs';
@@ -25,6 +29,7 @@ import { archivedTodoFileName, deletedTodoFileName, suggestedTodoFileName } from
 import { localDateOf } from '../utils/todoDates';
 import type { EntryAction } from '../utils/entryActions';
 import { recordToCreate, splitSuggestionNotes, suggestionActionsLine } from '../utils/suggestedTodoRecord';
+import { archiveNoteLine, ARCHIVE_NOTE_LINE, reminderDue, type ArchiveMark } from '../utils/qaArchive';
 import { originLabel, suggestedByNote } from '../utils/suggestedTodoView';
 
 /** Open (waiting for review), added (filed as a todo) or dismissed. */
@@ -50,6 +55,8 @@ export interface SuggestedTodoEntry {
     file: string;
     /** Its buttons in the Q&A editor (qaactions1). */
     actions?: EntryAction[];
+    /** In the Q&A editor's TODO Archive (relevt2): since when, and its reminder. */
+    archive?: ArchiveMark;
 }
 
 
@@ -84,6 +91,7 @@ function entryOf(quest: string, state: SuggestionState, file: string, item: ques
         ...(split.dismissedReason ? { dismissedReason: split.dismissedReason } : {}),
         ...(split.addedAs ? { addedAs: split.addedAs } : {}),
         ...(split.actions ? { actions: split.actions } : {}),
+        ...(split.archive ? { archive: split.archive } : {}),
     };
 }
 
@@ -167,6 +175,40 @@ export function dismissSuggestedTodo(quest: string, id: string, reason?: string,
     const r = deleteTodos(file, [id], { anyStatus: true });
     if (r.error || !r.moved.includes(id)) { return { ok: false, error: r.error ?? r.skipped.find((s) => s.id === id)?.reason ?? `Suggestion ${id} was not dismissed.` }; }
     return { ok: true };
+}
+
+/** `notes` without the archive line. */
+function withoutArchiveLine(notes: unknown): string {
+    return (typeof notes === 'string' ? notes : '').split('\n').filter((l) => !ARCHIVE_NOTE_LINE.test(l.trim())).join('\n').trimEnd();
+}
+
+/** Move open suggestion `id` of `quest` to the TODO Archive with `mark` (relevt2); a mark it has is replaced. */
+export function archiveSuggestedTodo(quest: string, id: string, mark: ArchiveMark): { ok: true } | { ok: false; error: string } {
+    const file = suggestionFilePath(quest);
+    const item = fs.existsSync(file) ? questTodo.findTodoByIdInFile(file, id) : undefined;
+    if (!item) { return { ok: false, error: `Quest ${quest} has no open suggestion ${id}.` }; }
+    questTodo.updateTodoInFile(file, id, { notes: withNote(withoutArchiveLine(item.notes), archiveNoteLine(mark)) });
+    return { ok: true };
+}
+
+/** Take open suggestion `id` of `quest` out of the TODO Archive (Restore, or its reminder). */
+export function restoreSuggestedTodo(quest: string, id: string): { ok: true } | { ok: false; error: string } {
+    const file = suggestionFilePath(quest);
+    const item = fs.existsSync(file) ? questTodo.findTodoByIdInFile(file, id) : undefined;
+    if (!item || !splitSuggestionNotes(item.notes).archive) { return { ok: false, error: `Quest ${quest} has no archived suggestion ${id}.` }; }
+    const notes = withoutArchiveLine(item.notes);
+    questTodo.updateTodoInFile(file, id, { notes });
+    return { ok: true };
+}
+
+/** The archived suggestions of `quests` whose reminder has come at `now`: back on the Suggested todos tab. Answers `<quest>/<id>`s. */
+export function releaseDueSuggestionReminders(quests: readonly string[], now: Date = new Date()): string[] {
+    const out: string[] = [];
+    for (const e of listSuggestedTodos(quests, 'open')) {
+        if (!e.archive || !reminderDue(e.archive, now)) { continue; }
+        if (restoreSuggestedTodo(e.quest, String(e.todo.id)).ok) { out.push(`${e.quest}/${String(e.todo.id)}`); }
+    }
+    return out;
 }
 
 /** Mark open suggestion `id` of `quest` added as `addedAs`: moved to the `-archived` sibling, its notes naming the id. */

@@ -32,6 +32,8 @@ export const QA_REMOTE_MESSAGES: readonly string[] = [
     'entryAction', 'attentionAction', 'attentionDismiss', 'markUnread', 'delete', 'deleteRead',
     // Stop of a Needs attention run started from a remote page.
     'attentionStop',
+    // The archives (relevt2): the reminder picked in the page.
+    'archiveAttention', 'archiveSuggested', 'changeReminder', 'restoreArchived',
     // Confirmed first.
     'deleteTodo', 'deleteAll',
     // Approvals and plans with every button the desk has; Add todo and File into group with their pickers in the page.

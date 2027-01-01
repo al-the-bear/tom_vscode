@@ -7,7 +7,7 @@
  *   behind a sending item and never before it; every other event waits for the work that runs anyway.
  * - **The digest** of a lane whose process is in progress: the events that reached no turn, collected in time order,
  *   repeated ones merged ({@link addToDigest}), at most {@link DIGEST_CAP} entries (older ones summarised by kind and
- *   count). The next prompt the process sends in the lane — or a quiet check, or a release-master item — carries it
+ *   count). The next prompt the process sends in the lane — or a release-master event item — carries it
  *   once as one block ({@link digestBlock}), *Release events since the last step*.
  * - **A burst** ({@link EVENT_BURST_MS}): events of one release arriving within the window form one item.
  */

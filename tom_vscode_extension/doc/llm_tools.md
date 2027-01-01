@@ -1361,8 +1361,7 @@ an execution process takes the same input kind.
 `settings` holds the switches of the built-in mechanisms a process sets while
 one of its items runs (at run level, restored when it ends): `review`
 (`review`, `no_review`, `default`), `leases` (`on`, `off`),
-`branches.autoMerge`, `releaseMaster.quietCheckMinutes` (`0` off),
-`whatChanged` (one switch per trigger and `enabled`) and `heartbeat` (an
+`branches.autoMerge`, `whatChanged` (one switch per trigger and `enabled`) and `heartbeat` (an
 entry's time `"HH:MM"` → enabled); an unknown switch or value is an error.
 `guidelines: {release, group, todo, prompt}` gives per process type an aspect
 map in the level format (a choice, a list, a `+` list, `remove`), its names

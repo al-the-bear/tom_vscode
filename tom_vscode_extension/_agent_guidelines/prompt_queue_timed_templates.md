@@ -170,7 +170,7 @@ The types are in [timedStore.ts](../src/utils/timedStore.ts), the group rules in
 ```ts
 interface TimedRequest {
     id: string;
-    kind?: 'prompt' | 'repeated-todos' | 'heartbeat' | 'phase-hold-recheck' | 'quiet-check'; // prompt (default) queues its prompt; the others run the extension's handler
+    kind?: 'prompt' | 'repeated-todos' | 'heartbeat' | 'phase-hold-recheck' | 'release-watch'; // prompt (default) queues its prompt; the others run the extension's handler
     run: string;                 // the lane of the quest the prompt is queued in (default `default`)
     session?: string;            // the named session it runs in; unset: the run's queue default
     process?: string;            // the process the prompt belongs to (recorded, shown)
@@ -231,10 +231,9 @@ Not a timed request but the quest keeper's other input, beside the heartbeat ([w
 
 Each release running in a window has the system timer group `release/<product>@<version>` (owner `{kind: release, id: <product>@<version>}`, [releaseWatch.ts](../src/services/releaseWatch.ts), live in [releaseWatchLive.ts](../src/tools/releaseWatchLive.ts)):
 
-- **The entries:** `quiet-check` every minute into the release's lane `rel-<product>-<x>_<y>_<z>`, and, while a release phase todo of the release runs in the process way, `phase-hold-recheck` every 5 minutes (it looks at the phase holds again and queues nothing). `ensureReleaseTimerGroup` writes them (the release start calls it); `reconcileReleaseTimerGroups` writes the group of every release of the window whose release todo still runs and removes the group of a release that completed, was withdrawn, reset or deleted, at activation and on every todo-file change.
-- **A `quiet-check` slot:** the release's snapshot (its release todo's state, the `PRM`'s dependency changes, the release lane's stale leases, the windows of the quests holding open members, the prompts running in its lanes, the release master's open exchanges) is compared with the last one ([releaseWatch.ts](../src/utils/releaseWatch.ts), pure). What it raises goes to the release master as event items, each once: a release phase finished, a dependency deadline at risk (`byContract` before Phase 4, `byImplementation` before Phase 7, from the phase before; a date within seven days), a stale lease, a window gone.
-- **The quiet check:** after `releaseMaster.quietCheckMinutes` (default 10, `0` off; a running process's setting of the same name wins over the configuration, quest over workspace) without an item for the release master in its lane, a **check item** (`agentMessage.kind: check`, run as `release_master`): one `tomAi_getReleaseState {release, since}` call, then act or end. Not queued behind an item in error, while a check still waits (`in flight`), or when nothing is new and nothing overdue (`nothing new`, one line in the notification log). Overdue: a prompt running over an hour, a hold or Wait unchanged two hours, an exchange unanswered 30 minutes.
-- **Compaction:** the tenth check asks for a `## Summary`; the check after it clears the session `default@<lane>` and starts it again from that summary.
+- **The entries:** `release-watch` every minute in the release's lane `rel-<product>-<x>_<y>_<z>`, and, while a release phase todo of the release runs in the process way, `phase-hold-recheck` every 5 minutes (it looks at the phase holds again and queues nothing). `ensureReleaseTimerGroup` writes them (the release start calls it) and removes an entry of another handled kind left in the group (the former `quiet-check`); `reconcileReleaseTimerGroups` writes the group of every release of the window whose release todo still runs and removes the group of a release that completed, was withdrawn, reset or deleted, at activation and on every todo-file change.
+- **A `release-watch` slot:** the release's snapshot (its release todo's state, the `PRM`'s dependency changes, the release lane's stale leases, the windows of the quests holding open members) is compared with the last one ([releaseWatch.ts](../src/utils/releaseWatch.ts), pure). What it raises goes to the release master as event items, each once: a release phase finished, a dependency deadline at risk (`byContract` before Phase 4, `byImplementation` before Phase 7, from the phase before; a date within seven days), a stale lease, a window gone.
+- **Nothing else is queued:** a slot that raised no event is recorded as skipped (`nothing new`). A quiet release waits on the user, and what waits on the user is in the Q&A editor's Needs attention.
 
 ### Schedule modes
 

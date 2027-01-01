@@ -127,17 +127,6 @@
             }
           }
         },
-        "releaseMaster": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "quietCheckMinutes": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "The interval of the release_master's quiet check; 0 off."
-            }
-          }
-        },
         "whatChanged": {
           "type": "object",
           "additionalProperties": false,

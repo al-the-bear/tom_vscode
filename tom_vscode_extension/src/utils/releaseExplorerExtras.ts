@@ -5,7 +5,7 @@
  *
  * - **Header extras** ({@link headerExtras}): the way of each release phase todo (manual, or process with its
  *   process), the release todo's review setting with its source, a one-line state ("Phase 2 of 3 running · 5 of 9
- *   groups done"), the next heartbeat (the release's quiet check, the quest keeper's heartbeat times).
+ *   groups done"), the next heartbeat (the quest keeper's heartbeat times).
  * - **Board cards** ({@link MemberDetail}): a member's progress, effective revisioning mode, review state and the
  *   repositories its resources name, opening to its todos with their resources and claim state.
  * - **Where each quest stands** ({@link standing}): per quest the lane position ("item 3 of 7", or the process item's
@@ -36,13 +36,11 @@ export interface HeaderExtras {
     review?: string;
     /** "Phase 2 of 3 running · 5 of 9 groups done". */
     state: string;
-    /** When the next heartbeat or quiet check fires (ISO), if one is set. */
+    /** When the next heartbeat fires (ISO), if one is set. */
     nextHeartbeat?: string;
 }
 
 export interface HeartbeatTimers {
-    /** The release's quiet check: its last run and interval. */
-    quietCheck?: { lastAt?: string; everyMinutes?: number };
     /** The quest keeper's daily heartbeat times, `HH:MM` local. */
     heartbeatTimes?: readonly string[];
 }
@@ -52,11 +50,6 @@ const wayText = (p: ViewPhaseTodo): string => (!p.way ? 'not queued' : p.way.way
 /** When the next of `timers` fires after `now` (ISO), or undefined. */
 export function nextHeartbeat(timers: HeartbeatTimers, now: Date): string | undefined {
     const candidates: number[] = [];
-    const qc = timers.quietCheck;
-    if (qc?.everyMinutes) {
-        const last = qc.lastAt ? Date.parse(qc.lastAt) : NaN;
-        candidates.push(Number.isFinite(last) ? Math.max(last + qc.everyMinutes * 60_000, now.getTime()) : now.getTime() + qc.everyMinutes * 60_000);
-    }
     for (const t of timers.heartbeatTimes ?? []) {
         const m = /^(\d{1,2}):(\d{2})$/.exec(t);
         if (!m) { continue; }

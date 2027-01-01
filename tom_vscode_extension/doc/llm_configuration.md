@@ -1069,7 +1069,7 @@ A process definition's `settings` (`_ai/processes/README.md`) switch the built-i
 | `whatChanged` | the what-changed prompts above: the per-trigger switches for the events of that run |
 | `branches.autoMerge` | the automatic merge todo or item below (`branches-auto-merge`); a process item's own setting counts from its first dispatch |
 | `leases` | the lease switch below (`on` / `off`), above the run's, quest's and workspace's; a process item's own setting counts from its first dispatch |
-| `review`, `releaseMaster.quietCheckMinutes`, `heartbeat` | accepted; they take effect once their mechanism is built (the review setting, the release master's quiet check, the keeper's heartbeats) |
+| `review`, `heartbeat` | accepted; they take effect once their mechanism is built (the review setting, the keeper's heartbeats) |
 
 ### The revisioning mode (`revisioning_mode`)
 
@@ -1131,15 +1131,14 @@ Runs on this machine talk in agent groups through a supervisor; every message is
 
 ### The release master (`releaseMaster`)
 
-The release master of each release run watches its release between the process steps (the prompt queue's design, § 4.32) and puts the proposals of the dependency update to you.
+The release master of each release run hears its release's events between the process steps (the prompt queue's design, § 4.32) and puts the proposals of the dependency update to you. Nothing is queued for it while its release is quiet: a quiet release waits on you, and what waits on you is in the Q&A editor's Needs attention.
 
-- **`quietCheckMinutes`** (default `10`; `0`: off): the minutes without an item for the release master in its release's lane before a **check item** is queued there — one `tomAi_getReleaseState` call, then act or end. It is skipped when nothing is new and nothing overdue, behind an item of the lane in error, and while a check still waits.
 - **`dependencyAskNightMinutes`** (default `45`; `0`: written at once): in night mode, how long a question about a proposal of the dependency update (`tomAi_syncDependencies` with `askProposals`: a changed interface, an added or a deleted todo) waits for an answer before it is written as a question — into the integration specification at the interface section, or into the todo's `decisions`. Attended (night mode off) the question waits for the answer.
-- Set here for the workspace and in a quest's `extension_config.<quest>.yaml` for that quest (the quest winning); a running process's setting `releaseMaster.quietCheckMinutes` wins over both for the quiet check.
+- Set here for the workspace and in a quest's `extension_config.<quest>.yaml` for that quest (the quest winning).
 
 ```jsonc
 // .tom/tom_vscode_extension.json
-{ "releaseMaster": { "quietCheckMinutes": 20, "dependencyAskNightMinutes": 30 } }
+{ "releaseMaster": { "dependencyAskNightMinutes": 30 } }
 ```
 
 ### The deputy setting (`deputy`)

@@ -743,7 +743,6 @@
             + '<label>Review <select data-path="settings.review">' + opt('', '— unset —', st.review) + ['review', 'no_review', 'default'].map(function (v) { return opt(v, v, st.review); }).join('') + '</select></label>'
             + '<label>Leases <select data-path="settings.leases">' + opt('', '— unset —', st.leases) + opt('on', 'on', st.leases) + opt('off', 'off', st.leases) + '</select></label>'
             + '<label>Automatic merge ' + triSelect('settings.branches.autoMerge', st.branches && st.branches.autoMerge, 'The merge todo or item appended automatically') + '</label>'
-            + '<label>Release master\'s quiet check <input type="number" min="0" class="max" data-path="settings.releaseMaster.quietCheckMinutes" data-kind="int" value="' + esc(st.releaseMaster && st.releaseMaster.quietCheckMinutes !== undefined ? st.releaseMaster.quietCheckMinutes : '') + '" placeholder="min, 0 off"></label>'
             + '<div class="what-changed"><span class="muted">What-changed prompts:</span> ' + (meta.whatChanged || []).map(function (k) {
                 return '<label>' + esc(k) + ' ' + triSelect('settings.whatChanged.' + k, wc[k], 'The what-changed switch ' + k) + '</label>';
             }).join('') + '</div>'

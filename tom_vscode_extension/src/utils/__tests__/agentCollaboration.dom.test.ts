@@ -71,7 +71,7 @@ describe('AGENT COLLABORATION (10_cex1)', () => {
         assert.equal(all(w, '.exchange button.answer').length, 2);
         assert.match(text(q(w, '.phaseTodo[data-id="ph1"]')), /phase3 manual\s*✔ g1-ph1 · … g2-ph1 · … done-ph1/);
         assert.match(text(q(w, '.phaseTodo[data-id="ph2"]')), /phase4 process tom_specs_phase\s*phase hold: waits for core\/c1/);
-        assert.equal(text(q(w, '.timing')), 'quiet check last 2026-12-17T08:30:00Z, every 60 min · last event 2026-12-17T08:45:00Z');
+        assert.equal(text(q(w, '.timing')), 'last event 2026-12-17T08:45:00Z');
         assert.ok(text(q(w, '.log')).includes('ask q/dev → q/rel-app-1_5_0: Which phase?'));
         assert.ok(text(q(w, '.log')).includes('tell q/docs → q/rel-app-1_5_0: Guide written (answered)'));
         assert.ok(q(w, 'button.showRelease') && q(w, 'button.openExplorer'));

@@ -8,7 +8,7 @@
  *        manual, the text and category filters, Group by category, the invalid badge, the view kept in the state
  *   PE-3 the purpose fields round trip: categories, group (with the names in use), input kind and template, the
  *        revisioning mode as one or several
- *   PE-4 the settings round trip: review, leases, the automatic merge (off kept), the quiet check (0 kept), the
+ *   PE-4 the settings round trip: review, leases, the automatic merge (off kept), no quiet check, the
  *        what-changed switches, heartbeat entries added, renamed, switched and removed
  *   PE-5 decidedBy on a gate and a user-mode decision (user drops userFirst and deputy); the loop step's fields
  *        (over, the processes of the fitting input, max); a gate added and removed
@@ -164,15 +164,13 @@ describe('the process editor and the two-level process picker', () => {
         choose(w, field(w, 'settings.review'), 'no_review');
         choose(w, field(w, 'settings.leases'), 'off');
         choose(w, field(w, 'settings.branches.autoMerge'), 'false');
-        const quiet = field(w, 'settings.releaseMaster.quietCheckMinutes');
-        quiet.value = '0';
-        fire(w, quiet, 'input');
+        assert.equal(w.document.querySelector('[data-path="settings.releaseMaster.quietCheckMinutes"]'), null, 'no quiet check (relevt2)');
         choose(w, field(w, 'settings.whatChanged.merge'), 'true');
         w.document.querySelector('[data-op="add-heartbeat"]').click();
         w.document.querySelector('[data-op="add-heartbeat"]').click();
         let def = saved(w, posted);
         assert.deepEqual(def.settings, {
-            review: 'no_review', leases: 'off', branches: { autoMerge: false }, releaseMaster: { quietCheckMinutes: 0 },
+            review: 'no_review', leases: 'off', branches: { autoMerge: false },
             whatChanged: { merge: true }, heartbeat: { '12:00': true, '13:00': true },
         }, 'off and 0 are values');
         const time = w.document.querySelector('[data-hb-time="13:00"]');

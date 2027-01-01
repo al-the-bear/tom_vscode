@@ -11,6 +11,7 @@
  */
 
 import { parseEntryActions, type EntryAction } from './entryActions';
+import { parseArchiveNoteLine, type ArchiveMark } from './qaArchive';
 import { toTodoDate } from './todoDates';
 
 /** What the suggestion store and the todo reader own: never part of the todo created from a suggestion. */
@@ -31,12 +32,25 @@ export function suggestionActionsLine(actions: readonly EntryAction[]): string {
     return `[suggestion-actions] ${JSON.stringify(actions)}`;
 }
 
+/** The store's own lines of a suggestion's notes, read. */
+export interface SuggestionNotes {
+    notes?: string;
+    reason?: string;
+    dismissedReason?: string;
+    addedAs?: string;
+    actions?: EntryAction[];
+    /** In the Q&A editor's TODO Archive (relevt2): the `[qa-archive ...]` line. */
+    archive?: ArchiveMark;
+}
+
 /** A record's notes without the store's own lines, and those lines read. */
-export function splitSuggestionNotes(notes: unknown): { notes?: string; reason?: string; dismissedReason?: string; addedAs?: string; actions?: EntryAction[] } {
+export function splitSuggestionNotes(notes: unknown): SuggestionNotes {
     if (typeof notes !== 'string') { return {}; }
     const keep: string[] = [];
-    const out: { notes?: string; reason?: string; dismissedReason?: string; addedAs?: string; actions?: EntryAction[] } = {};
+    const out: SuggestionNotes = {};
     for (const line of notes.split('\n')) {
+        const archived = parseArchiveNoteLine(line);
+        if (archived) { out.archive = archived; continue; }
         const act = SUGGESTION_ACTIONS_LINE.exec(line);
         if (act) {
             // A line that no longer reads as actions is dropped with the store's other lines: never part of the todo.

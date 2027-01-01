@@ -3,7 +3,7 @@
  * messages at activation (tools/agentMessagesLive.ts) so the queue does not import the delivery:
  *
  * - **The stage digest** ({@link withStageDigest}): a stage the queue sends in a lane — a prompt of the lane's process,
- *   a quiet check or a release-master item — carries the lane's digest once (*Release events since the last step*).
+ *   or a release-master event item — carries the lane's digest once (*Release events since the last step*).
  * - **The inbox intake** ({@link intakeInboxEvent}): an event another quest's window wrote into this quest's inbox is
  *   placed by the event rules (a turn, the front of the lane for an urgent kind, the lane's digest, a burst item)
  *   instead of being queued as it is.
@@ -31,8 +31,8 @@ export function setReleaseEventHooks(hooks: { stageDigest?: StageDigest; inboxIn
     inboxIntake = hooks.inboxIntake;
 }
 
-/** The message kinds whose items take the digest besides the process's prompts: the release master's. */
-const DIGEST_TAKING_MESSAGES = new Set(['event', 'check']);
+/** The message kinds whose items take the digest besides the process's prompts: the release master's events. */
+const DIGEST_TAKING_MESSAGES = new Set(['event']);
 
 /** Whether a stage of `item` takes its lane's digest. */
 export function takesDigest(item: DigestStageItem): boolean {

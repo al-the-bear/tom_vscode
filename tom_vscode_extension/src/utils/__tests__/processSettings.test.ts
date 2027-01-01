@@ -47,7 +47,7 @@ const SECTIONS = [section('commit', ['per-todo', 'per-group', 'none']), section(
 describe('process settings and guidelines', () => {
     test('PRSE-1: every switch and value', () => {
         const full = {
-            review: 'no_review', leases: 'off', branches: { autoMerge: false }, releaseMaster: { quietCheckMinutes: 0 },
+            review: 'no_review', leases: 'off', branches: { autoMerge: false },
             whatChanged: { enabled: true, finishedTodo: false, finishedGroup: true, releasePhaseFinished: true, releaseTagged: false, merge: true },
             heartbeat: { '12:30': true, '21:00': false },
         };
@@ -56,21 +56,21 @@ describe('process settings and guidelines', () => {
         assert.equal(schemaValid(proc({ settings: full })), true, JSON.stringify(schemaValid.errors));
         for (const v of ['review', 'no_review', 'default']) { assert.deepEqual(settings({ review: v }), [], v); }
         for (const v of ['on', 'off']) { assert.deepEqual(settings({ leases: v }), [], v); }
-        assert.deepEqual(settings({ releaseMaster: { quietCheckMinutes: 15 } }), []);
+        // relevt2: the release master's quiet check is gone, and its switch with it.
+        assert.deepEqual(settings({ releaseMaster: { quietCheckMinutes: 15 } }), ['settings.releaseMaster: no switch "releaseMaster" (known: review, leases, deputy, branches, whatChanged, heartbeat)']);
+        assert.equal(schemaValid(proc({ settings: { releaseMaster: { quietCheckMinutes: 15 } } })), false, 'the schema refuses it too');
         assert.deepEqual(settings({ review: 'maybe' }), ['settings.review: one of review, no_review, default']);
         assert.deepEqual(settings({ leases: true }), ['settings.leases: one of on, off']);
         assert.deepEqual(settings({ branches: { autoMerge: 'yes' } }), ['settings.branches.autoMerge: true or false']);
         assert.deepEqual(settings({ branches: true }), ['settings.branches: a map of autoMerge']);
-        assert.deepEqual(settings({ releaseMaster: { quietCheckMinutes: -1 } }), ['settings.releaseMaster.quietCheckMinutes: a whole number of minutes, 0 off']);
-        assert.deepEqual(settings({ releaseMaster: { quietCheckMinutes: 2.5 } }), ['settings.releaseMaster.quietCheckMinutes: a whole number of minutes, 0 off']);
         assert.deepEqual(settings({ whatChanged: { merge: 1 } }), ['settings.whatChanged.merge: true or false']);
         assert.deepEqual(settings({ heartbeat: { '25:00': true, '09:15': 'on' } }), ['settings.heartbeat.25:00: the key is an entry\'s time, HH:MM', 'settings.heartbeat.09:15: true or false']);
-        assert.deepEqual(errors(proc({ settings: 'all' })), ['settings: a map of the switches review, leases, deputy, branches, releaseMaster, whatChanged, heartbeat']);
+        assert.deepEqual(errors(proc({ settings: 'all' })), ['settings: a map of the switches review, leases, deputy, branches, whatChanged, heartbeat']);
         assert.equal(schemaValid(proc({ settings: { review: 'maybe' } })), false);
     });
 
     test('PRSE-2: unknown switches and what has none', () => {
-        assert.deepEqual(settings({ colour: 'blue' }), ['settings.colour: no switch "colour" (known: review, leases, deputy, branches, releaseMaster, whatChanged, heartbeat)']);
+        assert.deepEqual(settings({ colour: 'blue' }), ['settings.colour: no switch "colour" (known: review, leases, deputy, branches, whatChanged, heartbeat)']);
         assert.deepEqual(settings({ whatChanged: { pushed: true } }), ['settings.whatChanged.pushed: no switch "pushed" (known: enabled, finishedTodo, finishedGroup, releasePhaseFinished, releaseTagged, merge)']);
         assert.match(settings({ revisioning_mode: 'main' })[0], /^settings\.revisioning_mode: the revisioning mode is no setting/);
         assert.match(settings({ branches: { create: false } })[0], /^settings\.branches\.create: branch and worktree creation has no switch/);
@@ -116,8 +116,8 @@ describe('process settings and guidelines', () => {
         for (const key of Object.keys(PROCESS_SETTINGS)) {
             assert.ok(PROCESS_SETTING_SWITCHES.some((p) => p === key || p.startsWith(`${key}.`)), `${key} is a switch`);
         }
-        assert.equal(describeSettings({ review: 'no_review', leases: 'off', branches: { autoMerge: false }, releaseMaster: { quietCheckMinutes: 15 }, whatChanged: { finishedTodo: false, merge: true }, heartbeat: { '09:00': false } }),
-            'review no_review, leases off, branches.autoMerge off, releaseMaster.quietCheckMinutes 15 min, whatChanged: finishedTodo off, merge on, heartbeat: 09:00 off');
+        assert.equal(describeSettings({ review: 'no_review', leases: 'off', branches: { autoMerge: false }, whatChanged: { finishedTodo: false, merge: true }, heartbeat: { '09:00': false } }),
+            'review no_review, leases off, branches.autoMerge off, whatChanged: finishedTodo off, merge on, heartbeat: 09:00 off');
         assert.equal(describeSettings(undefined), '');
     });
 

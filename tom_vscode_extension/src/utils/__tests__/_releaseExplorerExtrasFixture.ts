@@ -32,11 +32,17 @@ export function releaseState(): ReleaseTodoView {
     } as ReleaseTodoView;
 }
 
+/** The quest keeper's daily time that falls on 2026-12-17T09:00Z, as `HH:MM` of this machine's time zone. */
+function heartbeatAtNine(): string {
+    const at = new Date('2026-12-17T09:00:00.000Z');
+    return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+}
+
 export function extrasInput(): ExplorerExtrasInput {
     return {
         state: releaseState(),
         review: 'review: on, from the release todo',
-        timers: { quietCheck: { lastAt: '2026-12-17T08:00:00.000Z', everyMinutes: 60 }, heartbeatTimes: [] },
+        timers: { heartbeatTimes: [heartbeatAtNine()] },
         now: '2026-12-17T08:30:00.000Z',
         memberDetails: {
             'q/m1': {

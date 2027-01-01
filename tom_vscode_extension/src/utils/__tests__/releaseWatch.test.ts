@@ -6,21 +6,16 @@
  *         deadline at risk, a stale lease, a window gone; the first snapshot raises no phase event
  *   RWA-2 a dependency at risk: a phase deadline from the phase before it, a date deadline within seven days or
  *         passed, a provider later than the deadline; an available one never
- *   RWA-3 nothing new (the times aside) and overdue: a prompt over an hour, a hold unchanged two hours (its time kept
- *         across snapshots), an exchange unanswered 30 minutes
- *   RWA-4 the quiet check's decision: off, behind an error, a check waiting, not quiet yet, nothing new, queued;
- *         the interval from the process setting, the configuration, the default
- *   RWA-5 the check's text: the state call with `since`, the overdue lines, the summary asked every tenth check, the
- *         compacted start; the summary read from an answer
+ *   RWA-3 (relevt2) the quiet check is gone: the module exports no check decision, interval or check text, and a
+ *         snapshot holds no waits, running prompts or exchanges (what a quiet release waits on is the user's, in Needs
+ *         attention)
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-    checkPrompt, checkSummaryOf, dependencyAtRisk, nothingNew, overdueOf, quietCheckDecision, quietCheckMinutesOf, releasePhaseNumber,
-    watchEvents, watchSnapshot, type WatchInput,
-} from '../releaseWatch';
+import * as releaseWatch from '../releaseWatch';
+import { dependencyAtRisk, releasePhaseNumber, watchEvents, watchSnapshot, type WatchInput } from '../releaseWatch';
 import type { ReleaseTodoView, ViewPhaseTodo } from '../releaseTodoView';
 import type { ReleaseWay } from '../releaseTodoPlan';
 
@@ -75,47 +70,13 @@ describe('the release watch', () => {
         assert.deepEqual(['phase3-2', 'phases', 'phaser', undefined].map(releasePhaseNumber), [3, 2, 9, 0]);
     });
 
-    test('RWA-3: nothing new and overdue', () => {
+    test('RWA-3: the quiet check is gone', () => {
+        for (const gone of ['quietCheckDecision', 'quietCheckMinutesOf', 'DEFAULT_QUIET_CHECK_MINUTES', 'checkPrompt', 'checkSummaryOf', 'overdueOf', 'nothingNew', 'COMPACT_EVERY_CHECKS']) {
+            assert.equal(gone in releaseWatch, false, `${gone} is not exported`);
+        }
         const wait = { verdict: 'wait' as const, missing: ['q/x'], text: 'waits' };
-        const a = watchSnapshot(input(view('phase2 › s1', [phaseTodo('ph', 'manual', 1, wait)]), { running: [{ item: 'i1', since: T0 }], exchanges: [{ id: 'x-1', since: T0 }] }));
-        assert.equal(nothingNew(undefined, a), false, 'everything is new at first');
-        const b = watchSnapshot(input(view('phase2 › s1', [phaseTodo('ph', 'manual', 1, wait)]), { running: [{ item: 'i1', since: T0 }], exchanges: [{ id: 'x-1', since: T0 }] }, at(130)), a);
-        assert.equal(nothingNew(a, b), true, 'the times aside, the same');
-        assert.equal(b.waits['ph#1'], T0, 'a hold keeps the time it was first seen');
-        assert.deepEqual(overdueOf(b, at(130)), [
-            `the prompt of item i1 runs since ${T0}`, `the hold or Wait ph#1 is unchanged since ${T0}`, `the exchange x-1 is unanswered since ${T0}`,
-        ]);
-        assert.deepEqual(overdueOf(b, at(20)), [], 'nothing overdue yet');
-        assert.deepEqual(overdueOf(b, at(40)), [`the exchange x-1 is unanswered since ${T0}`]);
-        const c = watchSnapshot(input(view('phase2 › s1', [phaseTodo('ph', 'manual', 1)]), {}, at(131)), b);
-        assert.equal(nothingNew(b, c), false, 'the hold released');
-    });
-
-    test('RWA-4: the quiet check\'s decision', () => {
-        const lane = { checkWaiting: false, error: false };
-        const base = { minutes: 10, now: at(30), lane, nothingNew: false, overdue: [] as string[] };
-        assert.equal(quietCheckDecision({ ...base, minutes: 0 }), 'off');
-        assert.equal(quietCheckDecision({ ...base, lane: { ...lane, error: true } }), 'error', 'never behind an error');
-        assert.equal(quietCheckDecision({ ...base, lane: { ...lane, checkWaiting: true } }), 'in flight', 'one check at a time');
-        assert.equal(quietCheckDecision({ ...base, lane: { ...lane, lastItemAt: at(25) } }), 'not quiet', 'an item five minutes ago');
-        assert.equal(quietCheckDecision({ ...base, since: at(22) }), 'not quiet', 'the last check eight minutes ago');
-        assert.equal(quietCheckDecision({ ...base, lane: { ...lane, lastItemAt: at(5) }, nothingNew: true }), 'nothing new');
-        assert.equal(quietCheckDecision({ ...base, lane: { ...lane, lastItemAt: at(5) }, nothingNew: true, overdue: ['x'] }), 'queue', 'overdue although nothing new');
-        assert.equal(quietCheckDecision({ ...base, lane: { ...lane, lastItemAt: at(5) } }), 'queue');
-        assert.deepEqual([quietCheckMinutesOf(5, 20), quietCheckMinutesOf(undefined, 20), quietCheckMinutesOf(undefined, undefined), quietCheckMinutesOf(-3, 1), quietCheckMinutesOf(0, 20)], [5, 20, 10, 0, 0]);
-    });
-
-    test('RWA-5: the check\'s text and the summary', () => {
-        const text = checkPrompt({ release: R, since: T0, overdue: ['a late thing'], number: 3 });
-        assert.match(text, /\*\*Quiet check\*\* of the release app@1\.2\.0 \(check 3\)/);
-        assert.match(text, /tomAi_getReleaseState \{release: "app@1\.2\.0", since: "2026-12-16T10:00:00\.000Z"\}/);
-        assert.match(text, /Overdue:\n- a late thing/);
-        assert.doesNotMatch(text, /## Summary/);
-        assert.match(checkPrompt({ release: R, overdue: [], number: 10 }), /End your answer with a section `## Summary`/);
-        const compacted = checkPrompt({ release: R, overdue: [], number: 11, compactedFrom: 'phase 3 runs; DEP-1 late' });
-        assert.match(compacted, /^Your conversation as the release master of app@1\.2\.0 was compacted[^\n]*\n\nphase 3 runs; DEP-1 late/);
-        assert.equal(checkSummaryOf('I looked.\n\n## Summary\n\nphase 3 runs\n'), 'phase 3 runs');
-        assert.equal(checkSummaryOf('no summary'), undefined);
-        assert.equal(checkSummaryOf(undefined), undefined);
+        const snap = watchSnapshot(input(view('phase2 › s1', [phaseTodo('ph', 'manual', 1, wait)])));
+        assert.deepEqual(Object.keys(snap).sort(), ['at', 'atRisk', 'failures', 'goneWindows', 'members', 'newRisks', 'phase', 'phaseTodos', 'processCompleted', 'release', 'reported', 'staleLeases']);
+        assert.deepEqual(snap.phaseTodos.ph, { currentPhase: 1, hold: 'wait' }, 'the hold is still seen');
     });
 });

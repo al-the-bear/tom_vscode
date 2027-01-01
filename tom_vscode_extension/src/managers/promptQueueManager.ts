@@ -8221,7 +8221,7 @@ export class PromptQueueManager {
         try {
             // The prompt runs as the process position it belongs to (processRunContext).
             // Its tool calls run as this item: a wait for the user they open is shown on it (userWaits).
-            // A prompt of the lane's process, a quiet check or a release-master item carries the lane's release events
+            // A prompt of the lane's process or a release-master event item carries the lane's release events
             // once (relevt1, services/releaseEventHooks.ts).
             const sentText = stageItem
                 ? withStageDigest({ run: itemRun(stageItem), ofProcess: !!(stageItem.processRun || stageItem.process), ...(stageItem.agentMessage ? { agentMessage: stageItem.agentMessage } : {}) }, expandedText)

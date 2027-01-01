@@ -55,6 +55,15 @@
  *   marker. A new item is an `attention` event of USER NOTIFICATIONS
  *   (services/attentionNotices.ts, followed from activation).
  *
+ * - **NA Archive** and **TODO Archive** (relevt2, utils/qaArchive.ts) — a
+ *   Needs attention item (`archiveAttention` {id}) or a suggested todo
+ *   (`archiveSuggested` {key}) moved there with a reminder picked from the
+ *   list (1 h … 4 weeks, or none); each archive lists no reminder first, then
+ *   the next reminder first, with Restore and Change reminder
+ *   (`restoreArchived` / `changeReminder` {tab, key}). At the reminder the
+ *   entry is back on its tab (services/qaArchiveReminders.ts, every window,
+ *   whether the editor is open or not) and USER NOTIFICATIONS says so.
+ *
  * Each tab counts its new entries from this machine's read marker
  * (services/qaPageData.ts); showing a tab marks its entries read. The page
  * follows the journals, the todo files and the answer store as they change
@@ -91,12 +100,16 @@ import {
 } from '../utils/userAnswers';
 import { answersDir, onAnswerStored, qaDismissalsFile } from '../services/userAnswersStore';
 import { emitNotifications, type NotificationDraft } from '../services/notificationLog';
-import { addRecordOf, dismissSuggestedTodo, listSuggestedTodos, markSuggestionAdded, suggestionFilePath, type SuggestedTodoEntry } from '../managers/suggestedTodoStore';
+import {
+    addRecordOf, archiveSuggestedTodo, dismissSuggestedTodo, listSuggestedTodos, markSuggestionAdded, restoreSuggestedTodo, suggestionFilePath, type SuggestedTodoEntry,
+} from '../managers/suggestedTodoStore';
+import { archiveMark, compareArchived, REMINDER_CHOICES, reminderChoice, type ReminderChoice } from '../utils/qaArchive';
+import { startQaArchiveReminders, type QaArchiveReminders } from '../services/qaArchiveReminders';
 import { liveAddProblem } from '../tools/suggested-todo-tools';
 import { addTodoWithPickers, type AddTodoResult } from './todoAddFlow';
 import { pickPromptTarget, queuePromptInQuest, type PromptTarget, type RunSessionChoice } from './queueTargetPicker';
-import { attentionNewCount, attentionRows, attentionWaitAsks, dismissAttentionItem, markAttentionRowsShown, performAttentionAction } from './qaAttention';
-import { attentionAnswersDir, attentionClosedDir, attentionItemsDir } from '../services/attentionStore';
+import { attentionArchiveRows, attentionNewCount, attentionRows, attentionWaitAsks, dismissAttentionItem, markAttentionRowsShown, performAttentionAction } from './qaAttention';
+import { archiveAttentionItem, attentionAnswersDir, attentionClosedDir, attentionItemsDir, readAttentionEntry, restoreAttentionItem } from '../services/attentionStore';
 import { watchAttentionStore } from '../services/attentionNotices';
 import { BUILT_IN_ACTION_PREFIX, entryActionView, type EntryActionSet } from '../utils/entryActions';
 import { answerSuggestionActionSet, decisionEntryActionSet, decisionItemActionSet, questionEntryActionSet, suggestionEntryActionSet } from '../utils/qaEntryActionSets';
@@ -329,20 +342,49 @@ async function openSuggestionForEditing(file: string, id: string, problem: strin
  * suggested todo of a stored answer for them not added yet, newest first; `query` narrows them (title, description,
  * id, quest, origin). Keys: `s|<quest>|<id>` for a suggestion, `a|<answer id>|<index>` for an answer's.
  */
+const suggestionDescriptionHtml = (todo: Record<string, unknown>): string => (typeof todo.description === 'string' && todo.description ? renderQuestLogMarkdown(todo.description) : '');
+const suggestionOriginOf = (filedBy?: Record<string, string>): Record<string, string> | undefined => (filedBy?.quest
+    ? { quest: filedBy.quest, ...(filedBy.todo ? { todo: filedBy.todo } : {}), ...(filedBy.run ? { run: filedBy.run } : {}) } : undefined);
+
+/** The row of stored suggestion `e`. */
+function suggestionRow(e: SuggestedTodoEntry): Record<string, unknown> & { at: string } {
+    const origin = suggestionOriginOf(e.filedBy);
+    const addProblem = suggestionAddProblem(e.quest, e);
+    return {
+        key: `s|${e.quest}|${String(e.todo.id)}`, source: 'suggestion', quest: e.quest, id: String(e.todo.id),
+        title: typeof e.todo.title === 'string' ? e.todo.title : '', descriptionHtml: suggestionDescriptionHtml(e.todo), at: e.at ?? '',
+        ...(origin ? { origin } : {}), ...(e.reason ? { reason: e.reason } : {}), ...(addProblem ? { addProblem } : {}),
+        ...(e.archive ? { archived: { ...e.archive } } : {}),
+        actions: suggestionEntryActionSet(e).actions.map(entryActionView),
+    };
+}
+
+/** Whether row `r` matches `query`: title, description, id, quest, origin, reason, answer title. */
+function suggestionRowMatches(r: Record<string, unknown>, query: string): boolean {
+    const q = query.trim().toLowerCase();
+    return !q || [r.title, r.id, r.quest, r.descriptionHtml, JSON.stringify(r.origin ?? {}), r.reason, r.answerTitle]
+        .some((v) => typeof v === 'string' && v.toLowerCase().includes(q));
+}
+
+/**
+ * The TODO Archive tab (relevt2): the open suggestions of `quests` moved to the archive, no reminder first, then the
+ * next reminder first; `query` narrows them as on the Suggested todos tab.
+ */
+export function suggestedArchiveRows(quests: readonly string[], query = ''): Array<Record<string, unknown>> {
+    return listSuggestedTodos(quests, 'open')
+        .filter((e) => !!e.archive)
+        .sort((a, b) => compareArchived(a.archive!, b.archive!))
+        .map(suggestionRow)
+        .filter((r) => suggestionRowMatches(r, query));
+}
+
 export function suggestedRows(quests: readonly string[], query = ''): Array<Record<string, unknown>> {
     const rows: Array<Record<string, unknown> & { at: string }> = [];
-    const descriptionHtml = (todo: Record<string, unknown>): string => (typeof todo.description === 'string' && todo.description ? renderQuestLogMarkdown(todo.description) : '');
-    const originOf = (filedBy?: Record<string, string>): Record<string, string> | undefined => (filedBy?.quest
-        ? { quest: filedBy.quest, ...(filedBy.todo ? { todo: filedBy.todo } : {}), ...(filedBy.run ? { run: filedBy.run } : {}) } : undefined);
+    const descriptionHtml = suggestionDescriptionHtml;
+    const originOf = suggestionOriginOf;
+    // An archived suggestion is in the TODO Archive until its reminder (relevt2).
     for (const e of listSuggestedTodos(quests, 'open')) {
-        const origin = originOf(e.filedBy);
-        const addProblem = suggestionAddProblem(e.quest, e);
-        rows.push({
-            key: `s|${e.quest}|${String(e.todo.id)}`, source: 'suggestion', quest: e.quest, id: String(e.todo.id),
-            title: typeof e.todo.title === 'string' ? e.todo.title : '', descriptionHtml: descriptionHtml(e.todo), at: e.at ?? '',
-            ...(origin ? { origin } : {}), ...(e.reason ? { reason: e.reason } : {}), ...(addProblem ? { addProblem } : {}),
-            actions: suggestionEntryActionSet(e).actions.map(entryActionView),
-        });
+        if (!e.archive) { rows.push(suggestionRow(e)); }
     }
     const dir = answersDir();
     for (const a of dir ? readAnswers(dir) : []) {
@@ -358,10 +400,7 @@ export function suggestedRows(quests: readonly string[], query = ''): Array<Reco
             });
         });
     }
-    const q = query.trim().toLowerCase();
-    const hit = (r: Record<string, unknown>): boolean => !q || [r.title, r.id, r.quest, r.descriptionHtml, JSON.stringify(r.origin ?? {}), r.reason, r.answerTitle]
-        .some((v) => typeof v === 'string' && v.toLowerCase().includes(q));
-    return rows.filter(hit).sort((x, y) => String(y.at).localeCompare(String(x.at)));
+    return rows.filter((r) => suggestionRowMatches(r, query)).sort((x, y) => String(y.at).localeCompare(String(x.at)));
 }
 
 /** Every quest's entries (an open ask of any window, answered from the page whatever the filter shows). */
@@ -370,7 +409,7 @@ function allQuestionEntries(): QaQuestionEntry[] {
 }
 
 /** The tab counts the page shows. */
-type QaCounts = Record<'questions' | 'answers' | 'decisions' | 'suggested' | 'attention', number>;
+type QaCounts = Record<'questions' | 'answers' | 'decisions' | 'suggested' | 'attention' | 'naArchive' | 'todoArchive', number>;
 
 /**
  * One Q&A page: the editor panel at the desk, or a remote page (the idea remote_control, part-qa) — its tab, filter,
@@ -480,6 +519,8 @@ export class QaPageSession {
             decisions: newCount(decisions, 'decisions', marker),
             suggested: 0,
             attention: 0,
+            naArchive: 0,
+            todoArchive: 0,
         };
         const suggested = suggestedRows(quests, search);
         // Needs attention: the machine's open items, whatever the quest filter; new ones counted before the tab marks them read.
@@ -487,6 +528,11 @@ export class QaPageSession {
         counts.attention = attentionNewCount();
         // The tab counts its open suggestions (not the new ones): each waits for Add todo or Dismiss.
         counts.suggested = search.trim() ? suggestedRows(quests).length : suggested.length;
+        // The archives (relevt2): what they hold, whatever the search shows.
+        const naArchive = attentionArchiveRows(search);
+        const todoArchive = suggestedArchiveRows(quests, search);
+        counts.naArchive = search.trim() ? attentionArchiveRows().length : naArchive.length;
+        counts.todoArchive = search.trim() ? suggestedArchiveRows(quests).length : todoArchive.length;
         // The selection: an open ask asked for by its id, the entry named (a key, or a stored answer's id), else the shown tab's first.
         if (this.selectedAskId) {
             const asked = entries.find((e) => e.live?.id === this.selectedAskId);
@@ -524,13 +570,15 @@ export class QaPageSession {
             decisions: decisions.map((e) => decisionTodoView(e, isNewEntry(e, 'decisions', marker))),
             suggested,
             attention,
+            naArchive,
+            todoArchive,
             total: stored.length,
             unread: stored.filter((a) => !a.read).length,
             limit: ANSWERS_WARN_LIMIT,
             ...remoteStateAdditions(this.remote, selected, this.remote ? remoteActionRuns().views() : []),
         };
         if (opts.markRead !== false && tab === 'attention') { markAttentionRowsShown(attention); }
-        if (opts.markRead !== false && tab !== 'suggested' && tab !== 'attention') { markTabShown(tab, tab === 'questions' ? questions : tab === 'answers' ? answers : decisions); }
+        if (opts.markRead !== false && (tab === 'questions' || tab === 'answers' || tab === 'decisions')) { markTabShown(tab, tab === 'questions' ? questions : tab === 'answers' ? answers : decisions); }
         return state;
     }
 
@@ -668,6 +716,11 @@ export class QaPageSession {
                     return;
                 }
                 case 'dismissSuggested': await dismissSuggestion(String(msg.key ?? ''), host); return;
+                // The archives (relevt2): an entry moved there with a reminder, restored, or its reminder changed.
+                case 'archiveAttention': await archiveEntry('attention', String(msg.id ?? ''), host); this.refresh(); return;
+                case 'archiveSuggested': await archiveEntry('suggestion', String(msg.key ?? ''), host); this.refresh(); return;
+                case 'changeReminder': await archiveEntry(msg.tab === 'naArchive' ? 'attention' : 'suggestion', String(msg.key ?? ''), host); this.refresh(); return;
+                case 'restoreArchived': restoreEntry(msg.tab === 'naArchive' ? 'attention' : 'suggestion', String(msg.key ?? ''), host); this.refresh(); return;
                 case 'attentionAction': {
                     const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId, host, { andQueue: msg.andQueue === true });
                     if (r.ok) { say(host, 'info', r.message); } else if (!r.cancelled) { say(host, 'warning', r.message); }
@@ -775,7 +828,7 @@ export function deleteTodoConfirmation(quest: string, todoId: string): PageConfi
  * The tab title for `counts` with tab `shown` in view: `Q&A`, and one short count of what waits — the other tabs' new
  * entries (the shown tab is read now) and the open suggested todos — `Q&A (3)`; each tab names its own count.
  */
-export function qaPanelTitle(counts: QaCounts, shown: string): string {
+export function qaPanelTitle(counts: Omit<QaCounts, 'naArchive' | 'todoArchive'>, shown: string): string {
     const left = (['questions', 'answers', 'decisions', 'attention'] as const).filter((t) => t !== shown).reduce((n, t) => n + (counts[t] ?? 0), 0);
     const waiting = left + (counts.suggested ?? 0);
     return waiting ? `${PAGE_TITLE} (${waiting})` : PAGE_TITLE;
@@ -1144,6 +1197,65 @@ export async function dismissSuggestion(key: string, host?: PageHost): Promise<b
     if (!r.ok) { say(host, 'error', `Not dismissed: ${r.error}`); } else { say(host, 'status', `suggestion ${b} dismissed.`); }
     post();
     return r.ok;
+}
+
+/** The archives' reminders in this window (set at activation): looked at again after an archive of this window. */
+let archiveReminders: QaArchiveReminders | undefined;
+
+/** The reminder picker (relevt2): the choices in the user's order, on a remote page through its host. */
+export async function pickReminder(host: PageHost | undefined, title: string): Promise<ReminderChoice | undefined> {
+    const remote = remoteOf(host);
+    if (remote) {
+        const r = await remote.pick<string>({ title, placeholder: 'Show it again in …', items: REMINDER_CHOICES.map((c) => ({ label: c.label, value: c.id })) });
+        return r?.value ? reminderChoice(r.value) : undefined;
+    }
+    const r = await vscode.window.showQuickPick(REMINDER_CHOICES.map((c) => ({ label: c.label, id: c.id })), { title, placeHolder: 'Show it again in …' });
+    return r ? reminderChoice(r.id) : undefined;
+}
+
+/**
+ * Move an entry to its archive with the reminder picked (relevt2): a Needs attention item by its id (`attention`), a
+ * suggestion by its key `s|<quest>|<id>` (`suggestion`). An entry already there gets the new reminder (Change
+ * reminder). Answers whether it was archived; a cancelled picker changes nothing.
+ */
+export async function archiveEntry(kind: 'attention' | 'suggestion', key: string, host?: PageHost, now: () => Date = () => new Date()): Promise<boolean> {
+    let label = key;
+    let quest = '';
+    let id = key;
+    if (kind === 'attention') {
+        const e = readAttentionEntry(key);
+        if (!e || e.closed || e.item.mode === 'wait') { say(host, 'warning', 'This item is no longer open.'); return false; }
+        label = e.item.title;
+    } else {
+        const [k, a, b] = key.split('|');
+        if (k !== 's' || !a || !b) { say(host, 'warning', 'Only a stored suggestion can be archived; an answer\'s suggested todo is added or left.'); return false; }
+        [quest, id, label] = [a, b, b];
+    }
+    const choice = await pickReminder(host, `Archive: ${label}`);
+    if (!choice) { return false; }
+    const mark = archiveMark(choice, now());
+    const ok = kind === 'attention' ? archiveAttentionItem(id, mark, now()) : archiveSuggestedTodo(quest, id, mark).ok;
+    if (!ok) { say(host, 'error', `Not archived: ${label} is no longer open.`); return false; }
+    const where = kind === 'attention' ? 'the NA Archive' : 'the TODO Archive';
+    say(host, 'status', `${label}: in ${where}${mark.remindAt ? `, back ${new Date(mark.remindAt).toLocaleString()}` : ', no reminder'}.`);
+    archiveReminders?.reschedule();
+    post();
+    return true;
+}
+
+/** Restore an archived entry to its tab now (relevt2). */
+export function restoreEntry(kind: 'attention' | 'suggestion', key: string, host?: PageHost): boolean {
+    let ok: boolean;
+    if (kind === 'attention') {
+        ok = restoreAttentionItem(key);
+    } else {
+        const [k, a, b] = key.split('|');
+        ok = k === 's' && !!a && !!b && restoreSuggestedTodo(a, b).ok;
+    }
+    if (!ok) { say(host, 'warning', 'It is no longer in the archive.'); } else { say(host, 'status', kind === 'attention' ? 'Back in Needs attention.' : 'Back in Suggested todos.'); }
+    archiveReminders?.reschedule();
+    post();
+    return ok;
 }
 
 /** What saving an answer to a todo decision did. */
@@ -1697,6 +1809,16 @@ export function initQaPanel(context: vscode.ExtensionContext): void {
         // The Needs attention store: a new item of any source is an `attention` event of USER NOTIFICATIONS (once per
         // machine) and refreshes the page.
         watchAttentionStore((drafts) => emitNotifications(drafts), () => refreshQaPage()),
+        // The archives' reminders (relevt2): what is due comes back to its tab, in every window, open editor or not.
+        (() => {
+            archiveReminders = startQaArchiveReminders({
+                quests: () => { try { return listQuestIds(); } catch { return []; } },
+                now: () => new Date(),
+                changed: () => refreshQaPage(),
+                emit: (drafts) => emitNotifications(drafts),
+            });
+            return { dispose: () => { archiveReminders?.dispose(); archiveReminders = undefined; } };
+        })(),
         { dispose: () => { panel?.dispose(); } },
         // After a window reload VS Code hands the editor's tab back (rmcfollow12): it becomes the desk's panel again,
         // on the tab and filter the desk kept; a second one (the page was opened meanwhile) is closed.

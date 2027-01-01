@@ -1162,7 +1162,7 @@ A release phase todo queued with a release-todo process (`tomAi_queueReleaseTodo
 
 A release that already took in, replayed or owes that version gets nothing; a release on the tagged release's own line gets nothing; two tags in a row raise two events. The event's data is `{kind: releaseTagged, offer: takeIn | replayOwed, tagged, release}`.
 
-### 4.32 The release master's events and quiet check
+### 4.32 The release master's events
 
 Every release run hears its own events as event items for its `release_master` (routed as § 4.26 says: its release run, else the quest master), combined per release and run while they wait; an event of a withdrawn release is dropped (`AgentMessageDelivery.sendEvent`).
 
@@ -1177,7 +1177,7 @@ Every release run hears its own events as event items for its `release_master` (
 | A release of the product tagged on another line | `services/releaseEvents.ts` (§ 4.31) |
 | A release phase finished, a dependency deadline at risk, a stale lease, a window gone | the release watch (`services/releaseWatch.ts`), each once; the deadlines at risk once per dependency change and release phase, the entries of one look as one table (`utils/releaseWatch.ts`, the reports kept in `_ai/local/release-watch.<release>.json`) |
 
-A release lane's message, event and check items run as `release_master` and take the lane's queued-prompt work type of the category `release-master`: the process `release-master` (`_ai/processes/release-master/`) walks each in five points — read, classify, read the state with `tomAi_getReleaseState`, answer or act or escalate, record in the release todo's notes. The release watch also queues the **quiet check**: a check item (`agentMessage.kind: check`) after `releaseMaster.quietCheckMinutes` without an item for the release master. The timer group and the rules are in `_agent_guidelines/prompt_queue_timed_templates.md` § The release's timer group.
+A release lane's message and event items run as `release_master` and take the lane's queued-prompt work type of the category `release-master`: the process `release-master` (`_ai/processes/release-master/`) walks each in five points — read, classify, read the state with `tomAi_getReleaseState`, answer or act or escalate, record in the release todo's notes. The release watch queues nothing else: a quiet release waits on the user, and what waits on the user is in the Q&A editor's Needs attention. The timer group and the rules are in `_agent_guidelines/prompt_queue_timed_templates.md` § The release's timer group.
 
 ## 5. Edge cases and non-obvious bits
 
