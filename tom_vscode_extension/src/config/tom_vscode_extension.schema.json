@@ -212,6 +212,21 @@
             },
             "additionalProperties": false
         },
+        "reloadRound": {
+            "title": "Reload round",
+            "type": "object",
+            "description": "Prepare all windows for reload (the Prompt Queue's heading button, @T: Prepare all windows for reload): every open window stops starting items and its running prompts park by calling tomAi_readyForReload; after the reload they go on where they left off.",
+            "properties": {
+                "stillWorkingMinutes": {
+                    "title": "Still working after (minutes)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 10,
+                    "description": "A running prompt that has not parked this many minutes after it was told to is marked still working in the banner: wait, or reload anyway (it is then resumable from its item, as after any reload). Default 10."
+                }
+            },
+            "additionalProperties": false
+        },
         "todoBlocking": {
             "title": "Blocked todos",
             "type": "object",

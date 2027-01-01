@@ -45,6 +45,11 @@ import {
 } from '../utils/queueControlItems';
 import { barrierFilesOf, readBarrierParticipant, readBarrierParticipants, removeBarrierParticipant, writeBarrierParticipant } from '../services/queueBarriers';
 import { readSilenceRestore, readWorkspaceSilence, writeSilenceRestore, type SilenceRestore, type WorkspaceSilence } from '../services/workspaceSilence';
+import { overlayTitle } from '../utils/reloadOverlayRows';
+import {
+    readAllWindowRoundStates, readReloadRound, readWindowRoundState, ReadyForReloadRegistry, RELOAD_CANCELLED_TEXT, RELOAD_ROUND_MESSAGE,
+    windowRoundKey, writeReloadRound, writeWindowRoundState, type ReloadRound, type RoundPrompt, type RoundPromptStatus, type WindowRoundState,
+} from '../services/reloadRound';
 import { activityLineOf, runActivity, runBusy } from '../utils/runActivity';
 import { LiveTrailWriter, type LiveTrailEvent } from '../services/live-trail';
 import { REPLY_KEEP_MS, REQUEST_TAKE_LIMIT_MS, type RequestHandle, type RequestReply, type RunControlAction } from '../services/windowRequests';
@@ -5352,6 +5357,8 @@ export class PromptQueueManager {
 
     /** Why `item` waits before it is sent (the send gate), or undefined; an item already sending never waits. */
     sendGateOf(item: QueuedPrompt): string | undefined {
+        // A reload round (reloadready1): no new item starts in this window until the reload or a cancel.
+        if (this._reloadRound && item.status === 'pending' && !isControlItem(item)) { return 'waits: the window is being prepared for a reload'; }
         if (!this._sendGate || item.status !== 'pending' || isControlItem(item)) { return undefined; }
         try { return this._sendGate(item, this.anthropicSessionOf(item)); } catch (err) { logQueueError(`send gate of ${item.id}`, err); return undefined; }
     }
@@ -5634,6 +5641,8 @@ export class PromptQueueManager {
         this._controlHost = host;
         // A window opened while the workspace is silenced keeps the silence too.
         this._resumeSilenceAtStart();
+        // A window reloaded in a reload round goes on where it left off (reloadready1).
+        if (!this._reloadResumeDone) { this._resumeReloadRoundAtStart(); }
     }
 
     /** Who paused or interrupted each run by a control item (RUNS reads it). */
@@ -6713,6 +6722,195 @@ export class PromptQueueManager {
     private _resumeSilenceAtStart(): void {
         const silence = readWorkspaceSilence();
         if (silence) { this.applySilence(silence, silence.windowId === this._controlHost?.ownWindowId() ? { sparedRun: silence.run } : {}); }
+    }
+
+    // ----- the reload round (reloadready1, services/reloadRound.ts) ------------------------------------------------
+
+    /** This window's part in the reload round that is on, if any. */
+    private _reloadRound?: { round: ReloadRound; state: WindowRoundState };
+    /** The prompts parked when the window was reloaded (item → note): their call, run again, answers the continuation. */
+    private readonly _reloadedNotes = new Map<string, string>();
+    /** The reload round this window went on from already (its part read once at start). */
+    private _reloadResumeDone = false;
+
+    /** The reload round this window takes part in, with its part (the Tom panels' banner reads it). */
+    get reloadRound(): { round: ReloadRound; state: WindowRoundState } | undefined {
+        return this._reloadRound ? { round: this._reloadRound.round, state: { ...this._reloadRound.state, prompts: this._reloadRound.state.prompts.map((p) => ({ ...p })) } } : undefined;
+    }
+
+    /** Whether `item` runs a prompt now: a sending item with a prompt in flight or waiting, or a chat send running here. */
+    private _runsPromptNow(item: QueuedPrompt): boolean {
+        if (item.status === 'sending') { return !isControlItem(item) && (item.awaitingAnswer === true || !!item.openAsk || item.waitingFor !== undefined); }
+        return this._runningChatItem(item.id) !== undefined;
+    }
+
+    /** Where a running prompt stands: parked in tomAi_readyForReload, waiting in an ask or tomAi_waitFor, or working. */
+    private _roundStatusOf(item: QueuedPrompt): RoundPromptStatus {
+        if (ReadyForReloadRegistry.instance.isParked(item.id) || item.openAsk?.tool === 'tomAi_readyForReload') { return 'parked'; }
+        if (item.openAsk) { return 'asking'; }
+        if (item.waitingFor !== undefined) { return 'waiting'; }
+        return 'working';
+    }
+
+    /**
+     * The reload round reaches this window: every run whose auto-send is on is paused (recorded, so a run the user
+     * paused stays paused afterwards: no new item starts), and every running prompt is told to park
+     * ({@link refreshReloadRound}). Answers the window's part.
+     */
+    startReloadRound(round: ReloadRound): WindowRoundState {
+        if (this._reloadRound?.round.id === round.id) { return this._reloadRound.state; }
+        if (this._reloadRound) { this.cancelReloadRound({ by: `the new reload round ${round.id}` }); }
+        const quest = this.activeQuestId() || 'default';
+        const now = new Date().toISOString();
+        const restoreRuns: string[] = [];
+        for (const r of new Set([...this._knownRuns(), ...this._runSettings.keys()])) {
+            if (!this._settingsOf(r).autoSend) { continue; }
+            restoreRuns.push(r);
+            this.setRunHeld(r, true, `the reload round ${round.id} (Prepare all windows for reload)`);
+            this._controlNotes.set(r, 'paused for the reload');
+        }
+        this._reloadRound = { round, state: { roundId: round.id, windowId: getWindowStatusWindowId(), quest, prompts: [], restoreRuns, startedAt: now, updatedAt: now, ready: true } };
+        logQueue(`Reload round ${round.id} (from ${round.quest}): ${restoreRuns.length} run(s) paused; the running prompts are told to park`);
+        this.refreshReloadRound(true);
+        return this._reloadRound.state;
+    }
+
+    /**
+     * Bring this window's part up to date: the prompts running now, each parked, waiting, asking or working; a prompt
+     * that started meanwhile is told to park; one that ended is dropped. Written when it changed (`force`: always).
+     */
+    refreshReloadRound(force = false): void {
+        const rr = this._reloadRound;
+        if (!rr) { return; }
+        const now = new Date().toISOString();
+        const prompts: RoundPrompt[] = [];
+        for (const item of this._items) {
+            if (!this._runsPromptNow(item)) { continue; }
+            const old = rr.state.prompts.find((p) => p.id === item.id);
+            const status = this._roundStatusOf(item);
+            if (!old && status === 'working') { this._tellToPark(item); }
+            prompts.push({
+                id: item.id, run: itemRun(item), session: item.session || (item.status === CHAT_STATUS ? 'chat' : 'default'),
+                kind: item.status === CHAT_STATUS ? 'chat' : 'item', title: overlayTitle(item.originalText), status,
+                since: old?.since ?? now,
+                ...(status === 'parked' && (old?.note ?? '') ? { note: old!.note } : {}),
+                ...(status === 'parked' ? { parkedAt: old?.parkedAt ?? now } : {}),
+            });
+        }
+        const changed = JSON.stringify(prompts) !== JSON.stringify(rr.state.prompts);
+        if (!changed && !force) { return; }
+        rr.state = { ...rr.state, prompts, updatedAt: now, ready: prompts.every((p) => p.status !== 'working') };
+        writeWindowRoundState(rr.state.quest, rr.state);
+        if (changed) { this._onDidChange.fire(); }
+    }
+
+    /** Tell a running prompt to park: into its running turn (Agent SDK), else with its next tool result (direct API, local LLM). */
+    private _tellToPark(item: QueuedPrompt): void {
+        const pushed = sendUpdateToRunningPrompt(this._turnSessionOf(item), RELOAD_ROUND_MESSAGE);
+        if (!pushed) { SoftInterruptRegistry.instance.addNotice(item.id, RELOAD_ROUND_MESSAGE); }
+        logQueue(`Reload round: item ${item.id} told to park (${pushed ? 'into its running turn' : 'with its next tool result'})`);
+    }
+
+    /** Where item `itemId` stands for tomAi_readyForReload: reloaded (with its note), in a round, or none. */
+    reloadRoundSituation(itemId: string | undefined): { kind: 'none' } | { kind: 'round' } | { kind: 'reloaded'; note?: string } {
+        if (!this._reloadResumeDone) { this._resumeReloadRoundAtStart(); }
+        if (itemId && this._reloadedNotes.has(itemId)) { return { kind: 'reloaded', note: this._reloadedNotes.get(itemId) || undefined }; }
+        return this._reloadRound ? { kind: 'round' } : { kind: 'none' };
+    }
+
+    /**
+     * Item `itemId` parks (tomAi_readyForReload): marked parked with its note; the window is ready once no prompt works.
+     * The wait ends with the reload (the window afterwards answers the restored call) or a cancel.
+     */
+    parkForReload(itemId: string, note: string): Promise<'reloaded' | 'cancelled'> {
+        const rr = this._reloadRound;
+        if (!rr) { return Promise.resolve('cancelled'); }
+        const wait = ReadyForReloadRegistry.instance.park(itemId);
+        const now = new Date().toISOString();
+        const item = this._items.find((i) => i.id === itemId);
+        const parked: RoundPrompt = {
+            id: itemId, run: item ? itemRun(item) : 'default', session: item?.session || 'default', kind: item?.status === CHAT_STATUS ? 'chat' : 'item',
+            title: overlayTitle(item?.originalText), status: 'parked', since: now, parkedAt: now, ...(note ? { note } : {}),
+        };
+        const at = rr.state.prompts.findIndex((p) => p.id === itemId);
+        const prompts = at >= 0
+            ? rr.state.prompts.map((p, i) => (i === at ? { ...p, status: 'parked' as const, parkedAt: now, ...(note ? { note } : {}) } : p))
+            : [...rr.state.prompts, parked];
+        rr.state = { ...rr.state, prompts, updatedAt: now, ready: prompts.every((p) => p.status !== 'working') };
+        writeWindowRoundState(rr.state.quest, rr.state);
+        logQueue(`Reload round: item ${itemId} parked${note ? ` — ${note.split('\n')[0].slice(0, 80)}` : ''}${rr.state.ready ? '; the window is ready for the reload' : ''}`);
+        this._onDidChange.fire();
+        return wait.then((text) => (text === RELOAD_CANCELLED_TEXT ? 'cancelled' : 'reloaded'));
+    }
+
+    /**
+     * End this window's part without a reload (Cancel, Cancel here): every parked wait is answered *no reload: go on*,
+     * the runs the round paused resume (a run the user had paused stays paused), the part is removed. Answers what was put back.
+     */
+    cancelReloadRound(opts: { by?: string } = {}): { runs: number; prompts: number } {
+        const rr = this._reloadRound;
+        if (!rr) { return { runs: 0, prompts: 0 }; }
+        this._reloadRound = undefined;
+        const answered = ReadyForReloadRegistry.instance.answerAll(RELOAD_CANCELLED_TEXT);
+        for (const p of rr.state.prompts) { SoftInterruptRegistry.instance.dropNotices(p.id); }
+        for (const r of rr.state.restoreRuns) {
+            if (this._controlNotes.get(r) === 'paused for the reload') { this._controlNotes.delete(r); }
+            this.setRunHeld(r, false, `the reload round ${rr.round.id} cancelled${opts.by ? ` ${opts.by}` : ''}`);
+        }
+        writeWindowRoundState(rr.state.quest, undefined);
+        logQueue(`Reload round ${rr.round.id} cancelled here${opts.by ? ` ${opts.by}` : ''}: ${answered.length} parked prompt(s) go on, ${rr.state.restoreRuns.length} run(s) resumed`);
+        this.persist();
+        this._onDidChange.fire();
+        if (this._anyRunMayStart()) { void this.sendNext(); }
+        return { runs: rr.state.restoreRuns.length, prompts: answered.length };
+    }
+
+    /**
+     * At start: a part of a reload round written by this window before its reload (its window id differs) — every
+     * parked prompt's call, restored with the open asks, answers the continuation; the runs the round paused resume
+     * exactly (a run the user had paused stays paused); the part is removed (the round ends with the last one);
+     * USER NOTIFICATIONS lists what continued. A part of this window's own session (the queue set up again) is kept.
+     */
+    private _resumeReloadRoundAtStart(): void {
+        this._reloadResumeDone = true;
+        const quest = this.activeQuestId() || 'default';
+        const state = readWindowRoundState(quest);
+        const round = readReloadRound();
+        if (!state) {
+            // A round nobody takes part in any more ends here.
+            if (round && readAllWindowRoundStates(round.id).length === 0 && Date.now() - Date.parse(round.at) > 60_000) { writeReloadRound(undefined); }
+            return;
+        }
+        if (state.windowId === getWindowStatusWindowId()) {
+            if (round && round.id === state.roundId && !this._reloadRound) { this._reloadRound = { round, state }; }
+            return;
+        }
+        for (const p of state.prompts) {
+            if (p.status === 'parked') { this._reloadedNotes.set(p.id, p.note ?? ''); }
+        }
+        for (const r of state.restoreRuns) { this.setRunHeld(r, false, `the reload round ${state.roundId}: put back after the reload`); }
+        writeWindowRoundState(quest, undefined);
+        // The round ends with the last window's part; until then this window is cleared from the starter's overview.
+        if (round && round.id === state.roundId) {
+            if (readAllWindowRoundStates(round.id).length === 0) { writeReloadRound(undefined); } else {
+                writeReloadRound({ ...round, reloaded: [...new Set([...(round.reloaded ?? []), windowRoundKey(quest)])] });
+            }
+        }
+        const lines = state.prompts.map((p) => `${p.status === 'parked' ? '✓ parked' : p.status === 'working' ? '… was still working (resumable from its item)' : `waited (${p.status})`}: ${p.run} / ${p.session} — ${p.title}${p.note ? ` — ${p.note}` : ''}`);
+        logQueue(`Reload round ${state.roundId}: the window was reloaded — ${this._reloadedNotes.size} parked prompt(s) go on, ${state.restoreRuns.length} run(s) resumed`);
+        try {
+            emitNotifications([{
+                type: 'userNotified',
+                user: {
+                    title: `Reloaded: ${state.prompts.length} prompt(s) and ${state.restoreRuns.length} run(s) go on where they left off`,
+                    details: [...lines, ...(state.restoreRuns.length ? [`Runs resumed: ${state.restoreRuns.join(', ')}`] : [])],
+                    urgency: 'info',
+                    channel: 'vscode',
+                },
+            } as never]);
+        } catch { /* a notice only */ }
+        this._onDidChange.fire();
+        if (this._anyRunMayStart()) { void this.sendNext(); }
     }
 
     private async sendItem(item: QueuedPrompt): Promise<void> {

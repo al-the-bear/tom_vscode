@@ -366,6 +366,9 @@ const whatChangedBtn = document.getElementById('whatChangedBtn');
 if (whatChangedBtn) { whatChangedBtn.addEventListener('click', function () { vscode.postMessage({ type: 'toggleWhatChanged' }); }); }
 const nightModeBtn = document.getElementById('nightModeBtn');
 if (nightModeBtn) { nightModeBtn.addEventListener('click', function () { vscode.postMessage({ type: 'toggleNightMode' }); }); }
+/* Prepare all windows for reload (reloadready1): the host starts the round; the banner (media/shared/reloadBanner.js) follows it. */
+const prepareReloadBtn = document.getElementById('prepareReloadBtn');
+if (prepareReloadBtn) { prepareReloadBtn.addEventListener('click', function () { vscode.postMessage({ type: 'prepareReloadAllWindows' }); }); }
 /* The header's Hidden runs and Release lanes buttons (02_cex1). */
 document.querySelectorAll('[data-run-view]').forEach(function (btn) {
   btn.addEventListener('click', function () { toggleRunView(btn.dataset.runView); });

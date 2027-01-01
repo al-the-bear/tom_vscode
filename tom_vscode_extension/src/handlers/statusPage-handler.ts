@@ -11,6 +11,7 @@
  * - Telegram Settings
  */
 
+import { attachReloadBanner, handleReloadBannerMessage } from './reloadRound-handler';
 import { ASSIST_PROMPT_USES, resolveAssistPrompt } from '../utils/assistPrompts';
 import { checkBuildStatus } from '../services/buildStatusService';
 import { CREATE_QUEST_COMMAND, SETUP_WORKSPACE_COMMAND } from '../utils/setupCommandIds';
@@ -1405,7 +1406,10 @@ function bindStatusPanel(panel: vscode.WebviewPanel): void {
     wireCompletionMessages(panel.webview);
 
     // Handle messages from the webview - delegates to the shared handleStatusAction
+    // The reload round's banner (reloadready1): drawn by media/shared/reloadBanner.js.
+    const reloadBanner = attachReloadBanner((m) => panel.webview.postMessage(m));
     panel.webview.onDidReceiveMessage(async (msg) => {
+        if (handleReloadBannerMessage(msg)) { return; }
         if (msg.type === 'getStatusData') {
             await refreshStatusPage();
             return;
@@ -1419,6 +1423,7 @@ function bindStatusPanel(panel: vscode.WebviewPanel): void {
     });
 
     panel.onDidDispose(() => {
+        reloadBanner.dispose();
         statusPanel = undefined;
     });
 }

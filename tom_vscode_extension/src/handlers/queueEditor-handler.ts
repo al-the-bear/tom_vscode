@@ -8,6 +8,7 @@
  * Opened via `tomAi.editor.promptQueue` command.
  */
 
+import { attachReloadBanner, handleReloadBannerMessage } from './reloadRound-handler';
 import { itemProcessFiled, itemProcessLine, type FiledTodo, type ItemFiled } from '../utils/promptOrigin';
 import { addProcessItemFlow, type ProcessAddDeps } from './queueProcessAdd';
 import { liveProcessDefinitions } from '../services/queuedProcessLive';
@@ -248,6 +249,9 @@ function bindQueueEditorPanel(ctx: vscode.ExtensionContext, panel: vscode.Webvie
 
     // Register message handler BEFORE setting html so no messages are lost
     _panel.webview.onDidReceiveMessage(handleMessage);
+    // The reload round's banner (reloadready1): drawn by media/shared/reloadBanner.js.
+    const reloadBanner = attachReloadBanner((m) => panel.webview.postMessage(m));
+    panel.onDidDispose(() => reloadBanner.dispose());
     // The add form's `/command`, `/skill` and `@file` completion (Ctrl+Shift+Space).
     wireCompletionMessages(_panel.webview);
 
@@ -441,6 +445,8 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
     const host = session.host;
     const say = (level: PageNotifyLevel, text: string): void => { host.notify(level, text); };
     const refresh = (): void => { sendState(); };
+    // The reload round (reloadready1): the heading button starts it, the banner's buttons reload or cancel.
+    if (handleReloadBannerMessage(msg)) { return true; }
     switch (msg?.type) {
         case 'getState':
             if (session.remote) { postState(session); } else { sendState(); }
@@ -779,7 +785,7 @@ export const QUEUE_REMOTE_MESSAGES: readonly string[] = [
     'runControl', 'toggleAutoSend', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
     'continueOnProfile', 'retryAllWaiting', 'resumeAtReset', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
     'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'acceptGroupOpen', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
-    'checkVersionBlocks', 'pickQuestDefaultProfile', 'alignProfileDefaults', 'messageRunningItem', 'messageWaitingItem', 'answerItemAsk', 'moveUp', 'moveDown', 'moveToFront', 'groupMemberAction',
+    'checkVersionBlocks', 'pickQuestDefaultProfile', 'alignProfileDefaults', 'prepareReloadAllWindows', 'reloadBannerAction', 'messageRunningItem', 'messageWaitingItem', 'answerItemAsk', 'moveUp', 'moveDown', 'moveToFront', 'groupMemberAction',
 ];
 
 /** The control messages that act on the queue (the view-state ones above them need no queue). */
@@ -791,6 +797,8 @@ export function createQueueEditorRemoteSession(host: PageHost, deviceName: strin
     _remoteSessions.add(session);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let listener: { dispose(): void } | undefined;
+    // The reload round's banner on the phone's queue page too (reloadready1).
+    const reloadBanner = attachReloadBanner((m) => host.post(m as never));
     try {
         listener = PromptQueueManager.instance.onDidChange(() => {
             if (timer) { return; }
@@ -806,7 +814,7 @@ export function createQueueEditorRemoteSession(host: PageHost, deviceName: strin
                 host.notify('error', `Prompt Queue: ${(e as Error).message}`);
             }
         },
-        dispose: () => { _remoteSessions.delete(session); listener?.dispose(); if (timer) { clearTimeout(timer); } },
+        dispose: () => { _remoteSessions.delete(session); listener?.dispose(); reloadBanner.dispose(); if (timer) { clearTimeout(timer); } },
     };
 }
 

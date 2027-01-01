@@ -154,6 +154,11 @@ export interface SendToChatConfig {
      */
     todoBlocking?: { versionCheckMinutes?: number };
     /**
+     * The reload round (reloadready1, services/reloadRound.ts): a running prompt that has not parked this many minutes
+     * after it was told to is marked *still working* in the banner. Default 10.
+     */
+    reloadRound?: { stillWorkingMinutes?: number };
+    /**
      * The workspace default of the lease switch (06_cex5, utils/leasePolicy.ts): applies to a quest whose
      * extension_config.<quest>.yaml says nothing; a run's `leases` queue setting and a running process's setting win.
      * Unset: off (the queue checks and waits, claims nothing).

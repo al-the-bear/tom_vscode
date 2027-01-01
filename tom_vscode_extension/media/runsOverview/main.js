@@ -25,6 +25,8 @@
     var vscode = acquireVsCodeApi();
     // The windows' front icons post through this page's handle (media/shared/windowFront.js).
     window.windowFrontPost = function (m) { vscode.postMessage(m); };
+    // The reload round's banner posts through the page's API too (reloadready1).
+    window.reloadBannerPost = function (m) { vscode.postMessage(m); };
     var INIT = window.__INIT__ || {};
     if (INIT.codiconsUri) {
         var link = document.createElement('link');

@@ -515,6 +515,12 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.prepareReloadAllWindows",
+        "title": "@T: Prepare all windows for reload",
+        "category": "@Tom",
+        "icon": "$(debug-restart)"
+      },
+      {
         "command": "tomAi.switchWorkspaceProfile",
         "title": "@T: Switch profile for all quests of the workspace",
         "category": "@Tom"

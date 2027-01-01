@@ -182,6 +182,8 @@ import { startUserNotificationEmitter } from './services/userNotificationEmitter
 import { userInteractions } from './services/userInteractions';
 import { configureWindowRequests, onRequestNotTaken, publishInteractions, startWindowRequests } from './services/windowRequests';
 import { configureWorkspaceSilence } from './services/workspaceSilence';
+import { configureReloadRound } from './services/reloadRound';
+import { registerReloadRound } from './handlers/reloadRound-handler';
 import { configureQueueBarriers } from './services/queueBarriers';
 import { queueControlRequestHandlers, registerQueueControl } from './handlers/queueControlHost';
 import { configureAnswersStore } from './services/userAnswersStore';
@@ -1307,6 +1309,9 @@ export async function activate(context: vscode.ExtensionContext) {
         // The barriers of the queue's control items (vscimpb188), beside it.
         configureQueueBarriers(path.join(context.globalStorageUri.fsPath, 'windows'));
         registerQueueControl(context, `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`);
+        // The reload round (reloadready1) lives beside the requests too: the round, each window's part, the banner.
+        configureReloadRound(path.join(context.globalStorageUri.fsPath, 'windows'));
+        registerReloadRound(context, `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`);
         // Each ask published with its quest and whether a queued process raised it (07_cex3: a supervisor answers for the user).
         const publishAsks = (): void => publishInteractions(userInteractions.views().map(publishedInteraction));
         publishAsks();

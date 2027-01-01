@@ -41,6 +41,8 @@
 /* global acquireVsCodeApi, todoLinkApi, todoLinkHtml */
 (function () {
     var vscode = acquireVsCodeApi();
+    // The reload round's banner (media/shared/reloadBanner.js, reloadready1) posts through this page's handle.
+    window.reloadBannerPost = function (m) { vscode.postMessage(m); };
     // Todo id links (media/shared/todoLinks.js) post through this page's handle.
     if (typeof todoLinkApi === 'function') { todoLinkApi(vscode); }
     var INIT = window.__INIT__ || {};

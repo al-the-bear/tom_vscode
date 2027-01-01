@@ -398,6 +398,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
         'tomAi_needsAttention',
         'tomAi_answerUser',
         'tomAi_waitFor',
+        'tomAi_readyForReload',
     ],
     'VS Code Commands': [
         'tomAi_listCommands',

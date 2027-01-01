@@ -1033,6 +1033,14 @@ A todo blocked by a `blocked_until` condition (`<package> >= <x.y.z>`, or `>`) i
 | --- | --- | --- |
 | `todoBlocking.versionCheckMinutes` | 15 | How often the version check runs, in minutes. 0 switches the automatic check off; *@T: Check version blocks now* and the Check now buttons (todo panel, Prompt Queue, phone) run it all the same. A changed interval applies from the next wait. |
 
+### The reload round (`reloadRound`)
+
+*Prepare all windows for reload* (the Prompt Queue's heading button, *@T: Prepare all windows for reload*) pauses every open window's runs and tells their running prompts to park by calling `tomAi_readyForReload`; after the reload they go on where they left off ([the user guide](user_guide.md#reloading-without-losing-work)).
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `reloadRound.stillWorkingMinutes` | 10 | A running prompt that has not parked this many minutes after it was told to is marked *still working* in the banner: wait, or reload anyway (the prompt is then resumable from its item, as after any reload). |
+
 ### The quest keeper's what-changed prompts (`questKeeperNotifications`)
 
 What reaches the quest keeper in its hidden `quest-keeper` lane as a **what-changed prompt**: an item of the informed session `default@quest-keeper` at the front of the lane, asking for a one-line acknowledgement. Events that come while one waits are added to it (combined); the items based on the informed session wait for it, and a compaction follows it.

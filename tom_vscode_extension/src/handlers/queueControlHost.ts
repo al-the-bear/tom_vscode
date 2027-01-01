@@ -262,8 +262,15 @@ export function liftSilenceEverywhere(ownWindowId: string): { told: number; runs
 }
 
 /** What this window does when another window's control item reaches it (services/windowRequests.ts). */
-export function queueControlRequestHandlers(): Pick<WindowRequestHandlers, 'controlRun' | 'silence' | 'unsilence' | 'setChatVariable' | 'proceedRun' | 'continueCheckpoint' | 'resendItem'> {
+export function queueControlRequestHandlers(): Pick<WindowRequestHandlers, 'controlRun' | 'silence' | 'unsilence' | 'setChatVariable' | 'proceedRun' | 'continueCheckpoint' | 'resendItem' | 'reloadRound' | 'reloadRoundCancel'> {
     return {
+        // Another window's reload round (reloadready1): this window takes part, or its part ends.
+        reloadRound: (round) => { PromptQueueManager.instance.startReloadRound(round); return true; },
+        reloadRoundCancel: (roundId) => {
+            const rr = PromptQueueManager.instance.reloadRound;
+            if (rr && rr.round.id === roundId) { PromptQueueManager.instance.cancelReloadRound({ by: 'by the window that started it' }); }
+            return true;
+        },
         controlRun: (action: RunControlAction, run: string, opts) => PromptQueueManager.instance.applyRunControl(action, run, opts),
         silence: (silence) => PromptQueueManager.instance.applySilence(silence),
         unsilence: () => { PromptQueueManager.instance.liftSilence({ by: 'in another window' }); return true; },

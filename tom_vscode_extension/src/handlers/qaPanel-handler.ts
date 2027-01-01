@@ -70,6 +70,7 @@
  * pickers of Add todo, File into group and Send prompt shown through its host.
  */
 
+import { attachReloadBanner, handleReloadBannerMessage } from './reloadRound-handler';
 import { handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive';
 import { toolLog } from '../utils/toolLog';
 import { handleRevealTodoMessage } from './handler_shared';
@@ -1009,10 +1010,13 @@ function bindPanel(created: vscode.WebviewPanel): void {
     });
     const host = createWebviewPageHost(created);
     desk.host = host;
-    created.webview.onDidReceiveMessage((msg: Record<string, unknown>) => { void desk.onMessage(msg); });
+    created.webview.onDidReceiveMessage((msg: Record<string, unknown>) => { if (!handleReloadBannerMessage(msg)) { void desk.onMessage(msg); } });
+    // The reload round's banner (reloadready1): drawn by media/shared/reloadBanner.js.
+    const reloadBanner = attachReloadBanner((m) => host.post(m as never));
     // Shown again — active, or visible in another group — the page reads the stores as they are now (vscimpb216).
     created.onDidChangeViewState(() => { if (created.visible) { desk.post(); } });
     created.onDidDispose(() => {
+        reloadBanner.dispose();
         if (panel === created) { panel = undefined; }
         if (desk.host === host) { desk.host = undefined; }
         pagesClosed();

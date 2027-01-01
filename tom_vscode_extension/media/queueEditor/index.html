@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="{{sharedUri}}/mdOverlay.css">
 <link rel="stylesheet" href="{{sharedUri}}/aspectPicker.css">
 <link rel="stylesheet" href="{{sharedUri}}/workTypeLine.css">
+<link rel="stylesheet" href="{{sharedUri}}/reloadBanner.css">
 </head>
 <body class="queue-editor-page">
 <h2>Prompt Queue</h2>
@@ -47,10 +48,12 @@
        choices, the all-windows change; per quest default and workspace level
        (gsel22) set from the window, clear, and edit its own selection. Drawn by main.js. -->
   <span id="aspectToolbar" class="aspect-toolbar"></span>
-  <!-- The run tabs left out (02_cex1): the hidden runs and the release lanes, each shown by its button. -->
+  <!-- The run tabs left out (02_cex1): the hidden runs and the release lanes, each shown by its button; beside them
+       Prepare all windows for reload (reloadready1): every open window stops starting items and parks its running prompts. -->
   <span class="run-view-toggles">
     <button class="ctx-btn-icon" id="showHiddenRunsBtn" data-run-view="hidden" aria-pressed="false" title="Hidden runs"><span class="codicon codicon-eye-closed"></span></button>
     <button class="ctx-btn-icon" id="showReleaseLanesBtn" data-run-view="releases" aria-pressed="false" title="Release lanes"><span class="codicon codicon-rocket"></span></button>
+    <button class="ctx-btn-icon" id="prepareReloadBtn" title="Prepare all windows for reload: every open window stops starting items, its running prompts finish the tool call in hand and park (tomAi_readyForReload); the panels show Preparing, then Ready for reload. After the reload everything goes on where it left off."><span class="codicon codicon-debug-restart"></span></button>
   </span>
 </div>
 <!-- One tab per process run (vscimpb60b): the quest's runs and any run that has
@@ -144,6 +147,7 @@
 <script src="{{sharedUri}}/mdOverlay.js"></script>
 <script src="{{sharedUri}}/aspectPicker.js"></script>
 <script src="{{sharedUri}}/workTypeLine.js"></script>
+<script src="{{sharedUri}}/reloadBanner.js"></script>
 <script src="{{sharedUri}}/todoLinks.js"></script>
 <script src="{{sharedUri}}/queueEntryUtils.js"></script>
 <script src="{{sharedUri}}/queueEntryRenderFunctions.js"></script>

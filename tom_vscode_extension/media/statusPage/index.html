@@ -13,6 +13,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{cspSource}} https: data:; style-src {{cspSource}} 'unsafe-inline'; font-src {{cspSource}} data:; script-src {{cspSource}} 'unsafe-inline';">
 <link rel="stylesheet" href="{{baseUri}}/page.css">
 <link rel="stylesheet" href="{{baseUri}}/status.css">
+<link rel="stylesheet" href="{{sharedUri}}/reloadBanner.css">
 <title>Tom Extension Status</title>
 </head>
 <body>
@@ -28,5 +29,7 @@
 <script src="{{baseUri}}/main.js"></script>
 <script src="{{baseUri}}/listeners.js"></script>
 <script src="{{sharedUri}}/completion.js"></script>
+<!-- The reload round's banner (reloadready1): drawn at the top of the page. -->
+<script src="{{sharedUri}}/reloadBanner.js"></script>
 </body>
 </html>

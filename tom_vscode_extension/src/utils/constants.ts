@@ -250,6 +250,8 @@ export const AVAILABLE_LLM_TOOLS = [
     'tomAi_answerUser',
     // Waiting on something outside the turn (vscimpb82)
     'tomAi_waitFor',
+    // Parking a running prompt for a reload round (reloadready1)
+    'tomAi_readyForReload',
     // Issues (bottom-panel WS tab — issue tracker)
     'tomAi_listIssueRepos',
     'tomAi_listIssues',

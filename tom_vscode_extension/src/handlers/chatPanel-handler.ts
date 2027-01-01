@@ -10,6 +10,7 @@
  * - Anthropic (the session logs are the @LOGS panel, logsPanel-handler.ts)
  */
 
+import { attachReloadBanner, handleReloadBannerMessage } from './reloadRound-handler';
 import { confirmManualQueue } from '../services/manualQueueGuard';
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { DuplicateSubmitGuard, type SubmissionFields } from '../utils/duplicateSubmitGuard';
@@ -329,7 +330,10 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
         // The running Grill me / Explain in detail turn's "thinking" overlay (vscimpb65).
         this._assistUnsubscribe?.();
         this._assistUnsubscribe = assistProgress.onChange(() => this._postAssistOverlay());
+        // The reload round's banner (reloadready1): drawn by media/shared/reloadBanner.js.
+        const reloadBanner = attachReloadBanner((m) => webviewView.webview.postMessage(m));
         webviewView.onDidDispose(() => {
+            reloadBanner.dispose();
             if (this._view === webviewView) { this._view = undefined; this._approvalUiReady = false; }
         });
         debugLog('[T2] resolveWebviewView start', 'INFO', 'extension');
@@ -747,7 +751,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                     }
                 }
         };
-        webviewView.webview.onDidReceiveMessage(handleMessage, undefined, this._context.subscriptions);
+        webviewView.webview.onDidReceiveMessage((message: unknown) => (handleReloadBannerMessage(message) ? undefined : handleMessage(message as never)), undefined, this._context.subscriptions);
     }
 
     /**
