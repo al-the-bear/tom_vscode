@@ -4,7 +4,7 @@
  * (`tomAi-collab-sidebar`). The model is utils/agentCollabView.ts; the inputs are the agent groups and exchanges
  * store (tools/agentMessagesLive.ts), the run cards (tools/agentCollabLive.ts), the notification log's `agentCollab`
  * events, the release todo's state (tomAi_getReleaseState's view, services/releaseTodoWriter.ts), the release's
- * notification store entries (its Notifies) and its timer group (the release master's quiet check).
+ * notification store entries (its Notifies) and its last event.
  *
  * Actions, each a command or a store write of the collaboration tools' own: **Answer** an open exchange (as its
  * addressee, the text yours), **Revoke** a supervisor (`loseSupervisor`: its open exchanges end), **Set parent…**

@@ -12,8 +12,13 @@
  * - `notified/<id>` — the window that told USER NOTIFICATIONS about the item (one per item, created exclusively);
  * - `seen.json` — the windows' read marker (`{seen: <ISO time>}`): the items created after it are new.
  *
- * Items, answers and markers older than 30 days are deleted by whichever reader comes next. A file that does not read
- * as an item is skipped, never deleted while it is young. vscode-free.
+ * Items, answers and markers older than 30 days are deleted by whichever reader comes next; an open item the user moved
+ * to the Q&A editor's NA Archive (`archived`, relevt2) is kept until it comes back or is closed. A file that does not
+ * read as an item is skipped, never deleted while it is young. vscode-free.
+ *
+ * **The NA Archive** (relevt2, utils/qaArchive.ts): an open `notify` item with `archived: {at, remindAt?}` is off the
+ * Needs attention tab and in the NA Archive; at `remindAt` ({@link releaseDueAttentionReminders}) the mark goes, the
+ * item gets `reminded: <time>` and is new again on the tab.
  */
 
 import * as fs from 'fs';
@@ -22,6 +27,7 @@ import * as path from 'path';
 
 import { writeFileAtomic } from '../utils/atomicWrite';
 import { ENTRY_ACTION_KINDS, parseEntryAction, type EntryAction, type EntryActionKind } from '../utils/entryActions';
+import { parseArchiveMark, reminderDue, type ArchiveMark } from '../utils/qaArchive';
 
 /** The format version of an item file. */
 export const ATTENTION_VERSION = 1;
@@ -61,6 +67,10 @@ export interface AttentionItem {
     closed?: boolean;
     /** The todos the user created from the item (the Q&A editor's Create todo): the item was taken up. */
     todos?: string[];
+    /** In the Q&A editor's NA Archive (relevt2): since when, and when it comes back. */
+    archived?: ArchiveMark;
+    /** When it came back from the NA Archive (its reminder): new again from then. */
+    reminded?: string;
 }
 
 /** The user's click on an item. */
@@ -144,6 +154,9 @@ export function parseAttentionItem(raw: unknown): { item: AttentionItem } | { er
         ...(r.closed === true ? { closed: true } : {}),
         ...(Array.isArray(r.todos) && r.todos.every((t) => typeof t === 'string') && r.todos.length ? { todos: [...r.todos as string[]] } : {}),
     };
+    const archived = parseArchiveMark(r.archived);
+    if (archived) { item.archived = archived; }
+    if (str(r.reminded) && !Number.isNaN(Date.parse(r.reminded as string))) { item.reminded = r.reminded as string; }
     return { item };
 }
 
@@ -220,6 +233,53 @@ export function noteAttentionTodo(id: string, todoId: string, now = new Date()):
     return true;
 }
 
+/** The open item `id` read, or undefined. */
+function openItem(id: string): { file: string; item: AttentionItem } | undefined {
+    if (!ID.test(id)) { return undefined; }
+    const file = path.join(attentionItemsDir(), `${id}.json`);
+    const parsed = parseAttentionItem(readJson(file));
+    return 'item' in parsed && !parsed.item.closed ? { file, item: parsed.item } : undefined;
+}
+
+/**
+ * Move the open `notify` item `id` to the NA Archive with `mark` (relevt2); a mark it has is replaced (a new reminder).
+ * False when it is not open, or someone waits on it (a `wait` item is a question, never archived).
+ */
+export function archiveAttentionItem(id: string, mark: ArchiveMark, now = new Date()): boolean {
+    const open = openItem(id);
+    if (!open || open.item.mode === 'wait') { return false; }
+    const { reminded: _reminded, ...item } = open.item;
+    writeJson(open.file, { ...item, archived: mark, updated: now.toISOString() });
+    return true;
+}
+
+/** Take the open item `id` out of the NA Archive (Restore): back on the Needs attention tab. False when not archived. */
+export function restoreAttentionItem(id: string, now = new Date()): boolean {
+    const open = openItem(id);
+    if (!open?.item.archived) { return false; }
+    const { archived: _archived, ...item } = open.item;
+    writeJson(open.file, { ...item, updated: now.toISOString() });
+    return true;
+}
+
+/**
+ * The archived items whose reminder has come at `now`: each back on the Needs attention tab with `reminded: now`, new
+ * again. Answers their ids. Several windows may call it: an item already back is left as it is.
+ */
+export function releaseDueAttentionReminders(now = new Date()): string[] {
+    const out: string[] = [];
+    for (const name of filesOf(attentionItemsDir())) {
+        if (!name.endsWith('.json')) { continue; }
+        const id = name.slice(0, -'.json'.length);
+        const open = openItem(id);
+        if (!open?.item.archived || !reminderDue(open.item.archived, now)) { continue; }
+        const { archived: _archived, ...item } = open.item;
+        writeJson(open.file, { ...item, reminded: now.toISOString(), updated: now.toISOString() });
+        out.push(id);
+    }
+    return out;
+}
+
 /** Item `id`, open or closed, with its answer. */
 export function readAttentionEntry(id: string): AttentionEntry | undefined {
     if (!ID.test(id)) { return undefined; }
@@ -237,7 +297,10 @@ function filesOf(dir: string): string[] {
     try { return fs.readdirSync(dir).filter((n) => !n.startsWith('.')); } catch { return []; }
 }
 
-/** Delete what is older than {@link ATTENTION_MAX_AGE_DAYS} in every folder of the store (by the file's time). */
+/**
+ * Delete what is older than {@link ATTENTION_MAX_AGE_DAYS} in every folder of the store (by the file's time); an open
+ * item in the NA Archive stays, and so does the time it came back from it (`reminded`) count as its age.
+ */
 export function pruneAttentionStore(now = Date.now()): number {
     const limit = now - ATTENTION_MAX_AGE_DAYS * 86_400_000;
     let removed = 0;
@@ -245,8 +308,9 @@ export function pruneAttentionStore(now = Date.now()): number {
         for (const name of filesOf(dir)) {
             const file = path.join(dir, name);
             try {
-                const created = name.endsWith('.json') ? (readJson(file) as { created?: string; at?: string } | undefined) : undefined;
-                const t = Date.parse(created?.created ?? created?.at ?? '') || fs.statSync(file).mtimeMs;
+                const created = name.endsWith('.json') ? (readJson(file) as { created?: string; at?: string; reminded?: string; archived?: unknown } | undefined) : undefined;
+                if (dir === attentionItemsDir() && created?.archived) { continue; }
+                const t = Date.parse(created?.reminded ?? created?.created ?? created?.at ?? '') || fs.statSync(file).mtimeMs;
                 if (t < limit) { fs.unlinkSync(file); removed++; }
             } catch { /* gone meanwhile */ }
         }
@@ -300,9 +364,14 @@ export function markAttentionSeen(created: string): void {
     try { writeJson(seenFile(), { seen: created }); } catch { /* the marker is a convenience */ }
 }
 
-/** Whether an open item is new: created after the read marker. */
+/** When an item came to the tab: its reminder's time when it came back from the NA Archive, else its creation. */
+export function attentionShownSince(item: AttentionItem): string {
+    return item.reminded && item.reminded > item.created ? item.reminded : item.created;
+}
+
+/** Whether an open item is new: on the tab since after the read marker (created, or back from the NA Archive). */
 export function isNewAttention(item: AttentionItem, seen = readAttentionSeen()): boolean {
-    return !seen || item.created > seen;
+    return !seen || attentionShownSince(item) > seen;
 }
 
 /**

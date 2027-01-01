@@ -2,8 +2,8 @@
 /**
  * A release as the live views read it, shared by AGENT COLLABORATION (handlers/agentCollaboration-handler.ts) and the
  * RELEASE EXPLORER (handlers/releaseExplorer-handler.ts): the release todo's state (tomAi_getReleaseState's view),
- * the release's Notify names in the notification store, the release master's timing (its quiet check, the last
- * event), and the RELEASE EXPLORER's inputs of the sections taken over from the plan's FEATURE EXPLORER
+ * the release's Notify names in the notification store, the release master's timing (the release's last event), and
+ * the RELEASE EXPLORER's inputs of the sections taken over from the plan's FEATURE EXPLORER
  * ({@link liveExplorerExtras}, collab_execution 10_cex6; the model: utils/releaseExplorerExtras.ts).
  *
  * Each reader answers what it can and leaves out what it cannot read (a store not open, a tool not loaded): a view is
@@ -39,23 +39,10 @@ export function liveNotified(release: string): string[] {
     return liveNotifications(release).map((e) => e.name);
 }
 
-/** The release's quiet check (its timer group's `quiet-check` entry). */
-function quietCheckOf(release: string): { lastAt?: string; everyMinutes?: number } | undefined {
-    try {
-        const { TimerEngine } = require('../managers/timerEngine') as typeof import('../managers/timerEngine'); // eslint-disable-line @typescript-eslint/naming-convention
-        const { releaseTimerGroupName } = require('../utils/timerGroups') as typeof import('../utils/timerGroups');
-        const at = release.indexOf('@');
-        const group = releaseTimerGroupName(release.slice(0, at), release.slice(at + 1));
-        const qc = TimerEngine.instance?.entries.find((e) => e.group === group && e.kind === 'quiet-check');
-        return qc ? { ...(qc.lastSentAt ? { lastAt: qc.lastSentAt } : {}), ...(qc.intervalMinutes ? { everyMinutes: qc.intervalMinutes } : {}) } : undefined;
-    } catch { return undefined; }
-}
-
-/** The release master's timing: its quiet check and the release's last event. */
-export function liveReleaseTiming(release: string): { quietCheck?: { lastAt?: string; everyMinutes?: number }; lastEvent?: string } {
-    const qc = quietCheckOf(release);
+/** The release master's timing: the release's last event. */
+export function liveReleaseTiming(release: string): { lastEvent?: string } {
     const lastEvent = liveNotifications(release).map((e) => e.at).sort().pop();
-    return { ...(qc ? { quietCheck: qc } : {}), ...(lastEvent ? { lastEvent } : {}) };
+    return lastEvent ? { lastEvent } : {};
 }
 
 /** The quest keeper's daily heartbeat times of this window's timers. */
@@ -154,7 +141,7 @@ function laneItems(lanes: ReadonlySet<string>): LaneItem[] {
     } catch { return []; }
 }
 
-/** The release's history from the branch log, the resource log, the notification store and log, the quiet check. */
+/** The release's history from the branch log, the resource log, the notification store and log. */
 function activityOf(release: ReleaseModel, lanes: ReadonlySet<string>, groupOfTodo: ReadonlyMap<string, string>): ActivityEntry[] {
     const out: ActivityEntry[] = [];
     try {
@@ -172,8 +159,6 @@ function activityOf(release: ReleaseModel, lanes: ReadonlySet<string>, groupOfTo
         }
     } catch { /* no resource log */ }
     for (const n of liveNotifications(release.ref)) { out.push({ at: n.at, kind: 'notify', text: `Notify ${n.name}` }); }
-    const qc = quietCheckOf(release.ref);
-    if (qc?.lastAt) { out.push({ at: qc.lastAt, kind: 'quiet check', text: 'the release master\'s quiet check ran' }); }
     try {
         const log = require('../services/notificationLog') as typeof import('../services/notificationLog');
         const file = log.notificationLogFile();
@@ -282,10 +267,9 @@ export async function liveExplorerExtras(release: ReleaseModel): Promise<Explore
             review = reviewLine(resolveReviewFor(liveReviewToolPorts(), state.quest, state.releaseTodo, lane));
         } catch { review = undefined; }
     }
-    const qc = quietCheckOf(release.ref);
     return {
         ...(state ? { state } : {}), ...(review ? { review } : {}),
-        timers: { ...(qc ? { quietCheck: qc } : {}), heartbeatTimes: heartbeatTimes() },
+        timers: { heartbeatTimes: heartbeatTimes() },
         now: new Date().toISOString(),
         memberDetails, items: laneItems(lanes), notified: liveNotified(release.ref), dependencies, resources, leases,
         activity: activityOf(release, lanes, groupOfTodo), reviewLimits, conflicts: conflictsOf(release), staleLeases, asks: asksOf(release, lanes),

@@ -49,7 +49,7 @@ export function collabInput(): Omit<AgentCollabInput, 'selected'> {
         events: [event('e1', 'q/rel-app-1_5_0 supervises app@1.5.0', '2026-12-17T08:00:00Z'), event('e2', 'q/quest-master supervises default', '2026-12-17T07:00:00Z')],
         releaseState: (r) => (r === 'app@1.5.0' ? releaseState : undefined),
         notified: () => ['g1-ph1'],
-        timing: () => ({ quietCheck: { lastAt: '2026-12-17T08:30:00Z', everyMinutes: 60 }, lastEvent: '2026-12-17T08:45:00Z' }),
+        timing: () => ({ lastEvent: '2026-12-17T08:45:00Z' }),
         quests: ['q', 'core'],
     };
 }

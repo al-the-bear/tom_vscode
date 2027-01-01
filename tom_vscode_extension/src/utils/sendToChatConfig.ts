@@ -175,14 +175,12 @@ export interface SendToChatConfig {
      */
     collab?: { reminderMinutes?: number; deputyPatienceMinutes?: number };
     /**
-     * The release master (09_cex2, services/releaseWatch.ts): its quiet check — a check item in the release's lane after
-     * `quietCheckMinutes` without an item for the release master, skipped when nothing is new. Workspace level here,
-     * quest level in `extension_config.<quest>.yaml`; a running process's setting `releaseMaster.quietCheckMinutes` wins.
-     * Unset: 10; 0: off. `dependencyAskNightMinutes` (services/dependencyProposals.ts): in night mode, how long the
+     * The release master: `dependencyAskNightMinutes` (services/dependencyProposals.ts): in night mode, how long the
      * question about a proposal of the dependency update waits for an answer before it is written into the
-     * specification or the todo; attended, the question waits for the answer. Unset: 45; 0: written at once.
+     * specification or the todo; attended, the question waits for the answer. Workspace level here, quest level in
+     * `extension_config.<quest>.yaml`. Unset: 45; 0: written at once.
      */
-    releaseMaster?: { quietCheckMinutes?: number; dependencyAskNightMinutes?: number };
+    releaseMaster?: { dependencyAskNightMinutes?: number };
     /**
      * The remote control (utils/remoteControlSettings.ts): read from the user-global layer only, so every window of
      * the machine agrees on the master; a key set in another layer is ignored and named under Configuration Errors.

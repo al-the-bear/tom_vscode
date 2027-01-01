@@ -1,0 +1,220 @@
+/**
+ * The Q&A editor's NA Archive and TODO Archive (relevt2; utils/qaArchive.ts, services/attentionStore.ts,
+ * managers/suggestedTodoStore.ts, services/qaArchiveReminders.ts, handlers/qaPanel-handler.ts), driven through the
+ * vscode stub in a sandbox of its own (HOME there: the store is `<sandbox>/home/.tom/attention`; a quest `q1` with its
+ * suggestion file).
+ *
+ *   QARH-1 Archive of a Needs attention item: the picker offers the reminders in the user's order; the one picked is
+ *          the item's mark; it leaves Needs attention (and its new count) for the NA Archive; a cancelled picker
+ *          changes nothing; a `wait` item is never archived
+ *   QARH-2 the NA Archive's order: no reminder first, then the next reminder first; Change reminder sets a new one;
+ *          Restore puts it back on Needs attention at once
+ *   QARH-3 the reminder: due, the item is back on Needs attention, new again (the tab's counter), with one USER
+ *          NOTIFICATIONS entry (a second look adds none); the timer's next look is the next reminder (between 1 s and
+ *          15 min)
+ *   QARH-4 Archive of a suggested todo: it leaves Suggested todos for the TODO Archive (its mark a note line of the
+ *          store); Add todo would not carry the line; at its reminder it is back; an answer's suggested todo is refused
+ *   QARH-5 an archived item stays past the store's 30 days; a remote page's archive picks in the page
+ */
+
+import { describe, test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'fs';
+import * as path from 'path';
+
+const EXT = path.resolve(__dirname, '..', '..', '..');
+const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(EXT, '..', '..', '..', 'ztmp', 'vscode_extension_270101_relevt2_qa-')));
+const WS = path.join(SANDBOX, 'ws');
+const GS = path.join(SANDBOX, 'global-storage');
+const QUEST = 'q1';
+fs.mkdirSync(path.join(SANDBOX, '.tom'), { recursive: true });
+fs.writeFileSync(path.join(SANDBOX, '.tom', 'tom_root.yaml'), 'root: true\n');
+fs.mkdirSync(path.join(WS, '_ai', 'quests', QUEST), { recursive: true });
+fs.writeFileSync(path.join(WS, '_ai', 'quests', QUEST, `overview.${QUEST}.md`), '# Q1\n');
+fs.mkdirSync(path.join(WS, '.tom'), { recursive: true });
+fs.mkdirSync(GS, { recursive: true });
+process.env.HOME = path.join(SANDBOX, 'home');
+process.env.USERPROFILE = process.env.HOME;
+fs.mkdirSync(process.env.HOME, { recursive: true });
+
+import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = any;
+/** What the reminder picker was offered, and the label it answers (undefined: cancelled). */
+const offered: string[][] = [];
+let pickLabel: string | undefined;
+const vs = installVscodeStub({
+    workspaceFolders: [WS],
+    methodOverrides: {
+        showInformationMessage: async () => undefined,
+        showWarningMessage: async () => undefined,
+    },
+});
+const stub = vs.stub as Json;
+stub.workspace.workspaceFile = { fsPath: path.join(WS, `${QUEST}.code-workspace`), scheme: 'file' };
+stub.window.showQuickPick = async (items: Json): Promise<Json> => {
+    const rows = (await items) as Json[];
+    offered.push(rows.map((r) => r.label));
+    return rows.find((r) => r.label === pickLabel);
+};
+
+import { setExtensionPath } from '../handler_shared.js';
+import { configureAnswersStore } from '../../services/userAnswersStore.js';
+import { configureNotificationLog } from '../../services/notificationLog.js';
+import { archiveEntry, initQaPanel, showAnswers } from '../qaPanel-handler.js';
+import * as store from '../../services/attentionStore.js';
+import { fileSuggestedTodo, listSuggestedTodos, addRecordOf } from '../../managers/suggestedTodoStore.js';
+import { nextCheckDelay, releaseDueQaReminders, MAX_CHECK_MS, MIN_CHECK_MS } from '../../services/qaArchiveReminders.js';
+import type { NotificationDraft } from '../../services/notificationLog.js';
+import type { PageHost } from '../../utils/pageHost.js';
+import { REMINDER_CHOICES } from '../../utils/qaArchive.js';
+import { registerLiveHostPorts } from '../hostPortsLive.js';
+registerLiveHostPorts();
+
+setExtensionPath(EXT);
+configureAnswersStore(GS, () => path.join(WS, '_ai'));
+const LOG = path.join(GS, 'notifications.jsonl');
+configureNotificationLog(LOG, { windowId: 'w-test', quest: () => QUEST, run: () => 'default', who: () => ({ kind: 'agent' }) } as never);
+const context = { subscriptions: [] as Array<{ dispose(): void }>, extensionPath: EXT, globalStorageUri: { fsPath: GS } };
+initQaPanel(context as never);
+after(() => {
+    for (const s of context.subscriptions) { s.dispose(); }
+    configureAnswersStore(undefined, undefined);
+    configureNotificationLog(undefined, undefined);
+    fs.rmSync(SANDBOX, { recursive: true, force: true });
+});
+
+const tick = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const panels = (): Json[] => stub.window.__webviewPanels as Json[];
+const page = (): Json => panels()[panels().length - 1];
+const lastState = (): Json => [...page().webview.__posted].reverse().find((m: Json) => m.type === 'state');
+const send = async (m: Json): Promise<void> => { page().webview.__receive(m); await tick(); };
+
+function scriptItem(id: string, created: string, extra: Record<string, unknown> = {}): void {
+    fs.mkdirSync(store.attentionItemsDir(), { recursive: true });
+    fs.writeFileSync(path.join(store.attentionItemsDir(), `${id}.json`), JSON.stringify({
+        version: 1, id, created, source: { host: 'bigbeast', script: 'tom_ci' }, title: `Item ${id}`, text: 'Look.', mode: 'notify', actions: [], ...extra,
+    }));
+}
+const ids = (rows: Json[]): string[] => rows.map((r) => r.id);
+const item = (id: string): Json => JSON.parse(fs.readFileSync(path.join(store.attentionItemsDir(), `${id}.json`), 'utf8'));
+const labels = REMINDER_CHOICES.map((c) => c.label);
+
+describe('the NA Archive and the TODO Archive', () => {
+    test('QARH-1: Archive of a Needs attention item', async () => {
+        const now = Date.now();
+        scriptItem('a1', new Date(now - 60_000).toISOString());
+        scriptItem('w1', new Date(now - 30_000).toISOString(), { mode: 'wait' });
+        showAnswers({ tab: 'attention' });
+        await send({ type: 'ready' });
+        assert.deepEqual(ids(lastState().attention), ['a1']);
+        pickLabel = undefined;
+        await send({ type: 'archiveAttention', id: 'a1' });
+        assert.deepEqual(offered.pop(), labels, 'the reminders in the user\'s order');
+        assert.equal(item('a1').archived, undefined, 'cancelled: nothing changed');
+        pickLabel = '2 h';
+        await send({ type: 'archiveAttention', id: 'a1' });
+        const mark = item('a1').archived;
+        assert.ok(mark?.remindAt, 'the mark with its reminder');
+        assert.ok(Math.abs(Date.parse(mark.remindAt) - Date.parse(mark.at) - 2 * 3_600_000) < 1000, 'two hours on');
+        const s = lastState();
+        assert.deepEqual(ids(s.attention), [], 'off Needs attention');
+        assert.deepEqual(ids(s.naArchive), ['a1'], 'in the NA Archive');
+        assert.deepEqual([s.counts.attention, s.counts.naArchive], [0, 1]);
+        assert.equal(await archiveEntry('attention', 'w1'), false, 'someone waits on it: never archived');
+        assert.equal(item('w1').archived, undefined);
+    });
+
+    test('QARH-2: order, Change reminder, Restore', async () => {
+        const now = Date.now();
+        scriptItem('a2', new Date(now - 50_000).toISOString());
+        scriptItem('a3', new Date(now - 40_000).toISOString());
+        pickLabel = 'No reminder';
+        await send({ type: 'archiveAttention', id: 'a2' });
+        pickLabel = '1 h';
+        await send({ type: 'archiveAttention', id: 'a3' });
+        await send({ type: 'tab', tab: 'naArchive' });
+        assert.deepEqual(ids(lastState().naArchive), ['a2', 'a3', 'a1'], 'no reminder, then 1 h, then 2 h');
+        pickLabel = '4 weeks';
+        await send({ type: 'changeReminder', tab: 'naArchive', key: 'a3' });
+        assert.deepEqual(ids(lastState().naArchive), ['a2', 'a1', 'a3'], 'a3 now last');
+        await send({ type: 'restoreArchived', tab: 'naArchive', key: 'a2' });
+        assert.equal(item('a2').archived, undefined);
+        assert.deepEqual(ids(lastState().naArchive), ['a1', 'a3']);
+        assert.ok(ids(lastState().attention).includes('a2'), 'back on Needs attention');
+    });
+
+    test('QARH-3: the reminder', async () => {
+        const drafts: NotificationDraft[] = [];
+        const at = (ms: number) => ({ quests: () => [QUEST], now: () => new Date(Date.now() + ms), changed: () => undefined, emit: (d: NotificationDraft[]) => { drafts.push(...d); } });
+        assert.equal(nextCheckDelay([item('a1').archived, item('a3').archived], new Date()), MAX_CHECK_MS, 'two hours away: looked at again in 15 min');
+        const soonMark = { at: new Date().toISOString(), remindAt: new Date(Date.now() + 5 * 60_000).toISOString() };
+        assert.ok(Math.abs(nextCheckDelay([soonMark], new Date()) - 5 * 60_000) < 1000, 'five minutes away: then');
+        assert.equal(nextCheckDelay([item('a1').archived], new Date(Date.parse(item('a1').archived.remindAt) + 1)), MIN_CHECK_MS, 'due: at once');
+        assert.equal(nextCheckDelay([], new Date()), MAX_CHECK_MS);
+        assert.deepEqual(releaseDueQaReminders(at(60 * 60_000)), { attention: [], suggestions: [] }, 'not due after one hour');
+        const r = releaseDueQaReminders(at(2 * 3_600_000 + 60_000));
+        assert.deepEqual(r.attention, ['a1']);
+        assert.equal(drafts.length, 1);
+        assert.match(drafts[0].user!.title, /^Reminder — back in Needs attention: Item a1$/);
+        assert.deepEqual(releaseDueQaReminders(at(2 * 3_600_000 + 120_000)).attention, [], 'once');
+        const back = item('a1');
+        assert.equal(back.archived, undefined);
+        assert.ok(back.reminded);
+        store.markAttentionSeen(new Date(Date.now() - 1000).toISOString());
+        await send({ type: 'tab', tab: 'questions' });
+        const s = lastState();
+        assert.ok(ids(s.attention).includes('a1'));
+        assert.ok(s.attention.find((x: Json) => x.id === 'a1').isNew, 'new again');
+        assert.ok(s.counts.attention >= 1, 'counted');
+        assert.equal(ids(s.attention)[0], 'a1', 'on top: it came to the tab last');
+    });
+
+    test('QARH-4: a suggested todo', async () => {
+        const filed = fileSuggestedTodo(QUEST, { id: 'sug1_aaaa-do-it', title: 'Do it', description: 'It.\n\nDONE WHEN done.', status: 'not-started', priority: 'low' }, { quest: QUEST, run: 'default' }, 'useful');
+        assert.ok(filed.ok);
+        await send({ type: 'tab', tab: 'suggested' });
+        assert.deepEqual(ids(lastState().suggested), ['sug1_aaaa-do-it']);
+        pickLabel = 'Tomorrow 06:00';
+        await send({ type: 'archiveSuggested', key: `s|${QUEST}|sug1_aaaa-do-it` });
+        let s = lastState();
+        assert.deepEqual(ids(s.suggested), [], 'off Suggested todos');
+        assert.deepEqual(ids(s.todoArchive), ['sug1_aaaa-do-it'], 'in the TODO Archive');
+        assert.equal(s.counts.todoArchive, 1);
+        const stored = fs.readFileSync(path.join(WS, '_ai', 'quests', QUEST, `todos-suggested.${QUEST}.todo.yaml`), 'utf8');
+        assert.match(stored, /\[qa-archive \S+ \S+\]/, 'the mark, a note line of the store');
+        const e = listSuggestedTodos([QUEST], 'open')[0];
+        assert.ok(e.archive?.remindAt);
+        assert.doesNotMatch(JSON.stringify(addRecordOf(e)), /qa-archive/, 'Add todo would not carry it');
+        const due = Date.parse(e.archive!.remindAt!) - Date.now() + 1000;
+        const r = releaseDueQaReminders({ quests: () => [QUEST], now: () => new Date(Date.now() + due), changed: () => undefined, emit: () => undefined });
+        assert.deepEqual(r.suggestions, [`${QUEST}/sug1_aaaa-do-it`]);
+        await send({ type: 'tab', tab: 'todoArchive' });
+        s = lastState();
+        assert.deepEqual(ids(s.todoArchive), []);
+        assert.deepEqual(ids(s.suggested), ['sug1_aaaa-do-it'], 'back');
+        assert.equal(await archiveEntry('suggestion', 'a|answer-1|0'), false, 'an answer\'s suggested todo is refused');
+    });
+
+    test('QARH-5: kept past 30 days; a remote page picks in the page', async () => {
+        scriptItem('old', new Date(Date.now() - 40 * 86_400_000).toISOString(), { archived: { at: new Date(Date.now() - 39 * 86_400_000).toISOString() } });
+        scriptItem('old2', new Date(Date.now() - 40 * 86_400_000).toISOString());
+        store.pruneAttentionStore();
+        assert.ok(fs.existsSync(path.join(store.attentionItemsDir(), 'old.json')), 'archived: kept');
+        assert.ok(!fs.existsSync(path.join(store.attentionItemsDir(), 'old2.json')), 'the other pruned');
+        scriptItem('r1', new Date().toISOString());
+        const picked: Json[] = [];
+        const remote = {
+            origin: { kind: 'remote', deviceName: 'phone' }, post: () => true, notify: () => undefined,
+            pick: async (req: Json) => { picked.push(req.items.map((i: Json) => i.label)); return req.items.find((i: Json) => i.label === '3 days'); },
+            input: async () => undefined, confirm: async () => false,
+        } as unknown as PageHost;
+        offered.length = 0;
+        assert.equal(await archiveEntry('attention', 'r1', remote), true);
+        assert.deepEqual(picked, [labels], 'the page\'s own picker');
+        assert.equal(offered.length, 0, 'no VS Code quick pick');
+        const m = item('r1').archived;
+        assert.ok(Math.abs(Date.parse(m.remindAt) - Date.parse(m.at) - 3 * 86_400_000) < 2 * 3_600_000);
+    });
+});

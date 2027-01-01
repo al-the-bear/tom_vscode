@@ -3,16 +3,15 @@
  * release_cycles; the rules: utils/releaseWatch.ts).
  *
  * - **The timer group** `release/<product>@<version>` ({@link releaseTimerEntrySpecs}): a system group owned by the
- *   release (`{kind: release, id}`), with the entry of kind `quiet-check` (every minute, into the release's lane) and,
+ *   release (`{kind: release, id}`), with the entry of kind `release-watch` (every minute, in the release's lane) and,
  *   while a release phase todo of it runs in the process way, the entry of kind `phase-hold-recheck` (every 5 minutes).
  *   {@link ensureReleaseTimerGroup} writes it (the release start calls it); {@link reconcileReleaseTimerGroups} writes
- *   it for every release of the window still running and removes the group of a release that ended — completed,
- *   withdrawn, reset or deleted — on a todo-file change and at activation.
- * - **A `quiet-check` slot** ({@link ReleaseWatch.tick}): the release's snapshot against the last one; the events it
- *   raises go to the release master (routed); then the quiet check: a check item in the lane when the interval passed
- *   without an item for the release master, nothing in the lane is in error, no check waits, and something is new or
- *   overdue. With nothing new one line goes to the notification log. The tenth check asks for a summary; the check
- *   after it clears the release master's session and starts it again from that summary.
+ *   it for every release of the window still running, removes an entry of a kind a release group no longer has, and removes
+ *   the group of a release that ended — completed, withdrawn, reset or deleted — on a todo-file change and at
+ *   activation.
+ * - **A `release-watch` slot** ({@link ReleaseWatch.tick}): the release's snapshot against the last one; the events it
+ *   raises go to the release master (routed). Nothing else is queued: a quiet release waits on the user, whose open
+ *   decisions and asks are in the Q&A editor's Needs attention.
  * - **The reported deadlines** (the snapshot's `reported`, utils/releaseWatch.ts) are kept through
  *   {@link ReleaseWatchPorts.saveReported}: the first look after a reload starts from them, so it does not report again
  *   what the release master heard before.
@@ -22,15 +21,14 @@
 
 import type { TimedRequest, TimedRequestSpec } from '../utils/timedStore';
 import { releaseTimerGroupName, parseReleaseTimerGroupName, type TimerGroup, type TimerOwner } from '../utils/timerGroups';
-import {
-    checkPrompt, checkSummaryOf, COMPACT_EVERY_CHECKS, nothingNew, overdueOf, quietCheckDecision, watchEvents, watchSnapshot,
-    type QuietCheckDecision, type QuietLane, type ReleaseWatchSnapshot, type RiskReport, type WatchEvent, type WatchInput,
-} from '../utils/releaseWatch';
+import { watchEvents, watchSnapshot, type ReleaseWatchSnapshot, type RiskReport, type WatchEvent, type WatchInput } from '../utils/releaseWatch';
 
 /** The timer kinds of a release's group. */
-export const QUIET_CHECK_KIND = 'quiet-check';
+export const RELEASE_WATCH_KIND = 'release-watch';
 export const PHASE_HOLD_RECHECK_KIND = 'phase-hold-recheck';
 export const PHASE_HOLD_RECHECK_MINUTES = 5;
+/** The kinds a release's group holds; an entry of another handled kind in it is left from before and removed. */
+const RELEASE_GROUP_KINDS: ReadonlySet<string> = new Set([RELEASE_WATCH_KIND, PHASE_HOLD_RECHECK_KIND]);
 
 /** A release of this window the watch looks after. */
 export interface WatchedRelease {
@@ -51,7 +49,8 @@ export interface ReleaseTimerStore {
     groups(): readonly TimerGroup[];
     setGroup(name: string, patch: { system?: boolean; enabled?: boolean; owner?: TimerOwner }): unknown;
     addEntry(spec: TimedRequestSpec): unknown;
-    entries(): readonly Pick<TimedRequest, 'group' | 'kind'>[];
+    entries(): readonly Pick<TimedRequest, 'id' | 'group' | 'kind'>[];
+    removeEntry(id: string): unknown;
     removeGroup(name: string): unknown;
 }
 
@@ -67,12 +66,15 @@ export function releaseTimerEntrySpecs(r: Pick<WatchedRelease, 'release' | 'lane
     const owner: TimerOwner = { kind: 'release', id: r.release };
     const base = { run: r.lane, group, owner, enabled: true, template: '(None)', scheduleMode: 'interval' as const };
     return [
-        { ...base, kind: QUIET_CHECK_KIND as TimedRequestSpec['kind'], intervalMinutes: 1, originalText: `The release master's quiet check of ${r.release}` },
+        { ...base, kind: RELEASE_WATCH_KIND as TimedRequestSpec['kind'], intervalMinutes: 1, originalText: `The release watch of ${r.release}` },
         ...(r.processWay ? [{ ...base, kind: PHASE_HOLD_RECHECK_KIND as TimedRequestSpec['kind'], intervalMinutes: PHASE_HOLD_RECHECK_MINUTES, originalText: `The phase holds of ${r.release} looked at again` }] : []),
     ];
 }
 
-/** Write `r`'s group and its missing entries; answers whether anything was written. */
+/**
+ * Write `r`'s group and its missing entries, and remove its entries of a kind a release group no longer has (the
+ * release master's former `quiet-check`); answers whether anything was written.
+ */
 export function ensureReleaseTimerGroup(store: ReleaseTimerStore, r: Pick<WatchedRelease, 'release' | 'lane' | 'processWay'>): boolean {
     const specs = releaseTimerEntrySpecs(r);
     const group = specs[0].group!;
@@ -81,7 +83,13 @@ export function ensureReleaseTimerGroup(store: ReleaseTimerStore, r: Pick<Watche
         store.setGroup(group, { system: true, enabled: true, owner: { kind: 'release', id: r.release } });
         wrote = true;
     }
-    const have = new Set(store.entries().filter((e) => e.group === group).map((e) => e.kind ?? 'prompt'));
+    const own = store.entries().filter((e) => e.group === group);
+    // Why: a prompt entry someone put into the group is not the watch's to remove.
+    for (const e of own) {
+        const kind = e.kind ?? 'prompt';
+        if (kind !== 'prompt' && !RELEASE_GROUP_KINDS.has(kind)) { store.removeEntry(e.id); wrote = true; }
+    }
+    const have = new Set(own.map((e) => e.kind ?? 'prompt'));
     for (const spec of specs) {
         if (!have.has(spec.kind ?? 'prompt')) { store.addEntry(spec); wrote = true; }
     }
@@ -109,95 +117,47 @@ export interface ReleaseWatchPorts {
     releases(): WatchedRelease[];
     /** What the snapshot is built from (undefined: the release cannot be read now). */
     input(r: WatchedRelease, now: Date): Promise<Omit<WatchInput, 'now'> | undefined>;
-    /** The release master's lane, for the quiet check. */
-    lane(r: WatchedRelease): QuietLane;
-    /** The quiet check's interval for the release (minutes; 0 off). */
-    quietMinutes(r: WatchedRelease): number;
     /** An event for the release master (routed as the release's events are). */
     sendEvent(r: WatchedRelease, event: WatchEvent): void;
-    /** Queue a check item into the lane; answers its id. */
-    queueCheck(r: WatchedRelease, text: string): Promise<string | undefined>;
-    /** A queue item's answer, once it has one. */
-    answerOf(itemId: string): string | undefined;
-    /** Clear the release master's session (`default@<lane>`): its next prompt starts a new conversation. */
-    clearSession(r: WatchedRelease): void;
-    log(line: string): void;
     /** The deadlines at risk reported for the release before (kept across a reload); absent: nothing kept. */
     loadReported?(r: WatchedRelease): Record<string, RiskReport> | undefined;
     /** Keep what is reported now; `undefined` drops it (the release ended). */
     saveReported?(release: string, reported: Record<string, RiskReport> | undefined): void;
 }
 
-interface WatchState {
-    snapshot?: ReleaseWatchSnapshot;
-    checks: number;
-    /** The check that asked for a summary. */
-    summaryItem?: string;
-    /** The last check's time (ISO), else the watch's start. */
-    lastCheckAt?: string;
-}
-
 export interface TickOutcome {
     events: WatchEvent[];
-    check: QuietCheckDecision;
-    item?: string;
 }
 
 export class ReleaseWatch {
-    private readonly state = new Map<string, WatchState>();
+    /** The last snapshot of each release. */
+    private readonly snapshots = new Map<string, ReleaseWatchSnapshot>();
 
-    constructor(private readonly p: ReleaseWatchPorts, private readonly startedAt: Date = new Date()) {}
+    constructor(private readonly p: ReleaseWatchPorts) {}
 
     /** The release of `run` (its lane), if this window watches one. */
     releaseOfRun(run: string): WatchedRelease | undefined {
         return this.p.releases().find((r) => r.lane === run);
     }
 
-    /** One `quiet-check` slot of `r` (see the module comment). */
+    /** One `release-watch` slot of `r` (see the module comment). */
     async tick(r: WatchedRelease, now: Date): Promise<TickOutcome> {
-        const s = this.state.get(r.release) ?? { checks: 0 };
-        this.state.set(r.release, s);
+        const prev = this.snapshots.get(r.release);
         const input = await this.p.input(r, now);
-        if (!input) { return { events: [], check: 'off' }; }
-        const iso = now.toISOString();
-        const kept = s.snapshot ? undefined : this.p.loadReported?.(r);
-        const next = watchSnapshot({ ...input, now: iso, ...(kept ? { reported: kept } : {}) }, s.snapshot);
-        const before = s.snapshot?.reported ?? kept ?? {};
+        if (!input) { return { events: [] }; }
+        const kept = prev ? undefined : this.p.loadReported?.(r);
+        const next = watchSnapshot({ ...input, now: now.toISOString(), ...(kept ? { reported: kept } : {}) }, prev);
+        const before = prev?.reported ?? kept ?? {};
         if (JSON.stringify(before) !== JSON.stringify(next.reported)) { this.p.saveReported?.(r.release, next.reported); }
-        const events = watchEvents(s.snapshot, next);
+        const events = watchEvents(prev, next);
         for (const e of events) { this.p.sendEvent(r, e); }
-        const same = nothingNew(s.snapshot, next) && !events.length;
-        const since = s.snapshot?.at;
-        s.snapshot = next;
-        const overdue = overdueOf(next, iso);
-        // An event just sent is an item for the release master: the lane is not quiet.
-        const lane = events.length ? { ...this.p.lane(r), lastItemAt: iso } : this.p.lane(r);
-        const decision = quietCheckDecision({
-            minutes: this.p.quietMinutes(r), now: iso, since: s.lastCheckAt ?? this.startedAt.toISOString(), lane, nothingNew: same, overdue,
-        });
-        if (decision === 'nothing new') { this.p.log(`Release ${r.release}: nothing new since ${since ?? 'the start'}; no quiet check`); }
-        if (decision !== 'queue') { return { events, check: decision }; }
-        let compactedFrom: string | undefined;
-        if (s.summaryItem) {
-            const summary = checkSummaryOf(this.p.answerOf(s.summaryItem));
-            if (summary) {
-                this.p.clearSession(r);
-                compactedFrom = summary;
-                this.p.log(`Release ${r.release}: the release master's session compacted after ${s.checks} checks`);
-            }
-            s.summaryItem = undefined;
-        }
-        s.checks += 1;
-        const text = checkPrompt({ release: r.release, ...(since ? { since } : {}), overdue, number: s.checks, ...(compactedFrom ? { compactedFrom } : {}) });
-        const item = await this.p.queueCheck(r, text);
-        if (item && s.checks % COMPACT_EVERY_CHECKS === 0) { s.summaryItem = item; }
-        s.lastCheckAt = iso;
-        return { events, check: 'queue', ...(item ? { item } : {}) };
+        this.snapshots.set(r.release, next);
+        return { events };
     }
 
     /** Forget a release that ended. */
     forget(release: string): void {
-        this.state.delete(release);
+        this.snapshots.delete(release);
         this.p.saveReported?.(release, undefined);
     }
 }

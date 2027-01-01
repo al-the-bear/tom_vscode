@@ -10,7 +10,7 @@
  *     until their turn;
  *   - under a release group (and a partner group, for its release): its release phase todos' synchronisation — the
  *     Notifies a manual lane writes and whether they are there, a process item's phase hold with what it waits for —
- *     and the `release_master`'s timing (the quiet check, the last event);
+ *     and the `release_master`'s timing (the last event);
  *   - the group's log (its exchanges and its group and role events), newest first;
  *   - for a release group: the release, to show it in RELEASES and the RELEASE EXPLORER.
  *
@@ -37,8 +37,8 @@ export interface AgentCollabInput {
     releaseState?(release: string): ReleaseTodoView | undefined;
     /** The release's Notify names in its notification store (what a Wait waits for). */
     notified?(release: string): string[];
-    /** The release master's timing: the quiet check's last run and interval, the release's last event. */
-    timing?(release: string): { quietCheck?: { lastAt?: string; everyMinutes?: number }; lastEvent?: string };
+    /** The release master's timing: the release's last event. */
+    timing?(release: string): { lastEvent?: string };
     /** The quests whose `default` group is listed even without a record (the window's, the members'). */
     quests: readonly string[];
     /** The group shown: its quest and name (default: the first). */
@@ -88,7 +88,7 @@ export interface GroupDetail {
     release?: {
         release: string;
         phaseTodos: Array<{ id: string; releasePhase?: string; way?: string; hold?: string; notifies: Array<{ name: string; done: boolean }> }>;
-        timing?: { quietCheck?: { lastAt?: string; everyMinutes?: number }; lastEvent?: string };
+        timing?: { lastEvent?: string };
         process?: string;
     };
     log: Array<{ at: string; text: string }>;

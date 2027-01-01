@@ -8,7 +8,7 @@
  *   RMP-2 a release event (a failed release item): the buttons stay the user's, the event is the input
  *   RMP-3 a dependency event (a deadline at risk): the dependency update and the user's question
  *   RMP-4 a take-in offer (a release tagged on another line): the take-in suggested at the next step boundary
- *   RMP-5 a quiet check: one tomAi_getReleaseState call, its `message-kind` `check`
+ *   RMP-5 (relevt2) no quiet check: the process names neither the quiet check nor the `check` message kind
  */
 
 import test, { after, describe } from 'node:test';
@@ -157,12 +157,11 @@ describe('the process release-master', () => {
         assert.match(t.text, /app@1\.1\.3 was released on line 1\.x/);
     });
 
-    test('RMP-5: a quiet check', async () => {
-        reset();
-        const item = await enqueue({ originalText: `**Quiet check** of the release ${RELEASE} (check 1): nothing reached you for a while.`, agentMessage: { kind: 'check', from: 'extension', release: RELEASE } });
-        const t = await through(item);
-        assert.equal(t.kind, 'check');
-        assert.match(t.text, /\*\*Quiet check\*\* — `message-kind` `check`/);
-        assert.match(t.text, /`tomAi_getReleaseState \{release, since\}` — once/);
+    test('RMP-5: no quiet check', () => {
+        for (const file of ['handle_item.md', 'release-master.md']) {
+            const text = fs.readFileSync(path.join(REAL_PROCESS, file), 'utf8');
+            assert.doesNotMatch(text, /quiet check/i, file);
+            assert.doesNotMatch(text, /`check`|check items/, file);
+        }
     });
 });

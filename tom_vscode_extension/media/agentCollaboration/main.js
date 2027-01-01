@@ -57,9 +57,7 @@
                     + '</div>';
             }).join('');
             if (r.timing) {
-                var qc = r.timing.quietCheck;
-                html += '<div class="muted timing">quiet check ' + (qc ? (qc.lastAt ? 'last ' + esc(qc.lastAt) : 'not run yet') + (qc.everyMinutes ? ', every ' + esc(qc.everyMinutes) + ' min' : '') : '—')
-                    + ' · last event ' + esc(r.timing.lastEvent || '—') + '</div>';
+                html += '<div class="muted timing">last event ' + esc(r.timing.lastEvent || '—') + '</div>';
             }
         }
         html += '<h3>Log</h3>' + (g.log.length ? '<div class="log">' + g.log.map(function (l) { return '<div><span class="muted">' + esc(l.at) + '</span> ' + esc(l.text) + '</div>'; }).join('') + '</div>' : '<div class="muted">Nothing yet.</div>');

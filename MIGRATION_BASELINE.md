@@ -15,17 +15,17 @@ The extension's test stages on this branch (idea agentkit_and_om, quest ai_runti
 
 | Stage | Result | Passed | Failed | Skipped | Time |
 | --- | --- | --- | --- | --- | --- |
-| compile | ok | — | — | — | 46.4 s |
+| compile | ok | — | — | — | 47.7 s |
 | typecheck:media | ok | — | — | — | 1.2 s |
-| lint:media | ok | — | — | — | 2.0 s |
-| test:tools | failed | 2185 | 17 | 22 | 120.7 s |
-| test:tools-serial | ok | 75 | 0 | 0 | 4.0 s |
-| test:services | failed | 1064 | 3 | 0 | 20.2 s |
-| test:utils | failed | 3397 | 3 | 2 | 158.5 s |
-| test:managers | ok | 239 | 0 | 0 | 14.4 s |
-| test:handlers | ok | 813 | 0 | 1 | 87.0 s |
-| test:handlers-serial | ok | 30 | 0 | 0 | 32.6 s |
-| audit:tools | ok | — | — | — | 1.7 s |
+| lint:media | ok | — | — | — | 3.0 s |
+| test:tools | failed | 2186 | 16 | 22 | 143.8 s |
+| test:tools-serial | ok | 75 | 0 | 0 | 4.8 s |
+| test:services | failed | 1064 | 3 | 0 | 23.1 s |
+| test:utils | failed | 3399 | 3 | 2 | 172.0 s |
+| test:managers | failed | 238 | 1 | 0 | 18.4 s |
+| test:handlers | ok | 822 | 0 | 1 | 95.5 s |
+| test:handlers-serial | ok | 30 | 0 | 0 | 30.7 s |
+| audit:tools | ok | — | — | — | 1.0 s |
 
 Counts are node:test's, suites included. The branch's characterization tests (02c_agkit1 … 02c_agkit8) and the tests of the replaced stores account for the higher pass counts of utils, managers and services.
 
@@ -47,7 +47,7 @@ Counts are node:test's, suites included. The branch's characterization tests (02
 | Test file | Suite | Test | Cause |
 | --- | --- | --- | --- |
 | `providerSdks.test.ts` | provider SDKs | PRSD-1 | `resources/providers/providers.json` is not what the committed `package-lock.json` gives (`npm run providers:manifest`) |
-| `releaseMasterProcess.queue.test.ts` | the process release-master | RMP-5 | the shared `_ai/processes/release-master/handle_item.md` no longer has the quiet check (changed on 2027-01-01), the test still expects it |
+| `todoPrefixRename.test.ts` | renaming a todo group | TPR-6 | the test expects the id pattern of the shared `_ai/schemas/yaml/todo.schema.json` to start with a lookahead `^(?=`; the schema changed on 2027-01-01 20:37 (an `_ai` snapshot) to `^(?:[a-z]…\|[0-9]…)$` |
 | `spec-validate-tools.test.ts` | TomSpecs validate, render and convert | SV-6 | SOM 1.31.1 renders the linked-set notes (`[Held only here, not in CLA]` against `[Also in CLA …, held there]`) differently in the tool's render and the store's golden |
 | `som-document-store.test.ts` | SomDocumentStore | SD-SET | SOM 1.31.1: a requirement the RSP lacks no longer stays plain text in the rendition |
 

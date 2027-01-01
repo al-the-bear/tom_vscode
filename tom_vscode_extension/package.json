@@ -1595,7 +1595,7 @@
     "tom_som_typescript_runtime": "file:vendor/tom_som/tom_som_typescript_runtime.tgz",
     "tom_som_typescript_v0": "file:vendor/tom_som/tom_som_typescript_v0.tgz",
     "ws": "^8.23.4",
-    "yaml": "^2.8.3",
+    "yaml": "github:al-the-bear/tom_yaml#v2.9.1-tom.1",
     "zod": "^4.3.6"
   }
 }

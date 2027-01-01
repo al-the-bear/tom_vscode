@@ -1424,7 +1424,7 @@ export async function activate(context: vscode.ExtensionContext) {
     TimerEngine.init(context);
     // The timer kind `phase-hold-recheck` (its entries in a release's timer group, 09_cex2): the holds looked at again, nothing queued.
     context.subscriptions.push({ dispose: TimerEngine.instance.setKindHandler('phase-hold-recheck', async () => { PromptQueueManager.instance.recheckPhaseHolds(); return 'nothing new'; }) });
-    // The release master's watch (09_cex2): the timer kind `quiet-check` and the release timer groups kept in step.
+    // The release watch (09_cex2): the timer kind `release-watch` and the release timer groups kept in step.
     try {
         const { startReleaseWatch } = await import('./tools/releaseWatchLive.js');
         const releaseWatch = startReleaseWatch((line) => bridgeLog(`[release watch] ${line}`));

@@ -2,10 +2,10 @@
 /**
  * The release master's watch, live (collab_execution 09_cex2; the service: services/releaseWatch.ts): the window's
  * releases still running from its quest's release todos, each release's snapshot from its release todo's state
- * (tomAi_getReleaseState), its `PRM`'s dependency changes, the release lease table, the windows' heartbeats, the queue
- * and the agent exchanges; the events routed like every release event (tools/release-todo-control-tools.ts
- * `liveReleaseEvent`), the check items queued into the release's lane. {@link startReleaseWatch} registers the timer
- * kind `quiet-check` and keeps the release timer groups in step (at start and on a todo-file change).
+ * (tomAi_getReleaseState), its `PRM`'s dependency changes, the release lease table and the windows' heartbeats; the
+ * events routed like every release event (tools/release-todo-control-tools.ts `liveReleaseEvent`).
+ * {@link startReleaseWatch} registers the timer kind `release-watch` and keeps the release timer groups in step (at
+ * start and on a todo-file change).
  */
 
 import type { ReleaseWatchPorts, WatchedRelease } from '../services/releaseWatch';
@@ -15,7 +15,6 @@ import type { RiskReport, WatchDependency, WatchInput } from '../utils/releaseWa
 
 const DONE_STATES = new Set(['done', 'missing']);
 
-const queue = () => (require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager')).PromptQueueManager.instance;
 /** Release events into the notification log (USER NOTIFICATIONS); nothing when it is not configured. */
 function notify(drafts: Parameters<typeof import('../services/notificationLog').emitNotifications>[0]): void {
     try { (require('../services/notificationLog') as typeof import('../services/notificationLog')).emitNotifications(drafts); } catch { /* the log is not configured */ }
@@ -104,38 +103,14 @@ export function liveReleaseWatchPorts(): ReleaseWatchPorts {
             const state = getReleaseState(liveReleaseTodoWriterPorts(), { release: r.release });
             if (!state.ok) { return undefined; }
             const view = state.releaseTodo;
-            const lanes = new Set([r.lane, ...view.phaseTodos.map((p) => p.run).filter((x): x is string => !!x)]);
-            const items = queue().items;
             const open = [...new Set(view.phaseTodos.flatMap((p) => p.members.filter((m) => !DONE_STATES.has(m.state)).map((m) => m.quest)))];
-            const messages = (require('./agentMessagesLive') as typeof import('./agentMessagesLive')).liveAgentMessages();
-            const exchanges = (messages?.store.exchanges() ?? [])
-                .filter((x) => x.state === 'open' && !x.answer && x.to.quest === r.quest && x.to.run === r.lane)
-                .map((x) => ({ id: x.id, since: x.createdAt }));
             const input: Omit<WatchInput, 'now'> = {
                 release: r.release, view,
                 dependencies: dependenciesOf(r.release),
                 staleLeases: await staleLeasesOf(r.lane, now),
                 goneWindows: goneWindowsOf(open, now),
-                running: items.filter((i) => lanes.has(i.run ?? 'default') && i.status === 'sending').map((i) => ({ item: i.id, since: i.startedAt ?? i.createdAt })),
-                exchanges,
             };
             return input;
-        },
-        lane: (r) => {
-            const own = queue().items.filter((i) => (i.run ?? 'default') === r.lane);
-            const forMaster = own.filter((i) => i.agentMessage).map((i) => i.createdAt).sort();
-            return {
-                ...(forMaster.length ? { lastItemAt: forMaster.at(-1)! } : {}),
-                checkWaiting: own.some((i) => i.agentMessage?.kind === 'check' && (i.status === 'pending' || i.status === 'staged')),
-                error: own.some((i) => i.status === 'error'),
-            };
-        },
-        quietMinutes: (r) => {
-            const { processSettingsRuntime } = require('../services/processSettingsRuntime') as typeof import('../services/processSettingsRuntime');
-            const { quietCheckMinutesOf } = require('../utils/releaseWatch') as typeof import('../utils/releaseWatch');
-            let configured: unknown;
-            try { configured = (require('../utils/sendToChatConfig') as typeof import('../utils/sendToChatConfig')).loadSendToChatConfig()?.releaseMaster?.quietCheckMinutes; } catch { configured = undefined; }
-            return quietCheckMinutesOf(processSettingsRuntime.value(r.lane, 'releaseMaster.quietCheckMinutes'), configured);
         },
         sendEvent: (r, e) => {
             const { liveReleaseEvent } = require('./release-todo-control-tools') as typeof import('./release-todo-control-tools');
@@ -155,35 +130,16 @@ export function liveReleaseWatchPorts(): ReleaseWatchPorts {
                 (require('../utils/atomicWrite') as typeof import('../utils/atomicWrite')).writeFileAtomic(file, `${JSON.stringify(reported, null, 2)}\n`);
             } catch { /* not kept: the next reload reports them once more */ }
         },
-        queueCheck: async (r, text) => {
-            const item = await queue().enqueue({
-                originalText: text, agentMessage: { kind: 'check', from: 'extension', release: r.release },
-                run: r.lane, runIsExplicit: true, initialStatus: 'pending', automatic: true,
-            });
-            return item.id;
-        },
-        answerOf: (id) => queue().getById(id)?.answerText,
-        clearSession: (r) => {
-            const { runSessionName } = require('../utils/runSessions') as typeof import('../utils/runSessions');
-            const { hostPort } = require('../services/hostPorts') as typeof import('../services/hostPorts');
-            hostPort('clearChatSession')(runSessionName('default', r.lane));
-        },
-        log: (line) => {
-            try {
-                const { emitNotifications } = require('../services/notificationLog') as typeof import('../services/notificationLog');
-                emitNotifications([{ type: 'agentCollab', who: { kind: 'extension' }, user: { kind: 'release-watch', title: line } }]);
-            } catch { /* the log is not configured */ }
-        },
     };
 }
 
 /**
- * Start the watch in this window: the timer kind `quiet-check` handled, the release timer groups written for the
+ * Start the watch in this window: the timer kind `release-watch` handled, the release timer groups written for the
  * running releases and removed for those that ended. Answers the stop and the reconcile, which the window's todo-file
  * watcher calls on every change (extension.ts).
  */
 export function startReleaseWatch(log: (line: string) => void = () => undefined): { stop: () => void; reconcile: () => void } {
-    const { ReleaseWatch, QUIET_CHECK_KIND, reconcileReleaseTimerGroups } = require('../services/releaseWatch') as typeof import('../services/releaseWatch');
+    const { ReleaseWatch, RELEASE_WATCH_KIND, reconcileReleaseTimerGroups } = require('../services/releaseWatch') as typeof import('../services/releaseWatch');
     const { TimerEngine } = require('../managers/timerEngine') as typeof import('../managers/timerEngine');
     const engine = TimerEngine.instance;
     const ports = liveReleaseWatchPorts();
@@ -193,6 +149,7 @@ export function startReleaseWatch(log: (line: string) => void = () => undefined)
         setGroup: (name: string, patch: Parameters<typeof engine.setGroup>[1]) => engine.setGroup(name, patch),
         addEntry: (spec: Parameters<typeof engine.addEntry>[0]) => engine.addEntry(spec),
         entries: () => engine.entries,
+        removeEntry: (id: string) => engine.removeEntry(id),
         removeGroup: (name: string) => engine.removeGroup(name),
     };
     const reconcile = (): void => {
@@ -205,15 +162,13 @@ export function startReleaseWatch(log: (line: string) => void = () => undefined)
             if (r.written.length || r.removed.length) { log(`Release timer groups: written ${r.written.join(', ') || '-'}; removed ${r.removed.join(', ') || '-'}`); }
         } catch (e) { log(`Release timer groups: not reconciled: ${(e as Error).message}`); }
     };
-    const unhandle = engine.setKindHandler(QUIET_CHECK_KIND, async (entry, now) => {
+    // A slot that raised events counts as sent; one that raised none is recorded as skipped (nothing new).
+    const unhandle = engine.setKindHandler(RELEASE_WATCH_KIND, async (entry, now) => {
         const r = watch.releaseOfRun(entry.run);
         if (!r) { return 'nothing new'; }
         const out = await watch.tick(r, now);
-        return out.check === 'queue' ? 'queued' : out.check === 'in flight' ? 'in flight' : 'nothing new';
+        return out.events.length ? 'queued' : 'nothing new';
     });
-    // The process setting releaseMaster.quietCheckMinutes is read on every tick: its mechanism needs no apply step.
-    const { processSettingsRuntime } = require('../services/processSettingsRuntime') as typeof import('../services/processSettingsRuntime');
-    const unregister = processSettingsRuntime.register('releaseMaster.quietCheckMinutes', { apply: () => undefined, restore: () => undefined });
     reconcile();
-    return { stop: () => { unhandle(); unregister(); }, reconcile };
+    return { stop: () => { unhandle(); }, reconcile };
 }

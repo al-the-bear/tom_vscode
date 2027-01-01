@@ -55,6 +55,8 @@ Every file is written **atomically**: write a temporary file in the same folder 
 | `actions` | no | The buttons, in order (see below). Dismiss is always there and is not listed. |
 | `closed` | no | `true`: the item is closed. A reader treats it as closed wherever it lies. |
 | `todos` | no | The ids of the todos the user created from the item with the Q&A editor's **Create todo…**, written by the window: the item was taken up (an open item shows them, a closed one keeps them). A program does not write it. |
+| `archived` | no | `{at, remindAt?}`, ISO times, written by the window: the user moved the open `notify` item to the Q&A editor's **NA Archive**; at `remindAt` it comes back to the Needs attention tab (without it, it stays until restored). A program does not write it. |
+| `reminded` | no | When the item came back from the NA Archive, an ISO time, written by the window: from then it is new again on the tab. A program does not write it. |
 
 A reader ignores keys it does not know, so a newer writer may add some. A file that does not read as an item is skipped. It is not deleted while it is younger than 30 days.
 
@@ -104,7 +106,7 @@ A program closes its item when it no longer needs the user: the lock was release
 
 ## Clean-up
 
-Items, closed items, answers and `notified/` markers older than **30 days** are deleted by whichever window reads the folder next. The age is the item's `created`, the answer's `at`, else the file's modification time.
+Items, closed items, answers and `notified/` markers older than **30 days** are deleted by whichever window reads the folder next. The age is the item's `reminded` or `created`, the answer's `at`, else the file's modification time. An open item in the NA Archive (`archived`) is never deleted: it waits for its reminder or for the user.
 
 ## What goes where
 

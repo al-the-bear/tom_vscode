@@ -4,9 +4,8 @@
  * services/releaseWatch.ts.
  *
  * - **The snapshot** ({@link watchSnapshot}) of a release: the release todo's process phase, each release phase todo's
- *   current phase and hold, the members' states, the failures, the dependency changes at risk, the stale leases, the
- *   quests whose window is gone while they hold open members, the Waits and holds, the prompts running in the
- *   release's lanes and the release master's open exchanges — each held state with the time it was first seen.
+ *   current phase and hold, the members' states, the failures, the dependency changes at risk, the stale leases and the
+ *   quests whose window is gone while they hold open members.
  * - **The events** ({@link watchEvents}), each raised once (it is in the next snapshot, so the next comparison does not
  *   raise it again): a release phase finished (the release todo's process left a phase, or a release phase todo's
  *   current phase moved on: its phase hold released), the dependency deadlines at risk, a stale lease, a window gone.
@@ -18,12 +17,9 @@
  *   look are one event: a table of the dependency change, its interface, when it is needed and the provider's state.
  *   The other events of a release are raised where they happen (a failed item, a hand change, an inconsistent hold, a
  *   Wait's timeout, a review limit, a flow-status or dependency change, a release tagged on another line).
- * - **Nothing new** ({@link nothingNew}): the two snapshots say the same, the times aside. **Overdue**
- *   ({@link overdueOf}): a prompt running over an hour, a hold or Wait unchanged two hours, an exchange unanswered 30
- *   minutes.
- * - **The quiet check** ({@link quietCheckDecision}): after the interval without an item for the release master in
- *   its lane, a check item — unless it is off, an item of the lane is in error, a check still waits, or nothing is new
- *   and nothing overdue. The release master's session is compacted after every tenth check ({@link checkPrompt}).
+ *
+ * The watch queues nothing for the release master on its own: a quiet release usually waits on the user, and what waits
+ * on the user is in the Q&A editor's Needs attention.
  */
 
 import type { ReleaseTodoView } from './releaseTodoView';
@@ -75,10 +71,6 @@ export interface WatchInput {
     staleLeases?: readonly string[];
     /** Quests holding open members of the release whose window is gone. */
     goneWindows?: readonly string[];
-    /** Prompts sending in the release's lanes, with their start. */
-    running?: ReadonlyArray<{ item: string; since: string }>;
-    /** Exchanges to the release master still unanswered, with their creation. */
-    exchanges?: ReadonlyArray<{ id: string; since: string }>;
     /** Now (ISO). */
     now: string;
     /** The reports of an earlier watch (kept across a reload); the previous snapshot's win. */
@@ -102,21 +94,10 @@ export interface ReleaseWatchSnapshot {
     newRisks: Array<{ id: string; report: RiskReport; why: string; dependency: WatchDependency }>;
     staleLeases: string[];
     goneWindows: string[];
-    /** Holds and Waits not passing (`<phase todo>#<phase>`): since when. */
-    waits: Record<string, string>;
-    running: Array<{ item: string; since: string }>;
-    exchanges: Array<{ id: string; since: string }>;
 }
 
 /** The days before a date deadline it counts as at risk. */
 export const DEADLINE_RISK_DAYS = 7;
-export const RUNNING_OVERDUE_MINUTES = 60;
-export const HOLD_OVERDUE_MINUTES = 120;
-export const EXCHANGE_OVERDUE_MINUTES = 30;
-/** The release master's session is compacted after every this many checks. */
-export const COMPACT_EVERY_CHECKS = 10;
-/** The quiet check's interval when nothing sets it. */
-export const DEFAULT_QUIET_CHECK_MINUTES = 10;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DONE = new Set(['completed', 'cancelled']);
@@ -167,7 +148,7 @@ function riskChanged(was: RiskReport | undefined, now: RiskReport): boolean {
     return now.late !== undefined && now.late !== was.late;
 }
 
-/** The snapshot of `input`; held states keep the time `prev` first saw them. */
+/** The snapshot of `input`; the reported deadlines carried over from `prev`. */
 export function watchSnapshot(input: WatchInput, prev?: ReleaseWatchSnapshot): ReleaseWatchSnapshot {
     const { view, now } = input;
     const phase = view.process && !view.process.completed ? view.process.position.split(' › ')[0] || undefined : undefined;
@@ -175,14 +156,9 @@ export function watchSnapshot(input: WatchInput, prev?: ReleaseWatchSnapshot): R
     const today = now.slice(0, 10);
     const phaseTodos: ReleaseWatchSnapshot['phaseTodos'] = {};
     const members: Record<string, string> = {};
-    const waits: Record<string, string> = {};
     for (const p of view.phaseTodos) {
         phaseTodos[p.id] = { currentPhase: p.currentPhase, ...(p.hold ? { hold: p.hold.verdict } : {}) };
         for (const m of p.members) { members[m.ref] = m.state; }
-        if (p.hold && p.hold.verdict !== 'release') {
-            const key = `${p.id}#${p.currentPhase}`;
-            waits[key] = prev?.waits[key] ?? now;
-        }
     }
     const atRisk: Record<string, string> = {};
     // Why: the reports are carried over, not recomputed from this read alone — an entry missing from one read of the
@@ -216,9 +192,6 @@ export function watchSnapshot(input: WatchInput, prev?: ReleaseWatchSnapshot): R
         atRisk, reported, newRisks,
         staleLeases: [...(input.staleLeases ?? [])].sort(),
         goneWindows: [...(input.goneWindows ?? [])].sort(),
-        waits,
-        running: [...(input.running ?? [])].sort((a, b) => a.item.localeCompare(b.item)),
-        exchanges: [...(input.exchanges ?? [])].sort((a, b) => a.id.localeCompare(b.id)),
     };
 }
 
@@ -294,98 +267,4 @@ function deadlineEvent(next: ReleaseWatchSnapshot): WatchEvent {
         'Read the dependency changes and decide with the user: wait, move the change items that need it, or ask the provider. The phase\'s gate shows the open list (the release\'s at-risk reasons).',
     ].join('\n');
     return { kind: 'deadline-at-risk', key: `at-risk@${phase}`, text, entries: next.newRisks.map((x) => x.id) };
-}
-
-/** What the snapshot says, the times aside. */
-function signature(s: ReleaseWatchSnapshot): string {
-    return JSON.stringify([
-        s.phase ?? '', s.processCompleted, Object.entries(s.phaseTodos).sort(), Object.entries(s.members).sort(), s.failures,
-        Object.keys(s.reported).sort().map((k) => [k, s.reported[k]]), s.staleLeases, s.goneWindows, Object.keys(s.waits).sort(),
-        s.running.map((x) => x.item), s.exchanges.map((x) => x.id),
-    ]);
-}
-
-/** Whether `next` says nothing `prev` did not; without `prev` everything is new. */
-export function nothingNew(prev: ReleaseWatchSnapshot | undefined, next: ReleaseWatchSnapshot): boolean {
-    return !!prev && signature(prev) === signature(next);
-}
-
-const minutesBetween = (from: string, to: string): number => (Date.parse(to) - Date.parse(from)) / 60_000;
-
-/** What is overdue in `s` at `now` (see the module comment), each a line. */
-export function overdueOf(s: ReleaseWatchSnapshot, now: string): string[] {
-    const out: string[] = [];
-    for (const r of s.running) {
-        if (minutesBetween(r.since, now) > RUNNING_OVERDUE_MINUTES) { out.push(`the prompt of item ${r.item} runs since ${r.since}`); }
-    }
-    for (const [key, since] of Object.entries(s.waits).sort()) {
-        if (minutesBetween(since, now) > HOLD_OVERDUE_MINUTES) { out.push(`the hold or Wait ${key} is unchanged since ${since}`); }
-    }
-    for (const x of s.exchanges) {
-        if (minutesBetween(x.since, now) > EXCHANGE_OVERDUE_MINUTES) { out.push(`the exchange ${x.id} is unanswered since ${x.since}`); }
-    }
-    return out;
-}
-
-/** What the release master's lane says, for the quiet check. */
-export interface QuietLane {
-    /** The last item for the release master (a message, event or check item) was created then (ISO). */
-    lastItemAt?: string;
-    /** A check item of the release still waits in the lane. */
-    checkWaiting: boolean;
-    /** An item of the lane is in error. */
-    error: boolean;
-}
-
-export type QuietCheckDecision = 'queue' | 'off' | 'error' | 'in flight' | 'not quiet' | 'nothing new';
-
-/** Whether a check item is queued now (see the module comment). `since`: the check before it (else the watch's start). */
-export function quietCheckDecision(input: { minutes: number; now: string; since?: string; lane: QuietLane; nothingNew: boolean; overdue: readonly string[] }): QuietCheckDecision {
-    if (!(input.minutes > 0)) { return 'off'; }
-    if (input.lane.error) { return 'error'; }
-    if (input.lane.checkWaiting) { return 'in flight'; }
-    const last = [input.lane.lastItemAt, input.since].filter((x): x is string => !!x).sort().at(-1);
-    if (last && minutesBetween(last, input.now) < input.minutes) { return 'not quiet'; }
-    if (input.nothingNew && !input.overdue.length) { return 'nothing new'; }
-    return 'queue';
-}
-
-/** The interval of the quiet check: the run's process setting, else the configuration (quest over workspace), else the default; never negative. */
-export function quietCheckMinutesOf(processSetting: unknown, configured: unknown): number {
-    for (const v of [processSetting, configured]) {
-        if (typeof v === 'number' && Number.isFinite(v)) { return Math.max(0, v); }
-    }
-    return DEFAULT_QUIET_CHECK_MINUTES;
-}
-
-/** The heading the tenth check asks the release master to end with. */
-export const CHECK_SUMMARY_HEADING = '## Summary';
-
-/** The summary a check's answer ends with (the text under {@link CHECK_SUMMARY_HEADING}), or undefined. */
-export function checkSummaryOf(answer: string | undefined): string | undefined {
-    if (!answer) { return undefined; }
-    const at = answer.lastIndexOf(CHECK_SUMMARY_HEADING);
-    const text = at >= 0 ? answer.slice(at + CHECK_SUMMARY_HEADING.length).trim() : '';
-    return text || undefined;
-}
-
-/**
- * The check item's text: the release, what is overdue, the one call to make. The check numbered a multiple of
- * {@link COMPACT_EVERY_CHECKS} asks for a summary; the check after it starts the compacted session from that summary.
- */
-export function checkPrompt(input: { release: string; since?: string; overdue: readonly string[]; number: number; compactedFrom?: string }): string {
-    const lines: string[] = [];
-    if (input.compactedFrom) {
-        lines.push(`Your conversation as the release master of ${input.release} was compacted. What you knew, as you summarised it:`, '', input.compactedFrom, '');
-    }
-    lines.push(
-        `**Quiet check** of the release ${input.release} (check ${input.number}): nothing reached you for a while.`,
-        '',
-        `Call \`tomAi_getReleaseState {release: "${input.release}"${input.since ? `, since: "${input.since}"` : ''}}\` once, then act — answer, re-plan with tomAi_updateReleaseTodo, tell a collaborator, ask the user — or end the turn when nothing needs you.`,
-    );
-    if (input.overdue.length) { lines.push('', 'Overdue:', ...input.overdue.map((o) => `- ${o}`)); }
-    if (input.number % COMPACT_EVERY_CHECKS === 0) {
-        lines.push('', `End your answer with a section \`${CHECK_SUMMARY_HEADING}\`: the release's coordination state in at most 20 lines — what is running, what waits and on whom, the open decisions, what you told whom. Your conversation starts again from it.`);
-    }
-    return lines.join('\n');
 }

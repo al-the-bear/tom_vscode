@@ -21,12 +21,17 @@
  * open, then filed with Add todo's pickers; the todo's id is noted on the item (`todos`), which is closed or stays open
  * with the note shown. An Add todo of an item (its own `suggestTodo` / `fileIntoGroup`, Create todo) can also queue the
  * todo (Add and queue, `andQueue`).
+ *
+ * **The NA Archive** (relevt2): an open `notify` item moved there with a reminder (utils/qaArchive.ts) leaves this tab
+ * for the Q&A editor's NA Archive tab ({@link attentionArchiveRows}), ordered by reminder; at the reminder it comes back
+ * here, new again.
  */
 
 import {
-    closeAttentionItem, isNewAttention, noteAttentionTodo, listAttentionItems, listWaitingAttentionItems, markAttentionSeen, readAttentionEntry, readAttentionSeen, writeAttentionAnswer,
-    type AttentionEntry, type AttentionItem,
+    attentionShownSince, closeAttentionItem, isNewAttention, noteAttentionTodo, listAttentionItems, listWaitingAttentionItems, markAttentionSeen, readAttentionEntry, readAttentionSeen,
+    writeAttentionAnswer, type AttentionEntry, type AttentionItem,
 } from '../services/attentionStore';
+import { compareArchived, type ArchiveMark } from '../utils/qaArchive';
 import { attentionTodoRecord, builtInEntryActions, CREATE_TODO_ACTION_ID, entryActionView, type EntryAction } from '../utils/entryActions';
 import { titleSlug } from '../utils/runningGroupTargets';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
@@ -50,6 +55,12 @@ export interface AttentionRow {
     /** The todos created from it (Create todo): it was taken up. */
     todos?: string[];
     isNew: boolean;
+    /** Since when it is on the tab: created, or back from the NA Archive. */
+    shownSince: string;
+    /** It came back from the NA Archive then (its reminder). */
+    reminded?: string;
+    /** In the NA Archive: since when, and its reminder. */
+    archived?: ArchiveMark;
 }
 
 /** The editor's own actions on item `i` (qaactions1): Create todo, Send to quest master of its source quest. */
@@ -69,27 +80,46 @@ function rowOf(e: AttentionEntry, seen: string | undefined): AttentionRow {
         ...(answered ? { answered } : {}),
         ...(i.todos?.length ? { todos: [...i.todos] } : {}),
         isNew: isNewAttention(i, seen),
+        shownSince: attentionShownSince(i),
+        ...(i.reminded ? { reminded: i.reminded } : {}),
+        ...(i.archived ? { archived: { ...i.archived } } : {}),
     };
 }
 
+/** Whether entry `e` matches `q` (lower case): title, text, host, quest, run, script. */
+function matches(e: AttentionEntry, q: string): boolean {
+    return !q || [e.item.title, e.item.text, e.item.source.host, e.item.source.quest, e.item.source.run, e.item.source.script]
+        .some((v) => typeof v === 'string' && v.toLowerCase().includes(q));
+}
+
 /**
- * The tab's rows: the open `notify` items, newest first; `query` narrows them (title, text, host, quest, run, script). A
- * `mode: wait` item is not here: someone waits on it, so it is a question of the Questions tab ({@link attentionWaitAsks}).
+ * The tab's rows: the open `notify` items not in the NA Archive, the last shown first (created, or back from the
+ * archive); `query` narrows them (title, text, host, quest, run, script). A `mode: wait` item is not here: someone
+ * waits on it, so it is a question of the Questions tab ({@link attentionWaitAsks}).
  */
 export function attentionRows(query = ''): AttentionRow[] {
     const seen = readAttentionSeen();
     const q = query.trim().toLowerCase();
     return listAttentionItems()
-        .filter((e) => e.item.mode !== 'wait')
-        .filter((e) => !q || [e.item.title, e.item.text, e.item.source.host, e.item.source.quest, e.item.source.run, e.item.source.script]
-            .some((v) => typeof v === 'string' && v.toLowerCase().includes(q)))
+        .filter((e) => e.item.mode !== 'wait' && !e.item.archived && matches(e, q))
+        .map((e) => rowOf(e, seen))
+        .sort((a, b) => b.shownSince.localeCompare(a.shownSince));
+}
+
+/** The NA Archive tab's rows (relevt2): the archived open items, no reminder first, then the next reminder first. */
+export function attentionArchiveRows(query = ''): AttentionRow[] {
+    const seen = readAttentionSeen();
+    const q = query.trim().toLowerCase();
+    return listAttentionItems()
+        .filter((e) => e.item.mode !== 'wait' && !!e.item.archived && matches(e, q))
+        .sort((a, b) => compareArchived(a.item.archived!, b.item.archived!))
         .map((e) => rowOf(e, seen));
 }
 
-/** The tab's counter: the open `notify` items created after the read marker. */
+/** The tab's counter: the open `notify` items not archived that came to the tab after the read marker. */
 export function attentionNewCount(): number {
     const seen = readAttentionSeen();
-    return listAttentionItems().filter((e) => e.item.mode !== 'wait' && isNewAttention(e.item, seen)).length;
+    return listAttentionItems().filter((e) => e.item.mode !== 'wait' && !e.item.archived && isNewAttention(e.item, seen)).length;
 }
 
 /**
@@ -112,7 +142,7 @@ export function attentionWaitAsks(windowId: string, knownQuests: readonly string
 
 /** The tab was shown with `rows`: the read marker moves up to the newest. */
 export function markAttentionRowsShown(rows: readonly AttentionRow[]): void {
-    const newest = rows.reduce<string | undefined>((m, r) => (!m || r.created > m ? r.created : m), undefined);
+    const newest = rows.reduce<string | undefined>((m, r) => (!m || r.shownSince > m ? r.shownSince : m), undefined);
     if (newest) { markAttentionSeen(newest); }
 }
 

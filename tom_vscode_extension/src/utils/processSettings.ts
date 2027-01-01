@@ -13,8 +13,6 @@ import { aspectChoiceProblems } from './aspectChoices';
 export type ProcessSettingSpec =
     | { kind: 'enum'; values: readonly string[]; description: string }
     | { kind: 'boolean'; description: string }
-    /** A whole number of minutes, `0` off. */
-    | { kind: 'minutes'; description: string }
     /** A map of named switches. */
     | { kind: 'group'; keys: Readonly<Record<string, ProcessSettingSpec>>; description: string }
     /** A map whose keys match `key` (described by `keyText`), each holding `value`. */
@@ -37,10 +35,6 @@ export const PROCESS_SETTINGS: Readonly<Record<string, ProcessSettingSpec>> = {
     branches: {
         kind: 'group', description: 'the release branch\'s mechanisms',
         keys: { autoMerge: { kind: 'boolean', description: 'the automatically appended merge todo or item' } },
-    },
-    releaseMaster: {
-        kind: 'group', description: 'the release run\'s release_master',
-        keys: { quietCheckMinutes: { kind: 'minutes', description: 'the interval of its quiet check, 0 off' } },
     },
     whatChanged: {
         kind: 'group', description: 'the what-changed prompts to the quest keeper: the master switch and one per trigger',
@@ -72,9 +66,6 @@ function checkValue(spec: ProcessSettingSpec, value: unknown, at: string, out: S
             return;
         case 'boolean':
             if (typeof value !== 'boolean') { out.push({ path: at, message: 'true or false' }); }
-            return;
-        case 'minutes':
-            if (!Number.isInteger(value) || (value as number) < 0) { out.push({ path: at, message: 'a whole number of minutes, 0 off' }); }
             return;
         case 'group':
             if (!isMap(value)) { out.push({ path: at, message: `a map of ${Object.keys(spec.keys).join(', ')}` }); return; }
@@ -120,7 +111,6 @@ export interface ProcessSettings {
     /** The asks of its items' agents wait for the user, whatever the deputy setting says (07_cex4). */
     deputy?: 'user';
     branches?: { autoMerge?: boolean };
-    releaseMaster?: { quietCheckMinutes?: number };
     whatChanged?: Partial<Record<string, boolean>>;
     /** Heartbeat entry time (HH:MM) → enabled. */
     heartbeat?: Record<string, boolean>;
@@ -173,8 +163,7 @@ export function processGuidelinesProblems(value: unknown, opts: GuidelinesCheckO
 // ---- the switches while a process item runs (04_cex7, services/processSettingsRuntime.ts) -------------------------
 
 /** The switches, as paths into `settings`; a group with one mechanism (`whatChanged`) or a map (`heartbeat`) is one switch. */
-export const PROCESS_SETTING_SWITCHES: readonly string[] = ['review', 'leases', 'deputy', 'branches.autoMerge', 'releaseMaster.quietCheckMinutes', 'whatChanged', 'heartbeat'];
-
+export const PROCESS_SETTING_SWITCHES: readonly string[] = ['review', 'leases', 'deputy', 'branches.autoMerge', 'whatChanged', 'heartbeat'];
 
 /** The value at switch `path` of `settings`, undefined when unset. */
 export function switchValue(settings: Record<string, unknown> | undefined, path: string): unknown {
@@ -191,10 +180,9 @@ export function settingSwitches(settings: Record<string, unknown> | undefined): 
     return PROCESS_SETTING_SWITCHES.map((path) => ({ path, value: switchValue(settings, path) })).filter((s) => s.value !== undefined);
 }
 
-/** A switch's value as one short phrase: `no_review`, `off`, `on`, `15 min`, `finishedTodo off`. */
+/** A switch's value as one short phrase: `no_review`, `off`, `on`, `finishedTodo off`. */
 function phrase(value: unknown): string {
     if (typeof value === 'boolean') { return value ? 'on' : 'off'; }
-    if (typeof value === 'number') { return value === 0 ? 'off' : `${value} min`; }
     if (isMap(value)) { return Object.entries(value).map(([k, v]) => `${k} ${phrase(v)}`).join(', '); }
     return String(value);
 }

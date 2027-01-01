@@ -33,7 +33,11 @@
 // The Needs attention tab (needattn1) lists the open items of the machine's store (~/.tom/attention/, scripts and
 // tomAi_needsAttention): title, source (host, quest, run, script, since when), the text (rendered by the host), a
 // waiting note for a `wait` item, its answer once clicked; an action posts attentionAction {id, action}, Dismiss
-// attentionDismiss {id}.
+// attentionDismiss {id}, Archive archiveAttention {id}.
+// The NA Archive and TODO Archive tabs (relevt2) list the Needs attention items and suggested todos moved there with
+// Archive (the host asks the reminder): no reminder first, then the next reminder first; Restore posts restoreArchived
+// {tab, key}, Change reminder changeReminder {tab, key}, Dismiss as on their own tab. A suggestion's Archive posts
+// archiveSuggested {key}.
 // On the remote (state.remote; the idea remote_control, part-qa) the page is one column under 600 px — the list, then
 // the entry with Back —, copies within the tap (the state's copy texts; a copy action's data-copy) instead of asking the
 // host, and leaves the desk-only "other window" link out; a Needs attention run started here shows its state, the end
@@ -60,6 +64,7 @@
     var pageDecisions = document.getElementById('page-decisions');
     var pageSuggested = document.getElementById('page-suggested');
     var pageAttention = document.getElementById('page-attention');
+    var pageArchive = document.getElementById('page-archive');
     /** The suggested todos whose description is unfolded, by key, kept across refreshes. */
     var unfolded = {};
     var bar = document.getElementById('bar');
@@ -161,7 +166,14 @@
         tabs.innerHTML = tab('questions', 'Questions', c.questions) + tab('answers', 'Answers', c.answers) + tab('decisions', 'Decisions', c.decisions)
             + '<button class="tab' + (state.tab === 'suggested' ? ' active' : '') + '" data-tab="suggested">Suggested todos'
             + (c.suggested ? ' <span class="count" data-count="suggested" title="Open suggestions: each waits for Add todo or Dismiss">' + c.suggested + ' open</span>' : '') + '</button>'
-            + tab('attention', 'Needs attention', c.attention);
+            + tab('attention', 'Needs attention', c.attention)
+            + archiveTab('naArchive', 'NA Archive', c.naArchive) + archiveTab('todoArchive', 'TODO Archive', c.todoArchive);
+    }
+
+    /** An archive's tab: its entry count, not new ones (each waits for its reminder or Restore). */
+    function archiveTab(id, label, n) {
+        return '<button class="tab' + (state.tab === id ? ' active' : '') + '" data-tab="' + id + '">' + label
+            + (n ? ' <span class="count archived" data-count="' + id + '" title="Archived entries">' + n + '</span>' : '') + '</button>';
     }
 
     function renderFilter() {
@@ -537,6 +549,7 @@
                     ? '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Opens the record for editing (the file it is stored in) with the reason; fixed, Add todo files it">Add todo (edit first)</button>'
                     : '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Pick its id and where it goes (as it is, an id group, a group todo, a new group todo, a new prefix), then file it">Add todo</button>'
                         + '<button class="btn secondary" data-sug-add="' + esc(r.key) + '" data-sug-queue="1" title="' + ADD_AND_QUEUE_TIP + '">Add and queue</button>')
+                + (r.source === 'suggestion' ? '<button class="btn secondary" data-sug-archive="' + esc(r.key) + '" title="Move it to the TODO Archive; you pick when it comes back (or never)">Archive</button>' : '')
                 + (r.source === 'suggestion' ? '<button class="btn secondary" data-sug-dismiss="' + esc(r.key) + '" title="Decline it (asks an optional reason); it moves to the quest\'s todos-suggested-deleted file">Dismiss</button>' : '')
                 + (o.todo ? '<button class="btn secondary" data-sug-origin="' + esc(r.key) + '" data-quest="' + esc(o.quest) + '" data-todo="' + esc(o.todo) + '" title="The todo it was suggested from, in the TODO panel">Open origin</button>' : '')
                 + '</div>' + renderEntryActions('suggested', r.key, r.actions) + '</section>';
@@ -645,8 +658,58 @@
                         + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>'
                         + (addsTodo(a.kind) ? '<button class="btn secondary"' + attrs + ' data-att-queue="1" title="' + ADD_AND_QUEUE_TIP + '"><span class="codicon codicon-list-ordered"></span> ' + esc(andQueueLabel(a)) + '</button>' : '');
                 }).join('')
+                + '<button class="btn secondary" data-att-archive="' + esc(r.id) + '" title="Move it to the NA Archive; you pick when it comes back (or never)">Archive</button>'
                 + '<button class="btn secondary" data-att-dismiss="' + esc(r.id) + '" title="Take it off the tab; a waiting script is told it was dismissed">Dismiss</button>'
                 + '</div>' + runHtml(runs[r.id], false) + '</section>';
+        }).join('');
+    }
+
+    /** When an archived entry comes back, in words: `back <time>`, or `no reminder`. */
+    function reminderText(mark) {
+        return mark && mark.remindAt ? 'back ' + time(mark.remindAt) : 'no reminder';
+    }
+
+    /**
+     * The NA Archive and TODO Archive tabs (relevt2): the entries as the host orders them (no reminder first, then the
+     * next reminder first), each with its title, where it is from, when it was archived and when it comes back, its
+     * text folded, and Restore, Change reminder and Dismiss.
+     */
+    function renderArchive() {
+        var na = state.tab === 'naArchive';
+        var rows = (na ? state.naArchive : state.todoArchive) || [];
+        if (!rows.length) {
+            pageArchive.innerHTML = '<div class="empty">' + (state.search ? 'Nothing archived matches the search.' : na ? 'No Needs attention item is archived.' : 'No suggested todo is archived for ' + esc((state.quests || []).join(', ') || 'this filter') + '.') + '</div>';
+            return;
+        }
+        var tabId = na ? 'naArchive' : 'todoArchive';
+        pageArchive.innerHTML = '<div class="dec-head">' + rows.length + (na ? ' archived Needs attention item' : ' archived suggested todo') + (rows.length === 1 ? '' : 's') + ' — no reminder first, then the next reminder first</div>' + rows.map(function (r) {
+            var key = na ? r.id : r.key;
+            var mark = r.archived || {};
+            var s = r.source || {};
+            var from = na
+                ? 'from ' + [esc(s.script || 'a script'), s.quest ? 'quest ' + esc(s.quest) : '', 'on ' + esc(s.host || 'unknown host')].filter(function (x) { return x; }).join(', ')
+                : 'for ' + esc(r.quest) + ' · id <span class="id">' + esc(r.id) + '</span>';
+            var body = na ? r.textHtml : r.descriptionHtml;
+            var open = !!unfolded['arc|' + key];
+            return '<section class="dec-todo arc-item" data-key="' + esc(key) + '">'
+                + '<div class="sug-head">'
+                + '<span class="codicon codicon-archive"></span>'
+                + '<b class="dec-todo-title">' + esc(r.title || r.id) + '</b>'
+                + '<span class="badge arc-reminder' + (mark.remindAt ? '' : ' none') + '" title="' + esc(mark.remindAt || '') + '">' + esc(reminderText(mark)) + '</span>'
+                + '</div>'
+                + '<div class="sug-meta">'
+                + '<span>' + from + '</span>'
+                + '<span title="' + esc(mark.at || '') + '">archived ' + esc(time(mark.at)) + '</span>'
+                + '</div>'
+                + (body ? '<div class="answer arc-text' + (open ? '' : ' folded') + '">' + body + '</div>'
+                    + '<button class="link" data-arc-fold="' + esc(key) + '">' + (open ? 'Fold' : 'Show all') + '</button>' : '')
+                + '<div class="dec-bar">'
+                + '<button class="btn" data-arc-restore="' + esc(key) + '" data-arc-tab="' + tabId + '" title="Back to ' + (na ? 'Needs attention' : 'Suggested todos') + ' now">Restore</button>'
+                + '<button class="btn secondary" data-arc-remind="' + esc(key) + '" data-arc-tab="' + tabId + '" title="Pick another reminder (or none)">Change reminder</button>'
+                + (na
+                    ? '<button class="btn secondary" data-att-dismiss="' + esc(key) + '" title="Close it; a waiting script is told it was dismissed">Dismiss</button>'
+                    : '<button class="btn secondary" data-sug-dismiss="' + esc(key) + '" title="Decline it (asks an optional reason); it moves to the quest\'s todos-suggested-deleted file">Dismiss</button>')
+                + '</div></section>';
         }).join('');
     }
 
@@ -695,6 +758,7 @@
         pageDecisions.classList.toggle('hidden', state.tab !== 'decisions');
         pageSuggested.classList.toggle('hidden', state.tab !== 'suggested');
         pageAttention.classList.toggle('hidden', state.tab !== 'attention');
+        pageArchive.classList.toggle('hidden', state.tab !== 'naArchive' && state.tab !== 'todoArchive');
         if (questions) {
             renderBar();
             renderList();
@@ -703,6 +767,8 @@
             renderSuggested();
         } else if (state.tab === 'attention') {
             renderAttention();
+        } else if (state.tab === 'naArchive' || state.tab === 'todoArchive') {
+            renderArchive();
         } else {
             renderDecisions();
             revealDecision();
@@ -929,6 +995,8 @@
         if (add) { vscode.postMessage(withQueue({ type: 'addSuggested', key: add.getAttribute('data-sug-add') }, add, 'data-sug-queue')); return; }
         var dismiss = ev.target.closest('button[data-sug-dismiss]');
         if (dismiss) { vscode.postMessage({ type: 'dismissSuggested', key: dismiss.getAttribute('data-sug-dismiss') }); return; }
+        var archive = ev.target.closest('button[data-sug-archive]');
+        if (archive) { vscode.postMessage({ type: 'archiveSuggested', key: archive.getAttribute('data-sug-archive') }); return; }
         var origin = ev.target.closest('button[data-sug-origin]');
         if (origin) { vscode.postMessage({ type: 'revealTodo', quest: origin.getAttribute('data-quest'), id: origin.getAttribute('data-todo') }); return; }
         var fold = ev.target.closest('button[data-sug-fold]');
@@ -940,8 +1008,23 @@
         if (act) { vscode.postMessage(withQueue({ type: 'attentionAction', id: act.getAttribute('data-att-item'), action: act.getAttribute('data-att-action') }, act, 'data-att-queue')); return; }
         var dismiss = ev.target.closest('button[data-att-dismiss]');
         if (dismiss) { vscode.postMessage({ type: 'attentionDismiss', id: dismiss.getAttribute('data-att-dismiss') }); return; }
+        var archive = ev.target.closest('button[data-att-archive]');
+        if (archive) { vscode.postMessage({ type: 'archiveAttention', id: archive.getAttribute('data-att-archive') }); return; }
         var stop = ev.target.closest('button[data-att-stop]');
         if (stop) { stop.disabled = true; vscode.postMessage({ type: 'attentionStop', id: stop.getAttribute('data-att-stop') }); }
+    });
+
+    pageArchive.addEventListener('click', function (ev) {
+        var restore = ev.target.closest('button[data-arc-restore]');
+        if (restore) { vscode.postMessage({ type: 'restoreArchived', tab: restore.getAttribute('data-arc-tab'), key: restore.getAttribute('data-arc-restore') }); return; }
+        var remind = ev.target.closest('button[data-arc-remind]');
+        if (remind) { vscode.postMessage({ type: 'changeReminder', tab: remind.getAttribute('data-arc-tab'), key: remind.getAttribute('data-arc-remind') }); return; }
+        var attDismiss = ev.target.closest('button[data-att-dismiss]');
+        if (attDismiss) { vscode.postMessage({ type: 'attentionDismiss', id: attDismiss.getAttribute('data-att-dismiss') }); return; }
+        var sugDismiss = ev.target.closest('button[data-sug-dismiss]');
+        if (sugDismiss) { vscode.postMessage({ type: 'dismissSuggested', key: sugDismiss.getAttribute('data-sug-dismiss') }); return; }
+        var fold = ev.target.closest('button[data-arc-fold]');
+        if (fold) { var k = 'arc|' + fold.getAttribute('data-arc-fold'); unfolded[k] = !unfolded[k]; renderArchive(); }
     });
 
     window.addEventListener('message', function (ev) {

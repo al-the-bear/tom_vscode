@@ -41,13 +41,13 @@ Where each key of the release and collaboration mechanisms is written, at which 
 | `branches-auto-merge` | yes (default on) | — | — | `utils/runQueueSettings.ts` |
 | `hidden` | yes (the standard runs besides `default` hidden when unset) | — | — | `utils/runQueueSettings.ts` |
 | `collab.deputyPatienceMinutes`, `collab.reminderMinutes` | — | — | yes | `utils/processDeputy.ts`, the agent message delivery |
-| `releaseMaster.quietCheckMinutes` | — | `config:` | yes | `services/releaseWatch.ts` |
+| `releaseMaster.dependencyAskNightMinutes` | — | `config:` | yes | `services/dependencyProposals.ts` |
 | `questKeeperHeartbeat.prompt` | — | `config:` | yes | `services/questKeeperHeartbeat.ts` (the setup marker `questKeeperHeartbeatSetup` in the host file) |
 | `questKeeperNotifications` | — | `config:` | yes | `services/whatChanged.ts` |
 | the profile: `default-anthropic-profile-id` / `anthropic.defaultProfileId` | `default-anthropic-profile-id` (the run's own; `''` = follows the quest default) | `config:` `anthropic.defaultProfileId` (the quest default) | `anthropic.defaultProfileId`, else `profiles[].isDefault` | `utils/sessionSpecs.ts` `resolveProfileChoice` (stage > item > pinned session > run > quest default > workspace default), `services/profileSwitch.ts` (*Switch profile for the quest*) |
 | `todoBlocking.versionCheckMinutes` | — | `config:` | yes (default 15) | `services/versionBlockCheck.ts` |
 
-- **A running process** sets several of them at the run level while its item runs (`settings` of its definition: `review`, `leases`, `branches.autoMerge`, `whatChanged`, `releaseMaster.quietCheckMinutes`, `deputy: user`; `utils/processSettings.ts`, `services/processSettingsRuntime.ts`); a switch without a registered applier is inert.
+- **A running process** sets several of them at the run level while its item runs (`settings` of its definition: `review`, `leases`, `branches.autoMerge`, `whatChanged`, `deputy: user`; `utils/processSettings.ts`, `services/processSettingsRuntime.ts`); a switch without a registered applier is inert.
 - **Outside the extension configuration:** a quest's `products` and `issue_intake` are in its `quest.yaml` (`utils/questProducts.ts`, `utils/issueIntake.ts`); the VS Code setting `tomAi.releases.statusBar` switches the releases-need-you status bar item.
 
 ## 3. Changing the shape

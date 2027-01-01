@@ -21,9 +21,10 @@ export type TimedRequestStatus = 'active' | 'paused' | 'completed';
  * extension registered for it (TimerEngine.setKindHandler) — `heartbeat`, the quest keeper's heartbeat, which
  * decides itself whether to queue anything; `repeated-todos`, the repeated-todo controller, queues nothing;
  * `phase-hold-recheck` (08_cex12) looks at the release phase todos' phase holds again and queues nothing;
- * `quiet-check` (09_cex2), the release master's watch, raises a release's state events and decides the quiet check.
+ * `release-watch` (09_cex2), the release watch, raises a release's state events for its release master and queues
+ * nothing else.
  */
-export type TimedRequestKind = 'prompt' | 'repeated-todos' | 'heartbeat' | 'phase-hold-recheck' | 'quiet-check';
+export type TimedRequestKind = 'prompt' | 'repeated-todos' | 'heartbeat' | 'phase-hold-recheck' | 'release-watch';
 
 /** The run an entry without one fires into. */
 export const DEFAULT_TIMED_RUN = 'default';
