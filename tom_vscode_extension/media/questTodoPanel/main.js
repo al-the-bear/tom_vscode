@@ -1121,6 +1121,15 @@ function qtBlockingMark(t) {
     return '<span class="qt-blocking" title="Blocks: ' + qtEsc(open.join(', ')) + '">⛓️</span>';
 }
 
+/**
+ * ⏳🔒 on a todo a queue item waits at for leases another run holds, and on its group (leasewait1, `leaseWait`, set by
+ * the host): the tooltip names the resources and their holders; the queue editor offers Proceed anyway.
+ */
+function qtLeaseWaitMark(t) {
+    if (!t.leaseWait) { return ''; }
+    return '<span class="qt-lease-wait" title="' + qtEsc(t.leaseWait + '\n(Proceed anyway in the Prompt Queue)') + '">⏳🔒</span>';
+}
+
 /** One todo row of the list pane. */
 /**
  * The prompt queue will run this todo: the number of the queue item that runs
@@ -1323,6 +1332,8 @@ function qtRenderTodoRow(t, doNext) {
         qtRepeatMark(t) +
         qtRemindMark(t) +
         qtQueuedMark(t) +
+        qtLeaseWaitMark(t) +
+        qtVersionBlockMark(t) +
         qtBlockingMark(t) +
         qtDueMark(t) +
         '<span class="ttitle">' + qtEsc(t.title || '') + '</span>' +
@@ -2728,6 +2739,59 @@ function qtIsDoneStatus(status) { return status === 'completed' || status === 'c
 
 /** The verdicts of the shown todo's `blocked_until` conditions (`met`, `open`, `unknown`), as the host posted them. */
 var qtBlockedUntilVerdicts = {};
+/** Each condition's status with the version known and the time of its check (verblock1), as the host posted them. */
+var qtBlockedUntilStatuses = {};
+
+/** A check time as `HH:MM`, with the date when it is not today. */
+function qtCheckTimeLabel(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) { return String(iso || ''); }
+    var pad = function(n) { return (n < 10 ? '0' : '') + n; };
+    var time = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    return d.toDateString() === new Date().toDateString() ? time : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + time;
+}
+
+/**
+ * One `blocked_until` condition as a line (services' versionBlockText): `blocked until tom_build_kit ≥ 1.121.0 — now
+ * 1.122.0 ✓ (checked 12:40)`, or `— pub.dev not reachable`, `— not on pub.dev`, `— not checked yet`.
+ */
+function qtVersionBlockText(st) {
+    if (!st) { return ''; }
+    var cond = st.package ? st.package + ' ' + (st.op === '>' ? '>' : '\u2265') + ' ' + st.min : String(st.condition || '').trim();
+    var state = st.version
+        ? 'now ' + st.version + ' ' + (st.verdict === 'met' ? '\u2713' : '\u2717') + (st.reason ? ' (last check: ' + st.reason + ')' : '')
+        : (st.reason || 'not checked yet');
+    return 'blocked until ' + cond + ' \u2014 ' + state + (st.checkedAt ? ' (checked ' + qtCheckTimeLabel(st.checkedAt) + ')' : '');
+}
+
+/** A blocked row waiting for a published version (verblock1): 📦 with each condition, its version and check time. */
+function qtVersionBlockMark(t) {
+    if (!Array.isArray(t.versionBlocks) || !t.versionBlocks.length) { return ''; }
+    var lines = t.versionBlocks.map(qtVersionBlockText);
+    var met = t.versionBlocks.every(function(st) { return st.verdict === 'met'; });
+    return '<span class="qt-version-block' + (met ? ' qt-version-block-met' : '') + '" title="' + qtEsc(lines.join('\n') + (met ? '\n(met: released at the next check, or Check now in the detail)' : '\n(checked every 15 minutes by default; Check now in the detail)')) + '">\ud83d\udce6</span>';
+}
+
+/** The Check now button beside the `blocked_until` conditions (desk and phone). */
+function qtVersionCheckButton(todo) {
+    return '<button type="button" class="' + (qtViewConfig.remote ? 'qt-remote-btn' : 'qt-edit-btn') + ' qt-bu-check" data-qt-bu-check="' + qtEsc(todo.id) + '" data-qt-bu-source="' + qtEsc(todo.sourceFile || '') + '"' +
+        ' title="Check the versions on pub.dev now (bypassing the cache) and release every todo whose conditions are met">Check now</button>' +
+        ' <span class="qt-bu-status" id="qt-bu-status"></span>';
+}
+
+// Check now (verblock1): one delegated listener for the desk's detail and the phone's.
+document.addEventListener('click', function(ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('[data-qt-bu-check]') : null;
+    if (!btn) { return; }
+    ev.preventDefault();
+    btn.disabled = true;
+    var status = document.getElementById('qt-bu-status');
+    if (status) { status.textContent = 'checking\u2026'; }
+    var msg = { type: 'qtCheckVersionBlocks', todoId: btn.getAttribute('data-qt-bu-check'), questId: qtDetailTodo ? qtTodoQuestOf(qtDetailTodo) : qtCurrentQuestId };
+    var source = btn.getAttribute('data-qt-bu-source');
+    if (source) { msg.sourceFile = source; }
+    vscode.postMessage(msg);
+});
 
 function qtSumDeps(t) {
     var blockedBy = qtList(t.blocked_by);
@@ -2968,9 +3032,12 @@ function qtSumRecord(t) {
 function qtBlockedUntilMarksHtml(conditions) {
     return qtList(conditions).map(function(c) {
         var v = qtBlockedUntilVerdicts[c];
+        var st = qtBlockedUntilStatuses[c];
         var mark = v === 'met' ? '✓' : v === 'open' ? '✗' : '?';
-        var title = v === 'met' ? 'Met: pub.dev’s latest version satisfies it' : v === 'open' ? 'Not met yet: pub.dev’s latest version does not satisfy it' : 'Not known: pub.dev was not reached (yet)';
-        return '<div class="qt-bu-line" data-qt-bu="' + qtEsc(c) + '"><span class="qt-bu-mark qt-bu-' + (v || 'unknown') + '" title="' + qtEsc(title) + '">' + mark + '</span> ' + qtEsc(c) + '</div>';
+        var title = v === 'met' ? 'Met: pub.dev’s latest version satisfies it' : v === 'open' ? 'Not met yet: pub.dev’s latest version does not satisfy it' : 'Not known: ' + (st && st.reason ? st.reason : 'pub.dev was not reached (yet)');
+        // The version known and the time of its check (verblock1).
+        var now = st ? ' <span class="qt-bu-version">' + qtEsc(qtVersionBlockText(st).replace(/^blocked until .*? \u2014 /, '\u2014 ')) + '</span>' : '';
+        return '<div class="qt-bu-line" data-qt-bu="' + qtEsc(c) + '"><span class="qt-bu-mark qt-bu-' + (v || 'unknown') + '" title="' + qtEsc(title) + '">' + mark + '</span> ' + qtEsc(c) + now + '</div>';
     }).join('');
 }
 
@@ -2983,7 +3050,8 @@ function qtDepsBody(todo) {
         qtFormRow('Blocked until', '<textarea id="qt-d-blocked-until" class="qt-short-area" placeholder="One per line: <package> >= x.y.z (or >), met once pub.dev’s latest version satisfies it" title="Publish conditions (blocked_until): the todo stays blocked until pub.dev’s latest version of each package satisfies its condition">' +
             qtEsc(qtList(todo.blocked_until).join('\n')) + '</textarea>' +
             '<div class="qt-field-error" id="qt-d-blocked-until-error"></div>' +
-            '<div id="qt-d-blocked-until-marks">' + qtBlockedUntilMarksHtml(todo.blocked_until) + '</div>') +
+            '<div id="qt-d-blocked-until-marks">' + qtBlockedUntilMarksHtml(todo.blocked_until) + '</div>' +
+            (qtList(todo.blocked_until).length ? '<div class="qt-bu-actions">' + qtVersionCheckButton(todo) + '</div>' : '')) +
         ((todo.blocking || []).length
             ? qtFormRow('Blocking', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;" id="qt-d-blocking-wrap" title="The todos whose Blocked By names this one; set Blocked By on those to change it">' +
                 qtRenderTodoBadges(todo.blocking, 'blocking') + '</div>')
@@ -3140,6 +3208,10 @@ function qtReadNewDetailFields() {
 function qtApplyBlockedUntilVerdicts(msg) {
     if (!qtDetailTodo || msg.todoId !== qtDetailTodo.id) {return;}
     qtBlockedUntilVerdicts = msg.verdicts || {};
+    qtBlockedUntilStatuses = {};
+    (Array.isArray(msg.statuses) ? msg.statuses : []).forEach(function(st) { if (st && st.condition) { qtBlockedUntilStatuses[st.condition] = st; } });
+    var remote = document.getElementById('qt-remote-blocked-until');
+    if (remote) { remote.innerHTML = qtRemoteBlockedUntilLines(qtDetailTodo); }
     var marks = document.getElementById('qt-d-blocked-until-marks');
     var bu = document.getElementById('qt-d-blocked-until');
     if (marks && bu) {marks.innerHTML = qtBlockedUntilMarksHtml(bu.value.split('\n').map(function(l) { return l.trim(); }).filter(Boolean));}
@@ -3184,6 +3256,7 @@ function qtRenderDetail(todo) {
     qtDecisionOpen = qtFormDecisions.map(function(_d, i) { return !!(kept && kept.decisionOpen[i]); });
 
     qtBlockedUntilVerdicts = {};
+    qtBlockedUntilStatuses = {};
 
     pane.innerHTML = '<div class="qt-detail-form">' +
         qtFormRow('ID', '<span class="qt-id-row"><input id="qt-d-id" value="' + qtEsc(todo.id) + '" readonly class="qt-readonly">' + qtIdEditButton(todo) + '</span>') +
@@ -5373,6 +5446,12 @@ function qtHandleMessage(msg) {
                 }
             }
             break;
+        case 'qtVersionCheckDone': {
+            var buStatus = document.getElementById('qt-bu-status');
+            if (buStatus) { buStatus.textContent = String(msg.text || ''); }
+            document.querySelectorAll('[data-qt-bu-check]').forEach(function(b) { b.disabled = false; });
+            break;
+        }
         case 'qtBlockedUntilVerdicts':
             qtApplyBlockedUntilVerdicts(msg);
             break;
@@ -6169,6 +6248,7 @@ function qtRenderRemoteDetail(todo) {
         '<div class="qt-remote-row qt-remote-status-row">' + statusButtons + '</div>' +
         '<div class="qt-remote-row" id="qt-remote-queue">' + qtRemoteQueueHtml(todo, quest) + '</div>' +
         qtRemoteDecisionsHtml(todo) +
+        qtRemoteBlockedUntilHtml(todo) +
         qtRemoteMembersHtml(todo) +
         qtRemoteTextSection('Description', todo.description, true) +
         qtRemoteTextSection('Notes', todo.notes, false) +
@@ -6176,6 +6256,21 @@ function qtRenderRemoteDetail(todo) {
         '<div class="qt-remote-row"><button type="button" class="qt-remote-btn" id="qt-remote-agent-answer"><span class="codicon codicon-comment-discussion"></span> Agent answer</button></div>' +
         '</div>';
     qtBindRemoteDetail(todo, quest);
+}
+
+/** The phone's lines of a todo's `blocked_until` conditions, each with its version and the time of its check (verblock1). */
+function qtRemoteBlockedUntilLines(todo) {
+    return qtList(todo && todo.blocked_until).map(function(c) {
+        var st = qtBlockedUntilStatuses[c];
+        return '<div class="qt-remote-text qt-bu-line">' + qtEsc(st ? qtVersionBlockText(st) : 'blocked until ' + c + ' \u2014 checking\u2026') + '</div>';
+    }).join('');
+}
+
+/** The phone's Blocked until section: each condition with its version and check time, and Check now (verblock1). */
+function qtRemoteBlockedUntilHtml(todo) {
+    if (!qtList(todo.blocked_until).length) { return ''; }
+    return '<details class="qt-remote-section" open><summary>Blocked until</summary><div id="qt-remote-blocked-until">' + qtRemoteBlockedUntilLines(todo) + '</div>' +
+        '<div class="qt-remote-row">' + qtVersionCheckButton(todo) + '</div></details>';
 }
 
 /**

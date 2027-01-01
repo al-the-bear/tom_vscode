@@ -8,8 +8,8 @@
  *        the profile's own configuration (an item-level configuration is dropped), an out-of-budget fallback
  *        ended; a pending item too; `undefined` takes it away again (back to the queue default)
  *   IP-3 refused, nothing changed: an unknown profile, a finished item
- *   IP-4 a profile that cannot continue the conversation of the item's session is refused naming the session;
- *        with `defaultSession` the item gets the profile and runs in the queue's default session
+ *   IP-4 (profkind1) a profile of the other kind than the session's conversation is set, not refused: the item keeps
+ *        its session and runs in its slot of that kind
  */
 
 import { describe, test, after } from 'node:test';
@@ -136,25 +136,19 @@ describe('queue item: its own profile', () => {
         assert.deepEqual(queue().setItemProfile('nope', 'api'), { ok: false, reason: 'no such item' });
     });
 
-    test('IP-4: a session the profile cannot continue', async () => {
+    test('IP-4: a profile of the other kind than the session\'s conversation (profkind1)', async () => {
         const item = await add({ transport: 'anthropic', anthropicProfileId: 'sdk', session: 'talk' });
-        // The session has an Agent SDK conversation: a direct-API profile keeps its own history and cannot continue it.
+        // The session has an Agent SDK conversation; a direct-API profile runs in its own-history slot: no refusal.
         const { TwoTierMemoryService } = await import('../../services/memory-service.js');
         const folder = TwoTierMemoryService.instance.agentSdkSessionsFolder(QUEST);
         const { sessionFilePath } = await import('../../services/agentSdkSessionStore.js');
         const file = sessionFilePath(folder, 'talk');
         fs.mkdirSync(path.dirname(file), { recursive: true });
         const record = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { name: 'talk', mode: 'continue' };
-        fs.writeFileSync(file, JSON.stringify({ ...record, sessionId: 'sdk-session-1' }));
+        fs.writeFileSync(file, JSON.stringify({ ...record, sessionId: 'sdk-session-1', conversation: 'sdk' }));
 
-        const refused = queue().setItemProfile(item.id, 'api') as Json;
-        assert.equal(refused.ok, false);
-        assert.equal(refused.sessionMismatch, live(item.id).session);
-        assert.match(refused.reason, /cannot continue it/);
-        assert.equal(live(item.id).anthropicProfileId, 'sdk', 'nothing changed');
-
-        assert.deepEqual(queue().setItemProfile(item.id, 'api', { defaultSession: true }), { ok: true });
+        assert.deepEqual(queue().setItemProfile(item.id, 'api'), { ok: true });
         assert.equal(live(item.id).anthropicProfileId, 'api');
-        assert.equal(live(item.id).session, undefined, 'the queue\'s default session');
+        assert.equal(live(item.id).session, 'talk', 'it keeps its session');
     });
 });

@@ -10,8 +10,9 @@
  *   (off) — a group todo completed; `releasePhaseFinished` (on) — the release todo's process completed a phase;
  *   `releaseTagged` (on) — the release step tagged the version; `merge` (off) — a merge into a followed branch;
  *   `enabled` switches them all. "Finished" means `completed`: a cancelled todo sends nothing.
- * - **A todo** completed by hand (no queue item) is reported with "no commits recorded"; otherwise its commits are
- *   those since its item started, per repository, else since the last what-changed prompt. A todo inside a group
+ * - **An entry** names what finished by id and title, never its commits (keepersize1: a time window over the
+ *   quest's repositories listed every commit of every session, 18,325 lines for 97 todos). A prompt lists at most
+ *   {@link WHAT_CHANGED_MAX_ENTRIES} entries, the newest; while it waits and collects, the older ones are counted. A todo inside a group
  *   whose entry is in the same prompt is listed once, with the group. The todos of a process step's own walk (an
  *   item marked `processItem`) send nothing one by one: the walk's end sends one prompt listing them (DP-202).
  * - **Which quests:** a todo, a group and a release phase reach the quest they belong to; a merge and a tag reach
@@ -45,11 +46,21 @@ export function effectiveWhatChangedSettings(...layers: Array<Partial<Record<str
     return out;
 }
 
-/** A repository's commits in the range, one line each (`<sha> <subject>`). */
+/** A repository's commits, one line each (`<sha> <subject>`): events stored before keepersize1 may carry them; no entry lists them. */
 export interface RepoCommits {
     repository: string;
     commits: string[];
 }
+
+/**
+ * The most entries one what-changed prompt lists (keepersize1, the user's decision): past it the oldest entries are
+ * counted, never listed, so a prompt that collects while its lane waits stays bounded.
+ */
+export const WHAT_CHANGED_MAX_ENTRIES = 100;
+/** A title or detail is cut at this length in a prompt. */
+export const WHAT_CHANGED_MAX_TITLE = 200;
+/** A group's members and a merge's commits listed in an entry; the rest is counted. */
+export const WHAT_CHANGED_MAX_LINES_PER_ENTRY = 20;
 
 /** What happened. */
 export type WhatChangedEvent =
@@ -57,8 +68,9 @@ export type WhatChangedEvent =
         kind: 'finishedTodo'; quest: string; todoId: string; title: string;
         /** The groups it is a member of. */
         groups?: string[];
-        /** No queue item completed it (the todo panel, a file edit): no commits recorded. */
+        /** No queue item completed it (the todo panel, a file edit). */
         byHand?: boolean;
+        /** Stored by older builds; not listed. */
         commits?: RepoCommits[];
         /** The release and phase it belongs to, where there is one. */
         release?: string; phase?: string;
@@ -70,37 +82,76 @@ export type WhatChangedEvent =
     /** Not the quest keeper's: routed to the release's release_master (02b_rcy6). */
     | { kind: 'flowStatus' | 'dependency'; quest: string; release?: string; detail: string };
 
-/** The lines of one event in a prompt. */
+/** `text` cut at `max` characters, on one line. */
+function cut(text: string, max = WHAT_CHANGED_MAX_TITLE): string {
+    const one = (text ?? '').replace(/\s+/g, ' ').trim();
+    return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+}
+
+/** At most {@link WHAT_CHANGED_MAX_LINES_PER_ENTRY} of `lines`, then a count of the rest. */
+function capped(lines: string[], what: string): string[] {
+    if (lines.length <= WHAT_CHANGED_MAX_LINES_PER_ENTRY) { return lines; }
+    return [...lines.slice(0, WHAT_CHANGED_MAX_LINES_PER_ENTRY), `  - … and ${lines.length - WHAT_CHANGED_MAX_LINES_PER_ENTRY} more ${what}`];
+}
+
+/** The lines of one event in a prompt: what finished, by id and title — never its commits (keepersize1). */
 export function whatChangedEntry(e: WhatChangedEvent): string {
-    const commits = (list: RepoCommits[] | undefined, byHand?: boolean): string[] => {
-        if (byHand) { return ['  - no commits recorded (completed by hand)']; }
-        const repos = (list ?? []).filter((r) => r.commits.length);
-        if (!repos.length) { return ['  - no commits']; }
-        return repos.flatMap((r) => [`  - ${r.repository}:`, ...r.commits.map((c) => `    - ${c}`)]);
-    };
     switch (e.kind) {
         case 'finishedTodo':
-            return [
-                `- **Todo completed:** \`${e.todoId}\` — ${e.title}`
-                    + (e.groups?.length ? ` (group ${e.groups.map((g) => `\`${g}\``).join(', ')})` : '')
-                    + (e.release ? ` (release ${e.release}${e.phase ? `, phase ${e.phase}` : ''})` : ''),
-                ...commits(e.commits, e.byHand),
-            ].join('\n');
+            return `- **Todo completed:** \`${e.todoId}\` — ${cut(e.title)}`
+                + (e.groups?.length ? ` (group ${e.groups.map((g) => `\`${g}\``).join(', ')})` : '')
+                + (e.release ? ` (release ${e.release}${e.phase ? `, phase ${e.phase}` : ''})` : '')
+                + (e.byHand ? ' (completed by hand)' : '');
         case 'finishedGroup':
             return [
-                `- **Group completed:** \`${e.groupId}\` — ${e.title}`,
-                ...e.members.map((m) => `  - \`${m.id}\`: ${m.status}`),
-                ...commits(e.commits),
+                `- **Group completed:** \`${e.groupId}\` — ${cut(e.title)}`,
+                ...capped(e.members.map((m) => `  - \`${m.id}\`: ${m.status}`), 'members'),
             ].join('\n');
         case 'releasePhaseFinished':
             return `- **Release phase finished:** release ${e.release}, phase ${e.phase} (release todo \`${e.releaseTodo}\`)`;
         case 'releaseTagged':
             return `- **Release tagged:** release ${e.release}, tag \`${e.tag}\` in ${e.repository}`;
         case 'merge':
-            return [`- **Merged into ${e.branch}** in ${e.repository}:`, ...(e.commits.length ? e.commits.map((c) => `  - ${c}`) : ['  - no commits'])].join('\n');
+            return [`- **Merged into ${e.branch}** in ${e.repository}:`, ...(e.commits.length ? capped(e.commits.map((c) => `  - ${cut(c)}`), 'commits') : ['  - no commits'])].join('\n');
         default:
-            return `- ${e.kind}: ${e.detail}`;
+            return `- ${e.kind}: ${cut(e.detail)}`;
     }
+}
+
+/** What an entry counted instead of listed is, for the line naming the rest. */
+function kindLabel(kind: WhatChangedEvent['kind']): string {
+    switch (kind) {
+        case 'finishedTodo': return 'todos completed';
+        case 'finishedGroup': return 'groups completed';
+        case 'releasePhaseFinished': return 'release phases finished';
+        case 'releaseTagged': return 'releases tagged';
+        case 'merge': return 'merges';
+        default: return 'other events';
+    }
+}
+
+/** The counts of events by kind, e.g. for the entries a prompt no longer lists. */
+export type WhatChangedCounts = Partial<Record<WhatChangedEvent['kind'], number>>;
+
+/** `counts` added to `into`. */
+export function addCounts(into: WhatChangedCounts | undefined, counts: WhatChangedCounts): WhatChangedCounts {
+    const out: WhatChangedCounts = { ...(into ?? {}) };
+    for (const [k, n] of Object.entries(counts) as Array<[WhatChangedEvent['kind'], number]>) { out[k] = (out[k] ?? 0) + n; }
+    return out;
+}
+
+/** The counts of `events` by kind. */
+export function countEvents(events: readonly WhatChangedEvent[]): WhatChangedCounts {
+    const out: WhatChangedCounts = {};
+    for (const e of events) { out[e.kind] = (out[e.kind] ?? 0) + 1; }
+    return out;
+}
+
+/** The line naming the entries that are counted, not listed. */
+function earlierLine(counts: WhatChangedCounts): string | undefined {
+    const parts = (Object.entries(counts) as Array<[WhatChangedEvent['kind'], number]>).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${kindLabel(k)}`);
+    if (!parts.length) { return undefined; }
+    return `- **Earlier, not listed:** ${parts.join(', ')} — the todo files and the trail have them.`;
 }
 
 /** The events of one prompt, combined: a todo whose group is in it too is listed once, with the group. */
@@ -120,15 +171,22 @@ export function combineEvents(events: readonly WhatChangedEvent[]): WhatChangedE
     });
 }
 
-/** The prompt for `events` (combined); `walk`: the end of a process step's own walk. */
-export function whatChangedPrompt(quest: string, events: readonly WhatChangedEvent[], walk?: string): string {
+/**
+ * The prompt for `events` (combined); `walk`: the end of a process step's own walk; `earlier`: events counted before
+ * (no longer stored). At most {@link WHAT_CHANGED_MAX_ENTRIES} entries are listed, the newest; the rest are counted.
+ */
+export function whatChangedPrompt(quest: string, events: readonly WhatChangedEvent[], walk?: string, earlier?: WhatChangedCounts): string {
     const combined = combineEvents(events);
+    const listed = combined.slice(-WHAT_CHANGED_MAX_ENTRIES);
+    const counted = addCounts(earlier, countEvents(combined.slice(0, combined.length - listed.length)));
+    const rest = earlierLine(counted);
     return [
         walk
             ? `What changed in the quest \`${quest}\`: the walk of the process item ${walk} ended. Its todos:`
             : `What changed in the quest \`${quest}\`:`,
         '',
-        ...combined.map(whatChangedEntry),
+        ...(rest ? [rest] : []),
+        ...listed.map(whatChangedEntry),
         '',
         'Take it in for the quest\'s status. Answer with one line of acknowledgement.',
     ].join('\n');
@@ -151,7 +209,7 @@ export function recipientsOf(e: WhatChangedEvent, questsNaming: (repository: str
 /** What is stored between events on this host. */
 export interface WhatChangedState {
     /** The what-changed item still waiting, with the events it holds. */
-    open?: { itemId: string; events: WhatChangedEvent[] };
+    open?: { itemId: string; events: WhatChangedEvent[]; earlier?: WhatChangedCounts };
     /** The events of process items' walks, by item id, sent at the walk's end. */
     walks: Record<string, WhatChangedEvent[]>;
     /** When the last what-changed prompt was queued: the commit range of a todo without an item. */
@@ -240,12 +298,12 @@ export class WhatChanged {
         const now = this.port.now().toISOString();
         const open = state.open && this.port.itemStatus(state.open.itemId) === 'pending' ? state.open : undefined;
         if (open) {
-            const all = [...open.events, ...events];
-            if (await this.port.updateText(open.itemId, whatChangedPrompt(this.port.quest(), all))) {
-                state.open = { itemId: open.itemId, events: all };
+            const kept = keepNewest([...open.events, ...events], open.earlier);
+            if (await this.port.updateText(open.itemId, whatChangedPrompt(this.port.quest(), kept.events, undefined, kept.earlier))) {
+                state.open = { itemId: open.itemId, events: kept.events, ...(kept.earlier ? { earlier: kept.earlier } : {}) };
                 state.lastPromptAt = now;
                 this.port.writeState(state);
-                this.port.log(`What changed: combined into ${open.itemId} (${combineEvents(all).length} entries)`);
+                this.port.log(`What changed: combined into ${open.itemId} (${combineEvents(kept.events).length} entries listed)`);
                 return { sent: true, itemId: open.itemId, combined: true };
             }
         }
@@ -257,6 +315,17 @@ export class WhatChanged {
         this.port.log(`What changed: ${item.id} queued`);
         return { sent: true, itemId: item.id, combined: false };
     }
+}
+
+/**
+ * The events a waiting prompt keeps: the newest {@link WHAT_CHANGED_MAX_ENTRIES} after combining; the older ones are
+ * added to the counts, so the stored state is bounded like the prompt.
+ */
+export function keepNewest(events: readonly WhatChangedEvent[], earlier?: WhatChangedCounts): { events: WhatChangedEvent[]; earlier?: WhatChangedCounts } {
+    const combined = combineEvents(events);
+    if (combined.length <= WHAT_CHANGED_MAX_ENTRIES) { return { events: [...events], ...(earlier ? { earlier } : {}) }; }
+    const dropped = combined.slice(0, combined.length - WHAT_CHANGED_MAX_ENTRIES);
+    return { events: combined.slice(-WHAT_CHANGED_MAX_ENTRIES), earlier: addCounts(earlier, countEvents(dropped)) };
 }
 
 /** A state read from a file, made whole. */

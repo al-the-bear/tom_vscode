@@ -29,12 +29,45 @@
         return isNaN(d.getTime()) ? '' : d.toLocaleString();
     }
 
-    /** One row's description line: base, lifetime, profile / model, conversation, last use. */
+    /** `3 days ago`: how long ago `iso` was (profkind1: a slot's last turn). */
+    function ago(iso) {
+        var ms = Date.now() - new Date(iso).getTime();
+        if (!isFinite(ms)) { return ''; }
+        var units = [['year', 365 * 864e5], ['month', 30 * 864e5], ['week', 7 * 864e5], ['day', 864e5], ['hour', 36e5], ['minute', 6e4]];
+        for (var i = 0; i < units.length; i++) {
+            var n = Math.floor(ms / units[i][1]);
+            if (n >= 1) { return n + ' ' + units[i][0] + (n === 1 ? '' : 's') + ' ago'; }
+        }
+        return 'just now';
+    }
+
+    /** The profile its next prompt runs with and where it comes from: `opus · pinned in session`, `sonnet · quest default`. */
+    function profileText(r) {
+        var e = r.effectiveProfile;
+        if (e && e.id) { return 'profile ' + e.id + (e.source ? ' (' + e.source + ')' : ''); }
+        return r.profileId ? 'profile ' + r.profileId + ' (pinned in session)' : '';
+    }
+
+    /** The two conversation slots (profkind1): `SDK ● 2 days ago · history 3 months ago`; ● the live one. */
+    function slotsText(r) {
+        var s = r.slots || {};
+        var part = function (kind, label) {
+            var slot = s[kind];
+            return label + (r.liveSlot === kind ? ' \u25cf' : '') + ' ' + (slot ? ago(slot.lastTurnAt) : 'empty');
+        };
+        if (!s.sdk && !s.history) { return ''; }
+        return part('sdk', 'SDK') + ' · ' + part('history', 'history');
+    }
+
+    /** One row's description line: base, lifetime, profile (with its source) / model, slots, conversation, last use. */
     function meta(r) {
         var parts = [];
         if (r.basedOn) { parts.push('based on ' + r.basedOn); }
         if (r.lifetime) { parts.push(r.lifetime); }
-        if (r.profileId || r.model) { parts.push((r.profileId || '') + (r.model ? (r.profileId ? ' · ' : '') + r.model : '')); }
+        var profile = profileText(r);
+        if (profile || r.model) { parts.push(profile + (r.model ? (profile ? ' · ' : '') + r.model : '')); }
+        var slots = slotsText(r);
+        if (slots) { parts.push(slots); }
         parts.push(r.hasConversation ? 'has a conversation' : 'no conversation yet');
         if (r.lastUse) { parts.push('used ' + when(r.lastUse)); }
         if (r.contributesToTrailAndMemory === false) { parts.push('no trail or memory'); }
@@ -92,7 +125,11 @@
                     : 'Trail and memory: on — its prompts and answers go into this machine\'s trail, memory and the history. Click to turn off')
                 + (r.hasFile ? '' : ' (a session without a file is on)') + '"'
                 + (r.hasFile ? '' : ' disabled') + '><span class="codicon ' + (r.contributesToTrailAndMemory === false ? 'codicon-circle-slash' : 'codicon-book') + '"></span></button>'
-                + '<button class="icon" data-op="reset" title="Reset: forget the conversation (its history and SDK session); keep base, lifetime, profile, trails and memory"'
+                + '<button class="icon' + (r.profileId ? ' pinned' : '') + '" data-op="pin" title="' + (r.profileId
+                    ? 'Pinned: ' + esc(r.profileId) + ' — the session runs with it unless a stage or item names its own. Click to change or unpin'
+                    : 'Not pinned: the session runs with the run\'s and the quest\'s default profile. Click to pin one') + '"'
+                + (r.hasFile ? '' : ' disabled') + '><span class="codicon ' + (r.profileId ? 'codicon-pinned' : 'codicon-pin') + '"></span></button>'
+                + '<button class="icon" data-op="reset" title="Reset: forget both conversations (its history and SDK session); keep base, lifetime, profile, trails and memory"'
                 + ((r.hasFile && r.hasConversation) || r.usedBy ? '' : ' disabled') + '><span class="codicon codicon-debug-restart"></span></button>'
                 + '<button class="icon" data-op="delete" title="' + esc(deleteTitle) + '"'
                 + (r.hasFile && !r.dependents.length ? '' : ' disabled') + '><span class="codicon codicon-trash"></span></button>'

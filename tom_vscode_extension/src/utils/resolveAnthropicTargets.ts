@@ -49,7 +49,7 @@ export function resolveAnthropicTargets(
 ): AnthropicResolutionResult | AnthropicResolutionError {
     const cfg = loadSendToChatConfig();
     const profiles = (cfg?.anthropic?.profiles ?? []) as AnthropicProfile[];
-    const profile = pickAnthropicProfile(profiles, req.profileId);
+    const profile = pickAnthropicProfile(profiles, req.profileId, cfg?.anthropic?.defaultProfileId);
     if (!profile) {
         return { error: `No Anthropic profile available (requested id="${req.profileId ?? ''}").` };
     }

@@ -52,6 +52,8 @@ export const ALWAYS_ON_TOOLS: readonly string[] = [
     'tomAi_updateQuestTodo',
     'tomAi_generateIdPrefix',
     'tomAi_waitFor',
+    // A reload round's parking place (reloadready1): every prompt that may ask may park.
+    'tomAi_readyForReload',
 ];
 
 export type RoleToolsMode = 'profileDefault' | 'selected';

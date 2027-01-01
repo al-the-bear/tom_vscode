@@ -42,11 +42,13 @@ const EXT = path.join(__dirname, '..', '..', '..');
 setDartBinariesExtensionRoot(EXT);
 const FIXTURES = path.join(EXT, 'src', 'tools', '__tests__', 'fixtures', 'spec-text-references');
 const REFS = path.join(FIXTURES, 'refs.sbp.tomspecs.yaml');
-const REFS_REL = 'tom_ai/vscode/tom_vscode_extension/src/tools/__tests__/fixtures/spec-text-references/refs.sbp.tomspecs.yaml';
 const OTHER_ROOT = path.join(EXT, 'src', 'tools', '__tests__', 'fixtures', 'spec-lint');
 const BINARY = path.join(EXT, 'bin', getCurrentPlatform(), binaryFileName('tomspecs'));
 const ws = fs.realpathSync(path.resolve(EXT, '..', '..', '..'));
 const scratch = path.join(ws, 'ztmp');
+/** A path as the tools answer it: workspace-relative, from the extension's own folder (a worktree `tom_ai/vscode@<name>/` too). */
+const wsRel = (p: string): string => path.relative(ws, fs.realpathSync(p)).split(path.sep).join('/');
+const REFS_REL = wsRel(REFS);
 after(() => { for (const e of fs.existsSync(scratch) ? fs.readdirSync(scratch) : []) { if (e.startsWith('tom-spec-text-references-')) { fs.rmSync(path.join(scratch, e), { recursive: true, force: true }); } } });
 
 const editorText = new Map<string, string>();
@@ -83,7 +85,7 @@ describe('tomAi_specTextReferences (spchk2)', () => {
         assert.deepEqual([answer.clean, answer.values, answer.identifiers, answer.warningCount], [false, 1, 1, 1]);
         assert.deepEqual(answer.counts, recorded().counts);
         assert.deepEqual(answer.warnings, [WARNING]);
-        assert.equal(answer.specRoot, 'tom_ai/vscode/tom_vscode_extension/src/tools/__tests__/fixtures/spec-text-references', 'the folder holding checks/');
+        assert.equal(answer.specRoot, wsRel(FIXTURES), 'the folder holding checks/');
         assert.deepEqual([answer.documents, answer.readFromEditor, answer.truncated], [[REFS_REL], undefined, undefined]);
     });
 

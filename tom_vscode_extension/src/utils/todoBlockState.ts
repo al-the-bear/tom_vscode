@@ -7,8 +7,9 @@
  * id, prose) — or when its status is `blocked` for a reason no `blocked_by`
  * states (prose only, or a `blocked_until` condition). A todo whose status is
  * still `blocked` although every `blocked_by` entry is met, and which has no
- * `blocked_until`, is *releasable*: its blockers were completed in the
- * meantime, and it may run.
+ * `blocked_until` condition left open (none written, or every one met by the
+ * versions the version check knows), is *releasable*: its blockers were
+ * completed in the meantime, and it may run.
  *
  * The queue reads this before it sends a todo (a blocked todo holds its item,
  * a releasable one is set back to `not-started` and runs), and the todo panel
@@ -43,19 +44,34 @@ export interface TodoBlockState {
     releasable: boolean;
     /** One line saying what it waits for; '' when it is not blocked. */
     reason: string;
+    /** The `blocked_until` conditions still open, as written (all of them without the versions known). */
+    until?: string[];
+    /** Each open condition as the views show it, with its version (only with the versions known). */
+    untilText?: string[];
 }
 
 const norm = (status: string | undefined): string => (status ?? '').trim().toLowerCase().replace(/_/g, '-');
 
-/** The block state of `todo` of `quest`. */
-export function todoBlockState(todo: TodoForBlockState, quest: string, statusOf: StatusLookup, quests: ReadonlySet<string>): TodoBlockState {
+/**
+ * How a `blocked_until` condition stands, from the versions the version check knows (verblock1): its verdict and
+ * the line the views show (`blocked until tom_build_kit ≥ 1.121.0 — now 1.120.3 ✗ (checked 12:40)`).
+ */
+export type UntilStatus = (condition: string) => { verdict: 'met' | 'open' | 'unknown'; text: string };
+
+/**
+ * The block state of `todo` of `quest`. With `untilStatus` a met `blocked_until` condition no longer holds (a todo
+ * whose every condition and blocker is met is releasable), and the reason names each open one with its version;
+ * without it every condition holds.
+ */
+export function todoBlockState(todo: TodoForBlockState, quest: string, statusOf: StatusLookup, quests: ReadonlySet<string>, untilStatus?: UntilStatus): TodoBlockState {
     const entries = (todo.blocked_by ?? []).filter((e) => typeof e === 'string' && e.trim() !== '');
     const open: string[] = [];
     const met: string[] = [];
     for (const e of entries) { (blockedByVerdict(e, quest, statusOf, quests) === 'met' ? met : open).push(e); }
     const statusBlocked = norm(todo.status) === 'blocked';
-    const until = (todo.blocked_until ?? []).filter((c) => typeof c === 'string' && c.trim() !== '');
-    const releasable = statusBlocked && open.length === 0 && entries.length > 0 && until.length === 0;
+    const written = (todo.blocked_until ?? []).filter((c) => typeof c === 'string' && c.trim() !== '');
+    const until = untilStatus ? written.filter((c) => untilStatus(c).verdict !== 'met') : written;
+    const releasable = statusBlocked && open.length === 0 && (entries.length > 0 || written.length > 0) && until.length === 0;
     const blocked = open.length > 0 || (statusBlocked && !releasable);
     let reason = '';
     if (open.length) {
@@ -67,9 +83,14 @@ export function todoBlockState(todo: TodoForBlockState, quest: string, statusOf:
             return `${target ? `${target.quest}/${target.id}` : e} (${status ? norm(status) : 'not found'})`;
         }).join(', ')}`;
     } else if (blocked) {
-        reason = until.length ? `is blocked until ${until.join(', ')}` : 'is blocked (its status says so; no `blocked_by` names why)';
+        reason = !until.length ? 'is blocked (its status says so; no `blocked_by` names why)'
+            : untilStatus ? `is ${until.map((c) => untilStatus(c).text).join('; ')}` : `is blocked until ${until.join(', ')}`;
     }
-    return { blocked, open, met, releasable, reason };
+    return {
+        blocked, open, met, releasable, reason,
+        ...(until.length ? { until } : {}),
+        ...(until.length && untilStatus ? { untilText: until.map((c) => untilStatus(c).text) } : {}),
+    };
 }
 
 /** A blocker of a set being queued that does not run before the member: outside the set, or later in it. */

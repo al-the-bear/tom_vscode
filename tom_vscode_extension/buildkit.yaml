@@ -39,3 +39,52 @@ checks:
         - answers.md
         - notes.md
         - quest-notes.md
+    # What the extension bundles of ai_build is what ai_build's committed HEAD
+    # holds; each finding names the command that repacks the copy, run in this
+    # folder (tom_specs checksplit11).
+    release.bundled-copies:
+      source: ../../ai_build
+      copies:
+        # The SOM TypeScript packages, packed by `npm run som:pack`, which
+        # records the ai_build commit, the versions and the model's modelHash.
+        - name: som-packages
+          kind: commit
+          record: vendor/tom_som/versions.json
+          commit: aiBuild.head
+          dirty: aiBuild.dirty
+          sources:
+            - tom_som_typescript_runtime
+            - tom_som_typescript_v0
+            - ':(exclude,glob)*/test/**'
+            - ':(exclude,glob)*/tests/**'
+          values:
+            - {record: tom_som_typescript_runtime, file: tom_som_typescript_runtime/package.json, field: version}
+            - {record: tom_som_typescript_v0, file: tom_som_typescript_v0/package.json, field: version}
+            - {record: modelHash, file: tom_som_typescript_v0/meta/spec_model.meta.json, field: modelHash}
+          repack: npm run som:pack -- --from-head
+        # The CodeSpecs resources the same script copies.
+        - name: codespecs
+          kind: file
+          files:
+            resources/codespecs/codespecs_areas.json: tom_specs_model/generated-doc/codespecs/codespecs_areas.json
+            resources/codespecs/codespecs_derivation_contract.md: tom_core_codespecs/doc/codespecs_derivation_contract.md
+            resources/codespecs/codespecs_mapping.md: tom_core_codespecs/doc/codespecs_mapping.md
+            resources/codespecs/codespecs_prompt.md: tom_specs_model/doc/codespecs_prompt.md
+            resources/codespecs/vocabulary.dart: tom_code_specs/lib/src/annotations/vocabulary.dart
+          repack: node scripts/build-som-packages.cjs --catalog-only --from-head
+        # The tomspecs binary per platform, built by `npm run codespecs:build`,
+        # whose stamp records the ai_build commit; its sources are the stamp's
+        # list (scripts/codespecs-binary-stamp.cjs feedFiles).
+        - name: tomspecs
+          kind: commit
+          record: bin/*/tomspecs.build.json
+          commit: clitool.head
+          dirty: clitool.dirty
+          sources:
+            - ':(glob)tom_specs_clitool/lib/**/*.dart'
+            - tom_specs_clitool/bin/tomspecs.dart
+            - tom_specs_clitool/pubspec.yaml
+            - tom_specs_clitool/pubspec.lock
+            - tom_specs_clitool/pubspec_overrides.yaml
+          overrides: tom_specs_clitool/pubspec_overrides.yaml
+          repack: npm run codespecs:build -- --from-head

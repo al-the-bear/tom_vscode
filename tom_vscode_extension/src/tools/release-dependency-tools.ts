@@ -4,7 +4,8 @@
  * services/dependencyPlanApply.ts:
  *
  *   - tomAi_addDependencyChange   — one entry written into the `PRM`'s dependency changes (`DEPCH`) with the next
- *                                   `DEP-<n>`, then filed at once
+ *                                   `DEP-<n>`, then filed at once; or, with `existing`, the provider's todos that
+ *                                   already do the work recorded for it (their `source` set, `--applied`)
  *   - tomAi_fileDependencyChanges — the plan's `create` and `place` applied for the named (or every unfiled) entries,
  *                                   then `--applied`
  *   - tomAi_syncDependencies      — the whole update (file, back-sync, check, writes) and its plan applied; the
@@ -20,7 +21,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { SpecChangeContext, SpecChangeMode, SpecChangeWriter, embedded, specChangeMode, specReleaseOfPrm, type SpecRelease } from 'tom_som_typescript_runtime';
+import { SpecChangeContext, SpecChangeMode, SpecChangeWriter, alignExtract, embedded, specChangeMode, specReleaseOfPrm, yamlDecode, type SomMetaTree, type SpecDocument as SpecDocumentType, type SpecModel, type SpecRelease } from 'tom_som_typescript_runtime';
 
 import type { SharedToolDefinition } from './shared-tool-registry';
 import { CHANGE_ITEMS_PARAM, changeItemsFor } from './spec-release-marks';
@@ -268,7 +269,12 @@ export interface AddDependencyChangeInput {
     neededBy: { changeItems?: string[]; features?: string[]; stages?: string[]; byContract?: string; byImplementation?: string; release?: string };
     /** The change items the entry serves (`CHI-ITEM-<n>`); in a release in work its marks are attributed to them. */
     changeItems?: string[] | string;
-    todo: { title: string; description?: string; priority?: string; due?: string };
+    todo: { title: string; description: string; priority?: string; due?: string };
+    /**
+     * Todos that already do the work (`<quest>/<id>`, often in the provider's quest, filed before the release model):
+     * recorded for the entry instead of filing new ones.
+     */
+    existing?: string[];
     author?: string;
     expectedRevision?: string;
     dryRun?: boolean;
@@ -288,7 +294,7 @@ export function dependencyEntry(input: AddDependencyChangeInput, id: string, pro
     return {
         id,
         title: input.todo.title.trim(),
-        ...(input.todo.description?.trim() ? { description: input.todo.description.trim() } : {}),
+        description: input.todo.description.trim(),
         status: 'not-started',
         ...(input.todo.priority ? { priority: input.todo.priority } : {}),
         ...(input.todo.due ? { due: input.todo.due } : {}),
@@ -308,6 +314,8 @@ function addInputProblem(input: AddDependencyChangeInput): string | undefined {
     if (!input.provider?.trim()) { return '`provider` is required: its id (PRV-PROV-<n>) or its name in the PRM\'s providers.'; }
     if (!input.interface?.trim()) { return '`interface` is required: the document path of the interface in our specification (e.g. IIS/externalInterfaces/EIE-INTE-LST-4).'; }
     if (!input.todo?.title?.trim()) { return '`todo.title` is required.'; }
+    // Why: the PRM's entry schema requires it; without it the write failed on a bare schema error.
+    if (!input.todo.description?.trim()) { return '`todo.description` is required: every entry of the PRM\'s dependency changes has one (it becomes the filed todo\'s description).'; }
     if (input.form !== undefined && !(DEPENDENCY_FORMS as readonly string[]).includes(input.form)) { return `\`form\` is one of ${DEPENDENCY_FORMS.join(', ')}.`; }
     const nb = input.neededBy;
     if (!nb || typeof nb !== 'object') { return '`neededBy` is required: the change items, features or stages that need it, and the phases by which.'; }
@@ -362,6 +370,68 @@ function findProvider(release: SpecRelease, name: string): SpecRelease['provider
     return found;
 }
 
+/** One todo the entry records instead of filing: where it is, its status and the `source` it carries now. */
+interface ExistingTodo { ref: string; quest: string; id: string; status?: string; source?: string }
+
+/**
+ * The todos `existing` names, read before anything is written. Refused: a malformed or repeated reference
+ * (`usageError`), a todo that is not there, deleted or a pointer (`unknownTodo`), a todo that carries a `source` already
+ * (`sourceTaken`: one todo, one entry — another entry's, or another origin's, would be overwritten).
+ */
+function existingTodos(deps: DependencyToolDeps, refs: unknown): ExistingTodo[] {
+    if (refs === undefined) { return []; }
+    if (!Array.isArray(refs) || !refs.length) { throw new ReleaseInputError('usageError', '`existing` is a non-empty list of todos, `<quest>/<id>`.'); }
+    const resolver = deps.apply.todos.resolver();
+    const seen = new Set<string>();
+    return refs.map((raw) => {
+        const ref = String(raw).trim();
+        const m = /^([^/\s]+)\/([^/\s]+)$/.exec(ref);
+        if (!m) { throw new ReleaseInputError('usageError', `\`existing\` names todos as \`<quest>/<id>\`, not "${ref}".`); }
+        if (seen.has(ref)) { throw new ReleaseInputError('usageError', `\`existing\` names ${ref} twice.`); }
+        seen.add(ref);
+        const found = resolver.find(m[1], m[2]);
+        // An archived todo counts (completed work is often archived); a deleted one does not, as for :spec-dep-update.
+        if (!found || found.sibling === 'deleted' || typeof found.entry.ref === 'string') {
+            throw new ReleaseInputError('unknownTodo', `Quest ${m[1]} has no todo "${m[2]}" (live or archived; a pointer names its record instead).`, { todo: ref });
+        }
+        const source = typeof found.entry.source === 'string' && found.entry.source.trim() ? found.entry.source.trim() : undefined;
+        if (source) {
+            throw new ReleaseInputError('sourceTaken', `${ref} carries the source ${source} already: a todo is recorded for one entry (its source names it back).`, { todo: ref, source });
+        }
+        return { ref, quest: m[1], id: m[2], ...(typeof found.entry.status === 'string' ? { status: found.entry.status } : {}) };
+    });
+}
+
+/** The source a todo of entry `id` carries, as `:spec-dep-update` writes it: `tomspecs:<the PRM relative to --root>#<id>`. */
+export function dependencySource(deps: SpecReleaseDeps, r: ResolvedRelease, id: string): string {
+    const rel = path.relative(path.resolve(deps.release.root), path.resolve(r.prm)).split(path.sep).join('/');
+    return `tomspecs:${rel}#${id}`;
+}
+
+/**
+ * Record `todos` for the written entry `id`: each gets the entry's `source`, then `:spec-dep-update --applied` writes
+ * them into its `generated` and back-syncs its state. A failed run puts the sources back.
+ */
+async function recordExisting(deps: DependencyToolDeps, r: ResolvedRelease, id: string, todos: ExistingTodo[]): Promise<Record<string, unknown>> {
+    const source = dependencySource(deps, r, id);
+    const set: ExistingTodo[] = [];
+    try {
+        for (const t of todos) { deps.apply.todos.update(t.quest, t.id, { source }); set.push(t); }
+        const applied: DepApplyResult['applied'] = {
+            format: 'dependency-update-applied', formatVersion: '1.0',
+            created: todos.map((t, n) => ({ key: `${id}/existing-${n + 1}`, entry: id, todo: t.ref, ...(t.status ? { status: t.status } : {}) })),
+        };
+        const run = await runDepUpdate(deps, r, { applied });
+        if (!run.plan) { throw Object.assign(new Error('the applied run answered no plan'), { failure: JSON.parse(runFailure(deps, run.run, {})) as unknown }); }
+        return { ok: true, entry: id, source, todos: todos.map((t) => t.ref), prmWrites: run.plan.prmWrites, check: run.plan.check };
+    } catch (e) {
+        const putBack: string[] = [];
+        for (const t of set) { try { deps.apply.todos.update(t.quest, t.id, { source: null }); putBack.push(t.ref); } catch { /* reported: it keeps the source */ } }
+        const failure = (e as { failure?: unknown }).failure;
+        return { ok: false, entry: id, error: (e as Error).message, ...(failure ? { appliedError: failure } : {}), sourcesPutBack: putBack };
+    }
+}
+
 export async function addDependencyChangeImpl(deps: DependencyToolDeps, input: AddDependencyChangeInput): Promise<string> {
     try {
         const problem = addInputProblem(input ?? ({} as AddDependencyChangeInput));
@@ -382,6 +452,7 @@ export async function addDependencyChangeImpl(deps: DependencyToolDeps, input: A
             throw new ReleaseInputError('embeddedParse', `The PRM's dependency changes (${release.dependencyChangesPath}) do not read (${release.dependencyChangesError}): fix the block first.`);
         }
         const provider = findProvider(release, input.provider);
+        const existing = existingTodos(deps, input.existing);
         const form = input.form ?? FORM_OF_KIND[provider.kind ?? ''];
         if (!form) { throw new ReleaseInputError('usageError', `The provider ${provider.id} has no kind the form follows from (${provider.kind ?? 'none'}): give \`form\`.`); }
         // The change items: local ids for the marks, `<product>@<version>#CHI-ITEM-<n>` in the entry.
@@ -408,13 +479,24 @@ export async function addDependencyChangeImpl(deps: DependencyToolDeps, input: A
         } else {
             loaded.document.setEmbedded(release.dependencyChangesPath, list, { model });
         }
+        const prmBefore = existing.length && input.dryRun !== true ? fs.readFileSync(r.prm, 'utf8') : undefined;
         const saved = await deps.store.save(loaded, { expectedRevision: input.expectedRevision, dryRun: input.dryRun === true });
         const base = {
             release: `${r.product}@${r.version}`, entry: id, provider: provider.id, form, written: saved.written, revision: saved.revision,
             prm: toWorkspacePath(deps, r.prm),
             ...(marked ? { changeMarks: { release: r.version, changeItems: items } } : {}),
         };
-        if (input.dryRun === true || !saved.written) { return json({ ok: true, ...base, filed: null }); }
+        if (input.dryRun === true || !saved.written) { return json({ ok: true, ...base, filed: null, ...(existing.length ? { recorded: null, existing: existing.map((t) => t.ref) } : {}) }); }
+        if (existing.length) {
+            // The work is there already: record it for the entry instead of filing new todos.
+            const recorded = await recordExisting(deps, r, id, existing);
+            if (recorded.ok !== true && prmBefore !== undefined) {
+                // All or nothing: an entry left written but unrecorded would be filed again (new todos) by the next filing.
+                fs.writeFileSync(r.prm, prmBefore, 'utf8');
+                return json({ ok: false, ...base, written: false, entryRemoved: true, filed: null, recorded });
+            }
+            return json({ ok: recorded.ok === true, ...base, filed: null, recorded });
+        }
         // Filed at once: the plan's create and place for this entry.
         const filed = JSON.parse(await fileDependencyChangesImpl(deps, { release: `${r.product}@${r.version}`, entries: [id] })) as Record<string, unknown>;
         return json({ ok: filed.ok === true, ...base, filed });
@@ -478,6 +560,17 @@ const PATH_KEYED = ['content', 'forms', 'lists', 'headlines', 'codeSpecs', 'unit
 const under = (key: string, at: string): boolean => key === at || key.startsWith(`${at}/`);
 
 /**
+ * The JSON form of the provider's interface extract `theirs` (a fragment body), its section at `at` placed where
+ * `reference` holds it: a body taken before extracts kept the items ahead of a kept one holds an item of a scalar
+ * list at an earlier position, and read as it is it would write an empty value at `at` (tom_specs checksplit14).
+ */
+export function adoptedFragmentJson(model: SpecModel, tree: SomMetaTree, theirs: string, reference: SpecDocumentType, at: string): Record<string, unknown> {
+    const fragment = yamlDecode(theirs, tree).document;
+    alignExtract(model, fragment, reference, at);
+    return fragment.toJson() as Record<string, unknown>;
+}
+
+/**
  * `view` (a document's JSON form) with the subtree at `at` taken from `fragment`: every value at or below `at` dropped,
  * then the fragment's values at or below it written. The list holding `at` keeps its items.
  */
@@ -533,6 +626,12 @@ export function entriesAfter(list: readonly EntryRecord[], entry: string, option
             return undefined;
     }
 }
+
+/**
+ * The proposals answered in this window (their `proposalKey` → the option, or `written`): a proposal the next update
+ * brings again is not asked again (services/dependencyProposals.ts, *Asked once*).
+ */
+const ANSWERED_PROPOSALS = new Map<string, string>();
 
 /** The live proposal ports of release `r` (the asks, the writes into the PRM, the integration specification and the todos). */
 export function liveDependencyProposalPorts(deps: DependencyToolDeps, r: ResolvedRelease, rerun: () => Promise<string>): ProposalPorts {
@@ -622,6 +721,34 @@ export function liveDependencyProposalPorts(deps: DependencyToolDeps, r: Resolve
             // No option in the reply: the ceiling's fallback answer when it waited out, else words without a choice.
             return timeoutMinutes !== undefined && !/^The (answers|user clicked)/.test(reply) ? { timedOut: true } : { closed: true };
         },
+        askMembers: async (_ps, q, timeoutMinutes) => {
+            const { ASK_USER_LIVE_TOOL } = require('./ask-user-tool') as typeof import('./ask-user-tool');
+            const { memberOptionsOfAskReply } = require('../services/dependencyProposals') as typeof import('../services/dependencyProposals');
+            const choices = [
+                ...q.options.map((o) => ({ id: `dep-all-${o.id}`, label: `All: ${o.label}`, kind: 'answer' as const, question: 1 })),
+                ...q.members.flatMap((_m, i) => q.options.map((o) => ({ id: `dep-m${i + 1}-${o.id}`, label: o.label, kind: 'answer' as const, question: i + 2 }))),
+            ];
+            const reply = String(await ASK_USER_LIVE_TOOL.execute({
+                title: q.title,
+                questions: [`${q.text}\n\n**For all of them:**`, ...q.members.map((m, i) => `${i + 1}. \`${m.todo}\`${m.title ? ` — ${m.title}` : ''}`)],
+                choices, ...(timeoutMinutes !== undefined ? { timeoutMinutes } : {}),
+            }));
+            if (reply.startsWith('askUser error')) { throw new Error(reply); }
+            const options = memberOptionsOfAskReply(reply, q.members.map((m) => m.todo), q.options.map((o) => o.id));
+            if (Object.keys(options).length) { return { options }; }
+            return timeoutMinutes !== undefined && !/^The (answers|user clicked)/.test(reply) ? { timedOut: true } : { closed: true };
+        },
+        titles: (todos) => {
+            const out: Record<string, string> = {};
+            for (const ref of todos) {
+                const parts = todoRefParts(ref);
+                const title = parts ? questTodo().findTodoById(parts[0], parts[1])?.title : undefined;
+                if (title) { out[ref] = title; }
+            }
+            return out;
+        },
+        answered: (key) => ANSWERED_PROPOSALS.get(key),
+        remember: (key, answer) => { ANSWERED_PROPOSALS.set(key, answer); },
         apply: async (p, option) => {
             const d = entryOf(p.entry);
             if (!d) { return { ok: false, error: `the PRM has no dependency change ${p.entry}` }; }
@@ -630,13 +757,13 @@ export function liveDependencyProposalPorts(deps: DependencyToolDeps, r: Resolve
                 if (!iis) { return { ok: false, error: `${release} has no integration specification` }; }
                 if (!d.interface) { return { ok: false, error: `${p.entry} names no interface section` }; }
                 if (!p.theirs?.trim()) { return { ok: false, error: 'the proposal carries no interface of the provider' }; }
-                const { yamlDecode, SpecDocument } = require('tom_som_typescript_runtime') as typeof import('tom_som_typescript_runtime');
+                const { SpecDocument } = require('tom_som_typescript_runtime') as typeof import('tom_som_typescript_runtime');
                 const loaded = loadDocument(deps, iis);
                 if (loaded.readOnlyReason) { return { ok: false, error: loaded.readOnlyReason }; }
-                const fragment = yamlDecode(p.theirs, deps.service.metaTree(loaded.root.type)).document;
                 const view = SpecChangeWriter.releaseView(loaded.document, { model });
+                const fragment = adoptedFragmentJson(model, deps.service.metaTree(loaded.root.type), p.theirs, view, d.interface);
                 const after = new SpecDocument();
-                after.loadJson(replaceSubtreeJson(view.toJson() as Record<string, unknown>, fragment.toJson() as Record<string, unknown>, d.interface));
+                after.loadJson(replaceSubtreeJson(view.toJson() as Record<string, unknown>, fragment, d.interface));
                 const items = localItems(d.neededByChangeItems);
                 const { rel } = readPrm();
                 if (specChangeMode(rel) === SpecChangeMode.MARKED) {
@@ -722,8 +849,10 @@ export const ADD_DEPENDENCY_CHANGE_TOOL: SharedToolDefinition<AddDependencyChang
         + '`provider` a provider of the `PRM` (`PRV-PROV-<n>` or its name); `form` (change, candidate, negotiation, fork, product) defaults from its kind; '
         + '`interface` the document path in our specification; `neededBy` {changeItems, features, stages, byContract, byImplementation} (phases phase1…8), `release` (a later release of the product that needs the entry: the dependency check leaves it out of this release\'s gate); '
         + '`todo` {title, description, priority, due}. In a release in work the write is release change marks attributed to `changeItems` '
-        + '(default: chat variable `active-change-items`; none: `noActiveChangeItem`). `neededBy.release` must be a later release of the same product. Refused: `unknownProvider`, `unknownChangeItem`, `releaseClosed`, `revisionConflict`, `embeddedParse`. Answers '
-        + '`{ok, entry, form, written, revision, changeMarks?, filed}`.',
+        + '(default: chat variable `active-change-items`; none: `noActiveChangeItem`). `neededBy.release` must be a later release of the same product. '
+        + '`existing` [`<quest>/<id>`]: todos that already do the work (e.g. completed in the provider\'s quest) are recorded for the entry instead of filed: each gets the entry\'s `source`, then `--applied` (`unknownTodo`, `sourceTaken`: one todo, one entry). '
+        + 'Refused: `unknownProvider`, `unknownChangeItem`, `releaseClosed`, `revisionConflict`, `embeddedParse`. Answers '
+        + '`{ok, entry, form, written, revision, changeMarks?, filed, recorded?}`.',
     tags: ['release', 'tomspecs', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: false,
@@ -749,14 +878,15 @@ export const ADD_DEPENDENCY_CHANGE_TOOL: SharedToolDefinition<AddDependencyChang
             changeItems: CHANGE_ITEMS_PARAM,
             todo: {
                 type: 'object',
-                required: ['title'],
+                required: ['title', 'description'],
                 properties: {
                     title: { type: 'string' },
-                    description: { type: 'string' },
+                    description: { type: 'string', description: 'What the provider does and why; every PRM entry has one.' },
                     priority: { type: 'string', enum: ['low', 'medium', 'high', 'critical'] },
                     due: { type: 'string', description: 'YYYY-MM-DD.' },
                 },
             },
+            existing: { type: 'array', items: { type: 'string' }, description: 'Todos that already do the work, `<quest>/<id>` (live or archived): recorded for the entry (source set, `--applied`), nothing filed.' },
             author: { type: 'string', description: 'In a release in work: the review member the marks are attributed to.' },
             expectedRevision: { type: 'string', description: 'The PRM\'s revision when read; refused when it moved since.' },
             dryRun: { type: 'boolean', description: 'Answer what would be written; nothing written or filed.' },
@@ -794,10 +924,10 @@ export const SYNC_DEPENDENCIES_TOOL: SharedToolDefinition<SyncDependenciesInput>
     displayName: 'Sync Dependencies',
     description:
         'The whole dependency update of a release (`tomspecs :spec-dep-update`): files what is unfiled, back-syncs the filed todos into the PRM, checks, '
-        + 'writes the planning state, and applies its plan — `create`, `place`, `update` (the owner\'s tracking flow, a moved entry\'s `source`) and '
+        + 'writes the planning state, and applies its plan — `create`, `place`, `update` (the owner\'s tracking flow, a moved or placed todo\'s `source`) and '
         + '`messages` (a withdrawn entry to the provider\'s quest master). Answers `{ok, release, entries, created, failed?, prmWrites, check, findings, '
         + 'proposals, derived}`: `proposals` (interfaceChanged, negotiationOutcome, bodyRefresh, memberAdded, todoDeleted) are for a person and never '
-        + 'applied by the update. `askProposals: true` puts each to the user, one question each (while the release\'s process runs: attended it waits '
+        + 'applied by the update. `askProposals: true` puts each to the user once, one question each (todos: one per kind and entry) (while the release\'s process runs: attended it waits '
         + 'for the answer, in night mode `releaseMaster.dependencyAskNightMinutes`), applies the answer and runs the update again; one nobody answers '
         + 'is written as a question (text: at the interface section of the integration specification; a todo: into its `decisions`), answered in '
         + '`questions` with where. `dryRun` answers the plan.',

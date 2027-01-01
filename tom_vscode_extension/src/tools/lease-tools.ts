@@ -3,7 +3,9 @@
  * services/leaseStore.ts). They work for the queue item the calling turn runs in:
  *
  *   - tomAi_claimLeases — claim a resource the turn discovers in addition, waiting at most 15 minutes for another
- *     run's lease; after that it fails, naming who holds what (the agent records a follow-up)
+ *     run's lease; after that the claim is handed over to the item (leasewait1): the agent ends its turn, the item
+ *     waits for the resource with Proceed anyway and sends the prompt again; an item that cannot take it over (none
+ *     runs the turn's stage any more) answers a plain timeout
  *   - tomAi_releaseLeases — give back what the tool claimed (all, or some); the rest goes with the item's others
  *   - tomAi_listLeases — the item's leases, or a repository's lease table
  *   - tomAi_claimReleaseLease — the release lease `named://release/<product>@<line>` for the item's release todo (02b_rcy5)
@@ -15,7 +17,7 @@ import { claimReleaseLease, lineOfVersion, parseReleaseLeaseResource, releaseLea
 import { findTodoById } from '../managers/questTodoManager';
 import { readTodoProcess } from '../managers/todoProcessPositions';
 import { processTodoOf } from '../utils/processItem';
-import { queueLeasePorts, type HeldLeases, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
+import { leaseHandOverInstruction, queueLeasePorts, type HeldLeases, type LeaseHandOver, type LeaseWork, type QueueLeasePorts } from '../services/queueLeases';
 import { leaseKeyOfRemote, type ReadTable } from '../services/leaseStore';
 import { currentQueueItemId } from '../services/userWaits';
 import { logResource } from '../services/resourceLog';
@@ -38,6 +40,8 @@ export interface LeaseToolDeps {
     record(itemId: string, held: HeldLeases): void;
     release(itemId: string, resources?: readonly string[]): Promise<string[]>;
     leaseWork(itemId: string): LeaseWork | undefined;
+    /** Hand a timed-out claim over to item `itemId` (leasewait1); false: it cannot take it over. */
+    handOver?(itemId: string, handOver: LeaseHandOver): boolean;
     /** A repository's lease table (its key `git://<server>/<owner>/<repository>`). */
     readTable(key: string): Promise<ReadTable>;
     /** A repos.yaml path or remote as its key; undefined when it names no repository. */
@@ -102,9 +106,16 @@ export async function claimLeasesImpl(deps: LeaseToolDeps, input: ClaimLeasesInp
         const text = r.conflicts.length ? waitingText(r.conflicts) : `waiting for leases: ${r.failures.map((f) => `${f.repository}: ${f.error}`).join('; ')}`;
         const left = deadline - deps.now().getTime();
         if (left <= 0) {
-            if (waited) { logResource({ kind: 'wait-end', resources, item: item.id, quest: item.quest, run: item.run, detail: `tomAi_claimLeases gave up after ${waitMinutes} minutes` }); }
-            return refuse('timeout', `Not claimed within ${waitMinutes} minutes: ${text.replace(/^waiting for leases: /, '')}. Do not edit these resources: record a follow-up (tomAi_createQuestTodo) for the work that needs them.`, {
-                heldBy: r.conflicts.map((c) => ({ resource: c.resource, held: c.held, holder: holderText(c.lease), stale: c.stale })),
+            const heldBy = r.conflicts.map((c) => ({ resource: c.resource, held: c.held, holder: holderText(c.lease), stale: c.stale }));
+            const holders = text.replace(/^waiting for leases: /, '');
+            // The claim becomes the item's (leasewait1): it waits after the turn, with Proceed anyway, and sends the prompt again.
+            const handedOver = deps.handOver?.(item.id, { resources, reason, ...(item.todo ? { todo: item.todo } : {}), at: deps.now().toISOString() }) === true;
+            if (waited) { logResource({ kind: 'wait-end', resources, item: item.id, quest: item.quest, run: item.run, detail: `tomAi_claimLeases gave up after ${waitMinutes} minutes${handedOver ? ': handed over to the item' : ''}` }); }
+            if (handedOver) {
+                return refuse('timeout', leaseHandOverInstruction(resources, holders), { handedOver: true, heldBy, ...(r.failures.length ? { failures: r.failures } : {}) });
+            }
+            return refuse('timeout', `Not claimed within ${waitMinutes} minutes: ${holders}. Do not edit these resources: record a follow-up (tomAi_createQuestTodo) for the work that needs them.`, {
+                heldBy,
                 ...(r.failures.length ? { failures: r.failures } : {}),
             });
         }
@@ -121,8 +132,10 @@ export const CLAIM_LEASES_TOOL: SharedToolDefinition<ClaimLeasesInput> = {
         'Claim leases on resources the turn needs beyond what its queue item claimed before it was sent (the extension claims the todo\'s ' +
         'own). `resources` in the resource notation (`git://<server>/<owner>/<repository>[@<branch>][#<path>]`, `named://<name>`), ' +
         '`reason`, `waitMinutes` (0 to 15, default 15). While another run holds one, it waits and tries again (30 s growing to 2 min); after ' +
-        '`waitMinutes` it fails with `timeout` and `heldBy` (resource, holder, stale): then do not edit those resources and record a ' +
-        'follow-up todo instead. Claimed for the item the turn runs in, released with its other leases (in a process item with the current ' +
+        '`waitMinutes` it answers `timeout` with `heldBy` (resource, holder, stale) and `handedOver: true`: the claim is the item\'s now — ' +
+        'do not edit those resources, do not set the todo blocked, end your turn with a note of what is left; the item waits for them ' +
+        '(Proceed anyway is the user\'s) and sends your prompt again in your session. Without `handedOver` record a follow-up todo instead. ' +
+        'Claimed for the item the turn runs in, released with its other leases (in a process item with the current ' +
         'todo\'s) or by tomAi_releaseLeases. Refused: `noItem` (a turn outside the queue), `invalidResource`, `noResources`, `noReason`, ' +
         '`invalidWait`. Answers `{ok, claimed, waitedMinutes, notCoordinated?}`.',
     tags: ['leases', 'queue', 'tom-ai-chat'],
@@ -362,6 +375,7 @@ export const liveLeaseToolDeps: LeaseToolDeps = {
     record: (itemId, held) => { liveQueue()?.recordToolLeases(itemId, held); },
     release: async (itemId, resources) => liveQueue()?.releaseToolLeases(itemId, resources) ?? [],
     leaseWork: (itemId) => liveQueue()?.leaseWorkOf(itemId),
+    handOver: (itemId, handOver) => liveQueue()?.handOverLeaseClaim(itemId, handOver) ?? false,
     readTable: async (key) => liveLeaseStore()?.read(key) ?? { ok: false, repository: key, code: 'notCoordinated', error: 'no lease store (no Tom root)' },
     repositoryKey: (ref) => {
         const byPath = liveLeaseRepositories().find((r) => r.path === ref.trim().replace(/\/+$/, ''));

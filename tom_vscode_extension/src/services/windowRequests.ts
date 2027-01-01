@@ -40,8 +40,9 @@
  *   from another window's Status Page, sent by the master, handlers/remotePush-handler.ts) or `takeProcessDecision`
  *   (a decision's option taken in the run's window for a paired phone, as Decide… takes it) or `finishReviewRound`
  *   (Finish review round on a run waiting at a review, for a paired phone: a decision after it is left open and its
- *   choices come back in the reply's `data`; services/processActionService.ts). The window takes each file, deletes
- *   it and carries it out.
+ *   choices come back in the reply's `data`; services/processActionService.ts) or `reloadRound` / `reloadRoundCancel`
+ *   (another window started a reload round, or cancelled it: services/reloadRound.ts). The window takes each file,
+ *   deletes it and carries it out.
  * - `requests/_quest/<quest>/<time>-<n>.json` — a request to whichever window
  *   of `<quest>` is open (vscimpb214): what a run of a quest is asked to do
  *   (the control items' requests, resuming a run, passing a checkpoint)
@@ -67,6 +68,7 @@ import * as path from 'path';
 import { parseAspectRename, type AspectRename } from '../utils/aspectRename';
 import type { InteractionView } from './userInteractions';
 import type { WorkspaceSilence } from './workspaceSilence';
+import type { ReloadRound } from './reloadRound';
 
 /** How often a window looks for its requests and for changed asks (the sweep; the watcher only makes it sooner). */
 export const REQUEST_SWEEP_MS = 3_000;
@@ -129,7 +131,10 @@ export type WindowRequest =
     | { type: 'remoteRevoke'; deviceId: string; from?: string }
     | { type: 'remoteTestPush'; subscriptionId: string; from?: string }
     | { type: 'takeProcessDecision'; run: string; label: string; from?: string }
-    | { type: 'finishReviewRound'; run: string; from?: string };
+    | { type: 'finishReviewRound'; run: string; from?: string }
+    | { type: 'alignProfile'; profileId?: string; resetRuns: boolean; from?: string }
+    | { type: 'reloadRound'; round: ReloadRound; from?: string }
+    | { type: 'reloadRoundCancel'; roundId: string; from?: string };
 
 /** What a window does with the requests it is sent. */
 export interface WindowRequestHandlers {
@@ -176,6 +181,15 @@ export interface WindowRequestHandlers {
     takeProcessDecision?(run: string, label: string): RequestOutcome | Promise<RequestOutcome>;
     /** A paired phone finishes the review round of run `run`: a decision after it is left open (`data.decision`). */
     finishReviewRound?(run: string): RequestOutcome | Promise<RequestOutcome>;
+    /**
+     * Another window aligns the profile defaults (profui1): this quest's default becomes `profileId` (undefined: the
+     * workspace default), `resetRuns`: its runs use it; the reply's `data.runsReset` lists the runs reset.
+     */
+    alignProfile?(profileId: string | undefined, resetRuns: boolean): RequestOutcome | Promise<RequestOutcome>;
+    /** Another window started a reload round (reloadready1, services/reloadRound.ts): this window takes part. */
+    reloadRound?(round: ReloadRound): RequestOutcome;
+    /** The starting window cancelled the reload round `roundId`: this window's part ends, its parked prompts go on. */
+    reloadRoundCancel?(roundId: string): RequestOutcome;
 }
 
 let rootDir: string | undefined;
@@ -429,6 +443,12 @@ function carryOut(handlers: WindowRequestHandlers, request: WindowRequest): Requ
                 ? handlers.takeProcessDecision(request.run, request.label) : false;
         case 'finishReviewRound':
             return handlers.finishReviewRound && typeof request.run === 'string' ? handlers.finishReviewRound(request.run) : false;
+        case 'reloadRound': return handlers.reloadRound && request.round ? handlers.reloadRound(request.round) : false;
+        case 'reloadRoundCancel': return handlers.reloadRoundCancel ? handlers.reloadRoundCancel(String(request.roundId)) : false;
+        case 'alignProfile':
+            return handlers.alignProfile
+                ? handlers.alignProfile(typeof request.profileId === 'string' && request.profileId ? request.profileId : undefined, request.resetRuns === true)
+                : false;
         default: return false;
     }
 }

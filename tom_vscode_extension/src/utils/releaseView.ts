@@ -46,6 +46,7 @@ import { entryStack } from './processItem';
 import { releaseRunName } from './processRuns';
 import { isWindowAlive } from './windowHeartbeat';
 import { compareVersions } from './productFolder';
+import { dependencyRisk, releasePhaseNumber } from './releaseWatch';
 
 // ---------------------------------------------------------------------------
 // Inputs
@@ -455,6 +456,20 @@ function riskOf(prm: ReleasePrmView | undefined, process: ReleaseProcessView | u
         if (needed && available && available > needed) { out.push(`dependency ${str(d.id)}: available ${available}, needed by ${needed}`); }
     }
     if (process && /gate/i.test(process.step)) {
+        // The open deadlines at risk, at the gate that decides on them (wait, move the change items, ask the provider):
+        // the rule of the release watch's deadline-at-risk event, for the phase deadlines (a date is the line above).
+        const phase = releasePhaseNumber(process.phase);
+        for (const d of prm.dependencyChanges) {
+            const neededBy = (d.neededBy ?? {}) as Record<string, unknown>;
+            const risk = dependencyRisk({
+                id: str(d.id), state: str(d.state) || undefined, status: str(d.status) || undefined,
+                ...(/^phase/.test(str(neededBy.byContract)) ? { byContract: str(neededBy.byContract) } : {}),
+                ...(/^phase/.test(str(neededBy.byImplementation)) ? { byImplementation: str(neededBy.byImplementation) } : {}),
+            }, phase, '');
+            if (!risk) { continue; }
+            const iface = str(d.interface);
+            out.push(`dependency ${str(d.id)}: needed by ${risk.field} ${risk.deadline}${iface ? ` (${iface})` : ''}, ${str(d.state) || 'not available'}, at ${process.phase}/${process.step}`);
+        }
         for (const s of prm.syncPoints) {
             const state = str(s.state);
             if (state !== 'agreed' && state !== 'decided') { out.push(`synchronization point ${str(s.id)} is ${state || 'open'} at ${process.phase}/${process.step}`); }

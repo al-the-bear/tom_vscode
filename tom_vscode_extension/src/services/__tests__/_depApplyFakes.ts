@@ -88,7 +88,12 @@ export function depFakes(): DepFakes {
             put(q, fileName, todo);
         },
         update: (q, id, fields) => {
-            const l = liveLocate(q, id);
+            // As the live writer (questTodoManager.updateTodo): a live todo, else an archived one; never a deleted one.
+            const archived = (): { fileName: string; index: number } | undefined => {
+                const l = locate(q, id);
+                return l && !/-deleted\./.test(l.fileName) ? l : undefined;
+            };
+            const l = liveLocate(q, id) ?? archived();
             if (!l) { throw new Error(`${q}/${id} was not found`); }
             const e = quest(q).get(l.fileName)![l.index];
             for (const [k, v] of Object.entries(fields)) { if (v === null) { delete e[k]; } else { e[k] = JSON.parse(JSON.stringify(v)); } }

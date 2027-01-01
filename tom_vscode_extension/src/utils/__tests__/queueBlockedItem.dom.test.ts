@@ -6,6 +6,8 @@
  *        anyway (runBlockedTodoAnyway); a single todo's has no Continue; the hint is black on the amber header
  *   QB-6 (pefix3) the hint reads `⛔ blocked by: <quest>/<id> (<status>)` — one blocker, two comma-separated, an old
  *        stored value naming a bare id; another reason `blocked until …`; the tooltip keeps the long form
+ *   QB-8 (verblock1) an item held at a todo that waits for a published version: the hint names the version and the
+ *        time of the check, and Check now posts checkVersionBlocks; an item held by a todo blocker has no Check now
  *   QB-2 the toolbar's Stop and Interrupt are enabled while the run has a held item
  *   QB-4 an item held at a todo's open decisions (decision-needed) has Stop (back to staged) and no Continue or Run
  *        anyway; a pending item has no Stop
@@ -79,6 +81,23 @@ describe('a held queue item', () => {
         assert.equal(w.document.getElementById('stopActiveBtn').disabled, false);
         assert.match(w.document.getElementById('stopActiveBtn').title, /held at a blocked todo/);
         assert.equal(w.document.getElementById('interruptForContinuationBtn').disabled, false);
+    });
+});
+
+describe('an item held at a version blocker', () => {
+    test('QBI-8: the version in the hint, Check now', (t) => {
+        const held = (id: string, blockedOn: string) => ({ ...base, id, status: 'todo-blocked', originalText: id, expandedText: id, repeatCount: `${id}*`, blockedOn, blockedActions: { canSkip: true, canRunAnyway: true } });
+        const { w, posted } = editor(t, [
+            held('ver', 'todo tv2_x is blocked until tom_x ≥ 1.121.0 — now 1.120.0 ✗ (checked 12:40)'),
+            held('dep', 'todo tw1_x waits for q1/gate1 (in-progress)'),
+        ]);
+        const header = (id: string): Win => [...w.document.querySelectorAll('.queue-item')].find((e: Win) => e.innerHTML.includes(`'${id}'`)).querySelector('.status-bar');
+        assert.equal(header('ver').querySelector('.todo-blocked-badge').textContent, '[\u26d4 blocked until tom_x ≥ 1.121.0 — now 1.120.0 ✗ (checked 12:40)]');
+        const check = [...header('ver').querySelectorAll('button')].find((b: Win) => b.textContent === 'Check now');
+        assert.ok(check, 'Check now beside the version blocker');
+        w.eval(`(function (event) { ${check.getAttribute('onclick')} })({ stopPropagation: function () {} })`);
+        assert.deepEqual(posted.filter((m) => m.type === 'checkVersionBlocks'), [{ type: 'checkVersionBlocks', id: 'ver' }]);
+        assert.equal([...header('dep').querySelectorAll('button')].some((b: Win) => b.textContent === 'Check now'), false, 'none for a todo blocker');
     });
 });
 

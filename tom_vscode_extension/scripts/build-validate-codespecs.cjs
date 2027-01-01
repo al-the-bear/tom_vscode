@@ -31,7 +31,7 @@
  * in the checkout), compiled there, and the export is removed afterwards. Its
  * stamp names the checkout's HEAD with `dirty: false`: another session's
  * uncommitted clitool edit never reaches a released binary. This is the form a
- * release uses (`tomspecs :gate-extension-bundles` names it in its repack
+ * release uses (buildkit's `release.bundled-copies` names it in its repack
  * command). `TOM_SOM_FROM_HEAD=1` in the environment does the same, so an
  * install that packs the committed SOM packages (`TOM_SOM_FROM_HEAD=1
  * ./compile_and_install.sh`) builds the binary from the same commit.

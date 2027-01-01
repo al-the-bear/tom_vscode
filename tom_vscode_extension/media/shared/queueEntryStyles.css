@@ -116,7 +116,8 @@
     .status-left { flex-wrap: wrap; flex-shrink: 1; min-width: 0; }
     .status-right { flex-wrap: wrap; justify-content: flex-end; }
   }
-  .status-icons { display:flex; align-items:center; gap:3px; }
+  /* The status line's buttons (trash, file, the moves) never give way, as the position does (ctrlstuck1). */
+  .status-icons { display:flex; align-items:center; gap:3px; flex-shrink: 0; }
   .details-hidden { display:none; }
   .mainprompt-content.is-active { font-weight: 700; }
   .preprompt-block { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px; }
@@ -237,6 +238,10 @@
   cursor: pointer;
 }
 .control-wait { font-size: 10px; font-style: italic; margin-left: 4px; }
+/* A control item's windows (ctrlstuck1): the member list's rows, coloured by how each ended. */
+.control-progress .cp-confirmed .cp-mark { color: var(--vscode-testing-iconPassed, #388a34); }
+.control-progress .cp-refused .cp-mark { color: var(--vscode-errorForeground, #c00); }
+.control-progress .cp-unknown .cp-mark, .control-progress .cp-withdrawn .cp-mark { opacity: 0.7; }
   /* A repeated item's answers, one chip per repetition (the todo id or the repetition number). */
   .rep-answer-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
   .rep-answer-chip { font-size: 10px; padding: 1px 6px; border-radius: 9px; border: 1px solid #4a9eff; background: transparent; color: var(--vscode-foreground); cursor: pointer; }
@@ -309,6 +314,14 @@ body.queue-editor-page > .queue-scroll { flex: 1 1 auto; min-height: 0; overflow
 .group-members .gm-states { flex: none; min-width: 1.4em; display: inline-flex; gap: 1px; }
 .group-members .gm-state { cursor: help; }
 .group-members .gm-unprotected { opacity: 0.55; }
+/* The group order and quick actions (qmemorder1): ⋯ at the row's end, its menu below the row, ⏸ behind the id. */
+.group-members .gm-clickable { cursor: pointer; }
+.group-members .gm-more, .group-members .gm-pause-mark { flex: none; border: none; background: none; color: inherit; cursor: pointer; padding: 0 3px; }
+.group-members .gm-more-open { background: var(--vscode-toolbar-activeBackground, rgba(128, 128, 128, 0.25)); border-radius: 3px; }
+.group-members .gm-menu { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 4px 2.2em; }
+.group-members .gm-menu[hidden] { display: none; }
+.group-members .gm-act { font-size: 0.9em; }
+.group-members .gm-loop { flex: none; opacity: 0.6; padding: 0 4px; }
 .group-members .gm-blockers, .group-members .gm-blocks { flex: none; opacity: 0.8; max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 600px) {
   .group-members .gm-after, .group-members .gm-own, .group-members .gm-due, .group-members .gm-blockers, .group-members .gm-blocks { max-width: 6em; }

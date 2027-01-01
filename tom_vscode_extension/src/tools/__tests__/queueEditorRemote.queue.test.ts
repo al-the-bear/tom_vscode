@@ -16,6 +16,14 @@
  *         same path as at the desk
  *   QER-6 (rmcfollow2) the toolbar's sending switch on a phone is the run bar's Pause / Resume of the run it names (the
  *         device the source); at the desk it is not handled here (the queue setting's own toggle)
+ *   QER-8 (qmemorder1) a GROUP item's member list at the desk: Move to top writes the group's `comprised_of` through the
+ *         todo panel's action, the item's hand-made choices kept per member; Sort declined writes nothing; Remove
+ *         completed and Remove from group confirmed write (the todos stay); the state offers `groupActions`
+ *   QER-9 the quick actions: Done (the user's own only, confirmed), Cancel member (a reason into its notes; no reason:
+ *         nothing), Unblock check (freed when its blockers are done, else what blocks it), Pause here (set, marked on
+ *         the member, set again: cleared); a release group refuses them and its state has no `groupActions`; a prefix
+ *         walk walks no group; Answer decisions on a phone leads to the Q&A page's Decisions tab on that todo
+ *   QER-10 on a phone: `groupMemberAction` is on the allow-list and asks through the phone's pickers
  */
 
 import test, { after, describe } from 'node:test';
@@ -49,7 +57,9 @@ import { TimerEngine } from '../../managers/timerEngine.js';
 import { PromptQueueManager } from '../../managers/promptQueueManager.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
-import { QUEUE_REMOTE_MESSAGES, createQueueEditorRemoteSession, handleControlMessage, remoteQueueState, REMOTE_SENT_ITEMS } from '../../handlers/queueEditor-handler.js';
+import { QUEUE_REMOTE_MESSAGES, createQueueEditorRemoteSession, handleControlMessage, queueNavigateUrl, remoteQueueState, REMOTE_SENT_ITEMS } from '../../handlers/queueEditor-handler.js';
+import { findTodoById } from '../../managers/questTodoManager.js';
+import * as YAML from 'yaml';
 import type { PageHost, PageNotifyLevel, PageConfirmRequest } from '../../utils/pageHost.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
@@ -209,5 +219,126 @@ describe('the queue editor on a phone', () => {
         assert.equal(await handleControlMessage({ host: desk.host, remote: false, collapsed: new Set() } as never, { type: 'toggleAutoSend', run: 'r1' }), false);
         assert.equal(qm.runQueueSettings('r1').autoSend, true, 'unchanged by the control path');
         qm.setRunAutoSend('r1', false, 'test');
+    });
+
+    /** The quest's todo file. */
+    const writeTodos = (todos: Array<Record<string, unknown>>): void => {
+        fs.writeFileSync(path.join(WS, '_ai', 'quests', QUEST, `todos.${QUEST}.todo.yaml`), YAML.stringify({ todos: todos.map((t) => ({ description: `do ${String(t.id)}`, priority: 'medium', created: '2026-12-09', ...t })) }));
+    };
+    const members = (id: string): string[] => [...(findTodoById(QUEST, id)?.comprisedOf ?? [])];
+    /** A desk session over a host whose confirmation and text input answer as given. */
+    const desk = (answers: { confirm?: boolean; input?: string } = {}) => {
+        const h = fakeHost(answers.confirm ?? false);
+        const inputs: string[] = [];
+        h.host.input = async (r) => { inputs.push(r.title); return answers.input; };
+        return { ...h, inputs, send: (msg: Record<string, unknown>) => handleControlMessage({ host: h.host, remote: false, collapsed: new Set() } as never, msg) };
+    };
+    const groupItem = async (walk: string) => PromptQueueManager.instance.enqueue({ originalText: 'Do ${repeatTodoId}', repeatCount: walk, run: 'r8', runIsExplicit: true, deferSend: true, initialStatus: 'staged' } as never);
+
+    test('QER-8: a GROUP item\'s member order at the desk', async () => {
+        const qm = PromptQueueManager.instance;
+        writeTodos([
+            { id: 'g8', title: 'G8', status: 'group', comprised_of: ['a8', 'b8', 'c8', 'd8'] },
+            { id: 'a8', status: 'completed' }, { id: 'b8', status: 'not-started', priority: 'low' }, { id: 'c8', status: 'not-started', priority: 'high' }, { id: 'd8', status: 'not-started', priority: 'high' },
+        ]);
+        const item = await groupItem('group:q1/g8');
+        qm.setGroupSelection(item.id, { member: 'd8', checked: false });
+        const d = desk();
+        assert.equal(await d.send({ type: 'groupMemberAction', id: item.id, action: 'top', member: 'c8' }), true);
+        assert.deepEqual(members('g8'), ['a8', 'c8', 'b8', 'd8'], 'written by the todo panel\'s action, no confirmation for a move');
+        assert.deepEqual(d.notes.at(-1), ['info', 'g8: c8 moved to the top.']);
+        const d8 = qm.groupMembers(item.id)!.find((m) => m.id === 'd8')!;
+        assert.deepEqual([d8.chosen, d8.checked], [true, false], 'the hand-made choice is kept per member');
+        assert.deepEqual(qm.getById(item.id)!.groupSelection, { checked: [], unchecked: ['d8'] });
+        assert.deepEqual(qm.groupMembers(item.id)!.map((m) => m.id), ['a8', 'c8', 'b8', 'd8'], 'the list follows the written order');
+        await d.send({ type: 'groupMemberAction', id: item.id, action: 'sort', member: '' });
+        assert.equal(d.confirms.length, 1, 'Sort asks first');
+        assert.match(d.confirms[0].title, /^Sort the members of g8 by priority\?/);
+        assert.deepEqual(members('g8'), ['a8', 'c8', 'b8', 'd8'], 'declined: nothing written');
+        const yes = desk({ confirm: true });
+        await yes.send({ type: 'groupMemberAction', id: item.id, action: 'removeCompleted', member: '' });
+        assert.deepEqual(members('g8'), ['c8', 'b8', 'd8']);
+        await yes.send({ type: 'groupMemberAction', id: item.id, action: 'remove', member: 'b8' });
+        assert.deepEqual(members('g8'), ['c8', 'd8']);
+        assert.equal(findTodoById(QUEST, 'b8')?.status, 'not-started', 'the todo stays in its file');
+        assert.match(yes.confirms.at(-1)!.title, /^Remove b8 from g8\?/);
+        // The state offers the actions for the item's group.
+        const p = open();
+        await p.s.onMessage({ type: 'getState' });
+        const shown = ((p.posted.at(-1) as { items: Array<Record<string, unknown>> }).items).find((i) => i.id === item.id)!;
+        assert.deepEqual(shown.groupActions, { quest: 'q1', groupId: 'g8' });
+        qm.remove(item.id);
+    });
+
+    test('QER-9: the quick actions', async () => {
+        const qm = PromptQueueManager.instance;
+        writeTodos([
+            { id: 'g9', title: 'G9', status: 'group', comprised_of: ['a9', 'u9', 'x9', 'y9', 'c9'] },
+            { id: 'a9', status: 'completed' }, { id: 'u9', status: 'not-started', user_action: true }, { id: 'x9', status: 'blocked', blocked_by: ['a9'] },
+            { id: 'y9', status: 'blocked', blocked_by: ['c9'] }, { id: 'c9', status: 'not-started', notes: 'first note' },
+            { id: 'r9', title: 'R9', status: 'group', group_kind: 'release', release: 'p@1.0.0', comprised_of: ['c9'] },
+            { id: 'pf1_x', status: 'not-started' },
+        ]);
+        const item = await groupItem('group:q1/g9');
+        const act = (d: ReturnType<typeof desk>, action: string, member: string, id = item.id) => d.send({ type: 'groupMemberAction', id, action, member });
+        const no = desk();
+        await act(no, 'done', 'c9');
+        assert.match(no.notes.at(-1)![1], /c9 is not your own todo/);
+        await act(no, 'done', 'u9');
+        assert.equal(findTodoById(QUEST, 'u9')?.status, 'not-started', 'declined: not completed');
+        const yes = desk({ confirm: true, input: 'not needed any more' });
+        await act(yes, 'done', 'u9');
+        assert.equal(findTodoById(QUEST, 'u9')?.status, 'completed', 'the user\'s own, confirmed');
+        await act(no, 'cancel', 'c9');
+        assert.equal(findTodoById(QUEST, 'c9')?.status, 'not-started', 'no reason: nothing');
+        assert.deepEqual(no.inputs, ['Cancel c9?']);
+        await act(no, 'unblock', 'x9');
+        assert.equal(findTodoById(QUEST, 'x9')?.status, 'not-started', 'its blocker is done: freed');
+        assert.equal(no.notes.at(-1)![1], 'x9 is free: a9 is done.');
+        await act(no, 'unblock', 'y9');
+        assert.equal(no.notes.at(-1)![1], 'y9 stays blocked: waits for c9.');
+        await act(yes, 'cancel', 'c9');
+        assert.equal(findTodoById(QUEST, 'c9')?.status, 'cancelled');
+        assert.match(String(findTodoById(QUEST, 'c9')?.notes), /^first note\n\n\d{4}-\d{2}-\d{2}: cancelled from the Prompt Queue \(.+\): not needed any more$/);
+        await act(no, 'pause', 'y9');
+        assert.equal(qm.getById(item.id)!.pauseAtTodo, 'y9');
+        assert.deepEqual(qm.groupMembers(item.id)!.filter((m) => m.pause).map((m) => m.id), ['y9'], 'marked on its row');
+        await act(no, 'pause', 'y9');
+        assert.equal(qm.getById(item.id)!.pauseAtTodo, undefined, 'again: cleared');
+        // A release group: refused, no actions offered.
+        const rel = await groupItem('group:q1/r9');
+        await act(yes, 'top', 'c9', rel.id);
+        assert.match(yes.notes.at(-1)![1], /^r9: /);
+        assert.deepEqual(members('r9'), ['c9']);
+        const p = open();
+        await p.s.onMessage({ type: 'getState' });
+        const shown = ((p.posted.at(-1) as { items: Array<Record<string, unknown>> }).items).find((i) => i.id === rel.id)!;
+        assert.equal(shown.groupActions, undefined, 'a release group: none');
+        // A prefix walk walks no group.
+        const pfx = await groupItem('pf*');
+        await act(no, 'top', 'pf1_x', pfx.id);
+        assert.match(no.notes.at(-1)![1], /walks no group todo/);
+        // Answer decisions on a phone: the Q&A page's Decisions tab on that todo.
+        const url = queueNavigateUrl({ type: 'answerMemberDecisions', id: item.id, member: 'y9', quest: 'q1' });
+        assert.match(String(url), /qaPanel/);
+        assert.match(String(url), /todo=y9/);
+        assert.match(String(url), /quest=q1/);
+        for (const i of [item, rel, pfx]) { qm.remove(i.id); }
+    });
+
+    test('QER-10: the member actions on a phone', async () => {
+        assert.ok(QUEUE_REMOTE_MESSAGES.includes('groupMemberAction'));
+        writeTodos([
+            { id: 'g10', title: 'G10', status: 'group', comprised_of: ['a10', 'b10'] },
+            { id: 'a10', status: 'completed' }, { id: 'b10', status: 'not-started' },
+        ]);
+        const item = await groupItem('group:q1/g10');
+        const p = open(true);
+        await p.s.onMessage({ type: 'groupMemberAction', id: item.id, action: 'removeCompleted', member: '' });
+        assert.equal(p.confirms.length, 1, 'asked through the phone\'s pickers');
+        assert.deepEqual(members('g10'), ['b10']);
+        assert.ok(!p.notes.some(([, text]) => text === 'not available on the remote'), 'not refused');
+        assert.equal(windowNotices().length, 0, 'nothing told through vscode.window');
+        PromptQueueManager.instance.remove(item.id);
     });
 });

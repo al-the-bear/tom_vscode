@@ -545,6 +545,8 @@ trail bucket, since the wire endpoint is the local model.
 
 **`anthropic.chatSendTimeoutMinutes`** (default 240; 0: no limit): how long a chat send — the ANTHROPIC/LLM panel's Send, *Send to Anthropic/LLM*, a todo's Send and Guide me, Telegram — may work without a result before it is stopped. Only working time counts: the clock stands while the send waits for the user (a question, an approval, a plan, an MD Browser ask).
 
+**`anthropic.defaultProfileId`** (unset: the profile marked `isDefault`): the default profile, the *quest default* when it is set in the quest's configuration layer (`config:` of `extension_config.<quest>.yaml`), the workspace's when set in the workspace layer. A prompt runs with its stage's or item's profile, else its session's pinned profile, else its run's own default, else this one, else the profile marked `isDefault`; an id naming no profile is ignored. **@T: Switch profile for the quest** (and *… for all quests of the workspace*) writes it into the quest layer and resets the quest's runs to it. The Prompt Queue's model row shows and sets it (the quest default button), and its **Align the profile defaults…** button resets this quest's runs to it or gives it to the quests of every open window or every quest of the workspace, with or without resetting their runs.
+
 **`anthropic.loginShellEnvironment`** (default true): the processes the extension starts for agents — the Agent SDK's Claude CLI, the shells of `tomAi_runCommand` and `tomAi_runCommandStream` — start with the login shell's PATH and the variables it adds laid over the window's environment, as VS Code's terminals have them (a VS Code started from the Dock has launchd's short PATH). Read once per window; when it fails, the window's environment and a warning in Tom Tool Log. false: the window's environment (user guide, *The agents' environment*).
 
 | Field | Effect |
@@ -1023,6 +1025,22 @@ Each quest has a system timer group `quest-keeper` with two timed requests of ki
 - **Heartbeat now:** the ANTHROPIC/LLM panel's ♥ button and the queue control item `heartbeat` run one at once, also when nothing is new.
 - **Removed settings:** `questRefresh` (its `promptInterval` and `refreshPrompt`) and the quest machine section `questRefresh` are not read; the `_ai` format migration (version 13) carries the refresh prompt into `questKeeperHeartbeat.prompt` when that is not set and removes them.
 
+### Blocked todos (`todoBlocking`)
+
+A todo blocked by a `blocked_until` condition (`<package> >= <x.y.z>`, or `>`) is looked at again by the version check (`services/versionBlockCheck.ts`): at window start, on this interval and shortly after a todo file changed. One window per quest checks (the lowest window id among the quest's open windows), over its quest's live todos and the quests its queue walks; pub.dev is asked once per package per round, and an answer is kept ten minutes. A met condition leaves `blocked_until`; a blocked todo met throughout becomes `not-started`, or `decision-needed` with open decisions, with a notes line (`unblocked: tom_build_kit 1.122.0 ≥ 1.121.0`). A version that is not known (pub.dev not reachable, a package not on pub.dev) changes nothing.
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `todoBlocking.versionCheckMinutes` | 15 | How often the version check runs, in minutes. 0 switches the automatic check off; *@T: Check version blocks now* and the Check now buttons (todo panel, Prompt Queue, phone) run it all the same. A changed interval applies from the next wait. |
+
+### The reload round (`reloadRound`)
+
+*Prepare all windows for reload* (the Prompt Queue's heading button, *@T: Prepare all windows for reload*) pauses every open window's runs and tells their running prompts to park by calling `tomAi_readyForReload`; after the reload they go on where they left off ([the user guide](user_guide.md#reloading-without-losing-work)).
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `reloadRound.stillWorkingMinutes` | 10 | A running prompt that has not parked this many minutes after it was told to is marked *still working* in the banner: wait, or reload anyway (the prompt is then resumable from its item, as after any reload). |
+
 ### The quest keeper's what-changed prompts (`questKeeperNotifications`)
 
 What reaches the quest keeper in its hidden `quest-keeper` lane as a **what-changed prompt**: an item of the informed session `default@quest-keeper` at the front of the lane, asking for a one-line acknowledgement. Events that come while one waits are added to it (combined); the items based on the informed session wait for it, and a compaction follows it.
@@ -1030,8 +1048,8 @@ What reaches the quest keeper in its hidden `quest-keeper` lane as a **what-chan
 | Key | Default | Sends |
 | --- | --- | --- |
 | `enabled` | on | every what-changed prompt; off: none |
-| `finishedTodo` | on | a todo completed: the todo, its group, its commits per repository since its queue item started (else since the last what-changed prompt); *no commits recorded* when it was completed by hand |
-| `finishedGroup` | off | a group todo completed: the group, its members with their status, the commits; a member todo in the same prompt is listed once, with the group |
+| `finishedTodo` | on | a todo completed: its id and title, its group, release and phase; *completed by hand* when no queue item completed it. No commits: a prompt lists at most 100 entries, the newest, and counts the older ones |
+| `finishedGroup` | off | a group todo completed: the group and its members with their status (at most 20, the rest counted); a member todo in the same prompt is listed once, with the group |
 | `releasePhaseFinished` | on | the release todo's process completed a phase: the release, the phase, the release todo |
 | `releaseTagged` | on | the release step tagged the version: the release, the tag, the repository |
 | `merge` | off | a merge into a followed branch: the repository, the branch, the merged commits |

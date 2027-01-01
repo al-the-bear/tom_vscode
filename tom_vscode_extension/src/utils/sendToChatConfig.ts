@@ -148,6 +148,17 @@ export interface SendToChatConfig {
      */
     questKeeperHeartbeat?: { prompt?: string };
     /**
+     * Blocked todos (verblock1, services/versionBlockCheck.ts): how often, in minutes, each window checks the
+     * `blocked_until` conditions of its quests' blocked todos against pub.dev and releases what is met. Default 15;
+     * 0 switches the automatic check off (Check now still runs).
+     */
+    todoBlocking?: { versionCheckMinutes?: number };
+    /**
+     * The reload round (reloadready1, services/reloadRound.ts): a running prompt that has not parked this many minutes
+     * after it was told to is marked *still working* in the banner. Default 10.
+     */
+    reloadRound?: { stillWorkingMinutes?: number };
+    /**
      * The workspace default of the lease switch (06_cex5, utils/leasePolicy.ts): applies to a quest whose
      * extension_config.<quest>.yaml says nothing; a run's `leases` queue setting and a running process's setting win.
      * Unset: off (the queue checks and waits, claims nothing).
@@ -325,6 +336,12 @@ export interface SendToChatConfig {
             toolTrailCollapseChars?: number;
             isDefault?: boolean;
         }>;
+        /**
+         * The default profile (profkind1): the quest default in the quest's layer, else the workspace's; a prompt runs
+         * with it unless its stage, item, pinned session or run names one. Unset or unknown: the profile marked
+         * `isDefault`.
+         */
+        defaultProfileId?: string;
         profiles?: Array<{
             id: string;
             name: string;

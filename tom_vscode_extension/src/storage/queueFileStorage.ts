@@ -24,6 +24,7 @@ import { debugLog } from '../utils/debugLogger.js';
 import { buildQueueEntryFileName, findEntryFileForId, sanitizeHostnameForFile } from '../utils/queueStep5Utils.js';
 import { getWorkspaceName } from '../utils/panelYamlStore.js';
 import { INBOX_SUFFIX } from '../utils/questInbox.js';
+import { writeFileAtomic } from '../utils/atomicWrite.js';
 
 // ============================================================================
 // Constants
@@ -190,7 +191,8 @@ export interface QueuePromptYaml {
     /** A `wait-user` control item: when its checkpoint opened (ISO). */
     'control-opened-at'?: string;
     /** A control item's requests to other windows it waits on, kept over a reload (vscimpb214). */
-    'control-requests'?: Array<{ id: string; file: string; to: string; 'sent-at': number }>;
+    'control-requests'?: Array<{ id: string; file: string; to: string; 'sent-at': number; reply?: { ok: boolean; window: string; quest?: string; at: string } }>;
+    'control-report'?: Array<{ to: string; state: string; window?: string; at?: string }>;
     /** A process item: the work of a process step; its walk's todos send one what-changed prompt at its end (vscimpb97). */
     'process-item'?: boolean;
     /** The Status Page's *Send prompt after reload*: the window that queued it (vscimpb109). */
@@ -262,6 +264,7 @@ export interface QueuePromptYaml {
     /** The ask tool call the item's turn waits in (services/openAskRecord.ts): tool, input, window-id, started-at. */
     'open-ask'?: Record<string, unknown>;
     'group-selection'?: { checked?: string[]; unchecked?: string[] };
+    'pause-at-todo'?: string;
     /** A repeated item's main-prompt answer per repetition (the todo id or the repetition number). */
     'repetition-answers'?: Array<{ key: string; text: string; at: string; 'background-left'?: boolean }>;
     /** The main answer's turn ended with background work still running (a red answer). */
@@ -515,7 +518,8 @@ export function readQueueSettings(): QueueSettings | undefined {
         const content = fs.readFileSync(settingsPath, 'utf8');
         const yaml = requireYaml();
         const raw = yaml.parse(content);
-        if (typeof raw !== 'object' || raw === null) return undefined;
+        // Why: a YAML list is an object too; only a mapping is settings.
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
         return raw as QueueSettings;
     } catch (err) {
         debugLog(`[QueueStorage] Failed to read queue settings: ${err}`, 'ERROR', 'queueStorage');
@@ -538,7 +542,8 @@ export function writeQueueSettings(settings: QueueSettings): boolean {
             ...settings,
         };
         const content = yaml.stringify(merged, { lineWidth: 120 });
-        fs.writeFileSync(settingsPath, content, 'utf8');
+        // Every window of the machine reads this folder: a reader sees the old file or the new one, never half of it.
+        writeFileAtomic(settingsPath, content);
         if (QUEUE_STORAGE_DEBUG) debugLog(`[QueueStorage] Wrote queue settings`, 'INFO', 'queueStorage');
         return true;
     } catch (err) {
@@ -618,7 +623,7 @@ export function writeEntry(
         const schemaLine = `# yaml-language-server: $schema=${SCHEMA_REL}\n`;
         const content = schemaLine + yaml.stringify(doc, { lineWidth: 120 });
 
-        fs.writeFileSync(filePath, content, 'utf-8');
+        writeFileAtomic(filePath, content);
         if (QUEUE_STORAGE_DEBUG) debugLog(`[QueueStorage] Wrote entry: ${fname}`, 'INFO', 'queueStorage');
         return filePath;
     } catch (err) {

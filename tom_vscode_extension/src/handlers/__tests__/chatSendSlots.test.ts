@@ -142,7 +142,8 @@ describe('chat sends: one busy slot per session', () => {
         assert.match(panel, /const slotKey = fresh \? `\$\{targetSession\}~fresh-\$\{Date\.now\(\)\}` : targetSession;/);
         assert.match(panel, /private _panelBusy\(\): boolean \{\s*return this\._panelSendSlot !== undefined \|\| isAnthropicSendInFlight\(this\._panelSession\(\)\);/);
         assert.doesNotMatch(panel, /isAnthropicSendInFlight\(\)/, 'never "any send"');
-        assert.equal((panel.match(/endAnthropicSend\(slotKey\)/g) ?? []).length, 3, 'every way out releases it');
+        // Two ways out before the send (profkind1: no refusal for a profile of the other kind any more).
+        assert.equal((panel.match(/endAnthropicSend\(slotKey\)/g) ?? []).length, 2, 'every way out releases it');
         assert.match(src('handlers/telegram-commands.ts'), /cancelChat: \(\) => cancelAnthropicSend\(\),/);
         // The assist's Cancel stops its own chat send through the host port `cancelChatSend` (handlers/hostPortsLive.ts).
         assert.match(src('services/assistLiveDeps.ts'), /hostPort\('cancelChatSend'\)\(chat\)/);

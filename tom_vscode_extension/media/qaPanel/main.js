@@ -41,6 +41,10 @@
 /* global acquireVsCodeApi, todoLinkApi, todoLinkHtml */
 (function () {
     var vscode = acquireVsCodeApi();
+    // The reload round's banner (media/shared/reloadBanner.js, reloadready1) posts through this page's handle.
+    window.reloadBannerPost = function (m) { vscode.postMessage(m); };
+    // The page's text area (media/shared/pageTextAsk.js, qmtextarea1) answers through this page's handle too.
+    window.pageTextAskPost = function (m) { vscode.postMessage(m); };
     // Todo id links (media/shared/todoLinks.js) post through this page's handle.
     if (typeof todoLinkApi === 'function') { todoLinkApi(vscode); }
     var INIT = window.__INIT__ || {};
@@ -126,6 +130,13 @@
         if (!window.TomInteractionCards) { return null; }
         if (!cards[interaction.id]) { cards[interaction.id] = window.TomInteractionCards.build(interaction, function (msg) { vscode.postMessage(msg); }); }
         return cards[interaction.id];
+    }
+    /**
+     * Rebuild `container` without interrupting typing in it (qafocus1, media/shared/keepTyping.js): the focused text
+     * field stays the same element, with its text as typed, its caret, selection and scroll, and the focus.
+     */
+    function keepTyping(container, rebuild) {
+        if (window.TomKeepTyping) { window.TomKeepTyping.keep(container, rebuild); } else { rebuild(); }
     }
     /** Drop the cards of asks no longer listed open. */
     function pruneCards() {
@@ -401,6 +412,10 @@
     }
 
     function renderDetail() {
+        keepTyping(detail, renderDetailNow);
+    }
+
+    function renderDetailNow() {
         var a = state.selected;
         if (!a) { detail.innerHTML = backButton() + '<div class="empty">Select an entry.</div>'; return; }
         if (a.kind === 'answerGiven') { detail.innerHTML = backButton() + renderAnswerGiven(a); return; }
@@ -424,7 +439,11 @@
     function fieldText(t, d) {
         var k = t.key + '|' + d.index;
         if (decDrafts[k] !== undefined) {
-            if ((decDrafts[k] || '').trim() === (d.decision || '')) { delete decDrafts[k]; } else { return decDrafts[k]; }
+            // The draft stays while its field has the focus (qafocus1): the host saves it trimmed, and the trimmed text
+            // must not replace what is being typed (a trailing space, the caret).
+            var active = document.activeElement;
+            var typing = active && active.getAttribute && active.getAttribute('data-dec-field') === k;
+            if (!typing && (decDrafts[k] || '').trim() === (d.decision || '')) { delete decDrafts[k]; } else { return decDrafts[k]; }
         }
         return d.decision || '';
     }
@@ -637,7 +656,8 @@
     /**
      * Put `html` into the Decisions page. The host refreshes the page every few seconds and after every write, so a
      * rebuild must not undo what the user did on it: each field keeps the size it was dragged to and its scroll, the
-     * focused field its caret and selection, and each open description or work analysis stays open.
+     * focused field stays the same element with its text, caret and selection ({@link keepTyping}), and each open
+     * description or work analysis stays open.
      */
     function replaceDecisions(html) {
         if (html === decisionsHtml) { return; }
@@ -645,15 +665,11 @@
         Array.prototype.forEach.call(pageDecisions.querySelectorAll('textarea.dec-field'), function (a) {
             fields[a.getAttribute('data-dec-field')] = { height: a.style.height, width: a.style.width, scrollTop: a.scrollTop };
         });
-        var active = document.activeElement;
-        var focused = active && active.classList && active.classList.contains('dec-field') && pageDecisions.contains(active)
-            ? { key: active.getAttribute('data-dec-field'), start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection }
-            : null;
         var folds = {};
         Array.prototype.forEach.call(pageDecisions.querySelectorAll('section.dec-todo details[open]'), function (d) {
             folds[d.closest('section.dec-todo').getAttribute('data-key') + '|' + d.className] = true;
         });
-        pageDecisions.innerHTML = html;
+        keepTyping(pageDecisions, function () { pageDecisions.innerHTML = html; });
         decisionsHtml = html;
         Array.prototype.forEach.call(pageDecisions.querySelectorAll('textarea.dec-field'), function (a) {
             var was = fields[a.getAttribute('data-dec-field')];
@@ -665,16 +681,6 @@
         Array.prototype.forEach.call(pageDecisions.querySelectorAll('section.dec-todo details'), function (d) {
             if (folds[d.closest('section.dec-todo').getAttribute('data-key') + '|' + d.className]) { d.open = true; }
         });
-        if (focused) {
-            var again = pageDecisions.querySelector('textarea[data-dec-field="' + focused.key.replace(/"/g, '\\"') + '"]');
-            if (again) {
-                var top = again.scrollTop;
-                again.focus();
-                var end = again.value.length;
-                again.setSelectionRange(Math.min(focused.start, end), Math.min(focused.end, end), focused.direction || 'none');
-                again.scrollTop = top;
-            }
-        }
     }
 
     function render() {

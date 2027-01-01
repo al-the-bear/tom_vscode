@@ -55,7 +55,7 @@ describe('hidden runs and release lanes', () => {
         const toggles = header.querySelector('.run-view-toggles');
         assert.ok(toggles, 'in the second header');
         assert.equal(header.lastElementChild, toggles, 'at its far right');
-        assert.deepEqual([...toggles.querySelectorAll('button')].map((b: Win) => b.id), ['showHiddenRunsBtn', 'showReleaseLanesBtn']);
+        assert.deepEqual([...toggles.querySelectorAll('button')].map((b: Win) => b.id), ['showHiddenRunsBtn', 'showReleaseLanesBtn', 'prepareReloadBtn'], 'beside them Prepare all windows for reload (reloadready1)');
         assert.deepEqual(tabRuns(w), ['default', 'chg1', 'quest-keeper'], 'hidden runs and release lanes left out; quest-keeper waits for you');
         d.getElementById('showHiddenRunsBtn').click();
         assert.deepEqual(tabRuns(w), ['default', 'chg1', 'planning', 'quest-keeper', 'quest-master']);

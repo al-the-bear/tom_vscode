@@ -331,18 +331,13 @@ export const SPEC_CONVERT_TOOL: SharedToolDefinition<SpecConvertInput> = {
     name: 'tomAi_specConvert',
     displayName: 'Spec: Convert',
     description:
-        'Write a TomSpecs document in the other format: `*.tomspecs.yaml` → `*.tomspecs.md` or `*.tomspecs.md` → `*.tomspecs.yaml`, with '
-        + 'the source\'s model stamp (`upgradeModelVersion: true`: the current one). `target` defaults to the same name beside the source; an existing target needs '
-        + '`overwrite`. Refused: a source that is read-only (Markdown whose import is not faithful or has parse '
-        + 'rejections, or a model version that cannot be edited), a target in the source\'s format, a target dirty in an '
-        + 'editor. Markdown has no review pass: a YAML source with review entries is refused (`reviewWouldBeDropped`) '
-        + 'unless `dropReview: true`, and the answer then says how many were left behind (the source keeps them). '
-        + '`import: true` takes a rendition that is not in the canonical form (its only problem: rendering it again gives other '
-        + 'text) as its document and writes its YAML of record (answers `imported`, `renditionDiffers`); render the rendition '
-        + 'again from the new YAML. A rendition with rejected blocks or a lossy section is still refused. '
-        + '`dryRun` returns the diff against the target and writes nothing. YAML → Markdown over a rendition that holds review '
-        + 'annotations the YAML lacks (an answer, a comment, a reply not imported yet) is refused (`renditionHoldsReview`, with the '
-        + '`losses`: kind, id, section) unless `force: true`.' + FIRST_LOOK,
+        'Write a TomSpecs document in the other format: `*.tomspecs.yaml` → `*.tomspecs.md` or back, with the source\'s model stamp '
+        + '(`upgradeModelVersion: true`: the current one). `target` defaults to the same name beside the source; an existing one needs `overwrite`. '
+        + 'Refused: a read-only source, a target in the source\'s format or dirty in an editor. Markdown has no review pass: a YAML source with '
+        + 'review entries is refused (`reviewWouldBeDropped`) unless `dropReview: true`. `import: true` takes a rendition that is not in the '
+        + 'canonical form as its document and writes its YAML of record (`imported`, `renditionDiffers`); rejected blocks or a lossy section '
+        + 'are still refused. `dryRun` returns the diff and writes nothing. YAML → Markdown over a rendition holding review annotations the YAML '
+        + 'lacks is refused (`renditionHoldsReview`, the `losses`) unless `force: true`. Details: doc/llm_tools.md § 10.' + FIRST_LOOK,
     tags: ['tomspecs', 'som', 'docspecs', 'edit', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: true,

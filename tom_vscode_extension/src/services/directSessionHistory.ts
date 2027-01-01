@@ -31,18 +31,17 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { readSession } from './agentSdkSessionStore';
+import { clearSessionId, dropSessionConversationKind, readSession } from './agentSdkSessionStore';
 import { RAW_TURNS_FILENAME } from './raw-turns-store';
+import { writeFileAtomic } from '../utils/atomicWrite';
 import { sessionRoot } from './sessionStorage';
 import type { SessionRecord } from '../utils/agentSdkSessions';
 import { DEFAULT_RUN_SESSION, LEGACY_DEFAULT_SESSION } from '../utils/runSessions';
-import { conversationKindOf, transportMismatch, type SessionProfile } from '../utils/sessionSpecs';
+import { conversationKindOf, type ConversationKind } from '../utils/sessionSpecs';
 
 /**
- * The sessions every quest has: the chat panel's and the prompt queue's. Each
- * has its own history like any other session, but their files may hold both
- * kinds of conversation (an Agent SDK session id and our own history) from
- * before sessions existed, so the transport check does not apply to them.
+ * The sessions every quest has: the chat panel's and the prompt queue's. Each has its own history like any other
+ * session, and like every session keeps one conversation per kind (profkind1).
  */
 export const BUILT_IN_SESSIONS: readonly string[] = ['chat', DEFAULT_RUN_SESSION, LEGACY_DEFAULT_SESSION];
 
@@ -116,6 +115,61 @@ export function hasSessionHistory(folder: string): boolean {
     });
 }
 
+/** The newest modification time (ms) of `folder`'s history files; undefined when there are none. */
+export function latestHistoryMtimeMs(folder: string): number | undefined {
+    let latest: number | undefined;
+    for (const f of HISTORY_FILES) {
+        try {
+            const st = fs.statSync(path.join(folder, f));
+            if (st.size > 0 && (latest === undefined || st.mtimeMs > latest)) { latest = st.mtimeMs; }
+        } catch { /* not there */ }
+    }
+    return latest;
+}
+
+/** Where session `name`'s live conversation is (utils/sessionSpecs.ts `conversationKindOf`: the recorded kind, no stale leftovers). */
+export function sessionConversationKind(root: string, name: string): ConversationKind | undefined {
+    const folder = sessionHistoryFolder(root, name);
+    return conversationKindOf(readSession(root, name), hasSessionHistory(folder), latestHistoryMtimeMs(folder));
+}
+
+/** The folder a cleared session's history files are kept in (readable, never read as its history). */
+export const CLEARED_HISTORY_FOLDER = 'cleared';
+/** How many cleared conversations a session keeps. */
+const CLEARED_KEPT = 5;
+
+/** Move `folder`'s history files aside into `cleared/<stamp>/` (the oldest past {@link CLEARED_KEPT} go); answers the folder, or undefined when there was nothing. */
+function archiveHistory(folder: string, now: Date = new Date()): string | undefined {
+    const sizeOf = (f: string): number => { try { return fs.statSync(path.join(folder, f)).size; } catch { return -1; } };
+    // An empty file holds nothing to keep: it goes; a file with content is moved aside.
+    for (const f of HISTORY_FILES) { if (sizeOf(f) === 0) { fs.rmSync(path.join(folder, f), { force: true }); } }
+    const present = HISTORY_FILES.filter((f) => sizeOf(f) > 0);
+    if (!present.length) { return undefined; }
+    const base = path.join(folder, CLEARED_HISTORY_FOLDER);
+    const into = path.join(base, now.toISOString().replace(/[:.]/g, '-'));
+    fs.mkdirSync(into, { recursive: true });
+    for (const f of present) { fs.renameSync(path.join(folder, f), path.join(into, f)); }
+    try {
+        const old = fs.readdirSync(base).sort();
+        for (const d of old.slice(0, Math.max(0, old.length - CLEARED_KEPT))) { fs.rmSync(path.join(base, d), { recursive: true, force: true }); }
+    } catch { /* best effort */ }
+    return into;
+}
+
+/**
+ * Start session `name` of the history folder `root` afresh (keeperkind1): both kinds of conversation go — the SDK
+ * session id (and the iteration's), the recorded kind, and its own history files, moved aside into
+ * `sessions/<name>/cleared/<stamp>/` so nothing readable is lost. The session keeps its name, base, lifetime and
+ * profile. Every "start afresh" path uses it: a keeper compaction and fresh start, the SESSIONS view's reset, the
+ * chat panel's clear. Answers where the files went.
+ */
+export function clearSessionConversation(root: string, name: string, now: Date = new Date()): { archived?: string } {
+    clearSessionId(root, name);
+    dropSessionConversationKind(root, name);
+    const archived = archiveHistory(sessionHistoryFolder(root, name), now);
+    return archived ? { archived } : {};
+}
+
 /** The file a per-iteration session's folder names its iteration in. */
 export const ITERATION_MARKER_FILE = 'iteration.json';
 
@@ -158,6 +212,14 @@ export interface HistoryScope {
 }
 
 /**
+ * Whether a session based on `base` starts from its history files: when `base` has any (profkind1: its own-history
+ * slot, whatever slot its last turn used — every transport writes them, so it is as current as the base).
+ */
+function seedsHistory(root: string, base: string): boolean {
+    return hasSessionHistory(sessionHistoryFolder(root, base));
+}
+
+/**
  * The history a send in session `name` of quest `questId` uses; `root` is the
  * quest's history folder, where the session files are too. Seeds a based
  * session from its base on its first use; starts a per-iteration session's
@@ -170,11 +232,11 @@ export function resolveHistoryScope(questId: string, root: string, name: string,
     if (plan.iterationKey !== undefined && readIterationMarker(folder) !== plan.iterationKey) {
         clearHistory(folder);
         fs.mkdirSync(folder, { recursive: true });
-        fs.writeFileSync(path.join(folder, ITERATION_MARKER_FILE), JSON.stringify({ key: plan.iterationKey }, null, 2) + '\n');
+        writeFileAtomic(path.join(folder, ITERATION_MARKER_FILE), JSON.stringify({ key: plan.iterationKey }, null, 2) + '\n');
         note = `session "${plan.own}" starts iteration ${plan.iterationKey}`;
         if (plan.seedFrom) {
             const base = sessionHistoryFolder(root, plan.seedFrom);
-            if (hasSessionHistory(base)) {
+            if (seedsHistory(root, plan.seedFrom)) {
                 copyHistory(base, folder);
                 note += ` from "${plan.seedFrom}"'s history`;
             } else {
@@ -185,7 +247,7 @@ export function resolveHistoryScope(questId: string, root: string, name: string,
         const own = sessionHistoryFolder(root, plan.own);
         const base = sessionHistoryFolder(root, plan.seedFrom);
         if (!hasSessionHistory(own)) {
-            if (hasSessionHistory(base)) {
+            if (seedsHistory(root, plan.seedFrom)) {
                 copyHistory(base, own);
                 note = `session "${plan.own}" started from "${plan.seedFrom}"'s history`;
             } else {
@@ -207,17 +269,4 @@ export function resolveHistoryScope(questId: string, root: string, name: string,
         ...(plan.fresh ? { fresh: true as const } : {}),
         ...(note ? { note } : {}),
     };
-}
-
-/**
- * Why `profile` cannot run in session `name` of the history folder `root`:
- * the session's conversation is kept where that profile does not keep one
- * (an Agent SDK session continued by a profile with our own history, or the
- * reverse). The built-in sessions (`chat`, `default`) may hold both and are
- * never refused; a session without a conversation yet takes any profile.
- */
-export function sessionTransportMismatch(root: string, name: string, profile: SessionProfile | undefined): string | undefined {
-    if (BUILT_IN_SESSIONS.includes(name)) { return undefined; }
-    const kind = conversationKindOf(readSession(root, name), hasSessionHistory(sessionHistoryFolder(root, name)));
-    return transportMismatch(name, kind, profile);
 }

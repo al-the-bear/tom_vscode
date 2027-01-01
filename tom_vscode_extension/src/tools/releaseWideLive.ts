@@ -237,7 +237,20 @@ function liveMigrationPorts(base: SpecReleaseDeps): RootMigrationPorts | undefin
             return t ? path.join(questsRoot, quest, t.fileName) : undefined;
         },
         writeReleaseFields: (quest, todoId, f) => {
-            todos.updateTodo(quest, todoId, { title: f.title, groupKind: f.groupKind, release: f.release, product: f.product });
+            todos.updateTodo(quest, todoId, { title: f.title, description: f.description, groupKind: f.groupKind, release: f.release, product: f.product });
+        },
+        dateCode: () => (require('../utils/idPrefix') as typeof import('../utils/idPrefix')).buildIdPrefix(new Date()),
+        todoFiles: () => {
+            // Every quest's todo files, through tom_aiom_ts_api: a rename rewrites references across quests
+            // (questTodoManager renameQuestTodo).
+            const { listQuests, questTodoFiles } = require('tom_aiom_ts_api') as typeof import('tom_aiom_ts_api');
+            const { pomContextForAi } = require('../utils/pomContext') as typeof import('../utils/pomContext');
+            const context = pomContextForAi(path.dirname(questsRoot));
+            return listQuests(context).flatMap((q) => questTodoFiles(context, q, ['live', 'archived', 'deleted']));
+        },
+        renameTodo: (quest, from, to) => {
+            const r = todos.renameQuestTodo(quest, from, to);
+            return r.ok ? { ok: true } : { ok: false, reason: r.reason };
         },
         writeProcessEntry: (quest, todoId, run, variables) => {
             const key = { quest, todoId, process: 'tom_specs' };
@@ -256,6 +269,8 @@ function liveMigrationPorts(base: SpecReleaseDeps): RootMigrationPorts | undefin
             items: (queue()?.items ?? []).map((i) => ({
                 id: i.id, run: itemRun(i),
                 ofTodo: i.processRun?.todoId === todoId || (i.process as { todo?: string } | undefined)?.todo === todoId || i.todoIdPattern === todoId,
+                // A finished item of an earlier step keeps no other todo in the lane (specmig2).
+                ...(i.status === 'sent' || i.status === 'chat-sent' ? { finished: true } : {}),
             })),
             sessions: sessions.listSessions(sessionFolder(quest)).map((s) => s.name),
         }),

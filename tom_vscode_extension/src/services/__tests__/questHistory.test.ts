@@ -21,6 +21,10 @@
  *        for 10 minutes is taken over; another host's lock does not stop this one
  *   QH-11 from scratch: the derived history and the watermark are deleted under the lock, then every input is folded
  *        again (every host's trail, the whole todo archive, no maxInputs limit); the timestamped copies stay
+ *   QH-12 the build lock holds a token: a lock taken over survives the earlier holder's release and touch; its own
+ *        holder releases it
+ *   QH-13 the watermark and the snapshot (history.json, history.md, the stamped copies) are written atomically: a new
+ *        file replaces the old one (another inode), no temporary file is left
  */
 
 import test, { describe } from 'node:test';
@@ -45,7 +49,10 @@ import {
     questCompactedHistoryFile,
     readArchivedTodoRecords,
     readHistoryWatermark,
+    questHistoryFolder,
     todoArchiveFile,
+    writeHistoryWatermark,
+    writeQuestHistorySnapshot,
     type QuestHistoryBuildOptions,
 } from '../questHistory.js';
 import { applyCompactionOutput, parseBlocks, serialiseBlocks } from '../compacted-history.js';
@@ -398,6 +405,45 @@ describe('the quest history', () => {
         assert.ok(Date.now() - fs.statSync(lockFile).mtimeMs < 5000, 'touch refreshes its time');
         takeover!.release();
         assert.equal(HISTORY_BUILD_LOCK_STALE_MS, 10 * 60 * 1000);
+    });
+
+    test('QUHI-12: a lock taken over survives the earlier holder', () => {
+        const quest = sandbox();
+        const lockFile = historyBuildLockFile(quest, 'mbp');
+        const first = acquireHistoryBuildLock(quest, 'mbp')!;
+        assert.ok(first);
+        const old = new Date(Date.now() - HISTORY_BUILD_LOCK_STALE_MS - 1000);
+        fs.utimesSync(lockFile, old, old);
+        const second = acquireHistoryBuildLock(quest, 'mbp')!;
+        assert.ok(second, 'the stale lock is taken over');
+        const held = fs.readFileSync(lockFile, 'utf8');
+        assert.ok(typeof JSON.parse(held).token === 'string', 'the lock records a token');
+        fs.utimesSync(lockFile, old, old);
+        first.touch();
+        assert.ok(fs.statSync(lockFile).mtimeMs < Date.now() - HISTORY_BUILD_LOCK_STALE_MS, 'the earlier holder\'s touch leaves it');
+        first.release();
+        assert.ok(fs.existsSync(lockFile), 'the earlier holder\'s release leaves it');
+        assert.equal(fs.readFileSync(lockFile, 'utf8'), held);
+        assert.equal(acquireHistoryBuildLock(quest, 'mbp', { staleMs: Number.MAX_SAFE_INTEGER }), undefined, 'no third build beside the second');
+        second.touch();
+        assert.ok(Date.now() - fs.statSync(lockFile).mtimeMs < 5000, 'its own holder touches it');
+        second.release();
+        assert.ok(!fs.existsSync(lockFile), 'its own holder releases it');
+    });
+
+    test('QUHI-13: the history files are written atomically', () => {
+        const quest = sandbox();
+        const folder = questHistoryFolder(quest);
+        const wm = { hosts: { mbp: '2026-11-25T11:00:00.000Z' }, lastArchivedTodo: null, builtAt: '2026-11-25T12:00:00.000Z' };
+        const files = ['history.watermark.json', 'history.json', 'history.md', '20261125_120000.history.json', '20261125_120000.history.md'].map((f) => path.join(folder, f));
+        writeHistoryWatermark(quest, wm);
+        writeQuestHistorySnapshot(quest, 'q', [], wm, true);
+        const inodes = files.map((f) => fs.statSync(f).ino);
+        writeHistoryWatermark(quest, wm);
+        writeQuestHistorySnapshot(quest, 'q', [], wm, true);
+        assert.deepEqual(files.map((f, i) => fs.statSync(f).ino !== inodes[i]), [true, true, true, true, true], 'each file replaced by a new one, not rewritten in place');
+        assert.deepEqual(readHistoryWatermark(quest), wm);
+        assert.deepEqual(fs.readdirSync(folder).filter((f) => f.endsWith('.tmp')), [], 'no temporary file left');
     });
 
     test('QUHI-11: a build from scratch', async () => {

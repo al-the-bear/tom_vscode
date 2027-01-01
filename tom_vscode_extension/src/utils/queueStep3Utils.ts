@@ -707,9 +707,12 @@ export function blockHoldingWalk(
 export interface BlockableTodo extends TodoIterationSource {
     /** Ids of the todos this one waits for (`<quest>/<id>` for another quest). */
     blockedBy?: string[];
-    /** Release conditions this check cannot evaluate (`"pkg >= x.y.z"` on pub.dev). */
+    /** Release conditions (`"pkg >= x.y.z"` on pub.dev), judged by the caller's {@link UntilVerdict}. */
     blockedUntil?: string[];
 }
+
+/** The verdict of one `blocked_until` condition from the versions known now (todoBlockingCascade.ts `blockedUntilVerdict`). */
+export type UntilVerdict = (condition: string) => 'met' | 'open' | 'unknown';
 
 /** The status of a blocker, or `undefined` when no todo with that id exists any more. */
 export type BlockerLookup = (ref: string) => { status?: string } | undefined;
@@ -734,26 +737,31 @@ function blockerIsDone(found: { status?: string } | undefined): boolean {
  * `not-started` before picking, so a todo that waited on an earlier one of
  * the same list runs as soon as that one is done.
  *
- * A todo stays blocked when one blocker is still open, when it carries no
- * `blocked_by` (a block stated only in prose cannot be checked), or when it
- * carries a `blocked_until` release condition, which this check does not
- * evaluate.
+ * A `blocked_until` condition (`<package> >= <x.y.z>`) counts as met when
+ * `untilVerdict` says so, from the versions the version check knows
+ * (verblock1); one whose version is not known holds, and so does every
+ * condition when no `untilVerdict` is given. A todo stays blocked when one
+ * blocker or condition is still open, or when it names neither (a block
+ * stated only in prose cannot be checked).
  */
 export function todosToUnblock(
     value: unknown,
     todos: readonly BlockableTodo[],
     lookup: BlockerLookup,
-): Array<{ id: string; blockers: string[] }> {
+    untilVerdict?: UntilVerdict,
+): Array<{ id: string; blockers: string[]; conditions?: string[] }> {
     const walk = parseTodoWalk(value);
     if (walk === undefined) { return []; }
     const series = new Set(collectWalkTodos(walk, todos).filter((e) => e.status === 'blocked').map((e) => e.id));
-    const out: Array<{ id: string; blockers: string[] }> = [];
+    const out: Array<{ id: string; blockers: string[]; conditions?: string[] }> = [];
     for (const todo of todos) {
         if (!series.has(todo.id)) { continue; }
         const blockers = todo.blockedBy ?? [];
-        if (blockers.length === 0 || (todo.blockedUntil?.length ?? 0) > 0) { continue; }
+        const conditions = (todo.blockedUntil ?? []).filter((c) => typeof c === 'string' && c.trim() !== '');
+        if (blockers.length === 0 && conditions.length === 0) { continue; }
+        if (conditions.length && (!untilVerdict || !conditions.every((c) => untilVerdict(c) === 'met'))) { continue; }
         if (blockers.every((ref) => blockerIsDone(lookup(ref)))) {
-            out.push({ id: todo.id, blockers: [...blockers] });
+            out.push({ id: todo.id, blockers: [...blockers], ...(conditions.length ? { conditions } : {}) });
         }
     }
     return out;
@@ -767,6 +775,8 @@ export interface TodoUnblockPort {
     writeStatus(questId: string, todoId: string, status: string): boolean;
     /** The status of a todo of the quest in its archived / deleted files; undefined when it is in none. */
     archivedStatus?(questId: string, todoId: string): string | undefined;
+    /** The verdict of a `blocked_until` condition from the versions known now; without it a condition holds. */
+    untilVerdict?: UntilVerdict;
 }
 
 /**
@@ -779,7 +789,7 @@ export function releaseUnblockedTodos(
     value: unknown,
     questId: string,
     port: TodoUnblockPort,
-): { released: Array<{ id: string; blockers: string[] }>; failed: string[] } {
+): { released: Array<{ id: string; blockers: string[]; conditions?: string[] }>; failed: string[] } {
     const own = port.readTodos(questId);
     const byQuest = new Map<string, Map<string, BlockableTodo>>([[questId, new Map(own.map((t) => [t.id, t]))]]);
     const lookup: BlockerLookup = (ref) => {
@@ -796,9 +806,9 @@ export function releaseUnblockedTodos(
         const archived = port.archivedStatus?.(quest, id);
         return archived === undefined ? undefined : { status: archived };
     };
-    const released: Array<{ id: string; blockers: string[] }> = [];
+    const released: Array<{ id: string; blockers: string[]; conditions?: string[] }> = [];
     const failed: string[] = [];
-    for (const u of todosToUnblock(value, own, lookup)) {
+    for (const u of todosToUnblock(value, own, lookup, port.untilVerdict?.bind(port))) {
         if (port.writeStatus(questId, u.id, 'not-started')) { released.push(u); } else { failed.push(u.id); }
     }
     return { released, failed };

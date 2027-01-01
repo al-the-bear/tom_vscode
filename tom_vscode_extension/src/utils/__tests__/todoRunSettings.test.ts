@@ -68,12 +68,10 @@ describe('a todo\'s profile and chat variables', () => {
     test('TRS-3: the profiles\' refusal', () => {
         const known: Record<string, { continuity: 'sdk' | 'history' }> = { sdk: { continuity: 'sdk' }, strong: { continuity: 'sdk' }, direct: { continuity: 'history' } };
         const lookup = (id: string) => known[id];
-        const base = { name: 's1', base: { id: 'sdk', continuity: 'sdk' as const } };
-        assert.equal(todoProfilesRefusal([{ id: 'a1' }, { id: 'a2', profile: 'strong' }], lookup, base), undefined, 'same family');
-        assert.match(todoProfilesRefusal([{ id: 'a1', profile: 'gone' }], lookup, base) ?? '', /^Todo a1 names the profile "gone", which this window's configuration does not have/);
-        assert.match(todoProfilesRefusal([{ id: 'a1' }, { id: 'a3', profile: 'direct' }], lookup, base) ?? '',
-            /^Todo a3 names the profile "direct", which keeps its conversation in our own history.*in session "s1" run with profile "sdk", which keeps it in an Agent SDK session: one session cannot mix the two/);
-        assert.equal(todoProfilesRefusal([{ id: 'a3', profile: 'direct' }], lookup, {}), undefined, 'no base to hold it to');
+        assert.equal(todoProfilesRefusal([{ id: 'a1' }, { id: 'a2', profile: 'strong' }], lookup), undefined, 'same family');
+        assert.match(todoProfilesRefusal([{ id: 'a1', profile: 'gone' }], lookup) ?? '', /^Todo a1 names the profile "gone", which this window's configuration does not have/);
+        assert.equal(todoProfilesRefusal([{ id: 'a1', profile: 'sdk' }, { id: 'a3', profile: 'direct' }], lookup), undefined,
+            'another family is no refusal (profkind1): it runs in the session\'s slot of its kind');
     });
 
     test('TRS-4: the todo file', () => {

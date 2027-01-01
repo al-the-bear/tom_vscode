@@ -17,10 +17,13 @@
  *
  * Each folder written gets a `.generated-by` file (extension id, version,
  * build) telling a generated copy apart from a schema under development:
- * - a stamped folder is brought up to date when a file differs or the build
- *   changed — never by an older build than the one that stamped it; a file its
- *   stamp names that the extension no longer ships is removed with it (never a
- *   file the stamp does not name);
+ * - a stamped folder is brought up to date, and restamped, only when a file it
+ *   lists differs or one it names is no longer shipped — never by an older build
+ *   than the one that stamped it; a newer build on unchanged schemas writes
+ *   nothing, its stamp included (genstamp1: a stamp-only change would leave
+ *   tracked files modified on every start of a new build). A file its stamp
+ *   names that the extension no longer ships is removed with it (never a file
+ *   the stamp does not name);
  * - a folder that is missing (or empty) is written;
  * - an unstamped folder whose files are byte-identical to the shipped ones
  *   is adopted (stamped); one that differs is left alone and reported.
@@ -97,12 +100,6 @@ function stampText(stamp: Omit<GeneratedByStamp, 'files'>, files: string[]): str
     return `${JSON.stringify({ ...stamp, files }, null, 2)}\n`;
 }
 
-/** Whether two stamps name the same writer, version and build. */
-function sameBuild(a: GeneratedByStamp | undefined, b: Omit<GeneratedByStamp, 'files'>): boolean {
-    return !!a && a.generatedBy === b.generatedBy && a.version === b.version
-        && JSON.stringify(a.build ?? {}) === JSON.stringify(b.build ?? {});
-}
-
 /** Whether the stamp `a` was written by a build later than `b`'s. */
 function isNewerBuild(a: GeneratedByStamp, b: Omit<GeneratedByStamp, 'files'>): boolean {
     const at = a.build?.builtAt;
@@ -148,7 +145,8 @@ export function syncGeneratedSchemas(
                 writeFileAtomic(path.join(real, GENERATED_BY_FILE), stampText(stamp, names));
             };
             if (existing) {
-                const current = onDisk.every((f) => f.disk === f.text) && sameBuild(existing, stamp) && retired.length === 0;
+                // Its schemas as shipped and none retired: nothing to write, whichever build stamped it (genstamp1).
+                const current = onDisk.every((f) => f.disk === f.text) && retired.length === 0;
                 // A window on an older build never writes over what a newer build wrote.
                 if (current || isNewerBuild(existing, stamp)) { results.push({ folder: set.folder, path: real, outcome: 'current' }); continue; }
                 writeAll();

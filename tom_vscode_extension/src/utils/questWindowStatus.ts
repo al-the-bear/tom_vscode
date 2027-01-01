@@ -26,6 +26,7 @@ import type { SessionRecord } from './agentSdkSessions';
 import type { BuildStatus } from './buildStamp';
 import type { DartBinariesSummary } from '../services/dartBinariesStatus';
 import { sessionRows } from './sessionsViewRows';
+import { configuredDefaultProfiles } from './sessionSpecs';
 import { HEARTBEAT_STALE_MS, isWindowAlive, type HeartbeatState } from './windowHeartbeat';
 import type { RunActivityEntry } from './runActivity';
 
@@ -291,7 +292,7 @@ export function buildQuestWindowStatus(input: QuestWindowStatusInput): QuestWind
         })
         .filter((w) => w.alive || input.includeGone || w.isThisWindow);
 
-    const defaultProfileId = (config?.profiles ?? []).find((p) => p?.isDefault)?.id ?? undefined;
+    const defaultProfileId = configuredDefaultProfiles(config).questDefault ?? (config?.profiles ?? []).find((p) => p?.isDefault)?.id ?? undefined;
     const questNames = new Set<string>();
     for (const w of windows) { if (w.alive && w.quest) { questNames.add(w.quest); } }
     if (input.quest) { questNames.add(input.quest); }

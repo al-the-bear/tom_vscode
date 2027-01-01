@@ -24,6 +24,8 @@
  *         detail is its card — the source, the
  *         text, the actions — answered here; an action or Dismiss records the answer and the question leaves the tab;
  *         the window state puts the run it names into "waiting for user" and is rewritten when an item changes
+ *   QAT-7 (qmtextarea1) Send to quest master on an item asks the user's instruction in the page's text area first: it
+ *         stands above the prompt; empty sends the item alone; cancelled sends nothing; the item stays open
  */
 
 import { describe, test, after } from 'node:test';
@@ -235,6 +237,34 @@ describe('the Needs attention tab', () => {
         assert.equal(warnings.length, warnedTodo, 'a cancelled pick is no warning');
         todoAnswer = undefined;
         store.closeAttentionItem('a-todo-cancel');
+    });
+
+    test('QAT-7: Send to quest master asks the instruction in the text area', async () => {
+        const requests: Json[] = [];
+        let answer: string | undefined = 'File a todo for it\nand queue it next';
+        target.askInstruction = async (req) => { requests.push(req); return answer; };
+        try {
+            scriptItem('a-master', '2026-12-15T11:00:00Z', { title: 'The lock is stale again', source: { host: 'bigbeast', quest: QUEST, run: 'ci', script: 'tom_ci', cwd: '/work' } });
+            const before = did.length;
+            await send({ type: 'attentionAction', id: 'a-master', action: 'builtin-questMaster' });
+            assert.deepEqual([requests[0].multiline, requests[0].value], [true, ''], 'a text area, empty at first');
+            assert.match(requests[0].title, /^Send to the quest master of q1: your instruction$/);
+            const sent = did[did.length - 1];
+            assert.deepEqual([sent[0], sent[1], sent[2]], ['prompt', QUEST, 'quest-master']);
+            assert.match(sent[3], /^\*\*The user's instruction:\*\*\n\nFile a todo for it\nand queue it next\n\n---\n\nThe user forwards a Needs-attention item/);
+            assert.match(sent[3], /\*\*The lock is stale again\*\*/);
+            answer = '';
+            await send({ type: 'attentionAction', id: 'a-master', action: 'builtin-questMaster' });
+            assert.match(did[did.length - 1][3], /^The user forwards a Needs-attention item/, 'empty: the item alone');
+            answer = undefined;
+            const count = did.length;
+            await send({ type: 'attentionAction', id: 'a-master', action: 'builtin-questMaster' });
+            assert.equal(did.length, count, 'cancelled: nothing sent');
+            assert.equal(did.length - before, 2);
+            assert.notEqual(store.readAttentionEntry('a-master')?.closed, true, 'the item stays open');
+        } finally {
+            delete target.askInstruction;
+        }
     });
 
     test('QAT-3: Dismiss', async () => {

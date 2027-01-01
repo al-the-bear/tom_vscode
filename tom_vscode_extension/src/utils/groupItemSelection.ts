@@ -58,6 +58,8 @@ export interface GroupMemberView {
     /** For a `blocked` member to come (qmemicons1): its open `blocked_by` entries and its `blocked_until` conditions. */
     blockedBy?: string[];
     blockedUntil?: string[];
+    /** Each `blocked_until` condition with its version and the time of the last check (verblock1), when known. */
+    blockedUntilText?: string[];
     /** For a `decision-needed` member to come: the summaries of its open decisions. */
     decisions?: string[];
     /** The member its item waits at for leases another run holds: what it waits for and who holds it. */
@@ -68,6 +70,8 @@ export interface GroupMemberView {
     blocking?: string[];
     /** The user's own todo (`user_action`): the walk passes it unless it is checked by hand. */
     userAction?: boolean;
+    /** The item pauses when its walk reaches this member (qmemorder1, the item's `pause-at-todo`). */
+    pause?: boolean;
 }
 
 /** A lease wait as a member row shows it (qmemicons1; services/queueLeases.ts LeaseWork.wait). */
@@ -88,6 +92,8 @@ export interface MemberDetails {
     /** Its `blocked_by` and `blocked_until`, as written (qmemicons1). */
     blockedBy?: string[];
     blockedUntil?: string[];
+    /** Its `blocked_until` conditions with their versions (verblock1), when the caller knows them. */
+    blockedUntilText?: string[];
     /** The summaries of its decisions without an answer. */
     decisions?: string[];
     /** Its `blocking` list (derived from the others' `blocked_by`), as written (qmemicons2). */
@@ -108,8 +114,8 @@ export interface MemberDetailsSource {
     role?: string;
 }
 
-/** The row details of a todo record. */
-export function memberDetailsOf(t: MemberDetailsSource): MemberDetails {
+/** The row details of a todo record; `untilText`: a `blocked_until` condition with its version (verblock1). */
+export function memberDetailsOf(t: MemberDetailsSource, untilText?: (condition: string) => string): MemberDetails {
     const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
     const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : []);
     const priority = str(t.priority);
@@ -127,12 +133,27 @@ export function memberDetailsOf(t: MemberDetailsSource): MemberDetails {
         waitsFor: [...list(t.dependencies), ...blockedBy],
         ...(profile ? { profile } : {}), ...(role ? { role } : {}),
         ...(blockedBy.length ? { blockedBy } : {}), ...(blockedUntil.length ? { blockedUntil } : {}), ...(decisions.length ? { decisions } : {}),
+        ...(blockedUntil.length && untilText ? { blockedUntilText: blockedUntil.map(untilText) } : {}),
         ...(blocking.length ? { blocking } : {}),
     };
 }
 
 /** A ref without its quest (`q1/a1` → `a1`), as the earlier members are compared. */
 const bareRef = (ref: string): string => ref.slice(ref.lastIndexOf('/') + 1);
+
+/**
+ * Whether a walk (or a group process's loop) about to start `next` has reached the member it was told to pause at
+ * (qmemorder1): `next` is that member or comes after it in `order` (the walk's members in their order). A user-action
+ * member is passed, never sent, so the walk pauses before the first member after it. A pause member no longer in the
+ * order pauses nothing. Refs are compared without their quest.
+ */
+export function walkPausesAt(order: readonly string[], pauseAt: string | undefined, next: string | undefined): boolean {
+    if (!pauseAt || !next) { return false; }
+    const ids = order.map(bareRef);
+    const at = ids.indexOf(bareRef(pauseAt));
+    const n = ids.indexOf(bareRef(next));
+    return at >= 0 && n >= at;
+}
 
 /** A stored selection, when it is one (YAML `group-selection: {checked, unchecked}`). */
 export function parseGroupSelection(value: unknown): GroupSelection | undefined {
@@ -193,6 +214,8 @@ export function groupItemMembers(input: {
      * member whose claim was made without protection (`unprotectedMember`, `unprotected`).
      */
     lease?: { member?: string; wait?: MemberLeaseWait; unprotectedMember?: string; unprotected?: string[] };
+    /** The member the item pauses at (qmemorder1). */
+    pauseAt?: string;
 }): GroupMemberView[] {
     if (input.walk.kind === 'todo') { return []; }
     const checked = new Set(input.selection?.checked ?? []);
@@ -209,6 +232,7 @@ export function groupItemMembers(input: {
         const base = {
             id: e.id, ...(source?.title ? { title: source.title } : {}), status: e.status, ...extra,
             ...(blocking.length ? { blocking } : {}), ...(source?.userAction === true ? { userAction: true } : {}),
+            ...(input.pauseAt !== undefined && bareRef(input.pauseAt) === bareRef(e.id) ? { pause: true } : {}),
         };
         const lease = leaseMarks(e.id, input.lease);
         if (e.id === input.sendingId) { return { ...base, ...lease, marker: 'sending' }; }
@@ -230,7 +254,10 @@ function holdMarks(id: string, status: string | undefined, details: ReadonlyMap<
     if (!d) { return {}; }
     if (s === 'blocked') {
         const open = openRefs(d.blockedBy, statusOf);
-        return { ...(open.length ? { blockedBy: open } : {}), ...(d.blockedUntil?.length ? { blockedUntil: d.blockedUntil } : {}) };
+        return {
+            ...(open.length ? { blockedBy: open } : {}), ...(d.blockedUntil?.length ? { blockedUntil: d.blockedUntil } : {}),
+            ...(d.blockedUntilText?.length ? { blockedUntilText: d.blockedUntilText } : {}),
+        };
     }
     if (s === 'decision-needed' && d.decisions?.length) { return { decisions: d.decisions }; }
     return {};

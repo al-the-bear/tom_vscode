@@ -22,6 +22,10 @@
  *   QM-10 (rmcfollow17) the pending and held items of a run with a held item are listed in queue order (a held item
  *        moved below a pending one is listed below it), an item in front of the first held one above it; the
  *        extension's numbers and the webview twin agree
+ *   QM-11 (leasewait1) the todos queue items wait at for leases: the waiting claim's todo (or a TODO item's own) and, for a
+ *        GROUP walk or a group process, its group, with the holders; an item not held for the wait marks nothing; the
+ *        todo panel's row shows ⏳🔒 with that line; the resume note of a handed-over claim names what is claimed and
+ *        what is not protected
  */
 
 import test, { describe } from 'node:test';
@@ -32,8 +36,9 @@ import * as vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 
 import {
-    queueDisplayNumbers, queueDisplayRank, queuedTodoPatterns, statusSortRank, todoIdPatternMatches, todoIdPatternOf, todoQueueMarkEntries, todoQueueMarks, todoQueueMarkTitle,
+    queueDisplayNumbers, queueDisplayRank, queuedTodoPatterns, statusSortRank, todoIdPatternMatches, todoIdPatternOf, todoLeaseWaits, todoQueueMarkEntries, todoQueueMarks, todoQueueMarkTitle,
 } from '../todoQueueMarks.js';
+import { leaseHandOverResumeNote } from '../../services/queueLeases.js';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const media = (...p: string[]): string => readFileSync(join(ROOT, 'media', ...p), 'utf-8');
@@ -297,5 +302,37 @@ describe('queued todos', () => {
         } finally {
             w.close();
         }
+    });
+
+    test('QM-11: the todos waiting for leases', () => {
+        const text = 'waiting for leases: git://github.com/o/r#busy/ held by q2/r9/t9 on bomber';
+        const waits = todoLeaseWaits([
+            { id: 'a', status: 'todo-blocked', repeatCount: 'group:q1/g1', leaseWork: { wait: { text, todo: 'm2' } } },
+            { id: 'b', status: 'todo-blocked', repeatCount: 1, todoIdPattern: 't5', leaseWork: { wait: { text } } },
+            { id: 'c', status: 'todo-blocked', repeatCount: 1, leaseWork: { group: 'pg', wait: { text, todo: 'p1' } } },
+            { id: 'd', status: 'pending', repeatCount: 'group:q1/g9', leaseWork: { wait: { text, todo: 'x1' } } },
+            { id: 'e', status: 'todo-blocked', repeatCount: 'w*' },
+        ]);
+        assert.deepEqual([...waits.entries()], [
+            ['m2', 'Waits for leases: git://github.com/o/r#busy/ held by q2/r9/t9 on bomber'],
+            ['g1', 'Waits for leases (at m2): git://github.com/o/r#busy/ held by q2/r9/t9 on bomber'],
+            ['t5', 'Waits for leases: git://github.com/o/r#busy/ held by q2/r9/t9 on bomber'],
+            ['p1', 'Waits for leases: git://github.com/o/r#busy/ held by q2/r9/t9 on bomber'],
+            ['pg', 'Waits for leases (at p1): git://github.com/o/r#busy/ held by q2/r9/t9 on bomber'],
+        ], 'a TODO item\'s own todo; a group walk\'s and a group process\'s group; nothing for an item not held for the wait');
+        const w = new JSDOM('<body></body>', { runScripts: 'outside-only' }).window as Win;
+        try {
+            w.eval('var qtViewConfig = {};\n' + media('questTodoPanel', 'grouping.js') + media('questTodoPanel', 'main.js'));
+            const box = w.document.createElement('div');
+            box.innerHTML = w.qtLeaseWaitMark({ leaseWait: 'Waits for leases: busy/ held by q2/r9' });
+            const mark = box.querySelector('.qt-lease-wait');
+            assert.equal(mark.textContent, '⏳🔒');
+            assert.equal(mark.getAttribute('title'), 'Waits for leases: busy/ held by q2/r9\n(Proceed anyway in the Prompt Queue)');
+            assert.equal(w.qtLeaseWaitMark({}), '');
+            assert.match(media('questTodoPanel', 'main.js'), /qtQueuedMark\(t\) \+\n\s+qtLeaseWaitMark\(t\) \+/, 'on the row, after the queue mark');
+        } finally { w.close(); }
+        assert.equal(leaseHandOverResumeNote({ resources: ['r#a', 'r#b'], reason: 'the schema' }, { notProtected: ['r#b'] }),
+            '[Sent again after your lease claim was handed over to the queue (the schema): claimed now: r#a; not protected (the user chose Proceed anyway while another run holds them): r#b. ' +
+            'Look at the note your previous turn ended with, your trail and the files, and go on from there; you may now edit these resources.]');
     });
 });

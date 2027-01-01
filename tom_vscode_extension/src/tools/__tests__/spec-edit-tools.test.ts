@@ -41,7 +41,7 @@ import * as path from 'path';
 
 import { installVscodeStub } from './_vscode-stub.js';
 import { withTiming } from './_timing.js';
-import { olderSameMajor, withStamp } from './_somSamples.js';
+import { olderSameMajor, renderedMarkdown, withStamp } from './_somSamples.js';
 installVscodeStub({});
 
 import { SomModelService } from '../../services/som-model-service.js';
@@ -370,8 +370,10 @@ describe('TomSpecs edit tools', () => {
         assert.equal(up.ok, true, JSON.stringify(up));
         assert.match(read('gate.tomspecs.yaml'), new RegExp(`^modelVersion: "${service.modelVersion.replace('.', '\\.')}"$`, 'm'), 'restamped');
 
-        // Markdown: the docspec header keeps the document's version.
-        fs.writeFileSync(path.join(ws, 'gate.tomspecs.md'), withStamp(MERIDIAN_MD, older));
+        // Markdown: the docspec header keeps the document's version. The rendition as this build writes it alone: the
+        // committed one links its set's sibling documents ("Also in [RSP FR](….rsp.tomspecs.md#FR)"), which a file
+        // standing alone here does not reproduce, so its import would be refused as not canonical (se21fix1).
+        fs.writeFileSync(path.join(ws, 'gate.tomspecs.md'), withStamp(renderedMarkdown(MERIDIAN_YAML), older));
         const md = await run(specSetContentImpl, { file: 'gate.tomspecs.md', path: 'SBP/content', text: 'Markdown summary.' });
         assert.equal(md.ok, true, JSON.stringify(md));
         const header = read('gate.tomspecs.md').split('\n')[0];

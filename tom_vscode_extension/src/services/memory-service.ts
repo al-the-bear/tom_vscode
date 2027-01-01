@@ -16,7 +16,8 @@
  */
 
 import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
-import { clearSessionId, saveSessionId, sessionFilePath } from './agentSdkSessionStore';
+import { saveSessionId, sessionFilePath } from './agentSdkSessionStore';
+import { clearSessionConversation } from './directSessionHistory';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -818,10 +819,10 @@ export class TwoTierMemoryService {
         return this.historyFolder(questId);
     }
 
-    /** Remove the session-id file for `sessionKey` (used by clearSession). */
+    /** Start `sessionKey`'s conversation afresh (used by clearSession): its SDK session id and its history files, kept aside (keeperkind1). */
     clearAgentSdkSessionId(questId?: string, sessionKey: string = DEFAULT_RUN_SESSION): void {
         try {
-            clearSessionId(this.historyFolder(questId), sessionKey);
+            clearSessionConversation(this.historyFolder(questId), sessionKey);
         } catch {
             // best-effort
         }

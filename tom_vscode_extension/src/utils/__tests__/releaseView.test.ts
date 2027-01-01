@@ -26,6 +26,9 @@
  *         noProcess, notMigrated, productUnknown
  *   RV-8  the selection: a release selected with its product; a gone release cleared; another product clears it; the
  *         watcher fires once per burst and runs the clean-up first
+ *   RV-9  (depriskdedup1) at a gate the open deadlines at risk are in the reasons — a dependency change not delivered
+ *         whose needed-by phase the gate leads into, with its interface — beside the open synchronization points;
+ *         not at a step that is no gate
  */
 
 import { after, before, describe, test } from 'node:test';
@@ -154,6 +157,22 @@ describe('the release view (10_rcy2)', () => {
         assert.equal(r.atRisk, true);
         assert.deepEqual(r.atRiskReasons, ['dependency DEP-1: available 2027-06-01, needed by 2027-03-15']);
         assert.equal(release(sources(), 'lib@1.0.0').atRisk, false);
+    });
+
+    test('RV-9: the open deadlines at risk at the gate', () => {
+        const todoFile = path.join(ws, '_ai', 'quests', 'q', 'todos.q.todo.yaml');
+        const text = fs.readFileSync(todoFile, 'utf8');
+        const atStep = 'phase: phase3\n          phaseIteration: 1\n          step: deepening\n';
+        assert.ok(text.includes(atStep), 'the fixture\'s position');
+        try {
+            fs.writeFileSync(todoFile, text.replace(atStep, 'phase: phase3\n          phaseIteration: 1\n          step: gate3\n'));
+            const r = release(sources(), 'app@1.5.0');
+            assert.ok(r.atRiskReasons.includes('dependency DEP-1: needed by byContract phase4 (SBP/EXTINT-ITEM-LST-1), not available, at phase3/gate3'), r.atRiskReasons.join('\n'));
+            assert.ok(r.atRiskReasons.some((x) => /^synchronization point /.test(x)), 'beside the synchronization points');
+        } finally {
+            fs.writeFileSync(todoFile, text);
+        }
+        assert.ok(!release(sources(), 'app@1.5.0').atRiskReasons.some((x) => /needed by byContract/.test(x)), 'not at a step that is no gate');
     });
 
     test('RV-4: since', () => {

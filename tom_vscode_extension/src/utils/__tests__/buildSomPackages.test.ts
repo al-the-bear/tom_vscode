@@ -13,7 +13,7 @@
  *        once, so a build running meanwhile never finds node_modules without the SOM packages for longer
  *        than that install
  *   SP-6 versions.json records the ai_build commit packed (`aiBuild`: head, dirty), which
- *        `tomspecs :gate-extension-bundles` compares with ai_build's HEAD: dirty when the packed paths
+ *        buildkit's `release.bundled-copies` compares with ai_build's HEAD: dirty when the packed paths
  *        hold uncommitted changes, never for a pack from HEAD, nulls outside a git checkout
  */
 

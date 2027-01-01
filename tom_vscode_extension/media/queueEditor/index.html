@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="{{sharedUri}}/mdOverlay.css">
 <link rel="stylesheet" href="{{sharedUri}}/aspectPicker.css">
 <link rel="stylesheet" href="{{sharedUri}}/workTypeLine.css">
+<link rel="stylesheet" href="{{sharedUri}}/reloadBanner.css">
 </head>
 <body class="queue-editor-page">
 <h2>Prompt Queue</h2>
@@ -39,14 +40,20 @@
   <!-- Label-less choice buttons (gsel22): the chosen model as link text; a click opens VS Code's picker (pickCompactionModel). -->
   <a href="#" class="ctx-link model-choice" id="compactionModelLink" data-pick-model="compaction"><span class="codicon codicon-fold"></span> <span class="model-choice-text"></span></a>
   <a href="#" class="ctx-link model-choice" id="memoryModelLink" data-pick-model="memory"><span class="codicon codicon-lightbulb"></span> <span class="model-choice-text"></span></a>
+  <!-- The quest default profile (profui1): the profile the quest's runs and sessions use unless a run names its own;
+       then the align button: reset this quest's runs, or set the default in every open window or every quest. -->
+  <a href="#" class="ctx-link model-choice" id="questDefaultProfileLink"><span class="codicon codicon-account"></span> <span class="model-choice-text"></span></a>
+  <button class="ctx-btn-icon" id="alignProfilesBtn" title="Align the profile defaults…: reset all runs of this quest, or set this quest default in all open windows or in all quests of the workspace"><span class="codicon codicon-sync"></span></button>
   <!-- The guideline picker (gsel5, media/shared/aspectPicker.js): the window's
        choices, the all-windows change; per quest default and workspace level
        (gsel22) set from the window, clear, and edit its own selection. Drawn by main.js. -->
   <span id="aspectToolbar" class="aspect-toolbar"></span>
-  <!-- The run tabs left out (02_cex1): the hidden runs and the release lanes, each shown by its button. -->
+  <!-- The run tabs left out (02_cex1): the hidden runs and the release lanes, each shown by its button; beside them
+       Prepare all windows for reload (reloadready1): every open window stops starting items and parks its running prompts. -->
   <span class="run-view-toggles">
     <button class="ctx-btn-icon" id="showHiddenRunsBtn" data-run-view="hidden" aria-pressed="false" title="Hidden runs"><span class="codicon codicon-eye-closed"></span></button>
     <button class="ctx-btn-icon" id="showReleaseLanesBtn" data-run-view="releases" aria-pressed="false" title="Release lanes"><span class="codicon codicon-rocket"></span></button>
+    <button class="ctx-btn-icon" id="prepareReloadBtn" title="Prepare all windows for reload: every open window stops starting items, its running prompts finish the tool call in hand and park (tomAi_readyForReload); the panels show Preparing, then Ready for reload. After the reload everything goes on where it left off."><span class="codicon codicon-debug-restart"></span></button>
   </span>
 </div>
 <!-- One tab per process run (vscimpb60b): the quest's runs and any run that has
@@ -140,10 +147,13 @@
 <script src="{{sharedUri}}/mdOverlay.js"></script>
 <script src="{{sharedUri}}/aspectPicker.js"></script>
 <script src="{{sharedUri}}/workTypeLine.js"></script>
+<script src="{{sharedUri}}/reloadBanner.js"></script>
 <script src="{{sharedUri}}/todoLinks.js"></script>
 <script src="{{sharedUri}}/queueEntryUtils.js"></script>
 <script src="{{sharedUri}}/queueEntryRenderFunctions.js"></script>
 <script src="{{sharedUri}}/queueEntryMessageHandlers.js"></script>
+<!-- A refresh never interrupts typing: the focused field is kept (qafocus1). -->
+<script src="{{sharedUri}}/keepTyping.js"></script>
 <script src="{{baseUri}}/main.js"></script>
 <script src="{{sharedUri}}/completion.js"></script>
 <script src="{{baseUri}}/fallback.js"></script>

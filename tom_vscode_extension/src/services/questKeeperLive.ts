@@ -5,12 +5,20 @@
  */
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 import { PromptQueueManager } from '../managers/promptQueueManager';
 import { readTodoFile } from '../managers/questTodoManager';
 import { WsPaths } from '../utils/workspacePaths';
-import { clearSessionId, createSession, readSession } from './agentSdkSessionStore';
+import { createSession, readSession, unpinAutomaticSessionProfiles } from './agentSdkSessionStore';
+import { clearSessionConversation } from './directSessionHistory';
+import { postAttentionItem } from './attentionStore';
+import { guardKeeperEnqueue } from './questKeeperAttention';
+import { configuredDefaultProfiles, lookupProfile, type ProfileSection } from '../utils/sessionSpecs';
+import { pickAnthropicProfile } from '../utils/anthropicApiKeyCheck';
+import { sessionRun } from '../utils/runSessions';
+import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { hostTrailFile } from './hostTrail';
 import { hostSlugOf } from '../utils/hostSlug';
 import { writeFileAtomic } from '../utils/atomicWrite';
@@ -116,13 +124,24 @@ export function liveKeeperPort(quest: string, historyFolder: string, root: strin
         ensureKeeperSession: () => {
             if (!readSession(historyFolder, KEEPER_SESSION)) { createSession(historyFolder, KEEPER_SESSION, { mode: 'continue' }); }
         },
-        clearKeeperConversation: () => clearSessionId(historyFolder, KEEPER_SESSION),
+        // Both kinds of conversation (keeperkind1): the SDK session id and our own history files, kept aside.
+        clearKeeperConversation: () => { clearSessionConversation(historyFolder, KEEPER_SESSION); },
+        // The kind of the profile the informed session runs with now and the slot its last turn used (profkind1).
+        keeperKinds: () => {
+            const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
+            const choice = queue().runProfileChoice(KEEPER_RUN, KEEPER_SESSION).id;
+            const id = pickAnthropicProfile((section?.profiles ?? []) as Array<{ id?: string; isDefault?: boolean }>, choice, (section as { defaultProfileId?: string } | undefined)?.defaultProfileId)?.id;
+            const profile = lookupProfile(section, id)?.continuity;
+            const conversation = readSession(historyFolder, KEEPER_SESSION)?.conversation;
+            return { ...(profile ? { profile } : {}), ...(conversation ? { conversation } : {}) };
+        },
         items: () => queue().items.map((i) => ({
             id: i.id, status: i.status, ...(i.run ? { run: i.run } : {}),
             ...(i.keeperKind ? { keeperKind: i.keeperKind } : {}),
             ...(i.answerText ? { answerText: i.answerText } : {}),
         })),
-        enqueueKeeperItem: async (text, kind) => {
+        // A refusal (e.g. a session its profile cannot continue) leaves a Needs-attention entry, once (keeperkind1).
+        enqueueKeeperItem: guardKeeperEnqueue(async (text, kind) => {
             const item = await queue().enqueue({
                 originalText: text,
                 run: KEEPER_RUN,
@@ -135,12 +154,52 @@ export function liveKeeperPort(quest: string, historyFolder: string, root: strin
                 automatic: true,
             });
             return { id: item.id };
-        },
+        }, { quest, session: KEEPER_SESSION, attention: (title, text) => postKeeperAttention(quest, title, text, log), reported: reportedKeeperRefusals }),
         readInSources: (now) => liveReadInSources(quest, historyFolder, now, root, repositories),
         kick: () => { void queue().sendNext(); },
         now: () => new Date(),
         log,
     };
+}
+
+/** The keeper's refusals reported already (per window: the heartbeat retries them). */
+const reportedKeeperRefusals = new Set<string>();
+
+/** A Needs-attention entry of the quest keeper. */
+function postKeeperAttention(quest: string, title: string, text: string, log: (line: string) => void): void {
+    const posted = postAttentionItem({ title, text, source: { host: os.hostname(), quest, run: KEEPER_RUN, script: 'quest keeper (keeperkind1)', pid: process.pid } });
+    if (!posted.ok) { log(`Quest keeper: the Needs attention entry could not be written: ${posted.error}`); }
+}
+
+/**
+ * At the start (profkind1): the session profiles an older build wrote by itself are unpinned, once — a record with a
+ * `profileId` and no pin decision yet whose profile equals its base's, the run default of its run, the quest default
+ * or the workspace default. Any other stays pinned (it was chosen). Logged once.
+ */
+export function unpinSessionsAtStart(historyFolder: string, log: (line: string) => void): { unpinned: string[]; pinned: string[] } {
+    try {
+        const section = loadSendToChatConfig()?.anthropic as (ProfileSection & { defaultProfileId?: string; profiles?: Array<{ id?: string; isDefault?: boolean } | null> }) | undefined;
+        const defaults = configuredDefaultProfiles(section);
+        const queue = PromptQueueManager.instance;
+        const result = unpinAutomaticSessionProfiles(historyFolder, (r) => {
+            const base = r.basedOn ? readSession(historyFolder, r.basedOn) : undefined;
+            const candidates = [
+                base?.profileId,
+                queue.runQueueSettings(sessionRun(r.name)).defaultAnthropicProfileId,
+                queue.runQueueSettings(undefined).defaultAnthropicProfileId,
+                defaults.questDefault,
+                defaults.workspaceDefault,
+            ];
+            return candidates.includes(r.profileId);
+        });
+        if (result.unpinned.length || result.pinned.length) {
+            log(`Sessions: profiles written by an older build unpinned (they now follow the run / quest default): ${result.unpinned.join(', ') || 'none'}; chosen ones kept pinned: ${result.pinned.join(', ') || 'none'}`);
+        }
+        return result;
+    } catch (err) {
+        log(`Sessions: the session profiles were not checked: ${String(err)}`);
+        return { unpinned: [], pinned: [] };
+    }
 }
 
 /**
@@ -151,6 +210,7 @@ export function startQuestKeeper(
     quest: string, historyFolder: string, root: string | undefined, log: (line: string) => void,
     repositories: () => ResourceRepository[] = () => [],
 ): { keeper: QuestKeeper; stop: () => void } {
+    unpinSessionsAtStart(historyFolder, log);
     const keeper = new QuestKeeper(liveKeeperPort(quest, historyFolder, root, log, repositories));
     const queue = PromptQueueManager.instance;
     const ungate = queue.setSendGate((_item, session) => keeper.waitReason(session));

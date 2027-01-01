@@ -140,6 +140,10 @@
 .qt-short-area { min-height: 40px; }
 .qt-bu-line { font-size: 11px; font-family: var(--vscode-editor-font-family); }
 .qt-bu-mark { display: inline-block; width: 1em; text-align: center; font-weight: 600; }
+/* The version known beside a blocked_until condition, its check time, and Check now (verblock1). */
+.qt-bu-version { opacity: 0.8; }
+.qt-bu-actions { margin-top: 2px; }
+.qt-bu-status { opacity: 0.8; font-size: 0.9em; }
 .qt-bu-met { color: var(--vscode-testing-iconPassed, #3c3); }
 .qt-bu-open { color: var(--vscode-errorForeground); }
 .qt-bu-unknown { color: var(--vscode-descriptionForeground); }
@@ -256,6 +260,9 @@
 .qt-todo-item .qt-queued { flex-shrink: 0; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8em; padding: 0 4px; border-radius: 8px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); cursor: default; }
 /* A todo that blocks open todos (its `blocking`): ⛓️ beside the status icon. */
 .qt-todo-item .qt-blocking { flex-shrink: 0; font-size: 0.9em; }
+.qt-todo-item .qt-lease-wait { flex-shrink: 0; font-size: 0.9em; cursor: help; }
+.qt-todo-item .qt-version-block { flex-shrink: 0; font-size: 0.9em; cursor: help; }
+.qt-todo-item .qt-version-block-met { filter: drop-shadow(0 0 1px var(--vscode-testing-iconPassed, #3c3)); }
 /* The user's own todos (user_action: true): 👤 before the title and a purple title,
    a colour no status uses (blocked's border is the warning yellow, in-progress's the info blue). */
 .qt-todo-item.user-action .ttitle { color: var(--vscode-charts-purple, #b180d7); }

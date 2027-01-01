@@ -3,8 +3,9 @@
  * 02_cex5; the mechanism: services/__tests__/whatChanged.test.ts).
  *
  *   WCQ-1 a todo completed by hand (no queue item): a what-changed item at the front of the quest-keeper lane, in the
- *         informed session, "no commits recorded"; a cancelled todo sends nothing
- *   WCQ-2 a todo completed in an item's turn is combined into the waiting prompt, with its commits (none here)
+ *         informed session, marked "(completed by hand)"; a cancelled todo sends nothing
+ *   WCQ-2 a todo completed in an item's turn is combined into the waiting prompt, not marked by hand (no commits
+ *         listed: keepersize1)
  *   WCQ-3 the todos of a process item's walk: nothing one by one, one prompt when the item is finished
  *   WCQ-4 the Prompt Queue toggle: the quest's master switch off in its quest layer, then nothing is sent
  */
@@ -104,7 +105,7 @@ describe('what-changed prompts in the queue', () => {
         assert.ok(item, 'a what-changed item');
         assert.deepEqual([item.run, item.session, item.role], ['quest-keeper', KEEPER_SESSION, 'quest_keeper']);
         assert.equal(queue().items.filter((i) => i.run === 'quest-keeper')[0].id, item.id, 'at the front of the lane');
-        assert.match(item.originalText, /Todo completed:\*\* `a1_x-t` — Todo a1\n {2}- no commits recorded \(completed by hand\)/);
+        assert.match(item.originalText, /Todo completed:\*\* `a1_x-t` — Todo a1 \(completed by hand\)\n/);
         complete('c1', 'cancelled');
         // A fixed wait on purpose: the check after it is that something does NOT happen in this time.
         await wait(100);
@@ -117,8 +118,8 @@ describe('what-changed prompts in the queue', () => {
         await settleQueue({ quietMs: 100 });
         assert.equal(whatChangedItems().length, 1, 'combined into the waiting prompt');
         const text = whatChangedItems()[0].originalText;
-        assert.match(text, /`a1_x-t`[\s\S]*`a2_x-t` — Todo a2\n {2}- no commits/);
-        assert.ok(!/a2_x-t[^\n]*\n {2}- no commits recorded/.test(text), 'not by hand');
+        assert.match(text, /`a1_x-t`[\s\S]*`a2_x-t` — Todo a2\n/);
+        assert.ok(!/a2_x-t[^\n]*completed by hand/.test(text), 'not by hand');
     });
 
     test('WCQ-3: a process item\'s walk sends one prompt at its end', async () => {

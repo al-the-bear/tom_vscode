@@ -16,8 +16,9 @@
  * - `sendPrompt` — handlers/queueTargetPicker.ts `pickPromptTarget` with the place step: Send to default (the action's
  *   quest and run, else the entry's) or quest → run → session → place; queued with `queuePromptInQuest` (this window's
  *   queue, another quest's inbox).
- * - `sendToQuestMaster` — first the user's instruction (a multi-line text, optional: what the quest master is to do;
- *   written above the prompt, utils/entryActions.ts `withUserInstruction`), then the same with the quest's
+ * - `sendToQuestMaster` — first the user's instruction in a text area (a multi-line text, optional: what the quest master
+ *   is to do; written above the prompt, utils/entryActions.ts `withUserInstruction`; {@link askQuestMasterInstruction}:
+ *   the page's own text area at the desk, the remote page's on a phone, never skipped), then the same with the quest's
  *   `quest-master` run as the default.
  * - `answer` — nothing here: the caller records it (Needs attention) or answers the ask with its label.
  * - `run` / `copy` — a terminal of this window / the clipboard.
@@ -31,7 +32,7 @@ import { walkName, type RunningGroupTarget } from '../utils/runningGroupTargets'
 export type { EntryActionContext } from '../utils/entryActions';
 import type { PickPromptTargetOptions, PromptTarget, RunSessionChoice } from './queueTargetPicker';
 import type { AddTodoResult, AddTodoSource, PlacementPreset } from './todoAddFlow';
-import type { PageHost, PickerPort } from '../utils/pageHost';
+import type { PageHost, PageTextRequest, PickerPort } from '../utils/pageHost';
 import type { RemoteActionRuns } from './remoteActionRun';
 
 /** What the actions do in the window: the terminal, the clipboard, the pickers and queues, Add todo; who clicked. */
@@ -55,6 +56,11 @@ export interface EntryActionPorts {
     walkTaking?(quest: string, id: string): RunningGroupTarget | undefined;
     /** The pickers the actions ask through (the user's instruction, Create todo's form): a page host's, else VS Code's. */
     picker?(): PickerPort;
+    /**
+     * The user's instruction for the quest master asked in the page itself, in a text area (qmtextarea1): the desk
+     * page's {@link PageHost.askText}. Unset: the picker's multi-line input (a remote page's text area).
+     */
+    askInstruction?(request: PageTextRequest): Promise<string | undefined>;
     /** Who clicked: the window, the host and, on a remote page, the device. */
     who(): { window: string; host: string; device?: string };
     /** The window's quest (an action and its entry naming none). */
@@ -85,21 +91,33 @@ export type EntryActionOutcome =
 
 const cancelled = (what: string): EntryActionOutcome => ({ ok: false, cancelled: true, message: `${what}: no target picked.` });
 
-/**
- * Ask the user's instruction for the quest master of `quest` (rmcfollow8): a multi-line text, optional, empty at
- * first. Undefined when cancelled; '' when left empty (the prompt as it is).
- */
-export async function askQuestMasterInstruction(ports: EntryActionPorts, quest: string): Promise<string | undefined> {
-    const picker = ports.picker?.();
-    if (!picker) { return ''; }
-    return picker.input({
+/** The question of {@link askQuestMasterInstruction}: a text area, optional, empty at first. */
+export function questMasterInstructionRequest(quest: string): PageTextRequest {
+    return {
         title: `Send to the quest master of ${quest}: your instruction`,
         prompt: 'What the quest master is to do with it (optional). It goes into the prompt above the entry; empty: the entry alone.',
         placeholder: 'e.g. file a todo for this and queue it after the current group',
         value: '',
         multiline: true,
         ignoreFocusOut: true,
-    });
+    };
+}
+
+/** The refusal when no page can ask the instruction: nothing is sent without asking (qmtextarea1). */
+export const NO_INSTRUCTION_ASK = 'Not sent: nothing here can ask for your instruction to the quest master (open the Q&A editor and send it from there).';
+
+/**
+ * Ask the user's instruction for the quest master of `quest` (rmcfollow8, qmtextarea1) — the one helper every Send to
+ * quest master asks through: in the page's own text area ({@link EntryActionPorts.askInstruction}), else the picker's
+ * multi-line input (a remote page's text area). Undefined when cancelled; '' when left empty (the prompt as it is);
+ * `null` when nothing can ask (the caller sends nothing: no path skips the question).
+ */
+export async function askQuestMasterInstruction(ports: EntryActionPorts, quest: string): Promise<string | undefined | null> {
+    const request = questMasterInstructionRequest(quest);
+    if (ports.askInstruction) { return ports.askInstruction(request); }
+    const picker = ports.picker?.();
+    if (!picker) { return null; }
+    return picker.input(request);
 }
 
 /**
@@ -147,6 +165,7 @@ export async function performEntryAction(action: EntryAction, ctx: EntryActionCo
             const title = master ? `Send to the quest master of ${quest}` : `Send prompt: ${action.label}`;
             // The quest master gets the user's instruction above the entry (rmcfollow8).
             const instruction = master ? await askQuestMasterInstruction(ports, quest) : '';
+            if (instruction === null) { return { ok: false, message: NO_INSTRUCTION_ASK }; }
             if (instruction === undefined) { return { ok: false, cancelled: true, message: 'Not sent.' }; }
             const choice = await ports.where(quest, run, title, { askPosition: true, ...(action.position ? { position: action.position } : {}) });
             if (!choice) { return cancelled('Not sent'); }
@@ -308,8 +327,14 @@ export function setEntryActionPorts(ports: EntryActionPorts | undefined): void {
     testPorts = ports;
 }
 
-/** The ports in use: a test's, else a remote page's (`host` of a remote page), else the live ones of the desk. */
+/**
+ * The ports in use: a test's, else a remote page's (`host` of a remote page), else the live ones of the desk — with the
+ * desk page's own text area for the quest master's instruction when its host asks texts itself (qmtextarea1).
+ */
 export function entryActionPorts(windowId: () => string, host?: PageHost): EntryActionPorts {
     if (testPorts) { return testPorts; }
-    return host?.origin.kind === 'remote' ? remoteEntryActionPorts(host, { windowId }) : liveEntryActionPorts(windowId);
+    if (host?.origin.kind === 'remote') { return remoteEntryActionPorts(host, { windowId }); }
+    const live = liveEntryActionPorts(windowId);
+    const askText = host?.askText?.bind(host);
+    return askText ? { ...live, askInstruction: askText } : live;
 }

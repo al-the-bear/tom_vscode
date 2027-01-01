@@ -173,6 +173,7 @@ src/utils/processStateMigration.ts | processes | permanent: format migration —
 src/utils/processStateMigration.ts | questConfig | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
 src/utils/processStateMigration.ts | queue | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
 src/utils/processStateMigration.ts | todos | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+src/utils/questProductsMigration.ts | questRecords | permanent: format migration — reads the overview's `**Quest Name:**` line, which the API's document header does not model (DP-part-extension-migration-2)
 src/utils/questFormat.ts | memory | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
 src/utils/questFormat.ts | processes | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
 src/utils/questFormat.ts | sessions | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)

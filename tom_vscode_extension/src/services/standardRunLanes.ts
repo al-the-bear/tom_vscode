@@ -7,7 +7,10 @@
  * | --- | --- | --- |
  * | `quest-keeper` | `quest_keeper` | `default@quest-keeper`, continue (the informed session) |
  * | `planning` | `todo_planner` | `default@planning`, per-prompt, based on `default@quest-keeper` |
- * | `quest-master` | `quest_master` | `default@quest-master`, continue, based on `default@quest-keeper` |
+ * | `quest-master` | `quest_master` | `default@quest-master`, continue (a normal session) |
+ *
+ * A `default@quest-master` still based on `default@quest-keeper` (the former default, FORMER_STANDARD_SESSION_BASES)
+ * loses that base at the next start; its conversation stays, and a base the user set to another session is kept.
  *
  * A role that does not exist yet (`_ai/roles/<role>/`) is not written; a later start writes it while the lane's role
  * is still the default one. The three are hidden unless their settings say otherwise (isRunHidden).
@@ -26,7 +29,7 @@
  */
 
 import { DEFAULT_RUN_ROLE } from '../utils/runQueueSettings';
-import { STANDARD_RUN_LANES } from '../utils/processRuns';
+import { FORMER_STANDARD_SESSION_BASES, STANDARD_RUN_LANES } from '../utils/processRuns';
 import { runDefaultSession } from '../utils/runSessions';
 import { standardRunWorkType, type WorkTypeSettings } from '../utils/workType';
 
@@ -54,6 +57,10 @@ export interface StandardLaneDeps {
     roleExists(role: string): boolean;
     sessionExists(name: string): boolean;
     createSession(name: string, opts: { mode: 'continue' | 'per-prompt'; basedOn?: string }): { ok: boolean; error?: string };
+    /** The session `name` is based on, if any. */
+    sessionBase?(name: string): string | undefined;
+    /** Take session `name`'s base away (its conversation stays). */
+    dropSessionBase?(name: string): void;
 }
 
 /** What a start created. */
@@ -67,12 +74,14 @@ export interface StandardLanesResult {
     workTypes: string[];
     /** Runs that got their send defaults now. */
     sendDefaults: string[];
+    /** Default sessions whose former default base was taken away now (FORMER_STANDARD_SESSION_BASES). */
+    unbased: string[];
     errors: string[];
 }
 
 /** Create what is missing of the standard runs' lanes. Safe to repeat: nothing there is changed but a default role and a missing work type. */
 export function ensureStandardRunLanes(deps: StandardLaneDeps): StandardLanesResult {
-    const out: StandardLanesResult = { lanes: [], roles: [], sessions: [], workTypes: [], sendDefaults: [], errors: [] };
+    const out: StandardLanesResult = { lanes: [], roles: [], sessions: [], workTypes: [], sendDefaults: [], unbased: [], errors: [] };
     const workType = (run: string): WorkTypeSettings => standardRunWorkType(run, (c) => deps.defaultProcessOf?.(c));
     for (const lane of STANDARD_RUN_LANES) {
         const roleThere = deps.roleExists(lane.role);
@@ -102,6 +111,13 @@ export function ensureStandardRunLanes(deps: StandardLaneDeps): StandardLanesRes
         if (!deps.sessionExists(session)) {
             const made = deps.createSession(session, { mode: lane.session.mode, ...(lane.session.basedOn ? { basedOn: lane.session.basedOn } : {}) });
             if (made.ok) { out.sessions.push(session); } else { out.errors.push(`${session}: ${made.error ?? 'not created'}`); }
+        } else {
+            // A session an earlier default based on another one loses that base; a base the user chose stays.
+            const former = FORMER_STANDARD_SESSION_BASES[lane.run];
+            if (former && former !== lane.session.basedOn && deps.sessionBase?.(session) === former && deps.dropSessionBase) {
+                deps.dropSessionBase(session);
+                out.unbased.push(session);
+            }
         }
     }
     return out;

@@ -726,3 +726,71 @@ export function barrierVerdict(participants: readonly BarrierParticipant[], me: 
 export function barrierText(name: string, v: BarrierVerdict): string {
     return `BARRIER ${name} ${v.reached}/${v.total}`;
 }
+
+// ---- A control item's requests to other windows, over a reload (ctrlstuck1) ----
+
+/** A reply a control item read, kept on its request (persisted) so a reload of its window keeps it. */
+export interface ControlRequestReply {
+    ok: boolean;
+    window: string;
+    quest?: string;
+    at: string;
+}
+
+/** How one of a control item's requests ended, kept for its body after the item is done (`control-report`). */
+export interface ControlReportEntry {
+    to: string;
+    state: 'confirmed' | 'refused' | 'unknown' | 'withdrawn';
+    window?: string;
+    at?: string;
+}
+
+/** A request's row in the control item's body: ended (the report's states), or still open (not taken, taken). */
+export interface ControlProgressRow {
+    to: string;
+    label: string;
+    state: ControlReportEntry['state'] | 'untaken' | 'waiting';
+    window?: string;
+    at?: string;
+}
+
+/** Who a request went to, as the item says it: `the window of <quest>` or `window <id>`. */
+export function controlRequestLabel(to: string): string {
+    return to.startsWith('quest ') ? `the window of ${to.slice('quest '.length)}` : `window ${to}`;
+}
+
+/** `a, b, c` — at most `max` named, then `+N more` (the wait text stays short; the body lists every window). */
+export function namesWithMore(labels: readonly string[], max = 3): string {
+    const unique = [...new Set(labels)];
+    return unique.length <= max ? unique.join(', ') : `${unique.slice(0, max).join(', ')} +${unique.length - max} more`;
+}
+
+/**
+ * The windows' answers after an item's result: ` (its window confirmed)`, ` (3 windows confirmed)`, with those whose
+ * answer is not known ` (9 windows confirmed, 2 unknown (reload))`; nothing when nothing was asked.
+ */
+export function confirmationText(confirmedWindows: number, unknown: number, reload: boolean): string {
+    if (!confirmedWindows && !unknown) { return ''; }
+    const confirmed = confirmedWindows === 1 && !unknown ? 'its window confirmed' : `${confirmedWindows} window${confirmedWindows === 1 ? '' : 's'} confirmed`;
+    const unknownText = `${unknown} unknown${reload ? ' (reload)' : ''}`;
+    if (!confirmedWindows) { return ` (${unknownText})`; }
+    return unknown ? ` (${confirmed}, ${unknownText})` : ` (${confirmed})`;
+}
+
+/**
+ * The rows of a control item's body: each request it asked, in order — what the report recorded for those that
+ * ended, and for those still open `confirmed` (its reply read), `untaken` (the request still waits for its window)
+ * or `waiting` (taken, its answer not in yet).
+ */
+export function controlProgressRows(
+    requests: ReadonlyArray<{ id: string; to: string; reply?: ControlRequestReply }>,
+    report: readonly ControlReportEntry[] | undefined,
+    pending: (request: { id: string; to: string }) => boolean,
+): ControlProgressRow[] {
+    const ended = (report ?? []).map((e): ControlProgressRow => ({ to: e.to, label: controlRequestLabel(e.to), state: e.state, ...(e.window ? { window: e.window } : {}), ...(e.at ? { at: e.at } : {}) }));
+    const open = requests.map((r): ControlProgressRow => {
+        if (r.reply) { return { to: r.to, label: controlRequestLabel(r.to), state: r.reply.ok ? 'confirmed' : 'refused', window: r.reply.window, at: r.reply.at }; }
+        return { to: r.to, label: controlRequestLabel(r.to), state: pending(r) ? 'untaken' : 'waiting' };
+    });
+    return [...ended, ...open];
+}

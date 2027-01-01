@@ -82,9 +82,11 @@ const QUEUE_DIR = path.join(WS, '_ai', 'queue');
 const isEntry = (f: unknown): boolean => typeof f === 'string' && f.startsWith(QUEUE_DIR) && f.endsWith('.entry.queue.yaml');
 
 // Count the entry files written and read: on the fs module itself (the compiled modules read through to it).
+// An entry is written atomically (utils/atomicWrite): a temporary file renamed onto it, so the rename counts.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const nodeFs = require('fs') as { writeFileSync: typeof fs.writeFileSync; readFileSync: typeof fs.readFileSync };
+const nodeFs = require('fs') as { writeFileSync: typeof fs.writeFileSync; readFileSync: typeof fs.readFileSync; renameSync: typeof fs.renameSync };
 const realWrite = nodeFs.writeFileSync;
+const realRename = nodeFs.renameSync;
 const realRead = nodeFs.readFileSync;
 let written: string[] = [];
 let read: string[] = [];
@@ -92,6 +94,10 @@ nodeFs.writeFileSync = ((...args: Parameters<typeof fs.writeFileSync>) => {
     if (isEntry(args[0])) { written.push(path.basename(String(args[0]))); }
     return realWrite(...args);
 }) as typeof fs.writeFileSync;
+nodeFs.renameSync = ((from: fs.PathLike, to: fs.PathLike) => {
+    if (isEntry(to)) { written.push(path.basename(String(to))); }
+    return realRename(from, to);
+}) as typeof fs.renameSync;
 nodeFs.readFileSync = ((...args: unknown[]) => {
     if (isEntry(args[0])) { read.push(path.basename(String(args[0]))); }
     return (realRead as (...a: unknown[]) => unknown)(...args);
@@ -107,6 +113,7 @@ handler.sendMessage = (opts: { userText?: unknown }) => new Promise(() => { sent
 after(() => {
     handler.sendMessage = originalSend;
     nodeFs.writeFileSync = realWrite;
+    nodeFs.renameSync = realRename;
     nodeFs.readFileSync = realRead;
     for (const stop of [() => PromptQueueManager.instance.dispose(), () => TimerEngine.instance.dispose()]) {
         try { stop(); } catch { /* not started */ }

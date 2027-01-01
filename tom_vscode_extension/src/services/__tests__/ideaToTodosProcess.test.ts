@@ -11,13 +11,14 @@
  *   IT-2 the Proceed prompts: a step before a review ends with the Finish review round prompt, filled in; the
  *        placeholders meant for later stay for later (`${repeatTodoId}`, `${repeatTodoTitle}`); the deepening
  *        files `ideadeep<phase iteration>x<step iteration>-*` todos and queues their walk; the proposal groups the
- *        todos in phases (`<NN><g>_<stem><n>`) in a todos document with an overview, phase tables and Details; the
+ *        todos in phases (groups `<NN><g>_<idea-id>`, members `<NN><g>_<idea-id><n>`) in a todos document with the phase
+ *        plan, phase tables and Details; the
  *        filing creates them directly (tomAi_createQuestTodo, tomAi_generateIdPrefix), checks each quest's file
  *        before and after, and asks no other window to file them
  *   IT-3 the schema idea-blueprint/1.0: a phase-1 document (Intent, Quests) and a full one with parts validate,
  *        one without its quests does not
  *   IT-4 the description: the round folders (iterations in phases 3 and 4 too), the todos document (phases, groups,
- *        the id form, overview, Details), the direct filing in every affected quest, the escaped placeholder
+ *        the id form, the phase plan, Details), the direct filing in every affected quest, the escaped placeholder
  */
 
 import * as fs from 'fs';
@@ -83,10 +84,11 @@ describe('the idea_to_todos process', { skip: present ? false : 'no _ai/processe
         assert.match(step('blueprint', 'iteration').substeps![0].prompt!, /\$\{file-_ai\/processes\/_prompts\/review_round\.md\}/, 'the shared review round');
         const filing = step('todos', 'file').prompt!;
         assert.match(filing, /create each todo \*\*directly in that quest\*\* with tomAi_createQuestTodo \(`questId` the quest\)/, 'the todo tool, in every quest');
-        assert.match(filing, /`<NN><g>_<stem><n>_<date code>-<description>` \(the date code from tomAi_generateIdPrefix\)/);
+        assert.match(filing, /its id `<NN><g>_<idea-id><n>_<date code>-<description>` and title `<Idea title> <NN><g>, step <n>: <short description>` \(the date code from tomAi_generateIdPrefix\)/);
+        assert.match(filing, /\*\*File every group as a group todo, never as a prefix group alone:\*\* id `<NN><g>_<idea-id>`/, 'each group a group todo');
         assert.match(filing, /Never queue an item asking another quest's window to file them\./);
         assert.ok(!/tomAi_sendItemToQuest|doneNotificationPrompt/.test(filing), 'no filing through another quest\'s queue');
-        assert.match(step('todos', 'propose').prompt!, /`<NN><g>_<stem><n>`[\s\S]*`01a_rdv\*`/, 'phase groups, walked by prefix');
+        assert.match(step('todos', 'propose').prompt!, /a \*\*group todo\*\*: id `<NN><g>_<idea-id>`[\s\S]*Example: `01a_agkit` \(`01a_agkit1_…`, `01a_agkit2_…`\)/, 'phase groups as group todos, with their members');
     });
 
     test('IT-2: the Proceed prompts', async () => {
@@ -115,8 +117,8 @@ describe('the idea_to_todos process', { skip: present ? false : 'no _ai/processe
         assert.match(deepen, /The Finish review round instructions for the closing item:\n\n\*\*Finish review round\*\*/);
         const propose = prompt(at('todos', 'propose'));
         assert.match(propose, /group the todos in \*\*phases\*\* by their dependencies/);
-        assert.match(propose, /Each todo's id is `<NN><g>_<stem><n>`/);
-        assert.match(propose, /an overview table \(phase, its groups with their quests, number of todos\)/);
+        assert.match(propose, /a \*\*member todo\*\*: id `<NN><g>_<idea-id><n>_<date code>-<description>`/);
+        assert.match(propose, /then `## Phase plan` in this form \(always\)[\s\S]*\| 01 <phase title> \| \*\*`01a_<idea-id>`\*\* <short description> \(<number of todos>\) \|/, 'the phase plan table');
         assert.match(propose, /one `## Phase <NN> — <title>` section per phase, and in it one `### <NN><g> — <quest>` subsection per group/);
         assert.match(propose, /`## Details`: one `### <id> — <title>` per todo/);
         assert.match(propose, /nothing is created yet/);
@@ -124,7 +126,8 @@ describe('the idea_to_todos process', { skip: present ? false : 'no _ai/processe
         const file = prompt(at('todos', 'file'));
         assert.match(file, /Every affected quest, this one \(\S*\) and every other alike: create each todo \*\*directly in that quest\*\* with tomAi_createQuestTodo/, 'every quest: the window\'s (empty in this bare workspace) and the others');
         assert.match(file, /Check each quest's todo file before creating \(an id or a todo of the idea already there is not created twice\) and after \(every todo is there\)/);
-        assert.match(file, /Dependencies inside the quest go in `dependencies` \(by id\); a dependency on another quest's todo goes in `blocked_by` as `<quest>\/<id>`, with status `blocked` while that todo is open/);
+        assert.match(file, /Dependencies inside the quest and group go in `dependencies` \(by id\); a dependency on another quest's todo goes in `blocked_by` as `<quest>\/<id>`, with status `blocked` while that todo is open/);
+        assert.match(file, /\*\*The phases are held by `blocked_by`, so every group can be queued at once by its phase id:\*\* the first member of every group of phase N[\s\S]*is `blocked_by` each group todo of phase N−1/, 'the phase order held by blocked_by');
         assert.match(file, /Never put a dependency in `notes`/, 'a cross-quest dependency is released by itself, not kept as text (ideatests2)');
         // The Proceed template's *Work you queue* section names tomAi_sendItemToQuest generically (gsel8); the step itself does not.
         assert.ok(file.includes(QUEUED_WORK_TEXT), 'the Proceed template says what queued work may name');
@@ -171,11 +174,12 @@ describe('the idea_to_todos process', { skip: present ? false : 'no _ai/processe
         assert.match(md, /`_ai\/quests\/<quest>\/ideas\/<idea>\/<idea>\.docspecs\.md`/, 'the working document\'s default name (doc_specs 01d_rdv1: a DocSpecs document is `*.docspecs.md`)');
         assert.match(md, /`\$\$\{finish-review-round\}`/, 'escaped, so it survives the description\'s resolution');
         assert.ok(!/(?<!\$)\$\{finish-review-round\}/.test(md));
-        assert.match(md, /`<NN><g>_<stem><n>` — the phase `<NN>`, the group letter `<g>`/, 'the id form');
-        assert.match(md, /The document opens with the ids explained and an overview table, then one\s+`## Phase <NN>` section per phase with a table per group/, 'the document layout');
+        assert.match(md, /\*\*group todo:\*\* id `<NN><g>_<idea-id>` — the phase `<NN>`, the group letter\s+`<g>`/, 'the id form');
+        assert.match(md, /\*\*member todo:\*\* id `<NN><g>_<idea-id><n>_<date code>-<description>`/, 'the member id form');
+        assert.match(md, /The document opens with the \*\*phase plan\*\*, always in this form:[\s\S]*Then the ids explained, then one\s+`## Phase <NN>` section per phase with a table per group/, 'the document layout');
         assert.match(md, /`## Details` follows/);
         assert.match(md, /\*\*directly in every affected quest\*\* — this one and every other\s+alike — with `tomAi_createQuestTodo` \(`questId` the quest\)/, 'direct filing with the todo tool');
-        assert.match(md, /a dependency on another\s+quest's todo in `blocked_by` as `<quest>\/<id>`/, 'a cross-quest dependency as a blocker (ideatests2)');
+        assert.match(md, /any other dependency on another todo — of another quest or\s+outside the idea — in `blocked_by` as `<quest>\/<id>`/, 'a cross-quest dependency as a blocker (ideatests2)');
         assert.ok(!/dependencies on another quest\s+in `notes`/.test(md), 'no dependency kept in notes');
         assert.match(md, /No queue item asks another quest's window to file them/);
         assert.ok(!/tomAi_sendItemToQuest/.test(md), 'no filing through another quest\'s queue');

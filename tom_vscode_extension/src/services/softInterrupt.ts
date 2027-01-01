@@ -15,6 +15,10 @@
  *     the next request.
  * An item without a requested soft interrupt passes straight through.
  *
+ * A **turn notice** ({@link SoftInterruptRegistry.addNotice}) goes to the model the same way: the next hold point of
+ * the item's turn puts it before the tool's result (the prefix), once. The reload round (services/reloadRound.ts)
+ * tells a running prompt to park this way when its transport takes no message while it runs (direct API, local LLM).
+ *
  * The request arms a timer (15 s) — unless it waits without a limit (the
  * button's second press, {@link SoftInterruptRegistry.waitWithoutLimit}: for
  * long tool calls the turn may hold only after many minutes) — but a turn already waiting counts as held at
@@ -126,6 +130,8 @@ export class SoftInterruptRegistry {
     private readonly clearTimer: NonNullable<SoftInterruptRegistryOptions['clearTimer']>;
     private readonly now: NonNullable<SoftInterruptRegistryOptions['now']>;
     private readonly entries = new Map<string, Entry>();
+    /** The turn notices waiting for each item's next hold point. */
+    private readonly notices = new Map<string, string[]>();
     /** The wait before the hard interrupt (tests shorten it). */
     timeoutMs = SOFT_INTERRUPT_TIMEOUT_MS;
     private readonly listeners = new Set<(itemId: string) => void>();
@@ -219,6 +225,35 @@ export class SoftInterruptRegistry {
      */
     async holdAt(itemId: string | undefined, tool: string, result: unknown, extras?: HoldExtras): Promise<HoldRelease> {
         if (!itemId) { return {}; }
+        const notice = this.takeNotice(itemId);
+        const released = await this.holdEntry(itemId, tool, result, extras);
+        if (!notice || released.aborted) { return released; }
+        return { ...released, prefix: released.prefix ? `${notice}\n\n${released.prefix}` : notice };
+    }
+
+    /** Queue `text` for item `itemId`'s turn: its next hold point puts it before the tool's result, once. */
+    addNotice(itemId: string, text: string): void {
+        this.notices.set(itemId, [...(this.notices.get(itemId) ?? []), text]);
+    }
+
+    /** Whether a notice waits for item `itemId`'s turn. */
+    hasNotice(itemId: string): boolean {
+        return this.notices.has(itemId);
+    }
+
+    /** Drop the notices of item `itemId` (its turn ended). */
+    dropNotices(itemId: string): void {
+        this.notices.delete(itemId);
+    }
+
+    private takeNotice(itemId: string): string | undefined {
+        const n = this.notices.get(itemId);
+        if (!n) { return undefined; }
+        this.notices.delete(itemId);
+        return n.join('\n\n');
+    }
+
+    private async holdEntry(itemId: string, tool: string, result: unknown, extras?: HoldExtras): Promise<HoldRelease> {
         const e = this.entries.get(itemId);
         if (!e || e.release) { return {}; }
         this.stopTimer(e);

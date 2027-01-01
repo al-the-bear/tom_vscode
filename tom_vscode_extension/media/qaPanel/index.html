@@ -15,6 +15,8 @@
   nonce-only CSP applies. Codicons are loaded by main.js from window.__INIT__.
 -->
 <link rel="stylesheet" href="{{sharedUri}}/interactionCards.css">
+<link rel="stylesheet" href="{{sharedUri}}/reloadBanner.css">
+<link rel="stylesheet" href="{{sharedUri}}/pageTextAsk.css">
 <link rel="stylesheet" href="{{baseUri}}/style.css">
 </head>
 <body>
@@ -35,6 +37,12 @@
 <!-- The cards of an open ask (the retired user-input panel's). -->
 <script src="{{sharedUri}}/todoLinks.js"></script>
 <script src="{{sharedUri}}/interactionCards.js"></script>
+<!-- A refresh never interrupts typing: the focused field is kept (qafocus1). -->
+<script src="{{sharedUri}}/keepTyping.js"></script>
+<!-- The reload round's banner (reloadready1): drawn at the top of the page. -->
+<script src="{{sharedUri}}/reloadBanner.js"></script>
+<!-- A text asked in the page itself, in a text area (qmtextarea1): the quest master's instruction. -->
+<script src="{{sharedUri}}/pageTextAsk.js"></script>
 <script src="{{baseUri}}/main.js"></script>
 </body>
 </html>

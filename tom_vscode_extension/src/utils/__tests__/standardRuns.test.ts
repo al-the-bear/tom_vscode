@@ -6,8 +6,11 @@
  *        start, accepted with its flag (and then only in its own form)
  *   SR-2 releaseRunName and its inverse; a version or product that does not fit
  *   SR-3 the lanes at start: planning, quest-keeper and quest-master with their role and default session (the
- *        informed session first, the other two based on it); a role not there yet is left out and written once it
- *        exists; nothing changed on a second start
+ *        informed session first, planning based on it, the quest master's a normal session); a role not there yet is
+ *        left out and written once it exists; nothing changed on a second start
+ *   SR-8 (qmsession1) the lane table: the quest-master lane's session has no base, planning's still has one
+ *   SR-7 (qmsession1) an existing default@quest-master still based on default@quest-keeper (the former default) loses
+ *        its base, once; a base set to another session is kept; planning keeps its base
  *   SR-4 hidden: the three standard runs but default by default, a run's setting wins, a release lane never; the
  *        setting read and written in the settings file
  *   SR-5 the Runs list: hidden runs left out unless shown, a hidden run that needs the user shown all the same,
@@ -83,7 +86,7 @@ describe('standard runs and release lanes', () => {
         assert.deepEqual(Object.fromEntries(sessions), {
             'default@quest-keeper': { mode: 'continue' },
             'default@planning': { mode: 'per-prompt', basedOn: 'default@quest-keeper' },
-            'default@quest-master': { mode: 'continue', basedOn: 'default@quest-keeper' },
+            'default@quest-master': { mode: 'continue' },
         });
         assert.equal(settings.get('planning')?.defaultRole, 'todo_planner');
         assert.equal(settings.get('quest-keeper')?.defaultRole, undefined);
@@ -99,10 +102,44 @@ describe('standard runs and release lanes', () => {
         roles.add('quest_master');
         settings.set('quest-master', { ...settings.get('quest-master'), defaultRole: 'my_role' });
         const second = ensureStandardRunLanes(deps);
-        assert.deepEqual(second, { lanes: [], roles: ['quest-keeper'], sessions: [], workTypes: ['quest-keeper'], sendDefaults: [], errors: [] });
+        assert.deepEqual(second, { lanes: [], roles: ['quest-keeper'], sessions: [], workTypes: ['quest-keeper'], sendDefaults: [], unbased: [], errors: [] });
         assert.deepEqual(settings.get('planning')?.workType, { queuedPrompt: 'none' }, 'chosen: kept');
         assert.equal(settings.get('quest-master')?.defaultRole, 'my_role');
-        assert.deepEqual(ensureStandardRunLanes(deps), { lanes: [], roles: [], sessions: [], workTypes: [], sendDefaults: [], errors: [] }, 'nothing left to do');
+        assert.deepEqual(ensureStandardRunLanes(deps), { lanes: [], roles: [], sessions: [], workTypes: [], sendDefaults: [], unbased: [], errors: [] }, 'nothing left to do');
+    });
+
+    test('STRU-8: the lane table', async () => {
+        const { STANDARD_RUN_LANES, FORMER_STANDARD_SESSION_BASES } = await import('../processRuns.js');
+        const lane = (run: string) => STANDARD_RUN_LANES.find((l) => l.run === run)!;
+        assert.deepEqual(lane('quest-master').session, { mode: 'continue' }, 'a normal session, no base');
+        assert.equal(lane('planning').session.basedOn, 'default@quest-keeper', 'planning keeps its base');
+        assert.deepEqual(FORMER_STANDARD_SESSION_BASES, { 'quest-master': 'default@quest-keeper' });
+    });
+
+    test('STRU-7: the quest master\'s session is a normal one', () => {
+        const sessions = new Map<string, { mode: string; basedOn?: string }>([
+            ['default@quest-keeper', { mode: 'continue' }],
+            ['default@planning', { mode: 'per-prompt', basedOn: 'default@quest-keeper' }],
+            ['default@quest-master', { mode: 'continue', basedOn: 'default@quest-keeper' }],
+        ]);
+        const deps: StandardLaneDeps = {
+            hasRunSettings: () => true, runRole: () => 'x', setRunSettings: () => undefined, laneDefaultsApplied: () => true,
+            runWorkType: () => ({ todo: 'none', queuedPrompt: 'none', chatPrompt: 'none' }),
+            roleExists: () => false,
+            sessionExists: (name) => sessions.has(name),
+            createSession: () => ({ ok: true }),
+            sessionBase: (name) => sessions.get(name)?.basedOn,
+            dropSessionBase: (name) => { const r = sessions.get(name)!; delete r.basedOn; },
+        };
+        const first = ensureStandardRunLanes(deps);
+        assert.deepEqual(first.unbased, ['default@quest-master'], 'the former default\'s base goes');
+        assert.equal(sessions.get('default@quest-master')?.basedOn, undefined);
+        assert.equal(sessions.get('default@planning')?.basedOn, 'default@quest-keeper', 'planning keeps its base');
+        assert.deepEqual(ensureStandardRunLanes(deps).unbased, [], 'once');
+        // A base the user set is kept.
+        sessions.set('default@quest-master', { mode: 'continue', basedOn: 'my-context' });
+        assert.deepEqual(ensureStandardRunLanes(deps).unbased, []);
+        assert.equal(sessions.get('default@quest-master')?.basedOn, 'my-context');
     });
 
     test('STRU-6: the standard lanes send by themselves', () => {

@@ -125,7 +125,7 @@ describe('Prompt Queue editor — the item header', () => {
         assert.match(src, /case 'pickItemProfile': \{[\s\S]{0,300}await pickItemProfile\(id\); sendState\(\);/);
         assert.match(src, /profilePickEntries\(catalogue\.profiles, catalogue\.configurations, view\)/);
         assert.match(src, /pqm\.setItemProfile\(id, profileId\)/);
-        assert.match(src, /pqm\.setItemProfile\(id, profileId, \{ defaultSession: true \}\)/);
+        assert.doesNotMatch(src, /defaultSession: true/, 'a profile of the other kind is not refused, so no default-session fallback (profkind1)');
         assert.match(src, /\.\.\.\(profileView \? \{ profileView \} : \{\}\)/);
     });
 });

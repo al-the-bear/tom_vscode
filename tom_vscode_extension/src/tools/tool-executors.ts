@@ -1204,6 +1204,7 @@ import { PROMPT_HISTORY_TOOLS } from './prompt-history-tools';
 import { ID_PREFIX_TOOLS } from './id-prefix-tools';
 import { ASPECT_GUIDELINE_TOOLS } from './aspect-guideline-tools';
 import { WAIT_FOR_TOOLS } from './wait-for-tool';
+import { READY_FOR_RELOAD_TOOL, READY_FOR_RELOAD_TOOLS } from './ready-for-reload-tool';
 import { SKILL_TOOLS } from './skill-tools';
 import { DESCRIBE_TOOL_TOOLS } from './describe-tool';
 import { OUTPUT_CHANNEL_TOOLS } from './output-channel-tools';
@@ -1234,6 +1235,7 @@ import { REVISIONING_MODE_TOOLS } from './revisioning-mode-tools';
 import { BRANCH_TOOLS } from './branch-tools';
 import { LEASE_TOOLS } from './lease-tools';
 import { AGENT_COLLAB_TOOLS } from './agent-collab-tools';
+import { MESSAGE_PLACEMENT_TOOLS } from './message-placement-tools';
 import { CODESPECS_PLAN_TOOLS } from './codespecs-plan-tools';
 import { CODESPECS_WORKFLOW_TOOLS } from './codespecs-workflow-tools';
 import { SESSION_TOOLS } from './session-tools';
@@ -1337,6 +1339,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     ...ID_PREFIX_TOOLS,           // generateIdPrefix — date-based letters-only code for collision-free hand-authored ids
     ...ASPECT_GUIDELINE_TOOLS,    // getAspectGuidelines — aspects, choices, every level's choices and the effective selection (read-only)
     ...WAIT_FOR_TOOLS,            // waitFor — a turn waits on something outside it, shown on its queue item (vscimpb82)
+    ...READY_FOR_RELOAD_TOOLS,    // readyForReload — a running prompt parks for a reload round (reloadready1)
     ...SKILL_TOOLS,               // loadSkill — a .claude/skills SKILL.md and its files (direct, Local LLM, VS Code LM)
     ...QUEST_PROCESS_TOOLS,       // listProcesses, getProcess, getProcessState (read-only), setProcessState — the quest's process
     ...PROCESS_STACK_TOOLS,       // getProcessStack, listSubprocessCandidates, getSubprocessRuns (read-only), suggestSubprocess — nested processes
@@ -1357,6 +1360,7 @@ export const ALL_SHARED_TOOLS: SharedToolDefinition<any>[] = [
     SPEC_IMPACT_WALK_TOOL,        // TomSpecs change mode: the impact walk of every root's sections and the project's level (in-process; read-only, `out` writes the table)
     ...LEASE_TOOLS,               // The lease tools (06_cex6): claim, release and list for the calling queue item
     ...AGENT_COLLAB_TOOLS,        // Agent collaboration (07_cex3): groups, exchanges, supervisors, answering for the user
+    ...MESSAGE_PLACEMENT_TOOLS,   // Placing a message in a lane where a coordinator judges it best (relevt1)
     ...BRANCH_TOOLS,              // Release branches and their worktrees (06_cex2): create, list, merge, remove
     ...REVISIONING_MODE_TOOLS,    // The revisioning mode (06_cex1): the quest's mode and a unit's, set after the user's confirmation
     ...SPEC_RELEASE_TOOLS,        // TomSpecs releases (bundled tomspecs :spec-release-create …): release folder, round end, diff, impact set, change report; releases by <product>@<version>
@@ -1414,9 +1418,11 @@ export function resolveProfileTools(
 
 // An ask a reload left open runs again through the same live tools (vscimpb166, services/openAskRecord.ts).
 setOpenAskRunner((tool: OpenAskTool, input: Record<string, unknown>): Promise<string> => {
+    // A prompt parked for a reload round (reloadready1): its call run again answers the continuation at once.
     const def = tool === 'tomAi_askUser' ? ASK_USER_LIVE_TOOL
         : tool === 'tomAi_askUserPicker' ? ASK_USER_PICKER_RESTORE_TOOL
-            : ASK_IN_MD_BROWSER_TOOL;
+            : tool === 'tomAi_readyForReload' ? READY_FOR_RELOAD_TOOL
+                : ASK_IN_MD_BROWSER_TOOL;
     return (def as { execute: (input: never) => Promise<string> }).execute(input as never);
 });
 

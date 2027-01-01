@@ -58,6 +58,8 @@ function page(t: { after(fn: () => void): void }, name = 'qaPanel'): { w: Json; 
     const posted: Json[] = [];
     w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))) });
     w.__INIT__ = {};
+    // The shared script the page loads before its own: a refresh never interrupts typing (qafocus1).
+    if (name === 'qaPanel') { w.eval(src('media', 'shared', 'keepTyping.js')); }
     w.eval(src('media', name, 'main.js'));
     return { w, doc: w.document, posted, send: (state) => { w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', ...state } })); } };
 }
@@ -394,7 +396,7 @@ describe('the Q&A page', () => {
         const posted: Json[] = [];
         w.acquireVsCodeApi = () => ({ postMessage: (m: Json) => posted.push(JSON.parse(JSON.stringify(m))) });
         w.__INIT__ = {};
-        w.eval([src('media', 'shared', 'interactionCards.js'), src('media', 'qaPanel', 'main.js')].join('\n;\n'));
+        w.eval([src('media', 'shared', 'interactionCards.js'), src('media', 'shared', 'keepTyping.js'), src('media', 'qaPanel', 'main.js')].join('\n;\n'));
         const doc = w.document;
         const send = (state: Json): void => { w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'state', ...state } })); };
         const ASK = { requestId: 'a7', questions: ['Ship it? {{choice:yes}} {{choice:no}}'], choices: [{ id: 'yes', label: 'Yes', kind: 'answer' }, { id: 'no', label: 'No', kind: 'answer' }],
@@ -548,11 +550,52 @@ describe('the Q&A page', () => {
         assert.equal(field(0), before, 'nothing rebuilt');
         // A refresh that changes the page (the answer written back) keeps the sizes, the caret and the open fold.
         state('abcdef');
-        assert.notEqual(field(0), before, 'rebuilt');
+        assert.equal(field(0), before, 'the field typed in is the same element after a rebuild (qafocus1)');
         assert.deepEqual([field(0).style.height, field(1).style.height], ['240px', '90px']);
         assert.equal(doc.activeElement, field(0));
         assert.deepEqual([field(0).selectionStart, field(0).selectionEnd], [2, 4], 'the caret stays where it was');
         assert.equal(doc.querySelector('.dec-description').open, true);
+    });
+
+    test('QAPANEL-15: typing goes on through refreshes (qafocus1)', (t) => {
+        const { w, doc, send } = page(t);
+        const input = (el: Json): void => { el.dispatchEvent(new w.Event('input', { bubbles: true })); };
+        // A Decisions field: the host writes the answer back trimmed while the user types, and other data changes.
+        const todo = (decision: string | undefined, title: string): Json => ({
+            key: 'q1|d1', quest: 'q1', todoId: 'd1', title, status: 'decision-needed', isGroup: false, descriptionSummary: '',
+            descriptionHtml: '', workAnalysisHtml: '', waiting: true, editable: true, time: '2026-11-20', isNew: false,
+            decisions: [{ index: 0, summary: 'First', neededHtml: '', options: [], decision }],
+        });
+        send({ ...BASE, tab: 'decisions', decisions: [todo(undefined, 'One')] });
+        const field = (): Json => doc.querySelector('textarea.dec-field');
+        const typed = field();
+        typed.focus();
+        typed.value = 'keep the cache ';
+        input(typed);
+        typed.setSelectionRange(5, 5);
+        for (let i = 0; i < 5; i++) { send({ ...BASE, tab: 'decisions', decisions: [todo('keep the cache', `One (${i})`)] }); }
+        assert.match(doc.querySelector('.dec-todo-title').textContent, /One \(4\)/, 'the page was rebuilt with the new data');
+        assert.equal(field(), typed, 'the same element');
+        assert.equal(doc.activeElement, typed, 'the focus kept');
+        assert.equal(typed.value, 'keep the cache ', 'the trailing space kept (the host saved it trimmed)');
+        assert.deepEqual([typed.selectionStart, typed.selectionEnd], [5, 5], 'the caret in the middle, where it was');
+        // The field left: the saved answer shows again.
+        typed.blur();
+        send({ ...BASE, tab: 'decisions', decisions: [todo('keep the cache', 'One (5)')] });
+        assert.equal(field().value, 'keep the cache');
+        // The words under an answer (the detail is rebuilt on every refresh).
+        send({ ...BASE, selected: STORED });
+        const words = doc.querySelector('#detail textarea[data-user-text]');
+        words.focus();
+        words.value = 'and explain it ';
+        input(words);
+        words.setSelectionRange(4, 7);
+        for (let i = 0; i < 5; i++) { send({ ...BASE, selected: { ...STORED, title: `Why ${i}?` } }); }
+        assert.match(doc.querySelector('#detail').textContent, /Why 4\?/, 'the detail was rebuilt');
+        assert.equal(doc.querySelector('#detail textarea[data-user-text]'), words, 'the same element');
+        assert.equal(doc.activeElement, words);
+        assert.equal(words.value, 'and explain it ');
+        assert.deepEqual([words.selectionStart, words.selectionEnd], [4, 7], 'the selection kept');
     });
 
     test('QAPANEL-6: USER NOTIFICATIONS links the Q&A page\'s new entries', (t) => {

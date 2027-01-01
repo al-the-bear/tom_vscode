@@ -13,7 +13,7 @@
 import type { SharedToolDefinition } from './shared-tool-registry';
 import { createSession, listSessions, planSessionStartIn } from '../services/agentSdkSessionStore';
 import { contributesToTrailAndMemory, normalizeSessionMode } from '../utils/agentSdkSessions';
-import { lookupProfile, type ProfileSection, type SessionProfile } from '../utils/sessionSpecs';
+import { lookupProfile, pinnedProfileOf, type ProfileSection, type SessionProfile } from '../utils/sessionSpecs';
 
 export interface SessionToolDeps {
     /** The active quest's history folder. */
@@ -48,7 +48,9 @@ export async function listSessionsImpl(deps: SessionToolDeps, _input: Record<str
             name: s.name,
             mode: s.mode,
             ...(s.basedOn ? { basedOn: s.basedOn } : {}),
-            ...(s.profileId ? { profile: s.profileId } : {}),
+            ...(pinnedProfileOf(s) ? { profile: pinnedProfileOf(s), profilePinned: true } : {}),
+            ...(s.conversation ? { liveSlot: s.conversation } : {}),
+            ...(s.slots ? { slots: s.slots } : {}),
             ...(s.model ? { model: s.model } : {}),
             contributesToTrailAndMemory: contributesToTrailAndMemory(s),
             hasConversation: !!s.sessionId || !!s.iteration?.sessionId,
@@ -56,7 +58,8 @@ export async function listSessionsImpl(deps: SessionToolDeps, _input: Record<str
             ...(s.updatedAt ? { updatedAt: s.updatedAt } : {}),
         })),
         note: 'The chat panel uses `chat` and the prompt queue `default` unless another session is chosen. '
-            + 'A prompt runs with its queue item\'s profile, else its session\'s, else the queue default.',
+            + 'A prompt runs with its stage\'s or item\'s profile, else the session\'s pinned one, else the run\'s own default, else the quest default (anthropic.defaultProfileId), else the workspace default. '
+            + 'A session keeps one conversation per kind (slots: sdk, history); liveSlot is the one its last turn used.',
     });
 }
 
@@ -114,8 +117,8 @@ export const LIST_SESSIONS_TOOL: SharedToolDefinition<Record<string, never>> = {
         + '`mode` (`continue`: prompts continue the session; `per-prompt`: every prompt starts again — from the base '
         + 'session\'s conversation, or fresh without a base — and changes nothing; `per-iteration`: one conversation per '
         + 'queue iteration, i.e. repeat round or `<prefix>*` todo, its pre-prompts and follow-ups included), its `basedOn`, '
-        + 'its `profile` and `model` (the Anthropic profile it runs with unless a queue item names its own; without one the '
-        + 'queue default), `contributesToTrailAndMemory` (whether its turns go into this host\'s trail `history/trail.<host>.md` '
+        + '`profile` with `profilePinned` when one is pinned, `model`, `liveSlot` and `slots` (its Agent SDK and own-history '
+        + 'conversations, each with its last turn and profile), `contributesToTrailAndMemory` (whether its turns go into this host\'s trail `history/trail.<host>.md` '
         + 'and into memory and the history), whether it has a conversation yet, and how the next prompt in it starts. A queue item runs in a '
         + 'session named by `session` on tomAi_addQueueItem / tomAi_updateQueueItem.',
     tags: ['queue', 'session', 'tom-ai-chat'],
@@ -134,8 +137,8 @@ export const CREATE_SESSION_TOOL: SharedToolDefinition<CreateSessionInput> = {
         + 'fresh without one, and changes nothing — the base can hold preparatory context, e.g. one todo per prompt; '
         + '`fork-from-base` is the old name) or `per-iteration` (one conversation per queue iteration: each repeat round '
         + 'or `<prefix>*` todo starts from the base, or fresh, and its pre-prompts and follow-ups continue it). '
-        + '`profile` (an Anthropic profile id) is the profile its prompts run with unless a queue item names its own; '
-        + 'its model is stored too. A based session without a profile takes the base\'s. `contributesToTrailAndMemory`: '
+        + '`profile` (an Anthropic profile id) pins it: its prompts run with it unless a stage or item names its own; '
+        + 'without it the session follows the run\'s and the quest\'s default (a base\'s is not taken over). `contributesToTrailAndMemory`: '
         + 'its turns go into this host\'s trail and memory; unset, the base\'s, else true. Refuses an existing name, a '
         + 'missing base, an unknown lifetime and an unknown profile. Answers the session with its profile and model. '
         + 'Run prompts in it with `session` on tomAi_addQueueItem.',
@@ -149,7 +152,7 @@ export const CREATE_SESSION_TOOL: SharedToolDefinition<CreateSessionInput> = {
             name: { type: 'string', description: 'Letters, digits, "_" and "-", starting with a letter or digit.' },
             basedOn: { type: 'string', description: 'The session the new one starts from.' },
             mode: { type: 'string', enum: ['continue', 'per-prompt', 'per-iteration', 'fork-from-base'], description: 'Default `continue`; `fork-from-base` = `per-prompt`.' },
-            profile: { type: 'string', description: 'Anthropic profile id the session runs with.' },
+            profile: { type: 'string', description: 'Anthropic profile id pinned to the session. Unset: it follows the run and quest default.' },
             contributesToTrailAndMemory: { type: 'boolean', description: 'Whether its turns go into the host trail and memory. Unset: the base\'s setting, without a base true.' },
         },
         required: ['name'],

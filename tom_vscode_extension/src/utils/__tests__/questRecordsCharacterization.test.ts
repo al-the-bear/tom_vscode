@@ -10,10 +10,10 @@
  *          fields left out; a record that is no mapping or does not parse reads as no products and no key
  *   QRCH-2 adding and updating, the exact text: comments and key order kept, the new entry's keys in the schema's
  *          order with empty ones left out, appended last; an update replaces the entry in place (its own comment
- *          and the comment on its id line kept, a dropped field's comment gone with it); `created`, and the revision
- *          is the new text's
+ *          and the comment on its id line kept, a kept field's inline comment kept, a dropped field's comment gone
+ *          with it); `created`, and the revision is the new text's
  *   QRCH-3 a record without products gets `products:` at its end; each list keeps its own style (a flat list
- *          `key:\n- x` elsewhere in the file does not flatten the others)
+ *          `key:\n- x` elsewhere in the file does not flatten the others, nor an indented one a flat `products:`)
  *   QRCH-4 refusals write nothing: update of an unknown id (also without products), products that is no list, a
  *          record that does not parse, an invalid product (each problem's message), a stale revision, no record
  *   QRCH-5 removing: the entry answered, the text otherwise kept; the last one removes `products` with the comment
@@ -112,6 +112,10 @@ describe('quest records and products (characterization)', () => {
         assert.equal(added.ok && added.revision, recordRevision(afterAdd));
         assert.equal(questRecordRevision(QUESTS, 'qrch2'), recordRevision(afterAdd));
 
+        // An update that keeps a field keeps that field's inline comment: only the changed line differs.
+        assert.equal(writeQuestProduct(QUESTS, 'qrch2', { id: 'qb_app', name: 'QB App 1', folder: 'inhouse/qb' }, { mode: 'update' }).ok, true);
+        assert.equal(read(file), afterAdd.replace('    name: QB App\n', '    name: QB App 1\n'), 'the kept field\'s comment (`folder: inhouse/qb # specs`) stays');
+
         const updated = writeQuestProduct(QUESTS, 'qrch2', { id: 'qb_app', name: 'QB App 2', projects: ['QBAPP'], description: 'The app.' }, { mode: 'update' });
         assert.equal(updated.ok && updated.created, false);
         assert.equal(read(file), lines(
@@ -160,6 +164,27 @@ describe('quest records and products (characterization)', () => {
             '  - id: qf_lib',
             '    name: QF Lib',
         ), 'the flat list stays flat, the indented ones stay indented');
+
+        // The reverse: a flat products list beside an indented one.
+        const flatProducts = record('qrch3c', lines(
+            'type: folder',
+            'repositories:',
+            '  - inhouse/qrch3c',
+            'products:',
+            '- id: qg_app',
+            '  name: QG App',
+        ));
+        assert.equal(writeQuestProduct(QUESTS, 'qrch3c', { id: 'qg_lib', name: 'QG Lib' }).ok, true);
+        assert.equal(read(flatProducts), lines(
+            'type: folder',
+            'repositories:',
+            '  - inhouse/qrch3c',
+            'products:',
+            '- id: qg_app',
+            '  name: QG App',
+            '- id: qg_lib',
+            '  name: QG Lib',
+        ), 'a flat products list stays flat, the indented repositories indented');
     });
 
     test('QRCH-4 refusals write nothing', () => {

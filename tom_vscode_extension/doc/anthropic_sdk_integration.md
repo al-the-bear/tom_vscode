@@ -439,7 +439,7 @@ The compacted history every session's prompt gets is the quest's, not a session'
 
 **The build** (`buildQuestHistory`; the handler's `runQuestHistoryBuild`, chained in a window): the new inputs — at most `rebuildFromLastNPrompts` of the newest, the older passed over — in chunks of `runEveryNRounds`, each one call of the compaction template (`${lastTurn}` the chunk: a turn as `[time · host · session]` prompt and answer, a todo as its record; `${existingBlocks}` / `${existingSummary}` the history so far). After each chunk the blocks, the snapshot and the advanced watermark are written; with extraction on, the chunk's turns are extracted per session (`runIncrementalMemoryExtraction` with the turn's session). A failing compaction call ends the build there. The first successful build on a host deletes the old per-session histories in `history/sessions/<session>/` (`compacted_history.md`, `history.json`, `history.md`, then the folders left empty) and this host's `history/<host>/sessions/*/compacted_history.md`, logs them and records it in the watermark, once.
 
-**One build per host.** A build holds `history/.build.<host>.lock` (`acquireHistoryBuildLock`; `{pid, startedAt}`, untracked — `SESSION_STORAGE_GITIGNORE_RULES`) from before it reads the watermark until it ends, failed or not, and refreshes the file's time after every chunk. A lock whose time is older than `HISTORY_BUILD_LOCK_STALE_MS` (10 minutes) is stale — its window is gone — and taken over. While another window of the host holds it, a build with `onLocked: 'skip'` returns `{locked: true}` at once (the background builds: the accumulator's and the first-send seed), one with `onLocked: 'wait'` polls every 2 s until it is free (**Rebuild history and memory**).
+**One build per host.** A build holds `history/.build.<host>.lock` (`acquireHistoryBuildLock`; `{pid, startedAt, token}`, untracked — `SESSION_STORAGE_GITIGNORE_RULES`) from before it reads the watermark until it ends, failed or not, and refreshes the file's time after every chunk. A lock whose time is older than `HISTORY_BUILD_LOCK_STALE_MS` (10 minutes) is stale — its window is gone — and taken over. The build's token is in the lock: it refreshes and removes the file only while the file still holds its token, so a slow build that finishes after its lock was taken over leaves the new holder's lock alone. The watermark, `history.json`, `history.md`, their timestamped copies and a per-iteration session's `iteration.json` are written atomically (`utils/atomicWrite.ts`: a temporary file renamed over the target), so a reader in another window never sees them empty or half written. While another window of the host holds it, a build with `onLocked: 'skip'` returns `{locked: true}` at once (the background builds: the accumulator's and the first-send seed), one with `onLocked: 'wait'` polls every 2 s until it is free (**Rebuild history and memory**).
 
 **From scratch** (`fromScratch`; the button's secondary action, Shift+click or right-click, confirmed in a modal dialog first): under the lock, `resetQuestHistory` deletes `history/compacted_history.md`, `history.json`, `history.md` and `history.watermark.json` (the timestamped snapshot copies stay), then every input is folded — every host's trail and the whole todo archive, without the `rebuildFromLastNPrompts` limit — with memory extraction. The report lists the deleted files (`reset`).
 
@@ -1876,13 +1876,13 @@ Detection is a single `child_process.execFile('claude', ['--version'], { timeout
 
 The SDK's async iterable yields typed messages. We map each to the trail shape the raw-trail viewer already knows:
 
-| SDK message                          | Trail action                                                  |
-|--------------------------------------|---------------------------------------------------------------|
-| `SDKUserMessage`                     | `logPrompt` with `phase: 'user'`                              |
-| `SDKAssistantMessage`                | `logResponse` with `phase: 'assistant'`, content blocks as-is |
-| Tool use inside an assistant message | Tool trail entry (same shape as direct path)                  |
-| Tool result (follow-up user turn)    | Tool trail entry update with output                           |
-| `SDKResultMessage`                   | `logResponse` with `phase: 'final'`, include usage totals     |
+| SDK message | Trail action |
+| --- | --- |
+| `SDKUserMessage` | `logPrompt` with `phase: 'user'` |
+| `SDKAssistantMessage` | `logResponse` with `phase: 'assistant'`, content blocks as-is |
+| Tool use inside an assistant message | Tool trail entry (same shape as direct path) |
+| Tool result (follow-up user turn) | Tool trail entry update with output |
+| `SDKResultMessage` | `logResponse` with `phase: 'final'`, include usage totals |
 
 The summary trail (§4.3) sees no shape change — its producer reads from the raw trail.
 
@@ -1907,19 +1907,19 @@ Switching back to **Direct API** restores all previously set direct-only field v
 
 ### 18.10 Cost and behavior matrix
 
-| Aspect              | `transport: 'direct'`                              | `transport: 'agentSdk'`                       |
-|---------------------|----------------------------------------------------|-----------------------------------------------|
-| Auth source         | `ANTHROPIC_API_KEY` env var                        | Host Claude Code install (key / OAuth / cloud)|
-| Billing             | Separate Anthropic account                         | Host Claude Code billing                      |
-| Tool-use loop       | Our `while`-loop in `anthropic-handler.ts`         | SDK-managed                                   |
-| Context compaction  | Our `history-compaction.ts` (§6)                   | SDK-managed                                   |
-| Prompt caching      | Our `cache_control` logic (§5.2)                   | SDK-managed                                   |
-| Memory injection    | Into system prompt at send time (§5.2)             | Pulled by agent via tools on demand           |
-| Memory writes       | Via `tomAi_*Memory` tools (same for both)          | Via `tomAi_*Memory` tools (same for both)     |
-| Trail entries       | `subsystem: 'anthropic'`                           | `subsystem: 'anthropic'` (same shape)         |
-| Approval gate       | In-handler intercept before `execute()`            | `canUseTool` callback before `execute()`      |
-| Model dropdown      | Live from `anthropic.models.list()` (§2)           | Live from `anthropic.models.list()` (same)    |
-| Panel status line   | `model · historyMode · last N tools · turns`       | `model · SDK-managed · last N tools · turns`  |
+| Aspect | `transport: 'direct'` | `transport: 'agentSdk'` |
+| --- | --- | --- |
+| Auth source | `ANTHROPIC_API_KEY` env var | Host Claude Code install (key / OAuth / cloud) |
+| Billing | Separate Anthropic account | Host Claude Code billing |
+| Tool-use loop | Our `while`-loop in `anthropic-handler.ts` | SDK-managed |
+| Context compaction | Our `history-compaction.ts` (§6) | SDK-managed |
+| Prompt caching | Our `cache_control` logic (§5.2) | SDK-managed |
+| Memory injection | Into system prompt at send time (§5.2) | Pulled by agent via tools on demand |
+| Memory writes | Via `tomAi_*Memory` tools (same for both) | Via `tomAi_*Memory` tools (same for both) |
+| Trail entries | `subsystem: 'anthropic'` | `subsystem: 'anthropic'` (same shape) |
+| Approval gate | In-handler intercept before `execute()` | `canUseTool` callback before `execute()` |
+| Model dropdown | Live from `anthropic.models.list()` (§2) | Live from `anthropic.models.list()` (same) |
+| Panel status line | `model · historyMode · last N tools · turns` | `model · SDK-managed · last N tools · turns` |
 
 ### 18.11 Interactive questions (`AskUserQuestion`)
 
@@ -1956,7 +1956,8 @@ A session file holds:
 | --- | --- |
 | `mode` | The lifetime (below). The old value `fork-from-base` is read as `per-prompt`. |
 | `basedOn` | The session it starts from, if any. |
-| `profileId` | The Anthropic profile its prompts run with unless the queue item names its own. A session created from a base without a profile takes the base's. |
+| `profileId`, `profilePinned` | The profile pinned to the session: its prompts run with it unless the stage or item names its own. Honoured only with `profilePinned: true` (a profile chosen deliberately: `tomAi_createSession` with a profile, a session spec naming one, the SESSIONS view's pin). No profile is taken over from a base. |
+| `conversation`, `slots` | The slot its last turn used (`sdk` or `history`), and each slot's last turn and profile (`{sdk?, history?}` with `lastTurnAt`, `profileId`). |
 | `model` | The profile's configured model, written at creation; the first send updates it from what the SDK reports. |
 | `sessionId` | The Agent SDK conversation it continues (`continue` sessions). |
 | `iteration` | `{key, sessionId}`: the conversation of the current queue iteration (`per-iteration` sessions on the Agent SDK). |
@@ -1974,9 +1975,9 @@ A **queue iteration** is one round of an item's repeat count or one todo of a `<
 
 **Both transports.** On the Agent SDK transport with history mode `sdk-managed`, `planSessionStart` decides what a prompt resumes (its own id, a fork of the base's, the current iteration's) and whether the id the SDK reports is saved — as the session's own or as the iteration's. On every other configuration (the direct API, and the Agent SDK with our own history) `src/services/directSessionHistory.ts` decides which history files a send reads and writes: every session has `history/<host>/sessions/<name>/`, `chat` and `default` included (§18.13). A `continue` session based on another is seeded once from the base's history; a `per-prompt` session reads its base's history (through bases that keep none of their own) or nothing, and saves nothing; a `per-iteration` session keeps its own folder for the current iteration — `iteration.json` names it — and empties it and seeds it from the base again when the key changes.
 
-**Profile and model.** Which profile a prompt runs with: the queue stage's or item's own, else the session's `profileId`, else the queue default. A conversation lives in one place — an Agent SDK session (`sdk-managed`) or our own history files — so a profile of the other kind cannot continue it: the queue refuses such an item when it is queued or its session changes (`sessionTransportMismatch`; `chat` and `default` hold both and are never refused, and a session without a conversation yet takes any profile). An unknown profile id is refused wherever a session is created with one. `describeSession`, `tomAi_listSessions` and `tomAi_createSession` show the profile and model.
+**Profile and model.** Which profile a prompt runs with (`resolveProfileChoice`, `src/utils/sessionSpecs.ts`): the queue stage's or item's own, else the session's pinned profile, else the run's own default, else the quest default (`anthropic.defaultProfileId`), else the workspace default (the profile marked `isDefault`). A profile an older build wrote into a session by itself (equal to its base's, the run's or a default) is unpinned once at window start. **A session keeps one conversation per kind**: an Agent SDK slot (`sessionId`, `iteration.sessionId`) and an own-history slot (its history files), side by side. A prompt continues the slot of its profile's kind, fresh when that slot is empty; the other slot is kept, so switching back continues it. Nothing is refused for a kind change. The first prompt in a slot after a switch of kind, or in a slot not used for 7 days, gets a block before the prompt (`switchBriefing`): the profile the session ran with before and until when, how old this slot's conversation is, and the quest's files to read itself in from; the live trail records `profile kind changed: sdk → history (slot last used …)`. An unknown profile id is refused wherever a session is created with one. `describeSession`, `tomAi_listSessions` and the SESSIONS view show the pin, the slots and the effective profile with its source.
 
-**Creating a missing session.** A queue item's `session` is a name or a spec `{name, basedOn?, mode?, profile?, contributesToTrailAndMemory?}`. When the item is dispatched and the session does not exist, it is created before the first send (`ensureSession`): from the spec — its missing base first, as a plain `continue` session; its profile the spec's, else the item's own — or, for a bare name, as a fresh `continue` session. A process definition's session spec takes the same fields and is created the same way when its Proceed prompt is queued. A malformed spec is refused when the item is queued.
+**Creating a missing session.** A queue item's `session` is a name or a spec `{name, basedOn?, mode?, profile?, contributesToTrailAndMemory?}`. When the item is dispatched and the session does not exist, it is created before the first send (`ensureSession`): from the spec — its missing base first, as a plain `continue` session; the spec's profile pinned (the item's own profile is not written into it) — or, for a bare name, as a fresh `continue` session. A process definition's session spec takes the same fields and is created the same way when its Proceed prompt is queued. A malformed spec is refused when the item is queued.
 
 ### 18.13 Per-session storage
 

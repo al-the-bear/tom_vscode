@@ -30,6 +30,8 @@
  *        quest dropped, another quest's as written) and blockedUntil, a decision-needed one its open decisions'
  *        summaries; the lease wait on the member the item waits at, the unprotected resources on the member working
  *        after Proceed anyway; a sent member none of these
+ *   GS-13 (qmemorder1) the pause member: its row marked; a walk pauses before the member it was told to, or the first
+ *        after it (a user-action member is passed), never before; a member not in the order pauses nothing
  *   GS-12 (qmemicons2) every row carries the open todos it blocks (a done one of this quest dropped, another quest's
  *        as written) and `userAction` for the user's own
  */
@@ -40,7 +42,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSDOM } from 'jsdom';
 
-import { groupItemMembers, memberDetailsOf, memberMarkerText, parseGroupSelection, selectionOf, withMemberChoice, withSelectionFlags } from '../groupItemSelection.js';
+import { groupItemMembers, memberDetailsOf, walkPausesAt, memberMarkerText, parseGroupSelection, selectionOf, withMemberChoice, withSelectionFlags } from '../groupItemSelection.js';
 import { repetitionAnswersFromYaml } from '../repetitionAnswers.js';
 import { collectUserActionTodos, decisionHoldingWalk, emptyTodoIterationReason, pickNextTodoForIteration, type TodoIterationSource } from '../queueStep3Utils.js';
 
@@ -103,6 +105,17 @@ describe('the members of a GROUP item', () => {
         assert.equal(by('f1').blockedBy, undefined, 'a sent member shows no hold');
         assert.equal(by('f1').decisions, undefined);
         assert.equal(by('a1').leaseWait, undefined);
+    });
+
+    test('GS-13: the pause member', () => {
+        const rows = groupItemMembers({ walk: WALK, todos: TODOS, sent: new Set(), pauseAt: 'q1/e1' });
+        assert.deepEqual(rows.filter((r) => r.pause).map((r) => r.id), ['e1'], 'marked, in either ref form');
+        const order = ['a1', 'b1', 'd1', 'e1'];
+        assert.equal(walkPausesAt(order, 'e1', 'b1'), false, 'before it: no pause');
+        assert.equal(walkPausesAt(order, 'e1', 'e1'), true, 'at it');
+        assert.equal(walkPausesAt(order, 'd1', 'e1'), true, 'a user-action member is passed: the one after it');
+        assert.equal(walkPausesAt(order, 'x9', 'e1'), false, 'no longer a member');
+        assert.equal(walkPausesAt(order, undefined, 'e1'), false);
     });
 
     test('GS-12: the open todos it blocks, and the user\'s own', () => {

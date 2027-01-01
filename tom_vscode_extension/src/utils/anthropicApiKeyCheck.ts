@@ -43,9 +43,12 @@ export function directApiKeyEnvVar(section: AnthropicKeySection | undefined): st
 export function pickAnthropicProfile<P extends { id?: string; isDefault?: boolean }>(
     profiles: ReadonlyArray<P | null | undefined>,
     profileId: string | undefined,
+    defaultProfileId?: string,
 ): P | undefined {
     const list = profiles.filter((p): p is P => !!p);
-    return list.find((p) => p.id === profileId) ?? list.find((p) => p.isDefault === true) ?? list[0];
+    // The named one, else the default profile (`anthropic.defaultProfileId`, profkind1), else the one marked isDefault.
+    return list.find((p) => p.id === profileId) ?? (defaultProfileId ? list.find((p) => p.id === defaultProfileId) : undefined)
+        ?? list.find((p) => p.isDefault === true) ?? list[0];
 }
 
 /** An explicit, non-blank configuration id wins over the profile's own. */
@@ -68,7 +71,7 @@ export function missingDirectApiKey(
     target: { profileId?: string; configId?: string },
     env: Record<string, string | undefined>,
 ): MissingApiKey | undefined {
-    const profile = pickAnthropicProfile(section?.profiles ?? [], target.profileId);
+    const profile = pickAnthropicProfile(section?.profiles ?? [], target.profileId, (section as { defaultProfileId?: string } | undefined)?.defaultProfileId);
     const configurationId = effectiveConfigurationId(profile, target.configId);
     if (!profile?.id || !configurationId) { return undefined; }
     const configuration = (section?.configurations ?? []).find((c) => c?.id === configurationId);

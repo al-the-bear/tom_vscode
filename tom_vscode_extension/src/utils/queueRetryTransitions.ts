@@ -218,19 +218,26 @@ export function isPreviousMessageIdError(text: string | undefined): boolean {
 }
 
 /**
- * True for a request the API refused as malformed (HTTP 400
- * `invalid_request_error`) that sending again cannot fix: the same messages go
- * out and are refused the same way, so the queue fails the item at once
- * instead of spending its seven-attempt retry schedule. Two 400s stay
- * retryable because the retry changes what is sent: the Agent SDK's stale
- * `previous_message_id` (the session file is cleared first) and a prompt that
- * is too long (history compaction can shrink it before the next attempt).
+ * True for a request refused as too large for the model's context: the direct API's 400 `prompt is too long`, the
+ * Agent SDK's `Prompt is too long` (its CLI could not compact the conversation). Sending the same request again is
+ * refused the same way (keepersize1: one quest keeper prompt was resent eight times, collecting more each time).
+ */
+export function isPromptTooLong(text: string | undefined): boolean {
+    return !!text && /prompt is too long/i.test(text);
+}
+
+/**
+ * True for a request the API refused as malformed (HTTP 400 `invalid_request_error`, the Agent SDK's
+ * `invalid_request`) that sending again cannot fix: the same messages go out and are refused the same way, so the
+ * queue fails the item at once instead of spending its seven-attempt retry schedule. A prompt that is too long is
+ * one of them. One 400 stays retryable because the retry changes what is sent: the Agent SDK's stale
+ * `previous_message_id` (the session file is cleared first).
  */
 export function isUnretryableRequestError(text: string | undefined): boolean {
-    if (!text || !/invalid_request_error/.test(text)) { return false; }
+    if (!text) { return false; }
     if (isPreviousMessageIdError(text)) { return false; }
-    if (/prompt is too long/i.test(text)) { return false; }
-    return true;
+    if (isPromptTooLong(text)) { return true; }
+    return /invalid_request_error|\binvalid_request\b/.test(text);
 }
 
 // ============================================================================

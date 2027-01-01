@@ -17,7 +17,10 @@
  *   through the candidates write path (`addRequestPointer`: candidate flow `proposed`, category A, the tracking flow
  *   `filed`); `questMaster` — the group as a partner member (02b_rcy7 `placePartnerMember`) when it is in the release
  *   todo, else the pointer written into the partner's todo file and the request sent to its quest master.
- * - **`update`:** the owner's tracking flow status and the `source` of an entry that moved here; nothing else.
+ * - **`update`:** the owner's tracking flow status and the `source` of an entry that moved here (or of a member the
+ *   update placed under its entry); nothing else. A tracking status is always one the tracking flow has
+ *   (`_ai/processes/tracking/tracking.flow.yaml`): an entry state an older plan names is mapped
+ *   ({@link trackingStatusOf}), anything else is not written and the outcome says so.
  * - **`messages`:** a withdrawn entry's word to the provider's quest master.
  *
  * Every entry is applied all or nothing: when a write of an entry fails, the todos created for it are deleted
@@ -159,7 +162,7 @@ export interface DepEntryOutcome {
     ok: boolean;
     /** The todos created, `<quest>/<id>` with their key. */
     created: Array<{ key: string; todo: string }>;
-    /** Optional todos not created (asked, declined). */
+    /** Optional todos not created (asked, declined), and tracking statuses not written (none of the flow's). */
     skipped: string[];
     placed: Array<{ kind: string; target: string; quest: string; detail: string }>;
     updated: string[];
@@ -432,6 +435,18 @@ export function dependencyGroupRequestText(o: { owner: string; partner: string; 
     ].join('\n');
 }
 
+/** The statuses of the tracking flow (`tracking.flow.yaml`). */
+export const TRACKING_STATUSES: readonly string[] = ['filed', 'accepted', 'in-work', 'delivered', 'refused', 'withdrawn'];
+
+/** The entry states of an older plan, as the tracking flow's statuses (`agreed` is accepted, `available` delivered). */
+const TRACKING_STATUS_OF_STATE: Readonly<Record<string, string>> = { agreed: 'accepted', available: 'delivered' };
+
+/** The tracking flow's status for `status` as a plan writes it; undefined for one the flow lacks (`to-file`, ...). */
+export function trackingStatusOf(status: string): string | undefined {
+    const s = TRACKING_STATUS_OF_STATE[status] ?? status;
+    return TRACKING_STATUSES.includes(s) ? s : undefined;
+}
+
 function updateEntry(t: CandidatePorts, plan: DepPlan, entry: string, out: DepEntryOutcome): void {
     for (const u of plan.update.filter((x) => x.entry === entry)) {
         const [q, id] = u.todo.includes('/') ? u.todo.split('/') : [u.quest, u.todo];
@@ -441,14 +456,22 @@ function updateEntry(t: CandidatePorts, plan: DepPlan, entry: string, out: DepEn
         if (u.fields.source) { fields.source = u.fields.source; }
         if (u.fields.processes?.length) {
             let processes = (Array.isArray(found.entry.processes) ? [...found.entry.processes] : []) as TodoProcessEntry[];
-            for (const p of u.fields.processes) {
+            for (const planned of u.fields.processes) {
+                const status = planned.process === 'tracking' ? trackingStatusOf(planned.status) : planned.status;
+                if (status === undefined) {
+                    out.skipped.push(`${q}/${id}: the tracking status "${planned.status}" is none of the flow's (${TRACKING_STATUSES.join(', ')}); not written`);
+                    continue;
+                }
+                const p = { ...planned, status };
                 const at = processes.findIndex((x) => x.process === p.process && (x.owner ?? '') === p.owner);
                 const moved: TodoProcessEntry = at >= 0
                     ? { ...processes[at], status: p.status, history: [...(processes[at].history ?? []), { status: p.status, at: t.now(), by: 'tool' }] }
                     : { process: p.process, owner: p.owner, status: p.status, history: [{ status: p.status, at: t.now(), by: 'tool' }] };
                 processes = at >= 0 ? processes.map((x, i) => (i === at ? moved : x)) : [...processes, moved];
             }
-            fields.processes = processes;
+            if (processes.some((x, i) => x !== (found.entry.processes as unknown[] | undefined)?.[i]) || processes.length !== ((found.entry.processes as unknown[] | undefined)?.length ?? 0)) {
+                fields.processes = processes;
+            }
         }
         if (Object.keys(fields).length) { t.update(q, id, fields); out.updated.push(`${q}/${id}`); }
     }

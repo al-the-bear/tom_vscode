@@ -325,6 +325,7 @@ function inputs(): Record<string, Input> {
         tomAi_notifyUser: { message: 'from the MCP test', channel: 'vscode' },
         tomAi_answerUser: { title: 'Is this the sandbox?', answer: 'Yes: **the sandbox**.', suggestedPrompts: [{ text: 'Go on in the sandbox' }] },
         tomAi_waitFor: { reason: 'the MCP test waits a moment', minutes: 0.002 },
+        tomAi_readyForReload: { note: 'the MCP test: outside a round it answers at once' },
         tomAi_fetchWebpage: { url: 'https://example.invalid/' },
         tomAi_webSearch: { query: 'sandbox' },
         tomAi_spawnSubagent: { prompt: 'Summarise the sandbox.', maxRounds: 1 },

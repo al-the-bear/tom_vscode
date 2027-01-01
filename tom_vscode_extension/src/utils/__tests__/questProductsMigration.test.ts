@@ -7,6 +7,8 @@
  *         folder); two folders are a note and nothing; a code package holding `documents/` is no specification; a
  *         nested clone is not searched unless the quest names it; a folder two quests find goes to the quest named
  *         like its repository
+ *   QPM-6 (specmig2) the product's name is the quest's display name (its overview's **Quest Name:**) before the
+ *         README's first heading, which names the specification rather than the product
  *   QPM-3 idempotent: a second run changes nothing and reports nothing
  *   QPM-4 a repo-based quest (a descriptor) is reported and left
  *   QPM-5 through migrateAiFormats: the step's changes are listed, a note does not stop the stamp (version 12)
@@ -106,6 +108,14 @@ describe('format version 12: quest products', () => {
         const text = fs.readFileSync(path.join(q, 'tom_uam', 'quest.yaml'), 'utf8');
         assert.equal(text, '# The record of tom_uam.\ntype: folder\nrepositories:\n  - ws/tom_uam\nkey: TU\nproducts:\n  - id: tom_uam\n    name: Tom UAM\n    folder: ws/tom_uam/tom_specs\n',
             'the comment and the order stay; the key and the products added at the end');
+    });
+
+    test('QPM-6: the product named by the quest\'s display name', () => {
+        const f = fixture();
+        write(path.join(f.root, 'ws', 'tom_uam', 'tom_specs', 'README.md'), '# tom_uam specification (TomSpecs)\n\nText.\n');
+        write(path.join(f.ai, 'quests', 'tom_uam', 'overview.tom_uam.md'), '# Tom UAM Quest Overview\n\n**Quest ID:** tom_uam  \n**Quest Name:** Tom UAM  \n');
+        run(f, true);
+        assert.deepEqual(readQuestProducts(path.join(f.ai, 'quests'), 'tom_uam'), [{ id: 'tom_uam', name: 'Tom UAM', folder: 'ws/tom_uam/tom_specs' }]);
     });
 
     test('QPM-3: idempotent', () => {

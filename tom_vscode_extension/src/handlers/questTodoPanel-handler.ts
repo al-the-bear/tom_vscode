@@ -30,7 +30,7 @@ import { DuplicateSubmitGuard } from '../utils/duplicateSubmitGuard';
 import { isTodoAlreadyQueued } from '../utils/todoQueueDuplicates';
 import type { PromptQueueManager } from '../managers/promptQueueManager';
 import { resolveTodoButtonTemplate, todoButtonTemplateUse, TODO_BUTTON_TEMPLATE_INFO, type TodoButtonTemplateUse } from '../utils/todoButtonTemplates';
-import { queuedTodoPatterns, rowQuestOf, todoIdPatternMatches, todoIdPatternOf, todoQueueMarkEntries, todoQueueMarksByQuest, todoQueueMarkTitle, type QueueItemForMarks, type TodoQueueMarkEntry } from '../utils/todoQueueMarks';
+import { queuedTodoPatterns, rowQuestOf, todoIdPatternMatches, todoIdPatternOf, todoLeaseWaits, todoQueueMarkEntries, todoQueueMarksByQuest, todoQueueMarkTitle, type QueueItemForMarks, type QueueItemLeaseWait, type TodoQueueMarkEntry } from '../utils/todoQueueMarks';
 import { wireQuestHintMessages } from './questHint-handler';
 import * as vscode from 'vscode';
 import { questShortDescription, windowWorkspaceQuests, workspaceQuestChoices } from '../services/aiWorkspaceLive';
@@ -48,9 +48,10 @@ import { liveTodoResolver } from '../services/todoResolverLive';
 import { addTodoToCandidates, candidateHiddenIds, isCandidatesFile, proposeTodoToProduct, releaseMenuFor } from '../services/todoReleaseMenu';
 import { readQuestProducts } from '../utils/questProducts';
 import { prefixDoNextPlan, withDoNext } from '../utils/todoDoNext';
-import { groupOrderRefusal, movableMembers, moveToTop, removeCompleted, sortMembers, type OrderMember, type OrderResult } from '../utils/groupMemberOrder';
+import { groupOrderRefusal, movableMembers, moveToTop, removeCompleted, removeMember, sortMembers, type OrderMember, type OrderResult } from '../utils/groupMemberOrder';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
-import { blockedUntilVerdicts, groupListInfo, questStatusIndex } from '../utils/todoBlockingCascade';
+import { blockedUntilVerdicts, groupListInfo, questStatusIndex, versionBlockStatuses, type VersionCheckResult } from '../utils/todoBlockingCascade';
+import { versionCheckSummary } from '../services/versionBlockCheckLive';
 import { blockersNotAhead, outsideBlockers, outsideBlockersQuestion, type OutsideBlocker } from '../utils/todoBlockState';
 import { itemRun } from '../utils/queueLanes';
 import { collectPrefixTodos } from '../utils/queueStep3Utils';
@@ -256,7 +257,8 @@ function _ensureQueueMarksListener(): void {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- see _queueItemsForMarks
         const { PromptQueueManager } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager');
         // The queued patterns and the window quest's process lights (02b_rcy3): a light that changes redraws the badges.
-        const marksSignature = (): string => JSON.stringify([queuedTodoPatterns(_queueItemsForMarks()), [..._processBadges(WsPaths.getWorkspaceQuestId() ?? '').entries()]]);
+        // The lease waits too (leasewait1): a wait that starts or ends redraws the ⏳🔒 marks.
+        const marksSignature = (): string => JSON.stringify([queuedTodoPatterns(_queueItemsForMarks()), [..._processBadges(WsPaths.getWorkspaceQuestId() ?? '').entries()], [...todoLeaseWaits(_queueItemsForMarks() as QueueItemLeaseWait[]).entries()]]);
         _queueMarksSignature = marksSignature();
         const onQueueChange = (): void => {
             const signature = marksSignature();
@@ -359,17 +361,31 @@ function _withQueueMarks(m: any, webview: TodoPageSession): any {
         const quest = otherQuest ? listQuest : listQuest === ALL_QUESTS_LIST ? rowQuestOf(t) : '';
         return quest && quest !== windowQuest ? foreignOf(quest).get(t.id) : undefined;
     };
-    if (rowMarks.size === 0 && badges.size === 0 && !otherQuest && listQuest !== ALL_QUESTS_LIST) { return m; }
+    // The todos this window's queue items wait at for leases, and their groups (leasewait1): the window quest's rows.
+    const leaseWaits = otherQuest ? new Map<string, string>() : todoLeaseWaits(_queueItemsForMarks() as QueueItemLeaseWait[]);
+    const leaseWaitOf = (t: { id: string; sourceFile?: string }): string | undefined =>
+        (listQuest === ALL_QUESTS_LIST && rowQuestOf(t) !== windowQuest ? undefined : leaseWaits.get(t.id));
+    // A blocked todo waiting for a published version (verblock1): each condition with the version known and its check time.
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+    type VersionRow = { id: string; sourceFile?: string; status?: string; blocked_until?: unknown };
+    const versionBlocksOf = (t: VersionRow) => (t.status === 'blocked' && Array.isArray(t.blocked_until) && t.blocked_until.length
+        ? versionBlockStatuses(t.blocked_until.map(String)) : undefined);
+    const anyVersionBlock = (m.todos as VersionRow[]).some((t) => !!versionBlocksOf(t));
+    if (!anyVersionBlock && rowMarks.size === 0 && badges.size === 0 && leaseWaits.size === 0 && !otherQuest && listQuest !== ALL_QUESTS_LIST) { return m; }
     return {
         ...m,
-        todos: m.todos.map((t: { id: string; sourceFile?: string }) => {
+        todos: m.todos.map((t: VersionRow) => {
             const entries = rowMarks.get(t);
+            const versionBlocks = versionBlocksOf(t);
             const processBadges = rowProcessBadges(m.questId, windowQuest, t, badges) ?? foreignBadges(t);
+            const leaseWait = leaseWaitOf(t);
             // `queued`: the numbers as each run's tab of the queue editor shows them; `queuedRuns`: their runs.
             return {
                 ...t,
                 ...(entries ? { queued: entries.map((e) => e.number), queuedRuns: entries.map((e) => e.run), queuedTitle: todoQueueMarkTitle(entries) } : {}),
                 ...(processBadges ? { processBadges } : {}),
+                ...(leaseWait ? { leaseWait } : {}),
+                ...(versionBlocks ? { versionBlocks } : {}),
             };
         }),
     };
@@ -1477,6 +1493,16 @@ async function _handleQuestTodoMessage(msg: any, webview: TodoPageSession): Prom
                 typeof msg.sourceFile === 'string' ? msg.sourceFile : undefined,
             );
             return true;
+        case 'qtCheckVersionBlocks': {
+            // Check now beside a `blocked_until` condition (verblock1): every package fetched fresh, what is met
+            // released (the list follows through the todo watcher); the detail shown again with the new versions.
+            const result = await vscode.commands.executeCommand<VersionCheckResult | undefined>('tomAi.checkVersionBlocks');
+            post({ type: 'qtVersionCheckDone', text: versionCheckSummary(result) });
+            if (typeof msg.todoId === 'string' && msg.todoId) {
+                _sendTodoDetail(effectiveQuestId(msg.questId), msg.todoId, post, typeof msg.sourceFile === 'string' ? msg.sourceFile : undefined);
+            }
+            return true;
+        }
         case 'qtSaveTodo':
             if (isSessionMode) {
                 const sessionQuestId = _getSessionQuestId();
@@ -3696,10 +3722,11 @@ function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void
         }
     }
     post({ type: 'qtTodoDetail', todo: payload, questId, todoId });
-    // blocked_until's ✓ / ✗: pub.dev's latest versions, posted once they are known (never holding up the detail).
+    // blocked_until's ✓ / ✗ with the version and the time of the last check (verblock1): pub.dev's latest versions,
+    // posted once they are known (never holding up the detail).
     const conditions: string[] = Array.isArray(payload?.blocked_until) ? payload.blocked_until.map(String) : [];
     if (conditions.length) {
-        void blockedUntilVerdicts(conditions).then((verdicts) => post({ type: 'qtBlockedUntilVerdicts', todoId, verdicts }));
+        void blockedUntilVerdicts(conditions).then((verdicts) => post({ type: 'qtBlockedUntilVerdicts', todoId, verdicts, statuses: versionBlockStatuses(conditions) }));
     }
 }
 
@@ -4187,17 +4214,20 @@ function memberListText(order: readonly string[], members: readonly OrderMember[
 
 /**
  * A group's member action (rmcfollow22, utils/groupMemberOrder.ts): `sort` (Sort by priority, confirmed with the old
- * and the new order), `top` / `topAfterBlocking` (Move to top of `ref`, one click), `removeCompleted` (confirmed).
- * Asks through `host` (the desk's or the phone's page host). Answers what to tell and whether `comprised_of` was written.
+ * and the new order), `top` / `topAfterBlocking` (Move to top of `ref`, one click), `removeCompleted` (confirmed),
+ * `remove` (Remove `ref` from the group, confirmed; qmemorder1). Asks through `host` (the desk's or the phone's page
+ * host). The todo panel and the Prompt Queue's member list (qmemorder1) both call it: `running` names the member the
+ * queue item sends now (the anchor; null: none), else the running GROUP walk's is looked up. Answers what to tell and
+ * whether `comprised_of` was written.
  */
-export async function groupMemberOrderAction(quest: string, req: { action: string; groupId: string; ref?: string }, host: Pick<PageHost, 'confirm'>): Promise<{ ok: boolean; written: boolean; message?: string }> {
+export async function groupMemberOrderAction(quest: string, req: { action: string; groupId: string; ref?: string; running?: string | null }, host: Pick<PageHost, 'confirm'>): Promise<{ ok: boolean; written: boolean; message?: string }> {
     const group = quest && !quest.startsWith('__') ? questTodo.findTodoById(quest, req.groupId) : undefined;
     if (!group || !(group.status === 'group' || Array.isArray(group.comprisedOf))) { return { ok: false, written: false, message: `${req.groupId} is no group todo of ${quest}.` }; }
     const refused = groupOrderRefusal(group.groupKind);
     if (refused) { return { ok: false, written: false, message: `${req.groupId}: ${refused}.` }; }
     const order = { comprisedOf: [...(group.comprisedOf ?? [])], ...(group.phases ? { phases: group.phases.map((p) => [...p]) } : {}) };
     const members = groupOrderMembers(quest, order.comprisedOf);
-    const running = runningGroupMember(quest, req.groupId);
+    const running = req.running === undefined ? runningGroupMember(quest, req.groupId) : (req.running ?? undefined);
     let r: OrderResult;
     let what: string;
     switch (req.action) {
@@ -4220,6 +4250,20 @@ export async function groupMemberOrderAction(quest: string, req: { action: strin
             if (!moved.changed) { return { ok: true, written: false, message: `${req.ref} is at the top already.` }; }
             r = moved;
             what = `${req.ref} moved to the top${req.action === 'topAfterBlocking' ? ', after the blocking members' : ''}${moved.placedAfter ? ` (placed after ${moved.placedAfter}, which it depends on)` : ''}`;
+            break;
+        }
+        case 'remove': {
+            const one = removeMember(order, req.ref ?? '');
+            if ('refused' in one) { return { ok: false, written: false, message: `Remove from group: ${one.refused}.` }; }
+            if (req.ref === running) { return { ok: false, written: false, message: `Remove from group: ${req.ref} is running now.` }; }
+            const ok = await host.confirm({
+                title: `Remove ${req.ref} from ${req.groupId}?`,
+                text: `${req.ref} leaves the group; the todo stays in its file with its status.`,
+                confirmLabel: 'Remove',
+            });
+            if (!ok) { return { ok: true, written: false }; }
+            r = one;
+            what = `removed ${req.ref}`;
             break;
         }
         case 'removeCompleted': {

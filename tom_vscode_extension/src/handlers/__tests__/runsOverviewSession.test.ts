@@ -155,7 +155,7 @@ describe('the RUNS page session', () => {
         const reg = remotePageRegistration('runsOverview')!;
         assert.equal(reg.scope, 'machine');
         assert.deepEqual([...reg.messages], [...RUNS_OVERVIEW_REMOTE_MESSAGES]);
-        assert.deepEqual([...reg.messages], ['ready', 'liftSilence', 'resumeRun', 'runDetail']);
+        assert.deepEqual([...reg.messages], ['ready', 'liftSilence', 'resumeRun', 'runDetail', 'reloadBannerAction']);
         assert.equal(reg.navigate!.openRun({ type: 'openRun', windowId: 'w2', run: 'r1', state: 'waiting for user' }), '/w/w2/qaPanel?run=r1');
         assert.equal(reg.navigate!.openRun({ type: 'openRun', windowId: 'w2', run: 'r1', state: 'paused' }), '/w/w2/queueEditor?run=r1');
         for (const t of ['reloadWindow', 'selectRun', 'toggleRunHidden', 'pickWorkType', 'bringToFront']) {

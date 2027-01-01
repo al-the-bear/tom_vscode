@@ -35,7 +35,8 @@ import { planRequestTools, stripToolsDirectives, toolsDirectiveEntries, withTool
 import { CATEGORY_MAP } from '../utils/toolCategories';
 import { resolveCompactionTarget, type CompactionTarget } from '../utils/compactionTarget';
 import { ANTHROPIC_CLIENT_UNAVAILABLE } from '../utils/anthropicApiKeyCheck';
-import { forgetSessionId, planSessionStartIn } from '../services/agentSdkSessionStore';
+import { forgetSessionId, planSessionStartIn, readSession, recordSessionConversation } from '../services/agentSdkSessionStore';
+import { slotSwitchOf, slotSwitchTrailLine, switchBriefing, type SlotSwitch } from '../utils/sessionSpecs';
 import type Anthropic from '@anthropic-ai/sdk';
 import { ProviderSdkMissing } from '../services/providerRuntime';
 import { noteAgentSdkCliMissing } from './agentSdkCliHelp-handler';
@@ -770,6 +771,33 @@ export class AnthropicHandler {
             // The compacted history is the quest's, not the session's: a
             // clear leaves it (the next send reads it again).
         } catch { /* best-effort */ }
+    }
+
+    /**
+     * Record in the session's file where its live conversation is as this turn leaves it (keeperkind1): the
+     * transport check then follows the live conversation, not history files every transport writes. Only a session
+     * that keeps its conversation (not a per-prompt one).
+     */
+    /** The profile of the current (non-isolated) send: recorded with the slot its turn used (profkind1). */
+    private sendProfileId: string | undefined;
+
+    private recordConversationKind(questId: string | undefined, kind: 'sdk' | 'history', profileId?: string): void {
+        const session = this.historyScope?.session;
+        if (!session || !this.persistsHistory) { return; }
+        try { recordSessionConversation(TwoTierMemoryService.instance.historyFolder(questId), session, kind, profileId); } catch { /* best effort */ }
+    }
+
+    /**
+     * What this send finds in its session's slot of kind `kind` (profkind1): a switch from the other kind, or an old
+     * slot. None for an isolated send or a session that keeps nothing (per-prompt).
+     */
+    private slotSwitchOfSend(quest: string, kind: 'sdk' | 'history', isolated: boolean): SlotSwitch | undefined {
+        const session = this.historyScope?.session;
+        if (isolated || !session || !this.persistsHistory) { return undefined; }
+        try {
+            const record = readSession(TwoTierMemoryService.instance.historyFolder(quest), session);
+            return record ? slotSwitchOf(record, kind, new Date()) : undefined;
+        } catch { return undefined; }
     }
 
     /**
@@ -1824,6 +1852,16 @@ export class AnthropicHandler {
         let userContent = userAspects
             ? placeAspects(transport as AspectTransport, { systemSegments: [], userContent: expandedUser }, { system: '', user: userAspects }).userContent
             : expandedUser;
+        // The session's slot of this profile's kind (profkind1): after a switch of kind, or in a slot not used for a
+        // while, the prompt is told so first and asked to read itself in (once: this turn records the slot).
+        this.sendProfileId = options.isolated ? this.sendProfileId : profile.id;
+        const slotSwitch = this.slotSwitchOfSend(quest, effectiveHistoryMode === 'sdk-managed' ? 'sdk' : 'history', options.isolated === true);
+        const briefing = slotSwitch ? switchBriefing(slotSwitch, {
+            quest, session: this.currentSessionName(), profileId: profile.id,
+            profileName: (id) => ((loadSendToChatConfig()?.anthropic?.profiles ?? []) as Array<{ id?: string; name?: string }>).find((p) => p.id === id)?.name,
+            now: new Date(),
+        }) : undefined;
+        if (briefing) { userContent = `${briefing}\n\n---\n\n${userContent}`; }
 
         // Claude Code's SessionStart and UserPromptSubmit hooks (CC-12), on the
         // transports with our own loop (the Agent SDK runs its own). A blocked
@@ -1864,6 +1902,14 @@ export class AnthropicHandler {
             // The role it runs as, as the tools and `${role}` take it (gsel11): named in the header.
             role: livePromptRole(),
         });
+        // The slot switch in the trail (profkind1): `profile kind changed: sdk → history (slot last used …)`.
+        const switchLine = slotSwitch ? slotSwitchTrailLine(slotSwitch) : undefined;
+        if (switchLine) {
+            liveTrail?.appendNotice(`${switchLine}${briefing ? '; the prompt carries the switch briefing' : ''}`);
+            logHistoryInfo(`session ${this.currentSessionName()}: ${switchLine}`);
+        } else if (briefing) {
+            liveTrail?.appendNotice(`slot ${slotSwitch!.kind} last used ${slotSwitch!.slotLastTurnAt ?? 'never'}: the prompt carries the switch briefing`);
+        }
 
         TrailService.instance.writeRawPrompt(
             this.trailSubsystem(),
@@ -2155,6 +2201,8 @@ export class AnthropicHandler {
                 // at `rawTurnsKept`. Both files plus the in-memory
                 // union are updated in one call.
                 this.persistRoundAndReloadUnion([userMsg, assistantMsg], questId, caps.rawTurnsKept);
+                // Where the live conversation is now: an SDK session (sdk-managed), else our own history (keeperkind1).
+                this.recordConversationKind(questId, useSdkManagedContinuity ? 'sdk' : 'history', profile.id);
                 this.scheduleBackgroundCompactionAndExtraction([userMsg, assistantMsg], false, configuration);
             }
             // Close the live-trail block for this turn.
@@ -3321,6 +3369,8 @@ export class AnthropicHandler {
             // at `rawTurnsKept`. Both files plus the in-memory union
             // are updated in one call.
             this.persistRoundAndReloadUnion([userMsg, assistantMsg], questId, caps.rawTurnsKept);
+            // The direct transport keeps the conversation in our own history (keeperkind1).
+            this.recordConversationKind(questId, 'history', this.sendProfileId);
             this.scheduleBackgroundCompactionAndExtraction([userMsg, assistantMsg], false, configuration);
         }
 

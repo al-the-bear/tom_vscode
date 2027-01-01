@@ -57,7 +57,7 @@ describe('the release watch', () => {
         // State events, raised once.
         const withState = (extra: Partial<WatchInput>, minutes: number, prev = first) => watchSnapshot(input(view('phase2 › s1', []), extra, at(minutes)), prev);
         const risky = withState({ dependencies: [{ id: 'DEP-1', byContract: 'phase3' }], staleLeases: ['named://release/app@1.x'], goneWindows: ['web'] }, 5);
-        assert.deepEqual(watchEvents(first, risky).map((e) => [e.kind, e.key]), [['deadline-at-risk', 'DEP-1'], ['lease-stale', 'named://release/app@1.x'], ['window-gone', 'web']]);
+        assert.deepEqual(watchEvents(first, risky).map((e) => [e.kind, e.key]), [['deadline-at-risk', 'at-risk@phase2'], ['lease-stale', 'named://release/app@1.x'], ['window-gone', 'web']]);
         const again = withState({ dependencies: [{ id: 'DEP-1', byContract: 'phase3' }], staleLeases: ['named://release/app@1.x'], goneWindows: ['web'] }, 6, risky);
         assert.deepEqual(watchEvents(risky, again), [], 'raised once');
     });

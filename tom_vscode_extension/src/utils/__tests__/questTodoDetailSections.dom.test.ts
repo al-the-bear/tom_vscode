@@ -18,6 +18,10 @@
  *         claim_hold / claim_free, estimate (a bad duration named and not saved); emptied, each is sent empty
  *   TDS-6 blocked_until's ✓ / ✗ from the host's pub.dev verdicts (qtBlockedUntilVerdicts), and the Dependencies
  *         summary following them; Events as read-only lines; All fields (YAML) the record; spec and issue read-only
+ *   TDS-8 (verblock1) each blocked_until condition with the version known and the time of its check
+ *         (`— now 1.122.0 ✓ (checked 12:40)`, `— pub.dev not reachable`); Check now posts qtCheckVersionBlocks (the
+ *         todo, its quest and file) and shows the host's answer; a blocked row's 📦 names each condition with its
+ *         version; the phone's detail has the Blocked until section with the lines and Check now
  *   TDS-7 (rmcfollow23) a group todo's Group leases in Scope & resources: `hold the whole group` (leases:
  *         whole-group) and `ordered` shown from the record, the summary naming them, each saved through the auto-save
  *         (unticked: '' and false; a stored per-member kept); a todo that is no group has no such row and sends neither
@@ -290,5 +294,41 @@ describe('the todo detail pane\'s sections', () => {
         assert.equal(body(d, 'record').querySelector('pre').textContent, 'id: f1\nmigrated_from: old/f1\n');
         const links = [...body(d, 'links').querySelectorAll('input[readonly]')].map((i: Win) => i.value);
         assert.deepEqual(links, ['tom_uam', 'change', 'Orders', 'tom_uam@1.2.0#CHI-ITEM-3', 'o/r#12 · high', 'o-7']);
+    });
+    test('TDS-8: the version beside each condition, its check time, Check now', (t) => {
+        const { w, d, posted } = setup(t);
+        w.qtRenderDetail({ ...BARE, sourceFile: 'todos.q1.todo.yaml', blocked_until: ['tom_x >= 1.121.0', 'tom_down >= 1.0.0'] });
+        const checked = new Date(2026, 11, 31, 12, 40).toISOString();
+        const today = new Date();
+        w.qtHandleMessage({
+            type: 'qtBlockedUntilVerdicts', todoId: 'b1', verdicts: { 'tom_x >= 1.121.0': 'met', 'tom_down >= 1.0.0': 'unknown' },
+            statuses: [
+                { condition: 'tom_x >= 1.121.0', verdict: 'met', package: 'tom_x', op: '>=', min: '1.121.0', version: '1.122.0', checkedAt: checked },
+                { condition: 'tom_down >= 1.0.0', verdict: 'unknown', package: 'tom_down', op: '>=', min: '1.0.0', reason: 'pub.dev not reachable', checkedAt: today.toISOString() },
+            ],
+        });
+        const lines = [...d.querySelectorAll('#qt-d-blocked-until-marks .qt-bu-line')].map((l: Win) => l.textContent);
+        assert.equal(lines[0], '✓ tom_x >= 1.121.0 — now 1.122.0 ✓ (checked 2026-12-31 12:40)', 'another day: with the date');
+        assert.match(lines[1], /^\? tom_down >= 1\.0\.0 — pub\.dev not reachable \(checked \d\d:\d\d\)$/);
+        d.querySelector('[data-qt-bu-check]').click();
+        assert.deepEqual(posted.filter((m) => m.type === 'qtCheckVersionBlocks').pop(), { type: 'qtCheckVersionBlocks', todoId: 'b1', questId: 'q1', sourceFile: 'todos.q1.todo.yaml' });
+        assert.equal(d.querySelector('[data-qt-bu-check]').disabled, true, 'while it checks');
+        w.qtHandleMessage({ type: 'qtVersionCheckDone', text: 'Version check: tom_x 1.122.0 in q1. Released: q1/b1 → not-started.' });
+        assert.equal(d.getElementById('qt-bu-status').textContent, 'Version check: tom_x 1.122.0 in q1. Released: q1/b1 → not-started.');
+        assert.equal(d.querySelector('[data-qt-bu-check]').disabled, false);
+        // The list row of a blocked todo waiting for a version.
+        const row = w.qtRenderTodoRow({ id: 'r1', title: 'r', status: 'blocked', versionBlocks: [
+            { condition: 'tom_x >= 1.130.0', verdict: 'open', package: 'tom_x', op: '>=', min: '1.130.0', version: '1.122.0', checkedAt: today.toISOString() },
+        ] });
+        const mark = new w.DOMParser().parseFromString(row, 'text/html').querySelector('.qt-version-block');
+        assert.equal(mark.textContent, '📦');
+        assert.match(mark.getAttribute('title'), /^blocked until tom_x ≥ 1\.130\.0 — now 1\.122\.0 ✗ \(checked \d\d:\d\d\)\n/);
+        assert.equal(w.qtRenderTodoRow({ id: 'r2', title: 'r', status: 'blocked' }).includes('qt-version-block'), false, 'none without a version blocker');
+        // The phone's detail.
+        w.eval('qtViewConfig.remote = true;');
+        w.qtRenderDetail({ ...BARE, blocked_until: ['tom_x >= 1.121.0'] });
+        assert.deepEqual([...d.querySelectorAll('#qt-remote-blocked-until .qt-bu-line')].map((l: Win) => l.textContent), ['blocked until tom_x ≥ 1.121.0 — now 1.122.0 ✓ (checked 2026-12-31 12:40)'],
+            'the statuses known');
+        assert.ok(d.querySelector('.qt-remote-section [data-qt-bu-check]'), 'Check now on the phone');
     });
 });

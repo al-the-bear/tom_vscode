@@ -17,6 +17,11 @@
  *   run, or applying the answer fails, the proposal becomes a written question: on text an open question block at the
  *   interface section of the integration specification, on a todo an entry in that todo's `decisions` (status
  *   `decision-needed`). The outcome says where it was written.
+ * - **One question per kind and entry.** Proposals on todos of one kind and entry (the members the provider added to
+ *   a group, which the update could not attribute to an entry of their own) are one question listing every member,
+ *   answered for all of them at once or member by member ({@link membersQuestion}, {@link ProposalPorts.askMembers}).
+ * - **Asked once.** A proposal answered (or written) before in this window, or twice in one plan, is not asked again
+ *   ({@link ProposalPorts.answered}); its outcome is `answered` with the earlier answer.
  *
  * vscode-free: the asking, the writes and the update go through {@link ProposalPorts}. Tested in
  * `__tests__/dependencyProposals.test.ts`.
@@ -41,6 +46,8 @@ export interface DependencyProposal {
     entry: string;
     /** The todo it concerns, `<quest>/<id>` (the added member, the deleted todo, the filed todo whose body drifted). */
     todo?: string | null;
+    /** memberAdded: the generated group comprising the todo, `<quest>/<id>` (the entry is the one listing it). */
+    group?: string | null;
     concerns: 'text' | 'todo';
     side?: string | null;
     /** Our version: the interface extract filed (text), the deleted todo (todo). */
@@ -59,7 +66,7 @@ export function parseProposal(raw: unknown): DependencyProposal | undefined {
     if (!PROPOSAL_KINDS.includes(kind) || typeof r.entry !== 'string') { return undefined; }
     const s = (v: unknown): string | null => (typeof v === 'string' ? v : null);
     return {
-        kind, entry: r.entry, todo: s(r.todo), concerns: r.concerns === 'todo' ? 'todo' : 'text', side: s(r.side),
+        kind, entry: r.entry, todo: s(r.todo), ...(s(r.group) ? { group: s(r.group) } : {}), concerns: r.concerns === 'todo' ? 'todo' : 'text', side: s(r.side),
         ours: s(r.ours), theirs: s(r.theirs), options: Array.isArray(r.options) ? r.options.map(String) : [], detail: s(r.detail),
     };
 }
@@ -175,6 +182,78 @@ export function proposalQuestion(release: string, p: DependencyProposal, facts: 
     };
 }
 
+/** A question on several todos of one kind and entry: answered for all of them, or member by member. */
+export interface MembersQuestion {
+    /** `DEPQ-<n>-<kind>-members`. */
+    id: string;
+    title: string;
+    /** The question in Markdown, standing on its own, listing every member. */
+    text: string;
+    options: ProposalOption[];
+    /** The members in order: the todo, with its title when known. */
+    members: Array<{ todo: string; title?: string }>;
+    recommended?: string;
+}
+
+/** The question for the proposals `ps` of one kind and entry of `release` (see the module comment). */
+export function membersQuestion(release: string, ps: readonly DependencyProposal[], facts: ProposalEntryFacts, titles: Readonly<Record<string, string>> = {}): MembersQuestion {
+    const first = ps[0];
+    const single = proposalQuestion(release, first, facts);
+    const members = ps.map((p) => {
+        const todo = p.todo ?? p.theirs ?? p.ours ?? '?';
+        return { todo, ...(titles[todo] ? { title: titles[todo] } : {}) };
+    });
+    const subject = `${release} ${first.entry}${facts.title ? ` (${facts.title})` : ''}`;
+    const group = first.group ? ` \`${first.group}\`` : '';
+    const what = first.kind === 'memberAdded'
+        ? `The provider added ${ps.length} todos to the group${group} filed for this dependency change. No dependency change lists them, and the update cannot tell which entry each one serves: none of them names an entry in its \`source\`, was filed by the work of an entry's todo, or links to the todos of exactly one entry.`
+        : `${ps.length} todos of this dependency change need the same decision (${first.kind}).`;
+    const text = [
+        `**${subject}: ${ps.length} todos of the dependency change.** ${what}`,
+        '',
+        `The dependency change: provider ${facts.provider ?? '(not named)'}, interface section \`${facts.interface ?? '(not named)'}\`, needed by ${[...facts.features, ...facts.changeItems].join(', ') || '(not named)'}.`,
+        '',
+        'The todos:',
+        ...members.map((m, i) => `${i + 1}. \`${m.todo}\`${m.title ? ` — ${m.title}` : ''}`),
+        '',
+        'The options, for all of them at once or for each todo on its own (a choice for a todo wins over the one for all):',
+        ...single.options.map((o) => `- **${o.label}**${o.id === single.recommended ? ' (recommended)' : ''}: ${o.effect}.`),
+    ].join('\n');
+    const number = /^DEP-(\d+)$/.exec(first.entry)?.[1] ?? first.entry;
+    return {
+        id: `DEPQ-${number}-${first.kind}-members`,
+        title: `${subject}: ${first.kind} (${ps.length} todos)`,
+        text,
+        options: single.options,
+        members,
+        ...(single.recommended ? { recommended: single.recommended } : {}),
+    };
+}
+
+/**
+ * The choices of a members ask reply: `dep-all-<option>` answers every member, `dep-m<n>-<option>` the n-th (1-based)
+ * and wins over the one for all. Answers the option per member todo; a member without one is left out.
+ */
+export function memberOptionsOfAskReply(reply: string, members: readonly string[], options: readonly string[]): Record<string, string> {
+    let all: string | undefined;
+    const each = new Map<number, string>();
+    for (const m of reply.matchAll(/\(id dep-(all|m(\d+))-([A-Za-z]+)[,)]/g)) {
+        if (!options.includes(m[3])) { continue; }
+        if (m[1] === 'all') { all = m[3]; } else { each.set(Number(m[2]), m[3]); }
+    }
+    const out: Record<string, string> = {};
+    members.forEach((todo, i) => {
+        const option = each.get(i + 1) ?? all;
+        if (option) { out[todo] = option; }
+    });
+    return out;
+}
+
+/** The key a proposal is remembered by once answered: release, kind, entry and todo. */
+export function proposalKey(release: string, p: DependencyProposal): string {
+    return `${release}|${p.kind}|${p.entry}|${p.todo ?? p.theirs ?? p.ours ?? ''}`;
+}
+
 /** The option an ask reply names (`… (id dep-adopt, …` / `…(id dep-adopt)`), by its id prefixed `dep-`. */
 export function optionOfAskReply(reply: string, options: readonly string[]): string | undefined {
     for (const m of reply.matchAll(/\(id dep-([A-Za-z]+)[,)]/g)) {
@@ -201,6 +280,17 @@ export interface ProposalPorts {
     nightAskMinutes(): number;
     /** Put `q` to the user (its document in the MD Browser for a question on text); `timeoutMinutes` undefined: no timeout. */
     ask(p: DependencyProposal, q: ProposalQuestion, timeoutMinutes: number | undefined): Promise<AskOutcome>;
+    /**
+     * Put a members question to the user: answers the option per member todo (`options`), or that it timed out or was
+     * closed. Absent: each proposal is asked on its own.
+     */
+    askMembers?(ps: readonly DependencyProposal[], q: MembersQuestion, timeoutMinutes: number | undefined): Promise<{ options?: Record<string, string>; timedOut?: boolean; closed?: boolean }>;
+    /** The titles of todos, for a members question (`<quest>/<id>` → title). */
+    titles?(todos: readonly string[]): Record<string, string>;
+    /** What a proposal was answered with before (its {@link proposalKey}); undefined when it was not. */
+    answered?(key: string): string | undefined;
+    /** Remember the answer of a proposal (the option, or `written`). */
+    remember?(key: string, answer: string): void;
     /** Apply `option` (a change, never a `keep` / `ignore`); answers what was written. */
     apply(p: DependencyProposal, option: string): Promise<{ ok: boolean; detail?: string; error?: string }>;
     /** Write `q` as a written question (text: at the interface section; todo: into the todo's decisions); answers where. */
@@ -210,7 +300,7 @@ export interface ProposalPorts {
     log?(line: string): void;
 }
 
-export type ProposalResult = 'applied' | 'kept' | 'written' | 'failed';
+export type ProposalResult = 'applied' | 'kept' | 'written' | 'failed' | 'answered';
 
 export interface ProposalOutcome {
     kind: ProposalKind;
@@ -261,20 +351,79 @@ export async function resolveProposal(release: string, p: DependencyProposal, po
     if (!answer.option || !q.options.some((o) => o.id === answer.option)) {
         return written(ports, p, q, base, answer.closed ? 'the ask was closed without an answer' : 'the answer names none of the options');
     }
-    const option = answer.option;
+    return applyAnswer(ports, p, q, base, answer.option);
+}
+
+/** Apply the option answered for `p` (nothing for keep / ignore); a failing apply writes the question. */
+async function applyAnswer(ports: ProposalPorts, p: DependencyProposal, q: ProposalQuestion, base: ProposalOutcome, option: string): Promise<ProposalOutcome> {
     if (NO_CHANGE.has(option)) { return { ...base, outcome: 'kept', option }; }
     const applied = await ports.apply(p, option).catch((e: Error) => ({ ok: false, error: e.message, detail: undefined }));
     if (applied.ok) { return { ...base, outcome: 'applied', option, ...(applied.detail ? { detail: applied.detail } : {}) }; }
     return written(ports, p, { ...q, text: `${q.text}\n\nThe answer "${option}" could not be applied: ${applied.error ?? 'unknown error'}.` }, { ...base, option }, `applying "${option}" failed: ${applied.error ?? 'unknown error'}`);
 }
 
-/** Every proposal in turn, one question each; the update runs again once anything was applied. */
+/** The proposals `ps` of one kind and entry, one question listing them; each answered member applied. */
+export async function resolveMembers(release: string, ps: readonly DependencyProposal[], ports: ProposalPorts): Promise<ProposalOutcome[]> {
+    const facts = ports.facts(ps[0].entry);
+    const todos = ps.map((p) => p.todo ?? p.theirs ?? p.ours ?? '?');
+    const mq = membersQuestion(release, ps, facts, ports.titles?.(todos) ?? {});
+    const how = askTimeout(ports);
+    const bases = ps.map((p): [DependencyProposal, ProposalQuestion, ProposalOutcome] => {
+        const q = proposalQuestion(release, p, facts);
+        return [p, q, { kind: p.kind, entry: p.entry, todo: p.todo ?? null, question: mq.id, outcome: 'failed', asked: how.ask, ...(how.timeoutMinutes !== undefined ? { timeoutMinutes: how.timeoutMinutes } : {}) }];
+    });
+    const writeAll = async (why: string): Promise<ProposalOutcome[]> => {
+        const out: ProposalOutcome[] = [];
+        for (const [p, q, base] of bases) { out.push(await written(ports, p, q, base, why)); }
+        return out;
+    };
+    if (!how.ask) { return writeAll(how.why ?? 'not asked'); }
+    let answer: Awaited<ReturnType<NonNullable<ProposalPorts['askMembers']>>>;
+    try { answer = await ports.askMembers!(ps, mq, how.timeoutMinutes); } catch (e) { return writeAll(`the ask failed: ${(e as Error).message}`); }
+    if (answer.timedOut) { return writeAll(`nobody answered within ${how.timeoutMinutes ?? '?'} minutes`); }
+    const out: ProposalOutcome[] = [];
+    for (const [p, q, base] of bases) {
+        const option = answer.options?.[p.todo ?? p.theirs ?? p.ours ?? '?'];
+        out.push(option && q.options.some((o) => o.id === option)
+            ? await applyAnswer(ports, p, q, base, option)
+            : await written(ports, p, q, base, answer.closed ? 'the ask was closed without an answer' : 'the answer names no option for this todo'));
+    }
+    return out;
+}
+
+/**
+ * Every proposal, once: one question per proposal on text, one per kind and entry for proposals on todos (several
+ * members: {@link resolveMembers}); a proposal answered before is not asked again. The update runs again once anything
+ * was applied.
+ */
 export async function resolveProposals(release: string, proposals: readonly DependencyProposal[], ports: ProposalPorts): Promise<{ outcomes: ProposalOutcome[]; rerun?: Awaited<ReturnType<ProposalPorts['rerun']>> }> {
     const outcomes: ProposalOutcome[] = [];
+    const seen = new Set<string>();
+    const batches = new Map<string, DependencyProposal[]>();
     for (const p of proposals) {
-        const o = await resolveProposal(release, p, ports);
-        ports.log?.(`[dependencies] ${release} ${p.entry} ${p.kind}: ${o.outcome}${o.where ? ` (${o.where})` : ''}${o.error ? ` — ${o.error}` : ''}`);
-        outcomes.push(o);
+        const key = proposalKey(release, p);
+        if (seen.has(key)) { continue; }
+        seen.add(key);
+        const before = ports.answered?.(key);
+        if (before !== undefined) {
+            outcomes.push({ kind: p.kind, entry: p.entry, todo: p.todo ?? null, question: proposalQuestion(release, p, ports.facts(p.entry)).id, outcome: 'answered', option: before, asked: false, why: `answered before in this window: ${before}` });
+            continue;
+        }
+        const batch = p.concerns === 'todo' ? `${p.kind}|${p.entry}` : key;
+        batches.set(batch, [...(batches.get(batch) ?? []), p]);
+    }
+    for (const ps of batches.values()) {
+        const done: ProposalOutcome[] = [];
+        if (ps.length > 1 && ports.askMembers) { done.push(...await resolveMembers(release, ps, ports)); } else {
+            for (const p of ps) { done.push(await resolveProposal(release, p, ports)); }
+        }
+        ps.forEach((p, i) => {
+            const o = done[i];
+            ports.log?.(`[dependencies] ${release} ${p.entry} ${p.kind}: ${o.outcome}${o.where ? ` (${o.where})` : ''}${o.error ? ` — ${o.error}` : ''}`);
+            if (o.outcome === 'applied' || o.outcome === 'kept') { ports.remember?.(proposalKey(release, p), o.option ?? o.outcome); }
+            if (o.outcome === 'written') { ports.remember?.(proposalKey(release, p), 'written'); }
+            outcomes.push(o);
+        });
     }
     if (!outcomes.some((o) => o.outcome === 'applied')) { return { outcomes }; }
     const rerun = await ports.rerun().catch((e: Error) => ({ ok: false, error: e.message }));

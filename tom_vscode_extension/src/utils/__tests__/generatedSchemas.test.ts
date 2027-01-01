@@ -110,7 +110,7 @@ describe('the generated schemas in the top .tom', () => {
         assert.ok(readGeneratedBy(panels));
     });
 
-    test('GESC-3: a stamped folder kept current; an older build never writes over a newer one', () => {
+    test('GESC-3: a stamped folder kept current; a newer build restamps only a changed folder; an older build never writes over a newer one', () => {
         const top = mk(SANDBOX, 'upd', '.tom');
         syncGeneratedSchemas(top, EXT, STAMP);
         const dir = path.join(top, 'json-schema', 'roles');
@@ -119,9 +119,18 @@ describe('the generated schemas in the top .tom', () => {
         assert.equal(syncGeneratedSchemas(top, EXT, STAMP).find((r) => r.folder === 'json-schema/roles')!.outcome, 'updated');
         assert.equal(fs.readFileSync(path.join(dir, 'role-type.schema.json'), 'utf8'), shipped('json-schema/roles', 'role-type.schema.json'));
         assert.equal(fs.readFileSync(path.join(dir, 'notes.md'), 'utf8'), 'mine', 'other files kept');
+        // A newer build on unchanged schemas writes nothing (genstamp1): no folder, no stamp.
         const newer = { ...STAMP, build: { commit: 'def', builtAt: '2026-11-19T10:00:00.000Z' } };
-        assert.deepEqual(syncGeneratedSchemas(top, EXT, newer).map((r) => r.outcome), ['updated', 'updated', 'updated', 'updated', 'updated', 'updated'], 'a newer build restamps');
-        assert.equal(readGeneratedBy(dir)?.build?.commit, 'def');
+        const before = new Map(GENERATED_SCHEMA_SETS.map((set) => [set.folder, fs.readFileSync(path.join(top, ...set.folder.split('/'), GENERATED_BY_FILE), 'utf8')]));
+        assert.deepEqual(syncGeneratedSchemas(top, EXT, newer).map((r) => r.outcome), ['current', 'current', 'current', 'current', 'current', 'current'], 'unchanged schemas: nothing written');
+        for (const set of GENERATED_SCHEMA_SETS) {
+            assert.equal(fs.readFileSync(path.join(top, ...set.folder.split('/'), GENERATED_BY_FILE), 'utf8'), before.get(set.folder), `${set.folder}: its stamp untouched`);
+        }
+        // A changed schema updates its folder, stamped by the build that wrote it; the other folders stay as they are.
+        fs.writeFileSync(path.join(dir, 'role-type.schema.json'), '{"changed":true}');
+        assert.deepEqual(syncGeneratedSchemas(top, EXT, newer).map((r) => [r.folder, r.outcome]).filter(([, o]) => o !== 'current'), [['json-schema/roles', 'updated']]);
+        assert.equal(readGeneratedBy(dir)?.build?.commit, 'def', 'the changed folder is restamped');
+        assert.equal(readGeneratedBy(path.join(top, 'json-schema', 'processes'))?.build?.commit, 'abc', 'an unchanged folder keeps its stamp');
         fs.writeFileSync(path.join(dir, 'role-type.schema.json'), '{"newer":true}');
         assert.equal(syncGeneratedSchemas(top, EXT, STAMP).find((r) => r.folder === 'json-schema/roles')!.outcome, 'current', 'the older build leaves it');
         assert.equal(fs.readFileSync(path.join(dir, 'role-type.schema.json'), 'utf8'), '{"newer":true}');

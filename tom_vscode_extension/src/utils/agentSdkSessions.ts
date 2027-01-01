@@ -30,10 +30,19 @@
  * session's turns go neither into the host's compact trail
  * (src/services/hostTrail.ts) nor into memory or the quest's history.
  *
- * Profile: `profileId` is the Anthropic profile the session was made for and
- * `model` its model (the configured one at creation, then the one the first
- * send reports). A queue item's own profile overrides it; a session without a
- * profile runs with the queue default (item -> session -> queue default).
+ * Profile (profkind1): `profileId` is honoured only when `profilePinned` — set
+ * deliberately (`tomAi_createSession` with a profile, a session spec naming
+ * one, the SESSIONS view's pin). An unpinned session runs with the profile the
+ * prompt resolves to: stage > item > pinned session > the run's own default >
+ * the quest default (`anthropic.defaultProfileId`) > the workspace default
+ * (`anthropic.profiles[].isDefault`). `model` is the model the last send reported.
+ *
+ * Slots (profkind1): a session keeps one conversation per kind side by side —
+ * the Agent SDK slot (`sessionId`, `iteration.sessionId`) and the own-history
+ * slot (its history files) —, each with the time of its last turn and the
+ * profile it ran with (`slots`). `conversation` names the slot the last turn
+ * used. A prompt continues the slot of its profile's kind; the other slot is
+ * kept as it is.
  *
  * On the Agent SDK transport in sdk-managed history mode the session holds the
  * SDK conversation; on the direct API transport the same names and lifetimes
@@ -63,8 +72,10 @@ export interface SessionRecord {
     mode: SessionMode;
     /** The session this one is based on. */
     basedOn?: string;
-    /** The Anthropic profile the session runs with, unless a queue item names its own. */
+    /** The Anthropic profile pinned to the session (honoured only with `profilePinned`). */
     profileId?: string;
+    /** `profileId` was chosen deliberately: the session runs with it unless a stage or item names its own (profkind1). */
+    profilePinned?: boolean;
     createdAt?: string;
     updatedAt?: string;
     model?: string;
@@ -72,6 +83,25 @@ export interface SessionRecord {
     iteration?: SessionIteration;
     /** Whether the session's turns go into the host trail, memory and the history; absent = true. */
     contributesToTrailAndMemory?: boolean;
+    /**
+     * Where its live conversation is, as the last turn left it (keeperkind1): `sdk` (an Agent SDK session) or
+     * `history` (our own history files). Written when a turn ends; dropped when the conversation is cleared.
+     */
+    conversation?: 'sdk' | 'history';
+    /** Each slot's last turn and the profile it ran with (profkind1). */
+    slots?: SessionSlots;
+}
+
+/** One conversation slot's use: when its last turn ended and with which profile. */
+export interface SessionSlot {
+    lastTurnAt: string;
+    profileId?: string;
+}
+
+/** The two conversation slots of a session (profkind1). */
+export interface SessionSlots {
+    sdk?: SessionSlot;
+    history?: SessionSlot;
 }
 
 /** Whether session record `r` contributes to the host trail and memory: absent (or no record) = on. */
@@ -123,7 +153,23 @@ export function parseSessionRecord(name: string, raw: unknown): SessionRecord | 
         out.iteration = { key: str(i.key)!, ...(str(i.sessionId) ? { sessionId: str(i.sessionId) } : {}) };
     }
     if (typeof r.contributesToTrailAndMemory === 'boolean') { out.contributesToTrailAndMemory = r.contributesToTrailAndMemory; }
+    if (r.conversation === 'sdk' || r.conversation === 'history') { out.conversation = r.conversation; }
+    if (typeof r.profilePinned === 'boolean') { out.profilePinned = r.profilePinned; }
+    const slots = parseSlots(r.slots);
+    if (slots) { out.slots = slots; }
     return out as SessionRecord;
+}
+
+function parseSlots(raw: unknown): SessionSlots | undefined {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) { return undefined; }
+    const out: SessionSlots = {};
+    for (const kind of ['sdk', 'history'] as const) {
+        const v = (raw as Record<string, unknown>)[kind] as Record<string, unknown> | undefined;
+        if (v && typeof v === 'object' && typeof v.lastTurnAt === 'string' && v.lastTurnAt) {
+            out[kind] = { lastTurnAt: v.lastTurnAt, ...(typeof v.profileId === 'string' && v.profileId ? { profileId: v.profileId } : {}) };
+        }
+    }
+    return out.sdk || out.history ? out : undefined;
 }
 
 /**
@@ -139,6 +185,8 @@ function conversationOf(name: string, read: (n: string) => SessionRecord | undef
     if (r.mode !== 'continue') {
         return r.basedOn ? conversationOf(r.basedOn, read, seen) : undefined;
     }
+    // The base's Agent SDK slot, whatever slot its last turn used (profkind1): a session based on it starts from the
+    // base's conversation of the kind it runs with.
     return r.sessionId;
 }
 
@@ -203,7 +251,7 @@ export function describeSessionMode(mode: SessionMode, basedOn?: string): string
 export function describeSession(r: SessionRecord): string {
     let text = describeSessionMode(r.mode, r.basedOn);
     if (r.mode === 'continue' && !r.basedOn && !r.sessionId) { text = 'continues (not started yet)'; }
-    const runsWith = r.model ?? r.profileId;
+    const runsWith = r.model ?? (r.profilePinned ? r.profileId : undefined);
     if (runsWith) { text = `${text} · ${runsWith}`; }
     return contributesToTrailAndMemory(r) ? text : `${text} · no trail or memory`;
 }

@@ -1,0 +1,41 @@
+/* The reload round's banner (reloadready1, media/shared/reloadBanner.js): like the version upgrade's reload line. */
+#tomReloadBanner[hidden] { display: none; }
+.trb {
+    margin: 4px 0 8px;
+    padding: 6px 8px;
+    border-radius: 3px;
+    border: 1px solid var(--vscode-editorWarning-foreground, #cca700);
+    background: var(--vscode-inputValidation-warningBackground, rgba(204, 167, 0, 0.12));
+    color: var(--vscode-foreground);
+    font-size: 12px;
+}
+.trb-ready {
+    border-color: var(--vscode-testing-iconPassed, #388a34);
+    background: var(--vscode-diffEditor-insertedTextBackground, rgba(56, 138, 52, 0.12));
+}
+.trb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.trb-icon { font-weight: bold; }
+.trb-text { opacity: 0.9; }
+.trb-actions { margin-left: auto; display: inline-flex; gap: 4px; }
+.trb-actions button {
+    padding: 2px 8px;
+    border: 1px solid var(--vscode-button-border, transparent);
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    cursor: pointer;
+    border-radius: 2px;
+}
+.trb-actions button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.trb-prompts, .trb-window-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.trb-prompt, .trb-window { padding: 1px 0; }
+.trb-mark { display: inline-block; min-width: 1.2em; text-align: center; font-weight: bold; }
+.trb-prompt.mark-parked .trb-mark, .trb-window.state-ready .trb-window-state { color: var(--vscode-testing-iconPassed, #388a34); }
+.trb-prompt.mark-stillWorking .trb-state, .trb-window.state-noAnswer .trb-window-state { color: var(--vscode-editorWarning-foreground, #cca700); font-weight: bold; }
+.trb-where { opacity: 0.8; }
+.trb-state { opacity: 0.8; font-style: italic; }
+.trb-note { margin-left: 1.6em; opacity: 0.85; }
+.trb-windows { margin-top: 6px; border-top: 1px dashed var(--vscode-panel-border, rgba(128, 128, 128, 0.35)); padding-top: 4px; }
+.trb-all-ready { font-weight: bold; color: var(--vscode-testing-iconPassed, #388a34); }
+.trb-windows-title { font-weight: bold; }
+.trb-window-quest { font-weight: 600; }
+.trb-window-state { margin-left: 6px; }

@@ -15,14 +15,25 @@
  *   RDT-4 …outside a release in work (planned): written plain, no change item needed
  *   RDT-4b neededBy.release: a later release of the product written into the entry and read back by the runtime
  *         (`neededByRelease`); a release of another product, an earlier one or a malformed one refused
- *   RDT-5 refused with nothing written: an unknown provider (the providers listed), no change item in a release in work, an unknown change item, a malformed phase
+ *   RDT-5 refused with nothing written: an unknown provider (the providers listed), no change item in a release in work, an unknown change item, a malformed phase,
+ *         no todo description (the entry schema requires one)
  *   RDT-6 the tools registered, categorised, available, documented
  *   RDT-7 tomAi_syncDependencies with askProposals: each proposal of the final run put through the proposal ports
  *         (services/dependencyProposals.ts) and answered in `questions`, the update run again after an applied
  *         answer; without askProposals nothing is asked
+ *   RDT-11 (depgroupflow1) five members the provider added to one entry's group, which the update could not attribute:
+ *         one question listing them (askMembers), each member's answer applied; the same proposals in the next
+ *         update of this window are not asked again
  *   RDT-8 the live entry writes: refile drops the deleted todo from `spec.generated`, markRefused sets `spec.state`,
  *         addToEntry records the added todo, newEntry writes the next DEP-<n> — in a release in work as release change
  *         marks; an interface subtree replaced by the provider's fragment
+ *   RDT-9 (depadopt1) tomAi_addDependencyChange with `existing`: the entry written, the named todos recorded for it
+ *         through `--applied` (no plan run, no todo created), each given the entry's source
+ *         `tomspecs:<PRM relative to the root>#DEP-<n>`; an archived todo counts. Refused with nothing written: a
+ *         malformed or repeated reference, an unknown or deleted todo, a todo with a source already (sourceTaken); a
+ *         failed `--applied` run puts the sources back and removes the entry again (it would be filed twice otherwise)
+ *   RDT-10 …with the bundled tomspecs: an entry for a completed provider todo ends `available`, its `generated` names the
+ *         todo, and the double check reports nothing for it
  */
 
 import { after, describe, test } from 'node:test';
@@ -35,12 +46,13 @@ installVscodeStub();
 
 import { argOf, argsOf, releaseFixture } from './_releaseFixture.js';
 import { loadDocument } from '../spec-tool-common.js';
-import { specReleaseOfPrm } from 'tom_som_typescript_runtime';
+import { SomModelService } from '../../services/som-model-service.js';
+import { SpecDocument, specReleaseOfPrm } from 'tom_som_typescript_runtime';
 import { withTiming } from './_timing.js';
 import { fakesWithQuests, fullPlan } from '../../services/__tests__/_depApplyFakes.js';
 import {
     RELEASE_DEPENDENCY_TOOLS, addDependencyChangeImpl, entriesAfter, fileDependencyChangesImpl, liveDependencyProposalPorts,
-    replaceSubtreeJson, syncDependenciesImpl, type DependencyToolDeps,
+    adoptedFragmentJson, replaceSubtreeJson, syncDependenciesImpl, type DependencyToolDeps,
 } from '../release-dependency-tools.js';
 import { resolveRelease } from '../spec-release-tools.js';
 import type { ProposalPorts } from '../../services/dependencyProposals.js';
@@ -48,6 +60,10 @@ import type { BinaryRun } from '../../services/dartBinariesStatus.js';
 import type { SpecReleaseCommand } from '../../services/spec-checks.js';
 import { AVAILABLE_LLM_TOOLS } from '../../utils/constants.js';
 import { CATEGORY_MAP } from '../../utils/toolCategories.js';
+import { runSpecRelease } from '../../services/spec-checks.js';
+import { binaryFileName } from '../../services/dartBinariesStatus.js';
+import { getCurrentPlatform } from '../../utils/executableResolver.js';
+import { stringify as yamlStringify } from 'yaml';
 
 type Json = Record<string, unknown>;
 const EXT = path.join(__dirname, '..', '..', '..');
@@ -80,7 +96,7 @@ function finalPlan(): Json {
 }
 
 /** A runner answering `:spec-dep-update`: the plan on `--plan-out`, the final plan on `--applied` (the record kept). */
-function depRunner(plan = fullPlan() as unknown as Json): { answer: (c: SpecReleaseCommand, a: string[]) => BinaryRun; applied: Json[] } {
+function depRunner(plan = fullPlan() as unknown as Json, final?: Json): { answer: (c: SpecReleaseCommand, a: string[]) => BinaryRun; applied: Json[] } {
     const applied: Json[] = [];
     return {
         applied,
@@ -88,7 +104,7 @@ function depRunner(plan = fullPlan() as unknown as Json): { answer: (c: SpecRele
             assert.equal(command, 'dep-update');
             const file = argOf(args, '--applied');
             if (file) { applied.push(JSON.parse(fs.readFileSync(file, 'utf8')) as Json); }
-            return { exitCode: 0, stdout: `${JSON.stringify({ release: 'app@1.2.0', written: true, plan: file ? finalPlan() : plan })}\n`, stderr: '' };
+            return { exitCode: 0, stdout: `${JSON.stringify({ release: 'app@1.2.0', written: true, plan: file ? (final ?? finalPlan()) : plan })}\n`, stderr: '' };
         },
     };
 }
@@ -234,6 +250,8 @@ describe('the dependency tools', () => {
         assert.equal((await run({ changeItems: ['CHI-ITEM-9'] })).code, 'unknownChangeItem');
         assert.equal((await run({ neededBy: { byContract: 'phase9' } })).code, 'usageError');
         assert.equal((await run({ neededBy: {} })).code, 'usageError');
+        const noDescription = await run({ todo: { title: 'The audit export endpoint' } });
+        assert.deepEqual([noDescription.code, /todo\.description` is required/.test(String(noDescription.error))], ['usageError', true], 'the entry schema requires a description: refused before the write');
         assert.equal(prmOf('1.2.0'), before, 'nothing written');
     });
 
@@ -259,6 +277,35 @@ describe('the dependency tools', () => {
         const plain = JSON.parse(await syncDependenciesImpl(d, { release: 'app@1.2.0' })) as Json;
         assert.equal(plain.questions, undefined);
         assert.deepEqual(asked, ['DEP-1 interfaceChanged'], 'nothing asked without askProposals');
+    });
+
+    test('RDT-11: added members: one question per entry, asked once', async () => {
+        const members = [1, 2, 3, 4, 5].map((n) => ({ kind: 'memberAdded', entry: 'DEP-1', todo: `core/m${n}`, group: 'own/grp', concerns: 'todo', ours: null, theirs: `core/m${n}`, options: ['newEntry', 'addToEntry', 'ignore'], detail: 'a member of the generated group own/grp that no entry lists' }));
+        const final = { ...finalPlan(), proposals: members };
+        const memory = new Map<string, string>();
+        const asked: string[] = [];
+        const applied: string[] = [];
+        const d = deps(depRunner(fullPlan() as unknown as Json, final).answer);
+        d.proposals = (_r, rerun) => ({
+            facts: () => ({ features: [], changeItems: [] }),
+            processRuns: () => true,
+            nightMode: () => false,
+            nightAskMinutes: () => 45,
+            ask: async (p) => { asked.push(`one ${p.todo}`); return { option: 'ignore' }; },
+            askMembers: async (ps, q) => { asked.push(`members ${q.members.length}`); return { options: Object.fromEntries(ps.map((p, i) => [p.todo, i === 2 ? 'ignore' : 'addToEntry'])) }; },
+            answered: (k) => memory.get(k),
+            remember: (k, a) => { memory.set(k, a); },
+            apply: async (p, option) => { applied.push(`${p.todo} ${option}`); return { ok: true }; },
+            writeQuestion: async () => ({ ok: true, where: 'nowhere' }),
+            rerun: async () => { await rerun(); return { ok: true }; },
+        } satisfies ProposalPorts);
+        const r = JSON.parse(await syncDependenciesImpl(d, { release: 'app@1.2.0', askProposals: true })) as Json;
+        assert.deepEqual(asked, ['members 5'], 'one question for the five members');
+        assert.deepEqual(applied, ['core/m1 addToEntry', 'core/m2 addToEntry', 'core/m4 addToEntry', 'core/m5 addToEntry']);
+        assert.deepEqual((r.questions as Json[]).map((q) => q.outcome), ['applied', 'applied', 'kept', 'applied', 'applied']);
+        const again = JSON.parse(await syncDependenciesImpl(d, { release: 'app@1.2.0', askProposals: true })) as Json;
+        assert.deepEqual(asked, ['members 5'], 'answered once: not asked again');
+        assert.ok((again.questions as Json[]).every((q) => q.outcome === 'answered'));
     });
 
     test('RDT-8: the live entry writes', async () => {
@@ -301,6 +348,148 @@ describe('the dependency tools', () => {
             assert.ok(Object.values(CATEGORY_MAP).some((list) => list.includes(n)), `${n} categorised`);
             assert.match(doc, new RegExp(`\\| \`${n}\` \\|`), `${n} in the tools' table`);
             assert.match(doc, new RegExp(`### \`${n}\``), `${n} has its section`);
+        }
+    });
+
+    test('RDT-9: adopting a body whose section is a scalar list item taken before extracts kept its predecessors '
+        + 'writes its text at the interface, never an empty value (tom_specs checksplit14)', () => {
+        const model = SomModelService.instance.model;
+        const tree = SomModelService.instance.metaTree('D07IntegrationInterfaceSpecification');
+        const list = 'IIS/externalInterfaces/EIE-INTE-LST';
+        const iis = new SpecDocument();
+        iis.addListItem(list, 'EIE-INTE-OIDC-PROVIDER');
+        const json = iis.addListItem(list, 'EIE-INTE-JSON-IMPORT');
+        let at = '';
+        for (let i = 1; i <= 4; i++) {
+            at = iis.addListItem(`${json}/dataSpec/INDASP-VALI-LST`, `INDASP-VALI-JSON-${i}`);
+            iis.setContent(at, i === 4 ? 'Rule 4 as we hold it.' : `Rule ${i}.`);
+        }
+        const theirs = [
+            'version: 2',
+            'document:',
+            '  IIS D07IntegrationInterfaceSpecification:',
+            '    EXIN externalInterfaces:',
+            '      EIE-INTE-LST interfaces:',
+            '        EIE-INTE-OIDC-PROVIDER: {}',
+            '        EIE-INTE-JSON-IMPORT:',
+            '          INDASP dataSpec:',
+            '            INDASP-VALI-LST validationRules:',
+            '              INDASP-VALI-JSON-4: Rule 4 as the provider wrote it.',
+            '',
+        ].join('\n');
+        const after = new SpecDocument();
+        after.loadJson(replaceSubtreeJson(iis.toJson() as Record<string, unknown>, adoptedFragmentJson(model, tree, theirs, iis, at), at));
+        assert.equal(after.content(at), 'Rule 4 as the provider wrote it.');
+        assert.equal(after.content(at.replace(/\d+$/, '1')), 'Rule 1.');
+    });
+    test('RDT-9: an entry for todos that exist already', async () => {
+        const planned = fx.folder('1.3.0');
+        const prmFile = path.join(planned, 'app.prm.tomspecs.yaml');
+        const input = {
+            release: 'app@1.3.0', provider: 'Tom Core', form: 'change', interface: 'SBP/EXTINT-ITEM-LST-1',
+            neededBy: { changeItems: ['CHI-ITEM-3'], byImplementation: 'phase7' }, todo: { title: 'Tenant export in tom_core', description: 'The export endpoint the tenant export calls.' },
+        };
+        const refused = async (d: ReturnType<typeof deps>, existing: unknown, code: string): Promise<void> => {
+            const before = fs.readFileSync(prmFile, 'utf8');
+            const r = JSON.parse(await addDependencyChangeImpl(d, { ...input, existing } as never)) as Json;
+            assert.equal(r.code, code, JSON.stringify(r));
+            assert.equal(fs.readFileSync(prmFile, 'utf8'), before, `${code}: nothing written`);
+        };
+        fx.calls.length = 0;
+        const runner = depRunner();
+        const d = deps(runner.answer);
+        d.fakes.put('core', 'todos-archived.core.todo.yaml', { id: 'core_old', title: 'old', description: 'old', status: 'completed' });
+        d.fakes.put('core', 'todos.core.todo.yaml', { id: 'core_src', title: 's', description: 's', status: 'completed', source: 'tomspecs:x.prm.tomspecs.yaml#DEP-9' });
+        d.fakes.put('core', 'todos-deleted.core.todo.yaml', { id: 'core_gone', title: 'g', description: 'g', status: 'cancelled' });
+        await refused(d, ['core1', 'x'], 'usageError');
+        await refused(d, ['core/core1', 'core/core1'], 'usageError');
+        await refused(d, [], 'usageError');
+        await refused(d, ['core/nope'], 'unknownTodo');
+        await refused(d, ['core/core_gone'], 'unknownTodo');
+        await refused(d, ['core/core_src'], 'sourceTaken');
+        assert.equal(fx.calls.length, 0, 'nothing run');
+
+        fx.calls.length = 0;
+        const counted = (): number => [...d.fakes.files.values()].reduce((n, f) => n + [...f.values()].reduce((m, l) => m + l.length, 0), 0);
+        const todosBefore = counted();
+        const r = JSON.parse(await addDependencyChangeImpl(d, { ...input, existing: ['core/core1', 'core/core_old'] })) as Json;
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.equal(r.filed, null, 'nothing filed');
+        const entry = String(r.entry);
+        const source = `tomspecs:${path.relative(fx.ws, prmFile).split(path.sep).join('/')}#${entry}`;
+        assert.deepEqual((r.recorded as Json).todos, ['core/core1', 'core/core_old']);
+        assert.equal((r.recorded as Json).source, source);
+        assert.equal(d.fakes.get('core', 'core1')!.source, source, 'the source back to the entry');
+        assert.equal(d.fakes.get('core', 'core_old')!.source, source, 'an archived todo too');
+        assert.equal(counted(), todosBefore, 'no todo created');
+        assert.equal(fx.calls.length, 1, 'no plan run: only --applied');
+        assert.ok(argOf(fx.calls[0].args, '--applied') && !argOf(fx.calls[0].args, '--plan-out'));
+        assert.deepEqual(runner.applied.at(-1), {
+            format: 'dependency-update-applied', formatVersion: '1.0',
+            created: [
+                { key: `${entry}/existing-1`, entry, todo: 'core/core1', status: 'not-started' },
+                { key: `${entry}/existing-2`, entry, todo: 'core/core_old', status: 'completed' },
+            ],
+        }, 'the record as --applied reads it');
+        const written = specReleaseOfPrm(SomModelService.instance.model, loadDocument(d, prmFile).document)!;
+        assert.ok(written.dependencyChanges.some((c) => c.id === entry), 'the entry written');
+
+        // A failed --applied run puts the sources back and takes the entry out again: nothing is left to be filed twice.
+        const prmBeforeFailure = fs.readFileSync(prmFile, 'utf8');
+        const failing = deps(() => ({ exitCode: 2, stdout: '', stderr: 'usage' }));
+        const f = JSON.parse(await addDependencyChangeImpl(failing, { ...input, existing: ['core/core1'] })) as Json;
+        assert.deepEqual([f.ok, f.written, f.entryRemoved], [false, false, true]);
+        assert.deepEqual((f.recorded as Json).sourcesPutBack, ['core/core1']);
+        assert.equal(failing.fakes.get('core', 'core1')!.source, undefined, 'no source left behind');
+        assert.equal(fs.readFileSync(prmFile, 'utf8'), prmBeforeFailure, 'the PRM as it was');
+    });
+
+    const tomspecs = path.join(EXT, 'bin', getCurrentPlatform(), binaryFileName('tomspecs'));
+    const noBinary = fs.existsSync(tomspecs) ? false : `no tomspecs at ${tomspecs} (npm run codespecs:build)`;
+    test('RDT-10: a completed provider todo, with the bundled tomspecs', { skip: noBinary }, async () => {
+        const rel = releaseFixture('depadopt1_real');
+        try {
+            rel.addRelease('1.3.0', { kind: 'minor', status: 'planned', base: '1.1.0' });
+            const prmFile = path.join(rel.folder('1.3.0'), 'app.prm.tomspecs.yaml');
+            fs.writeFileSync(prmFile, prm('1.3.0', 'planned'));
+            const fakes = fakesWithQuests();
+            fakes.put('tom_core', 'todos.tom_core.todo.yaml', { id: 'cand_algs-tenant-export', title: 'Tenant export', description: 'x', status: 'completed' });
+            fakes.put('tom_core', 'todos.tom_core.todo.yaml', { id: 'tcexport1_alfj-tenant-export-api', title: 'Tenant export API', description: 'The export endpoint, done before the release model.', status: 'completed' });
+            // The todo side on disk, as :spec-dep-update reads it (--quests-root), written again after every update.
+            const mirror = (): void => {
+                for (const [q, files] of fakes.files) {
+                    for (const [name, list] of files) {
+                        const file = path.join(rel.ws, '_ai', 'quests', q, name);
+                        fs.mkdirSync(path.dirname(file), { recursive: true });
+                        fs.writeFileSync(file, yamlStringify({ todos: list }));
+                    }
+                }
+            };
+            const update = fakes.ports.todos.update;
+            fakes.ports.todos.update = (q, id, fields) => { update(q, id, fields); mirror(); };
+            mirror();
+            const count = (): number => [...fakes.files.values()].reduce((n, f) => n + [...f.values()].reduce((m, l) => m + l.length, 0), 0);
+            const todosBefore = count();
+            const d: DependencyToolDeps = { ...rel.deps((command, args) => { throw new Error(`stubbed ${command} ${args.length}`); }), apply: fakes.ports };
+            d.runRelease = (command, args, cwd) => runSpecRelease(command, args, { cwd, extensionRoot: EXT });
+            const r = JSON.parse(await addDependencyChangeImpl(d, {
+                release: 'app@1.3.0', provider: 'PRV-PROV-1', form: 'change', interface: 'SBP/EXTINT-ITEM-LST-1',
+                neededBy: { changeItems: ['CHI-ITEM-3'], byImplementation: 'phase7' }, todo: { title: 'Tenant export API in tom_core', description: 'The export endpoint the tenant export calls, in tom_core.' },
+                existing: ['tom_core/tcexport1_alfj-tenant-export-api'],
+            })) as Json;
+            assert.equal(r.ok, true, JSON.stringify(r));
+            const entry = String(r.entry);
+            const release = specReleaseOfPrm(SomModelService.instance.model, loadDocument(d, prmFile).document)!;
+            const written = release.dependencyChanges.find((c) => c.id === entry)!;
+            assert.ok(written, 'the entry in the PRM');
+            assert.equal(written.state, 'available', 'a completed todo of a change: available');
+            assert.deepEqual(written.generated.map((g) => [g.todo, g.status]), [['tom_core/tcexport1_alfj-tenant-export-api', 'completed']]);
+            assert.equal(fakes.get('tom_core', 'tcexport1_alfj-tenant-export-api')!.source, (r.recorded as Json).source);
+            const findings = ((r.recorded as Json).check as { findings: Json[] }).findings.filter((f) => f.entry === entry);
+            assert.deepEqual(findings, [], 'the double check reports nothing for the entry');
+            assert.equal(count(), todosBefore, 'no todo created, in any quest');
+        } finally {
+            rel.cleanup();
         }
     });
 });

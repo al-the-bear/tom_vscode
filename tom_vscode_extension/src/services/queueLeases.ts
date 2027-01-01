@@ -13,6 +13,10 @@
  * - **Claim or check** ({@link acquireLeases}) by the action of the item's mode and switch: a conflict (or a remote
  *   that cannot be reached) makes the item wait, showing who holds what; **Proceed anyway** (the user's) claims what is
  *   free and shows the rest as not protected. Not coordinated resources are noted, never claimed.
+ * - **An agent's claim handed over** (leasewait1, {@link LeaseHandOver}): when tomAi_claimLeases times out inside a
+ *   queued item, the claim becomes the item's: the agent ends its turn, the item waits for the resources as before its
+ *   work was sent (the holders shown, Proceed anyway offered), then sends its last stage again in its session with
+ *   {@link leaseHandOverResumeNote}.
  * - **Release** ({@link releaseLeases}) by scope, or everything when the work ends; a failed item keeps its leases
  *   (renewed) until it is retried or removed.
  *
@@ -63,6 +67,43 @@ export interface LeaseWork {
     wholeGroup?: boolean;
     /** A group walk trying another member while one waits for a lease (rmcfollow21). */
     skip?: MemberSkip;
+    /** An agent's timed-out claim the item took over (leasewait1): claimed after the turn, then the stage resent. */
+    handOver?: LeaseHandOver;
+}
+
+/**
+ * An agent's claim the queue took over (leasewait1): what tomAi_claimLeases could not claim within its wait, why,
+ * the todo it was for, and when. `resume` once the turn that handed it over ended: the item then claims it (waiting,
+ * with Proceed anyway, as before its work was sent) and sends its last stage again.
+ */
+export interface LeaseHandOver {
+    resources: string[];
+    reason: string;
+    todo?: string;
+    at: string;
+    resume?: boolean;
+}
+
+/** The tool's answer to the agent when its claim is handed over: what to do now. */
+export function leaseHandOverInstruction(resources: readonly string[], holders: string): string {
+    return `Not claimed in time: ${holders}. The claim is handed over to the queue: do not edit ${resources.join(', ')}, do not set the todo blocked and do not record a follow-up for it. ` +
+        'Finish only what needs none of these resources, then end your turn with a short note of what is still to do. The queue item waits for the leases ' +
+        '(the user may choose Proceed anyway) and then sends your prompt again in this session, so you go on from your note.';
+}
+
+/**
+ * The note on the stage sent again after a handed-over claim (leasewait1): the resources claimed now, or — the user
+ * chose Proceed anyway — those another run still holds, worked on unprotected.
+ */
+export function leaseHandOverResumeNote(h: Pick<LeaseHandOver, 'resources' | 'reason'>, work: Pick<LeaseWork, 'notProtected'> | undefined): string {
+    const unprotected = h.resources.filter((r) => work?.notProtected?.includes(r));
+    const claimed = h.resources.filter((r) => !unprotected.includes(r));
+    const state = [
+        claimed.length ? `claimed now: ${claimed.join(', ')}` : '',
+        unprotected.length ? `not protected (the user chose Proceed anyway while another run holds them): ${unprotected.join(', ')}` : '',
+    ].filter(Boolean).join('; ');
+    return `[Sent again after your lease claim was handed over to the queue (${h.reason}): ${state}. ` +
+        'Look at the note your previous turn ended with, your trail and the files, and go on from there; you may now edit these resources.]';
 }
 
 /**

@@ -212,6 +212,36 @@
             },
             "additionalProperties": false
         },
+        "reloadRound": {
+            "title": "Reload round",
+            "type": "object",
+            "description": "Prepare all windows for reload (the Prompt Queue's heading button, @T: Prepare all windows for reload): every open window stops starting items and its running prompts park by calling tomAi_readyForReload; after the reload they go on where they left off.",
+            "properties": {
+                "stillWorkingMinutes": {
+                    "title": "Still working after (minutes)",
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 10,
+                    "description": "A running prompt that has not parked this many minutes after it was told to is marked still working in the banner: wait, or reload anyway (it is then resumable from its item, as after any reload). Default 10."
+                }
+            },
+            "additionalProperties": false
+        },
+        "todoBlocking": {
+            "title": "Blocked todos",
+            "type": "object",
+            "description": "Blocked todos: the version check of their blocked_until conditions (<package> >= <x.y.z> against pub.dev's latest version). One window per quest checks its quest's blocked todos and the quests its queue walks; a todo whose every condition is met is released (not-started, or decision-needed with open decisions) and the met condition leaves blocked_until.",
+            "properties": {
+                "versionCheckMinutes": {
+                    "title": "Version check interval (minutes)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 15,
+                    "description": "How often the version check runs, in minutes; it also runs at window start and when a todo file changes. 0 switches the automatic check off (the command @T: Check version blocks now and the Check now buttons still run it). Default 15."
+                }
+            },
+            "additionalProperties": false
+        },
         "leases": {
             "title": "Resource leases",
             "type": "object",
@@ -353,6 +383,12 @@
                     "type": "array",
                     "description": "Named Anthropic configurations selectable in the ANTHROPIC/LLM panel section.",
                     "items": { "$ref": "#/definitions/anthropicConfiguration" }
+                },
+                "defaultProfileId": {
+                    "x-help": "The default profile: the profile every run and session of the quest uses unless the run names its own (set it in the quest's layer, extension_config.<quest>.yaml, for one quest; in the workspace layer for all). A prompt runs with its stage's or item's profile, else its session's pinned one, else its run's own default, else this profile, else the profile marked isDefault. @T: Switch profile for the quest sets it and resets the runs.",
+                    "title": "Default profile (quest default)",
+                    "type": "string",
+                    "description": "The id of the profile the quest's runs and sessions use unless a run names its own; a missing id falls back to the profile marked isDefault."
                 },
                 "profiles": {
                     "x-help": "The Anthropic profiles: each binds a system prompt and tools to a configuration of `anthropic.configurations`. The ANTHROPIC/LLM panel, queue items, sessions and todos name a profile; one is the default.",

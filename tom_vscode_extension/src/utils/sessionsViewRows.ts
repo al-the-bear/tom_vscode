@@ -4,7 +4,8 @@
  * Every `<name>.session.json` of the quest's history folder, plus the two
  * sessions that exist without a file: `default` (the prompt queue's) and
  * `chat` (the ANTHROPIC/LLM panel's), marked as such and listed first. Per row:
- * base, lifetime (when not `continue`), profile and model, whether it has a
+ * base, lifetime (when not `continue`), the pinned profile and model, the two
+ * conversation slots (profkind1) and which one is live, whether it has a
  * conversation yet, when it was last used, whether its turns contribute to
  * the host trail and memory, and the sessions based on it (which is why it
  * cannot be deleted).
@@ -13,6 +14,7 @@
 import { contributesToTrailAndMemory, type SessionRecord } from './agentSdkSessions';
 import { isTemporarySessionName } from './questInbox';
 import { DEFAULT_RUN_SESSION, canonicalSessionName } from './runSessions';
+import { pinnedProfileOf } from './sessionSpecs';
 
 /** The sessions every quest has, with what uses them. */
 export const IMPLICIT_SESSIONS: ReadonlyArray<{ name: string; usedBy: string }> = [
@@ -29,9 +31,16 @@ export interface SessionRow {
     basedOn?: string;
     /** `per prompt` / `per iteration`; absent for `continue`. */
     lifetime?: string;
+    /** The profile pinned to the session (profkind1): only a deliberate one. */
     profileId?: string;
+    /** The profile its next prompt runs with and where it comes from (set by the view's host, profkind1). */
+    effectiveProfile?: { id?: string; source?: string };
     model?: string;
     hasConversation: boolean;
+    /** The slot its last turn used (profkind1): `sdk` or `history`. */
+    liveSlot?: 'sdk' | 'history';
+    /** Each slot's last turn and profile (profkind1). */
+    slots?: { sdk?: { lastTurnAt: string; profileId?: string }; history?: { lastTurnAt: string; profileId?: string } };
     /** ISO time of the last write (creation or the last saved conversation id). */
     lastUse?: string;
     /** The sessions based on this one: while there are any, it cannot be deleted. */
@@ -55,9 +64,11 @@ export function sessionRows(input: readonly SessionRecord[]): SessionRow[] {
             hasFile: !!r,
             ...(r?.basedOn ? { basedOn: r.basedOn } : {}),
             ...(lifetime ? { lifetime } : {}),
-            ...(r?.profileId ? { profileId: r.profileId } : {}),
+            ...(pinnedProfileOf(r) ? { profileId: pinnedProfileOf(r) } : {}),
             ...(r?.model ? { model: r.model } : {}),
-            hasConversation: !!(r?.sessionId || r?.iteration?.sessionId),
+            hasConversation: !!(r?.sessionId || r?.iteration?.sessionId || r?.slots?.history),
+            ...(r?.conversation ? { liveSlot: r.conversation } : {}),
+            ...(r?.slots ? { slots: r.slots } : {}),
             ...(r?.updatedAt ?? r?.createdAt ? { lastUse: r?.updatedAt ?? r?.createdAt } : {}),
             dependents: records.filter((x) => x.basedOn === name).map((x) => x.name).sort(),
             ...(isTemporarySessionName(name) ? { temporary: true } : {}),

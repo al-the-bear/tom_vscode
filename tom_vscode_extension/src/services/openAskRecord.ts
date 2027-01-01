@@ -25,8 +25,12 @@
 
 import { currentQueueItemId } from './userWaits';
 
-/** The ask tools whose open call survives a reload. */
-export const OPEN_ASK_TOOLS = ['tomAi_askUser', 'tomAi_askUserPicker', 'tomAi_askInMdBrowser'] as const;
+/**
+ * The ask tools whose open call survives a reload — and `tomAi_readyForReload` (reloadready1): a prompt parked for a
+ * reload round is recorded the same way, and its call run again after the reload answers at once with the
+ * continuation (services/reloadRound.ts).
+ */
+export const OPEN_ASK_TOOLS = ['tomAi_askUser', 'tomAi_askUserPicker', 'tomAi_askInMdBrowser', 'tomAi_readyForReload'] as const;
 export type OpenAskTool = (typeof OPEN_ASK_TOOLS)[number];
 
 /**
@@ -172,6 +176,8 @@ export function describeOpenAsk(record: OpenAskRecord): string {
     if (record.tool === 'tomAi_askUser' || record.tool === 'process-ask') {
         const questions = Array.isArray(i.questions) ? i.questions.map(String) : [];
         questions.forEach((q, n) => lines.push(`${n + 1}. ${q}`));
+    } else if (record.tool === 'tomAi_readyForReload') {
+        lines.push(`Note: ${str(i.note) || '(none)'}`);
     } else if (record.tool === 'tomAi_askUserPicker') {
         if (str(i.prompt)) { lines.push(`Prompt: ${str(i.prompt)}`); }
         const items = Array.isArray(i.items) ? i.items : [];
@@ -195,6 +201,15 @@ export function describeOpenAsk(record: OpenAskRecord): string {
  * goes on from there in the same session.
  */
 export function openAskContinuationPrompt(record: OpenAskRecord, answer: string): string {
+    if (record.tool === 'tomAi_readyForReload') {
+        return [
+            '[The VS Code window was reloaded while you were parked in tomAi_readyForReload for the reload round. '
+            + 'The reload ended your turn; this prompt continues your conversation in the same session and process run: '
+            + 'carry on from where you were.]',
+            '',
+            answer,
+        ].join('\n');
+    }
     return [
         `[The VS Code window was reloaded while you were waiting in ${record.tool} for the user's answer. ` +
         'The reload ended your turn, but your question stayed open and the user has answered it now. ' +

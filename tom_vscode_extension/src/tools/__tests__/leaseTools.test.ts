@@ -6,6 +6,9 @@
  *   LTOOL-2 its refusals: outside the queue, no resources, no reason, a wait out of range, a resource the notation refuses
  *   LTOOL-3 the wait: tried again until the other run's lease is gone; after 15 minutes `timeout` naming the holder,
  *           nothing claimed; wait start and end in the resource log
+ *   LTOOL-3b (leasewait1) the timed-out claim handed over to the item: `handedOver: true` with the holder, the agent told
+ *           to end its turn (no follow-up, no blocked todo); the hand-over names the resources, the reason, the item's
+ *           todo and the time; an item that cannot take it over: the plain timeout
  *   LTOOL-4 tomAi_releaseLeases: all, some, one not held; outside the queue
  *   LTOOL-5 tomAi_listLeases: the item's leases; a repository's table with the stale ones marked; an unknown or
  *           unreadable repository
@@ -142,6 +145,31 @@ describe('the lease tools', () => {
         assert.equal(short.code, 'timeout', 'waitMinutes 0: one try');
         const kinds = resourceLog()!.entries({}).map((e) => e.kind);
         assert.ok(kinds.filter((k) => k === 'wait-start').length >= 2 && kinds.includes('wait-end'), JSON.stringify(kinds));
+    });
+
+    test('LTOOL-3b: the timed-out claim handed over to the item', async () => {
+        fresh();
+        const held = claimInTable(table, OTHER, [`${R}#busy/`], 'work', clock, 'l-other3');
+        assert.ok(held.ok);
+        table = held.table;
+        const handed: Json[] = [];
+        let accept = true;
+        const withHandOver: LeaseToolDeps = {
+            ...deps,
+            item: () => ({ id: 'i1', quest: 'q1', run: 'r1', todo: 't1' }),
+            handOver: (id, h) => { handed.push({ id, ...h }); return accept; },
+        };
+        const r = await call(claimLeasesImpl(withHandOver, { resources: [`${R}#busy/y`], reason: 'the schema file', waitMinutes: 0 }));
+        assert.deepEqual([r.ok, r.code, r.handedOver], [false, 'timeout', true]);
+        assert.match(r.error, /held by q2\/r9\/t9 on bomber.*handed over to the queue: do not edit .*busy\/y, do not set the todo blocked and do not record a follow-up/);
+        assert.match(r.error, /end your turn with a short note.*Proceed anyway.*sends your prompt again in this session/);
+        assert.deepEqual(r.heldBy.map((h: Json) => h.held), [`${R}#busy/`]);
+        assert.deepEqual(handed, [{ id: 'i1', resources: [`${R}#busy/y`], reason: 'the schema file', todo: 't1', at: clock.toISOString() }]);
+        assert.deepEqual(work.held, [], 'nothing claimed by the tool');
+        accept = false;
+        const plain = await call(claimLeasesImpl(withHandOver, { resources: [`${R}#busy/y`], reason: 'again', waitMinutes: 0 }));
+        assert.equal(plain.handedOver, undefined);
+        assert.match(plain.error, /record a follow-up/, 'not taken over: the plain timeout');
     });
 
     test('LTOOL-4: release', async () => {

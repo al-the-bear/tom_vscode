@@ -107,8 +107,9 @@ export interface CreateSessionOptions {
     /** A lifetime; the legacy `fork-from-base` reads as `per-prompt`. Default `continue`. */
     mode?: SessionMode | 'fork-from-base';
     /**
-     * The Anthropic profile the session runs with, and that profile's configured
-     * model. Unset: the base's, if any; `null`: none, even when the base has one.
+     * The Anthropic profile pinned to the session (profkind1): the session runs with it unless a stage or item names
+     * its own. Unset or `null`: none — the session runs with the profile the prompt resolves to (the run's, the quest
+     * default, the workspace default); a base's profile is never taken over.
      */
     profile?: { id: string; model?: string } | null;
     /**
@@ -137,16 +138,16 @@ export function createSession(folder: string, name: string, opts: CreateSessionO
     if (opts.basedOn && !base) {
         return { ok: false, error: `There is no session "${opts.basedOn}" to base "${name}" on.` };
     }
-    const inherit = opts.profile === undefined;
-    const profileId = opts.profile ? opts.profile.id : inherit ? base?.profileId : undefined;
-    const model = opts.profile ? opts.profile.model : inherit ? base?.model : undefined;
+    // A profile given is a deliberate choice: pinned. None is taken over from the base (profkind1).
+    const profileId = opts.profile ? opts.profile.id : undefined;
+    const model = opts.profile ? opts.profile.model : undefined;
     const contributes = opts.contributesToTrailAndMemory ?? contributesToTrailAndMemory(base);
     const now = new Date().toISOString();
     const session: SessionRecord = {
         name,
         mode,
         ...(opts.basedOn ? { basedOn: opts.basedOn } : {}),
-        ...(profileId ? { profileId } : {}),
+        ...(profileId ? { profileId, profilePinned: true } : {}),
         createdAt: now,
         updatedAt: now,
         ...(model ? { model } : {}),
@@ -208,15 +209,89 @@ export function saveSessionId(folder: string, name: string, sessionId: string, m
  * the profile's configured model stay, so the next prompt starts a new
  * conversation — a based session re-forked from the same base. The file is
  * kept, so the session stays listed; nothing is written when there is no file.
- * Only the `.session.json` is touched: a direct-API history folder stays.
+ * Only the `.session.json` is touched: a direct-API history folder stays (directSessionHistory
+ * `clearSessionConversation` clears both kinds).
  */
 export function clearSessionId(folder: string, name: string): void {
     const existing = readSession(folder, name);
     if (!existing) { return; }
-    const { sessionId: _dropped, iteration: _iteration, ...rest } = existing;
+    const { sessionId: _dropped, iteration: _iteration, conversation, ...withoutKind } = existing;
+    // The recorded kind goes with an SDK conversation; a recorded `history` stays with its files.
+    const rest = conversation === 'history' ? { ...withoutKind, conversation } : withoutKind;
     // The model the last send reported goes with the conversation; a profile's configured model stays.
     const kept = rest.profileId ? rest : (({ model: _model, ...noModel }) => noModel)(rest);
     write(folder, { ...kept, updatedAt: new Date().toISOString() });
+}
+
+/** Take session `name`'s base away (qmsession1): it becomes a normal session; its conversation and the rest stay. */
+export function dropSessionBase(folder: string, name: string): boolean {
+    const existing = readSession(folder, name);
+    if (!existing?.basedOn) { return false; }
+    const { basedOn: _dropped, ...rest } = existing;
+    write(folder, { ...rest, updatedAt: new Date().toISOString() });
+    return true;
+}
+
+/**
+ * Record the turn that just ended in session `name` (keeperkind1, profkind1): the slot it used (`sdk` or `history`)
+ * is the live one, with the time of its last turn and the profile it ran with. Only an existing session is written.
+ */
+export function recordSessionConversation(folder: string, name: string, kind: 'sdk' | 'history', profileId?: string, now: Date = new Date()): void {
+    const existing = readSession(folder, name);
+    if (!existing) { return; }
+    const at = now.toISOString();
+    write(folder, {
+        ...existing,
+        conversation: kind,
+        slots: { ...(existing.slots ?? {}), [kind]: { lastTurnAt: at, ...(profileId ? { profileId } : {}) } },
+        updatedAt: at,
+    });
+}
+
+/**
+ * Pin `profileId` to session `name` (the SESSIONS view's pin, profkind1), or unpin it (`undefined`: the profile is
+ * dropped, the session runs with the profile the prompt resolves to). Answers whether the session exists.
+ */
+export function setSessionProfilePin(folder: string, name: string, profileId: string | undefined, model?: string): boolean {
+    const existing = readSession(folder, name);
+    if (!existing) { return false; }
+    const { profileId: _p, profilePinned: _pin, ...rest } = existing;
+    write(folder, {
+        ...rest,
+        ...(profileId ? { profileId, profilePinned: true, ...(model ? { model } : {}) } : {}),
+        updatedAt: new Date().toISOString(),
+    });
+    return true;
+}
+
+/**
+ * The one-time unpinning of session profiles written automatically (profkind1): every session of `folder` whose
+ * record has a `profileId` and no pin decision yet (`profilePinned` absent, an older build's record) is looked at —
+ * `isAutomatic(record)` (the profile equals its base's, or the default it was created from) drops the profile, any
+ * other is kept as a pin. Answers the sessions unpinned and those kept pinned.
+ */
+export function unpinAutomaticSessionProfiles(folder: string, isAutomatic: (record: SessionRecord) => boolean): { unpinned: string[]; pinned: string[] } {
+    const out = { unpinned: [] as string[], pinned: [] as string[] };
+    for (const r of listSessions(folder)) {
+        if (!r.profileId || r.profilePinned !== undefined) { continue; }
+        if (isAutomatic(r)) {
+            const { profileId: _p, ...rest } = r;
+            write(folder, { ...rest, profilePinned: false });
+            out.unpinned.push(r.name);
+        } else {
+            write(folder, { ...r, profilePinned: true });
+            out.pinned.push(r.name);
+        }
+    }
+    return out;
+}
+
+/** Drop the recorded conversation kind of `name` (its conversation is cleared); nothing when there is none. */
+export function dropSessionConversationKind(folder: string, name: string): void {
+    const existing = readSession(folder, name);
+    if (!existing?.conversation) { return; }
+    const { conversation: _dropped, ...rest } = existing;
+    write(folder, { ...rest, updatedAt: new Date().toISOString() });
 }
 
 /**
@@ -322,12 +397,13 @@ export function ensureSession(
     fallbackProfileId?: string,
 ): EnsureSessionResult {
     if (readSession(folder, spec.name)) { return { ok: true, created: [] }; }
+    // A spec naming a profile pins it (a deliberate choice, profkind1); the item's own profile is not pinned: the
+    // item names it anyway, and the session's next prompts resolve their own.
+    void fallbackProfileId;
     let profile: SessionProfile | undefined;
     if (spec.profile) {
         profile = profileOf(spec.profile);
         if (!profile) { return { ok: false, error: `Session "${spec.name}": there is no Anthropic profile "${spec.profile}".` }; }
-    } else if (fallbackProfileId) {
-        profile = profileOf(fallbackProfileId);
     }
     const created: string[] = [];
     if (spec.basedOn && !readSession(folder, spec.basedOn)) {

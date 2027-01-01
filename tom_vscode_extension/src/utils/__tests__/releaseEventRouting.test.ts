@@ -10,8 +10,8 @@
  *         a completed release run falls back to that quest's quest master; no release: the quest master of the
  *         quest written; a todo in two releases gets one event per release
  *   RER-3 the delivery: an event item for each target, carrying its release; a target whose quest has no window here
- *         goes to that quest's inbox with the run named; two events of one release waiting for one run join into one
- *         item (the queue's join rule)
+ *         goes to that quest's inbox with the run named; two events of one release for one run are one item (a burst,
+ *         services/agentMessageDelivery.ts; the queue's join rule besides)
  */
 
 import test, { describe } from 'node:test';
@@ -135,6 +135,7 @@ describe('routing events to the release master', () => {
             const deep = { id: 'deep', status: 'in-progress' };
             raiseTodoEvents('core', deep, { ...deep, status: 'failed' });
             await Promise.all(pending);
+            await delivery.flushEvents(); // the burst's end (relevt1)
             assert.equal(items.length, 1, 'the two events of tom_uam@1.2.0 for its release run: one item');
             assert.deepEqual([items[0].run, items[0].agentMessage.release, items[0].agentMessage.events], ['rel-tom_uam-1_2_0', 'tom_uam@1.2.0', 2]);
             assert.match(items[0].body, /release master of tom_uam@1\.2\.0[\s\S]*core\/shared[\s\S]*---[\s\S]*core\/deep/);

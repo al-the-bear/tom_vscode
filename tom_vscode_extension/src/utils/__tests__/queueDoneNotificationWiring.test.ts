@@ -59,7 +59,8 @@ describe('queue done-notification wiring', () => {
         const retry = marked.slice(marked.indexOf("if (decision.kind === 'retry')"), marked.indexOf('// Schedule exhausted'));
         assert.doesNotMatch(retry, /_itemFinished/, 'a scheduled retry is not the end');
         const refused = marked.slice(marked.indexOf('isUnretryableRequestError(searchText)'), marked.indexOf('// Generic (non-rate-limit) failure'));
-        assert.match(refused, /isUnretryableRequestError\(searchText\)\) \{\s*this\._failUnretried\(item, err, scope/, 'a refused request');
+        assert.match(refused, /isUnretryableRequestError\(searchText\)\) \{[\s\S]*?this\._stopKeeperOverLimit\(item, 'refused'[\s\S]*?this\._failUnretried\(item, err, scope/, 'a refused request (a quest keeper one through _stopKeeperOverLimit, which fails it too)');
+        assert.match(body(queue, 'private _stopKeeperOverLimit('), /this\._failUnretried\(item, err, scope/, 'the keeper\'s stop finishes the item too');
         assert.match(refused, /instanceof InvalidWorkTypeError\) \{\s*this\._failUnretried\(item, err, scope/, 'an invalid work type');
         assert.match(body(queue, 'private _failUnretried('), /_itemFinished\(item, \{ kind: 'error'/, 'both finish the item');
         assert.match(marked.slice(marked.indexOf('// Schedule exhausted')), /_itemFinished\(item, \{ kind: 'error'/, 'an exhausted schedule');

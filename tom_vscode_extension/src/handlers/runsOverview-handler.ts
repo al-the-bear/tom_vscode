@@ -21,6 +21,7 @@
  * asks for a confirmation, and Resume goes to the owning window as a run-control request with a reply.
  */
 
+import { attachReloadBanner, handleReloadBannerMessage } from './reloadRound-handler';
 import { isReleaseRun } from '../utils/processRuns';
 import { currentBuildStatus } from '../services/buildStatusService';
 import { buildLabel, type BuildStatus } from '../utils/buildStamp';
@@ -61,7 +62,7 @@ export const LIFT_SILENCE_CONFIRM = {
 };
 
 /** The messages the remote page may send (the section's allow-list); `openRun` and the desk-only ones are navigation. */
-export const RUNS_OVERVIEW_REMOTE_MESSAGES: readonly string[] = ['ready', 'liftSilence', 'resumeRun', 'runDetail'];
+export const RUNS_OVERVIEW_REMOTE_MESSAGES: readonly string[] = ['ready', 'liftSilence', 'resumeRun', 'runDetail', 'reloadBannerAction'];
 /** The messages that only work at the desk: answered "only at the desk" on the remote. */
 export const RUNS_OVERVIEW_DESK_ONLY: readonly string[] = ['reloadWindow', 'selectRun', 'toggleRunHidden', 'pickWorkType', 'setWorkType', 'bringToFront'];
 
@@ -221,6 +222,12 @@ export class RunsOverviewSession {
     /** A message of the page; `ref` its frame's seq on the remote. */
     async onMessage(msg: RunsOverviewMessage, ref = 0): Promise<void> {
         try {
+            // The reload round's banner (reloadready1): Cancel and Cancel here on the phone too; Reload Window at the desk.
+            if (msg.type === 'reloadBannerAction') {
+                if (this.remote && (msg as { action?: unknown }).action === 'reload') { this.host.notify('warning', 'only at the desk'); return; }
+                handleReloadBannerMessage(msg);
+                return;
+            }
             switch (msg.type) {
                 case 'ready':
                     this.post();
@@ -359,6 +366,9 @@ class RunsOverviewViewProvider implements vscode.WebviewViewProvider {
         const host = createWebviewPageHost({ webview: { postMessage: (m: unknown) => (view.visible ? view.webview.postMessage(m) : Promise.resolve(false)) } as vscode.Webview });
         this.session = new RunsOverviewSession(host, liveRunsOverviewEnv());
         view.webview.onDidReceiveMessage((msg) => { void this.session?.onMessage(msg as RunsOverviewMessage); });
+        // The reload round's banner (reloadready1): drawn by media/shared/reloadBanner.js.
+        const reloadBanner = attachReloadBanner((m) => host.post(m as never));
+        view.onDidDispose(() => reloadBanner.dispose());
         this.sources = watchStartPageSources(() => this.session?.post());
         if (view.visible) { this.startTimer(); }
         view.onDidChangeVisibility(() => {
@@ -400,9 +410,11 @@ export function registerRunsOverviewRemote(context: vscode.ExtensionContext): vo
             const session = new RunsOverviewSession(host, liveRunsOverviewEnv(ctx));
             const sources = watchStartPageSources(() => session.post());
             const timer = setInterval(() => session.post(), HEARTBEAT_INTERVAL_MS);
+            // The phone's start page shows the reload round's banner too (reloadready1).
+            const reloadBanner = attachReloadBanner((m) => host.post(m as never));
             return {
                 onMessage: (message, ref) => session.onMessage(message as RunsOverviewMessage, ref),
-                dispose: () => { sources.dispose(); clearInterval(timer); },
+                dispose: () => { sources.dispose(); clearInterval(timer); reloadBanner.dispose(); },
             };
         },
     }));

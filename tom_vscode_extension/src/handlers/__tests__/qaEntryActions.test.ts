@@ -109,6 +109,8 @@ const ports: EntryActionPorts = {
     addTodo: async (source, preset) => { calls.push(['addTodo', source.quest, source.todo.id, source.filedBy, preset]); return addAnswer; },
     who: () => ({ window: 'w-test', host: 'h' }),
     windowQuest: () => QUEST,
+    // The quest master's instruction (qmtextarea1): the page's text area, left empty here (the entry alone).
+    askInstruction: async () => '',
 };
 setEntryActionPorts(ports);
 beforeEach(() => {

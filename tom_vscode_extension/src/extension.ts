@@ -113,6 +113,9 @@ import { initAgentSdkCliHelp } from './handlers/agentSdkCliHelp-handler';
 import { initProviderSdks } from './handlers/providerSdks-handler';
 import { dartScriptUnavailableMessage, isDartScriptAvailable } from './handlers/dartScriptGuard';
 import { loadSendToChatConfig } from './utils/sendToChatConfig';
+import { requestVersionCheck } from './utils/todoBlockingCascade';
+import { registerVersionBlockCheck } from './services/versionBlockCheckLive';
+import { registerProfileSwitch } from './services/profileSwitchLive';
 import { aiFormatStartGate, startAiFormatCheck } from './handlers/aiFormatCheck-handler';
 import { registerUsageLedger } from './services/usageLedgerService';
 import { setAgentSdkUsageStoreDir } from './services/agentSdkUsageSnapshots';
@@ -138,7 +141,7 @@ import { initializeToolDescriptions } from './tools/guideline-tools';
 // Chat Enhancement stores & managers
 import { ChatVariablesStore } from './managers/chatVariablesStore';
 import { ProcessStateStore } from './managers/processStateStore';
-import { createSession, ensureRunDefaultSession, listSessions, readSession } from './services/agentSdkSessionStore';
+import { createSession, dropSessionBase, ensureRunDefaultSession, listSessions, readSession } from './services/agentSdkSessionStore';
 import { sessionRun } from './utils/runSessions';
 import { registerProcessView } from './handlers/processPanel-handler';
 import { registerProcessFocus } from './handlers/processFocus-handler';
@@ -181,6 +184,8 @@ import { startUserNotificationEmitter } from './services/userNotificationEmitter
 import { userInteractions } from './services/userInteractions';
 import { configureWindowRequests, onRequestNotTaken, publishInteractions, startWindowRequests } from './services/windowRequests';
 import { configureWorkspaceSilence } from './services/workspaceSilence';
+import { configureReloadRound } from './services/reloadRound';
+import { registerReloadRound } from './handlers/reloadRound-handler';
 import { configureQueueBarriers } from './services/queueBarriers';
 import { queueControlRequestHandlers, registerQueueControl } from './handlers/queueControlHost';
 import { configureAnswersStore } from './services/userAnswersStore';
@@ -1190,9 +1195,15 @@ export async function activate(context: vscode.ExtensionContext) {
                 roleExists: (role) => { const dir = WsPaths.ai('roles', role); return !!dir && fs.existsSync(dir); },
                 sessionExists: (name) => !!readSession(sessionsDir, name),
                 createSession: (name, opts) => createSession(sessionsDir, name, opts),
+                // The quest master's session as a normal one (qmsession1): the former default base taken away.
+                sessionBase: (name) => readSession(sessionsDir, name)?.basedOn,
+                dropSessionBase: (name) => { dropSessionBase(sessionsDir, name); },
             });
             if (lanes.lanes.length || lanes.sessions.length || lanes.sendDefaults.length || lanes.errors.length) {
                 bridgeLog(`Standard runs: lanes ${lanes.lanes.join(', ') || 'none'} created, sessions ${lanes.sessions.join(', ') || 'none'}, send defaults (Auto-Start on, Auto-Pause off) ${lanes.sendDefaults.join(', ') || 'none'}${lanes.errors.length ? `; ${lanes.errors.join('; ')}` : ''}`, lanes.errors.length ? 'ERROR' : 'INFO');
+            }
+            if (lanes.unbased.length) {
+                bridgeLog(`Standard runs: ${lanes.unbased.join(', ')} no longer based on default@quest-keeper (a normal session now; its conversation stays) in quest ${questForLanes}`, 'INFO');
             }
         }
     } catch (err) {
@@ -1273,10 +1284,24 @@ export async function activate(context: vscode.ExtensionContext) {
                 void reconcileLiveReleaseLeases();
                 // ... and its timer group goes; a release todo started gets one (09_cex2).
                 try { reconcileReleaseTimers?.(); } catch (err) { bridgeLog(`Release timer groups: reconcile failed: ${String(err)}`, 'ERROR'); }
+                // A changed todo may name a blocked_until condition met already: the version check looks (verblock1).
+                requestVersionCheck();
             }, 1500);
         });
         if (watcher) { context.subscriptions.push(watcher, { dispose: () => { if (timer) { clearTimeout(timer); } } }); }
     }).catch((err) => bridgeLog(`Held items: the todo watcher did not start: ${String(err)}`, 'ERROR'));
+    // One profile for the quest (profkind1): @T: Switch profile for the quest / for all quests of the workspace.
+    try {
+        registerProfileSwitch(context, (message) => bridgeLog(message, 'INFO'));
+    } catch (err) {
+        bridgeLog(`Switch profile: the commands were not registered: ${String(err)}`, 'ERROR');
+    }
+    // blocked_until version conditions, checked at start, on a timer and on Check now (verblock1).
+    try {
+        registerVersionBlockCheck(context, wsWindowId, (message) => bridgeLog(message, 'INFO'));
+    } catch (err) {
+        bridgeLog(`Version check: not started: ${String(err)}`, 'ERROR');
+    }
     // USER NOTIFICATIONS (vscimpb170): this window's asks, process decisions and queue holds go to the shared log.
     {
         const stop = startUserNotificationEmitter({
@@ -1302,6 +1327,9 @@ export async function activate(context: vscode.ExtensionContext) {
         // The barriers of the queue's control items (vscimpb188), beside it.
         configureQueueBarriers(path.join(context.globalStorageUri.fsPath, 'windows'));
         registerQueueControl(context, `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`);
+        // The reload round (reloadready1) lives beside the requests too: the round, each window's part, the banner.
+        configureReloadRound(path.join(context.globalStorageUri.fsPath, 'windows'));
+        registerReloadRound(context, `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`);
         // Each ask published with its quest and whether a queued process raised it (07_cex3: a supervisor answers for the user).
         const publishAsks = (): void => publishInteractions(userInteractions.views().map(publishedInteraction));
         publishAsks();
@@ -1352,6 +1380,11 @@ export async function activate(context: vscode.ExtensionContext) {
                 const { takeTimedRequest } = await import('./tools/timedQuestRouting.js');
                 const { liveTimerEngineAccess } = await import('./tools/chat-enhancement-tools.js');
                 return takeTimedRequest(liveTimerEngineAccess, tool, input);
+            },
+            // Another window aligns the profile defaults (profui1): this quest's default, and its runs reset when asked.
+            alignProfile: async (profileId, resetRuns) => {
+                const { alignProfileHere } = await import('./services/profileSwitchLive.js');
+                return alignProfileHere(profileId, resetRuns, (message) => bridgeLog(message, 'INFO'));
             },
             // Another window's agent creates a lane of this quest (05_cex2), now or from the quest's inbox at start.
             createLane: async (input) => {

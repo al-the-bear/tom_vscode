@@ -52,12 +52,19 @@ export interface StandardRunLane {
     hidden: boolean;
 }
 
+/**
+ * A standard run's default session base that an earlier default wrote and a start takes away again (qmsession1):
+ * `default@quest-master` was based on `default@quest-keeper` until the quest master's session became a normal one.
+ */
+export const FORMER_STANDARD_SESSION_BASES: Readonly<Record<string, string>> = { 'quest-master': 'default@quest-keeper' };
+
 /** The standard runs besides `default`, created when missing: their role, default session and visibility. */
 export const STANDARD_RUN_LANES: readonly StandardRunLane[] = [
-    // The informed session first: the other two are based on it.
+    // The informed session first: planning is based on it. The quest master's session is a normal one (qmsession1): it
+    // never waits for the keeper's read-in or compaction, and reads the quest's files itself (its role says which).
     { run: 'quest-keeper', role: 'quest_keeper', session: { mode: 'continue' }, hidden: true },
     { run: 'planning', role: 'todo_planner', session: { mode: 'per-prompt', basedOn: 'default@quest-keeper' }, hidden: true },
-    { run: 'quest-master', role: 'quest_master', session: { mode: 'continue', basedOn: 'default@quest-keeper' }, hidden: true },
+    { run: 'quest-master', role: 'quest_master', session: { mode: 'continue' }, hidden: true },
 ];
 
 /** Whether a run is hidden when its settings do not say: the standard runs but `default`. */
@@ -160,6 +167,8 @@ export interface LaneRenameItem {
     run: string;
     /** The item runs the moving todo (its process, its walk, its TODO item). */
     ofTodo: boolean;
+    /** The item is finished (sent): it holds nothing in the lane and keeps no other todo in it (specmig2). */
+    finished?: boolean;
 }
 
 /** What a lane rename does ({@link planLaneRename}). */
@@ -167,8 +176,9 @@ export interface LaneRenamePlan {
     from: string;
     to: string;
     /**
-     * The lane is shared — another todo's process runs in it, or an item of it belongs to another todo — so it is not
-     * renamed: only the moving todo's own items go to the new lane.
+     * The lane is shared — another todo's process runs in it, or an unfinished item of it belongs to another todo — so
+     * it is not renamed: only the moving todo's own items go to the new lane. Finished items of earlier steps do not
+     * make it shared.
      */
     shared: boolean;
     /** The queue items whose run becomes `to`. */
@@ -195,7 +205,7 @@ export function planLaneRename(input: {
     const from = normalizeRun(input.from);
     const to = normalizeRun(input.to);
     const inLane = input.items.filter((i) => normalizeRun(i.run) === from);
-    const shared = isStandardRun(from) || input.otherTodos.length > 0 || inLane.some((i) => !i.ofTodo);
+    const shared = isStandardRun(from) || input.otherTodos.length > 0 || inLane.some((i) => !i.ofTodo && !i.finished);
     if (from === to) { return { from, to, shared, items: [], settings: false, sessions: [] }; }
     if (shared) {
         return { from, to, shared, items: inLane.filter((i) => i.ofTodo).map((i) => i.id), settings: false, sessions: [] };

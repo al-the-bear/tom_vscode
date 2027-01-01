@@ -384,10 +384,13 @@ export async function syncSpecTodosImpl(deps: SyncSpecTodosDeps, input: Partial<
     const blueprint = blueprintOf(chosen.folder);
     if (!blueprint) { return json({ ok: false, code: 'noBlueprint', error: `${p.product}@${chosen.version} has no Solution Blueprint in its documents/.` }); }
     const released = releases.filter((r) => r.status === 'released').map((r) => r.prm);
+    // The release in work counts too (syncspecprm1, tomspecs 0.47.0): a feature in its scope — its delivery record lists
+    // it with any status but 'Not in this release' — is taken, no candidate.
+    const inWork = releases.filter((r) => r.status === 'inWork').map((r) => r.prm);
     const planFile = path.join(chosen.folder, `.candidates-sync-plan-${process.pid}-${Date.now()}.json`);
     try {
         const args = ['--blueprint', blueprint, '--quests-root', deps.questsRoot, '--quest', p.quest, '--product', p.product, '--root', deps.root,
-            ...released.flatMap((f) => ['--prm', f]), '--plan-out', planFile, '--json'];
+            ...[...released, ...inWork].flatMap((f) => ['--prm', f]), '--plan-out', planFile, '--json'];
         const { runSpecRelease, readSpecJsonRun } = require('../services/spec-checks') as typeof import('../services/spec-checks');
         const runner = deps.runRelease ?? ((command, a, cwd) => runSpecRelease(command, a, { cwd }));
         const run = readSpecJsonRun('candidates-sync', await runner('candidates-sync', args, specRoot));
@@ -400,7 +403,7 @@ export async function syncSpecTodosImpl(deps: SyncSpecTodosDeps, input: Partial<
         const apply = require('../services/specCandidatesSyncApply') as typeof import('../services/specCandidatesSyncApply');
         const problem = apply.candSyncPlanProblem(plan);
         if (problem) { return json({ ok: false, code: 'planInvalid', error: `tomspecs :spec-candidates-sync answered a plan this extension cannot apply: ${problem}.` }); }
-        const base = { product: `${p.product}@${p.quest}`, release: `${p.product}@${chosen.version}`, blueprint: path.relative(deps.root, blueprint).split(path.sep).join('/'), releasedPrms: released.length, findings: plan.findings ?? [] };
+        const base = { product: `${p.product}@${p.quest}`, release: `${p.product}@${chosen.version}`, blueprint: path.relative(deps.root, blueprint).split(path.sep).join('/'), releasedPrms: released.length, inWorkPrms: inWork.length, findings: plan.findings ?? [] };
         if (input.dryRun === true) { return json({ ok: true, ...base, dryRun: true, plan }); }
         const r = apply.applyCandidatesSyncPlan(deps.candidates, plan);
         const nothing = !r.created.length && !r.updated.length && !r.moved.length && !r.cancelled.length && !r.groups.some((g) => g.created);
@@ -430,13 +433,13 @@ export const SYNC_SPEC_TODOS_TOOL: SharedToolDefinition<Partial<SyncSpecTodosInp
     name: 'tomAi_syncSpecTodos',
     displayName: 'Sync Spec Todos',
     description:
-        'Keep a product\'s candidates group level with its specification\'s open scope (`tomspecs :spec-candidates-sync`): its deferred features and the '
-        + 'features of stages not delivered become candidates — one group per stage and one for every deferred feature, inside the candidates group '
-        + '(created on first use), each candidate with the candidate flow `accepted`, category C and `blocked_by` the dependency changes it waits for; '
-        + 'a changed feature updates its candidate, a moved one changes group, a removed or delivered one is cancelled with a note. A taken candidate '
-        + '(a `change_item`, or its group\'s) is never touched (`left`). `release`: the folder read (a version or `<product>@<version>`), default the '
-        + 'newest in work or released; the released PRMs say what was delivered. Answers `{ok, product, release, blueprint, groups, created, updated, '
-        + 'moved, cancelled, left, errors, findings}`; `dryRun` answers the plan.',
+        'Keep a product\'s candidates group level with its specification\'s open scope (`tomspecs :spec-candidates-sync`): its deferred features '
+        + '(a deferred item linked to its feature gives one) and the features of stages not delivered become candidates, one group per stage and one '
+        + 'for the deferred features, inside the candidates group; a changed feature updates its candidate, a moved one changes group, a removed or '
+        + 'delivered one is cancelled with a note. A feature released, or in the scope of the release in work (its PRM goes to the sync too), is no '
+        + 'candidate. A taken candidate (a `change_item`, or its group\'s) is never touched (`left`). `release`: the folder read, default the newest '
+        + 'in work or released. Answers `{ok, product, release, blueprint, releasedPrms, inWorkPrms, groups, created, updated, moved, cancelled, left, '
+        + 'errors, findings}`; `dryRun` answers the plan. More: doc/llm_tools.md §10.',
     tags: ['release', 'planning', 'todos', 'tom-ai-chat'],
     readOnly: false,
     requiresApproval: false,

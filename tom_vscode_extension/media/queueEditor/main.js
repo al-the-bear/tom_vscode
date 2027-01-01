@@ -366,6 +366,9 @@ const whatChangedBtn = document.getElementById('whatChangedBtn');
 if (whatChangedBtn) { whatChangedBtn.addEventListener('click', function () { vscode.postMessage({ type: 'toggleWhatChanged' }); }); }
 const nightModeBtn = document.getElementById('nightModeBtn');
 if (nightModeBtn) { nightModeBtn.addEventListener('click', function () { vscode.postMessage({ type: 'toggleNightMode' }); }); }
+/* Prepare all windows for reload (reloadready1): the host starts the round; the banner (media/shared/reloadBanner.js) follows it. */
+const prepareReloadBtn = document.getElementById('prepareReloadBtn');
+if (prepareReloadBtn) { prepareReloadBtn.addEventListener('click', function () { vscode.postMessage({ type: 'prepareReloadAllWindows' }); }); }
 /* The header's Hidden runs and Release lanes buttons (02_cex1). */
 document.querySelectorAll('[data-run-view]').forEach(function (btn) {
   btn.addEventListener('click', function () { toggleRunView(btn.dataset.runView); });
@@ -379,9 +382,18 @@ document.querySelectorAll('[data-pick-model]').forEach(function (a) {
   });
 });
 
+/* The quest default profile and the align button (profui1): VS Code's pickers on the host (the phone's on the remote). */
+(function () {
+  const link = document.getElementById('questDefaultProfileLink');
+  if (link) { link.addEventListener('click', function (ev) { ev.preventDefault(); vscode.postMessage({ type: 'pickQuestDefaultProfile' }); }); }
+  const align = document.getElementById('alignProfilesBtn');
+  if (align) { align.addEventListener('click', function () { vscode.postMessage({ type: 'alignProfileDefaults' }); }); }
+})();
+
 /* Render immediately from embedded state */
 try {
   renderCompactionPickers(__INITIAL__.compactionPickers);
+  renderQuestDefaultProfile(__INITIAL__.questDefaultProfile);
   renderNightMode(__INITIAL__.nightMode === true);
   renderWhatChanged(__INITIAL__.whatChangedEnabled !== false);
   renderAspectToolbar();
@@ -444,6 +456,7 @@ window.addEventListener('message', e => {
       applyRunSettings();
       silenceText = typeof msg.silence === 'string' ? msg.silence : '';
       renderCompactionPickers(msg.compactionPickers);
+      renderQuestDefaultProfile(msg.questDefaultProfile);
       renderNightMode(msg.nightMode === true);
       renderWhatChanged(msg.whatChangedEnabled !== false);
       aspectState = (msg.aspects && typeof msg.aspects === 'object') ? msg.aspects : null;
@@ -572,10 +585,18 @@ function updateContextSummary() {
 
   // The run's defaults for its items: model (the Anthropic profile), session, template — labelled
   // fields like the first bar's, so the two bars have the same height and structure.
-  const pid = settings.defaultAnthropicProfileId || '';
+  // The profile its items run with and where it comes from (profkind1): the run's own, else the quest default, else the
+  // workspace default (the profile marked as default).
+  const choice = settings.profileChoice || {};
+  const pid = settings.defaultAnthropicProfileId || choice.id || '';
   const profile = (anthropicProfiles || []).find(function(p) { return p && p.id === pid; });
-  field(defaultsEl, 'Model', link('profile', pid ? (profile && profile.name ? profile.name : pid) : '(default profile)',
-    'The Anthropic profile (its model and configuration) run ' + run + '\'s items are sent with unless they name their own — click to choose'), 'profile');
+  const source = settings.defaultAnthropicProfileId ? 'run' : (choice.source || '');
+  const profileLabel = pid ? (profile && profile.name ? profile.name : pid) : '(default profile)';
+  // A run with its own default is an override of the quest default (profui1).
+  const sourceLabel = source === 'run' ? 'override' : source;
+  field(defaultsEl, 'Model', link('profile', profileLabel + (sourceLabel ? ' (' + sourceLabel + ')' : ''),
+    'The Anthropic profile (its model and configuration) run ' + run + '\'s items are sent with unless they name their own'
+    + (source === 'run' ? ' — the run\'s own, an override of the quest default' : source ? ' — the ' + source : '') + '. Click to choose; "(quest default)" makes the run follow the quest default'), 'profile');
   const sessionName = runQueueSessionName(queueDefaultSessionLabel, run);
   const session = describeQueueSession(sessionName, sessionInfo[sessionName]);
   field(defaultsEl, 'Session', link('session', sessionDisplayName(sessionName) + session.based,
@@ -757,23 +778,12 @@ function render() {
     return;
   }
 
-  // A prompt being edited survives the redraw a state push causes: its
-  // focus, caret and scroll position are put back.
-  const active = document.activeElement;
-  const editFocus = active && active.classList && (active.classList.contains('qe-text-edit') || active.classList.contains('keep-focus'))
-    ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, scroll: active.scrollTop }
-    : null;
   // The first and last of the run's pending and held items get no Move up / Move down (rmcfollow17).
   const moveEnds = queueMoveEndsFn(runItems);
-  list.innerHTML = displayItems.map(function(item, idx) { return renderEntry(item, idx, moveEnds(item)); }).join('');
-  if (editFocus) {
-    const ta = document.getElementById(editFocus.id);
-    if (ta) {
-      ta.focus();
-      ta.setSelectionRange(editFocus.start, editFocus.end);
-      ta.scrollTop = editFocus.scroll;
-    }
-  }
+  const html = displayItems.map(function(item, idx) { return renderEntry(item, idx, moveEnds(item)); }).join('');
+  // A field being typed in survives the redraw a state push causes (qafocus1, media/shared/keepTyping.js): the same
+  // element stays, with its text as typed — a field that writes back only on change included —, its caret and scroll.
+  if (window.TomKeepTyping) { window.TomKeepTyping.keep(list, function() { list.innerHTML = html; }); } else { list.innerHTML = html; }
 }
 
 /* ---- Process runs: one tab per run (vscimpb45, vscimpb60b) ------------------- */
@@ -1185,6 +1195,8 @@ function proceedAnywayLeases(id) { vscode.postMessage({ type: 'proceedAnywayLeas
 function releaseItemAction(id, action) { vscode.postMessage({ type: 'releaseItemAction', id, action }); }
 // eslint-disable-next-line no-unused-vars -- called from the item header's inline onclick (a phase hold, 08_cex12)
 function proceedAnywayPhaseHold(id) { vscode.postMessage({ type: 'proceedAnywayPhaseHold', id }); }
+// eslint-disable-next-line no-unused-vars -- the Check now button beside a version blocker (queueEntryRenderFunctions.js, verblock1)
+function checkVersionBlocks(id) { vscode.postMessage({ type: 'checkVersionBlocks', id }); }
 function continueOnProfile(id, profileId) { vscode.postMessage({ type: 'continueOnProfile', id, profileId }); }
 // The out-of-budget panel's buttons (renderOutOfBudget): one delegated listener.
 document.addEventListener('click', function(ev) {
@@ -1375,6 +1387,23 @@ function renderCompactionPickers(state) {
     link.dataset.value = value;
     link.title = title + ': ' + text + ' \u2014 the model that ' + what + '; also in the Configuration editor, History Compaction. Click to choose.';
   }
+}
+
+/**
+ * The quest default profile button of the model row (profui1): its name, else *none* (the workspace default, named);
+ * the tooltip says what it is and where it is also set.
+ */
+function renderQuestDefaultProfile(state) {
+  const link = document.getElementById('questDefaultProfileLink');
+  if (!link) { return; }
+  const s = state || {};
+  const workspace = s.workspaceId ? (s.workspaceName || s.workspaceId) : '';
+  const text = s.id ? (s.name || s.id) : 'none' + (workspace ? ' (' + workspace + ')' : '');
+  const span = link.querySelector('.model-choice-text');
+  if (span) { span.textContent = text; }
+  link.dataset.value = s.id || '';
+  link.title = 'Quest default profile: ' + (s.id ? text + ' (' + s.id + ')' : 'none — the workspace default' + (workspace ? ', ' + workspace : ''))
+    + ' \u2014 the profile every run and session of this quest uses unless a run names its own; also in the Configuration editor (anthropic.defaultProfileId, the quest\'s layer). Click to choose.';
 }
 
 /* ---- The guideline picker (gsel5; media/shared/aspectPicker.js) -------------- */

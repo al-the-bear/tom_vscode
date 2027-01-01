@@ -232,6 +232,12 @@ export function moveToTop(group: OrderGroup, members: readonly OrderMember[], re
     return result(group, order, notes, placedAfter ? { placedAfter } : {});
 }
 
+/** Remove one member from the group (qmemorder1): its todo stays in its file. Answers `{refused}` for no member. */
+export function removeMember(group: OrderGroup, ref: string): OrderResult | { refused: string } {
+    if (!group.comprisedOf.includes(ref)) { return { refused: `${ref} is no member of the group` }; }
+    return result(group, group.comprisedOf.filter((r) => r !== ref), []);
+}
+
 /** Remove completed members (their todos stay in their files). */
 export function removeCompleted(group: OrderGroup, members: readonly OrderMember[]): OrderResult & { removed: string[] } {
     const map = byRef(group, members);

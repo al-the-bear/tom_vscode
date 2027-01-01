@@ -25,6 +25,8 @@ export const QUEST_TODO_REMOTE_MESSAGES: readonly string[] = [
     'qtGroupMemberOrder',
     // The agent answer in the page's overlay (the Q&A page has no view of a trail answer; its editor mode is the desk's).
     'qtShowAgentAnswer',
+    // Check now beside a `blocked_until` condition (verblock1): the versions fetched fresh, what is met released.
+    'qtCheckVersionBlocks',
 ];
 
 /** The page's first message, sent again after a reconnect: it answers the whole list. */

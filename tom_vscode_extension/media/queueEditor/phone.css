@@ -7,10 +7,15 @@ body.qe-remote .qe-menu-btn { display: inline-flex; min-width: 40px; min-height:
   body.qe-remote.qe-menu-open .toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
   body.qe-remote .context-bar { flex-wrap: wrap; }
   body.qe-remote .context-summary { display: flex; flex-wrap: wrap; gap: 8px; }
-  body.qe-remote #runDefaultsBar, body.qe-remote .run-view-toggles, body.qe-remote #aspectToolbar { display: none; }
+  body.qe-remote #runDefaultsBar, body.qe-remote .run-view-toggles [data-run-view], body.qe-remote #aspectToolbar { display: none; }
+  /* Prepare all windows for reload (reloadready1) stays on the phone, touch-sized. */
+  body.qe-remote #prepareReloadBtn { min-height: 40px; min-width: 40px; }
   body.qe-remote .queue-item { padding: 10px; }
   body.qe-remote .queue-item button, body.qe-remote .run-bar-btn, body.qe-remote .toolbar .ctx-btn-icon { min-height: 40px; min-width: 40px; }
   body.qe-remote .run-bar-btn { font-size: 1em; padding: 6px 14px; }
+  /* A walked group's member actions (qmemorder1): touch-sized, the menu's buttons spaced out. */
+  body.qe-remote .group-members .gm-menu { gap: 8px; padding-left: 0; }
+  body.qe-remote .group-members .gm-act, body.qe-remote .group-members .gm-bar button { font-size: 1em; padding: 6px 10px; }
   body.qe-remote .item-header { flex-wrap: wrap; gap: 4px; }
   /* An item's prompt text: its first lines; the full text opens with the item's details. */
   body.qe-remote .queue-item .item-text, body.qe-remote .queue-item .prompt-text, body.qe-remote .queue-item pre {

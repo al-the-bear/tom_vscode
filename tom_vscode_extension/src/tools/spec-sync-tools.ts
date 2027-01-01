@@ -1011,7 +1011,7 @@ const SET_PARAMS = {
 };
 const TAGS = ['tomspecs', 'spec-sync', 'tom-ai-chat'];
 const SET_REFUSALS =
-    ' Refusals: `binaryMissing`, `binaryOutdated` (rebuild, reload), `setRefused` (`refusal`, `documents`), `usageError`, `timedOut` (past '
+    ' Refusals: `binaryMissing`, `binaryOutdated` (rebuild, reload), `setRefused`, `usageError`, `timedOut` (past '
     + `${Math.round(SPEC_CHECKS_TIMEOUT_MS / 60_000)} min).`
     + ' Runs the bundled tomspecs on copies of the documents; details: tomAi_describeTool.';
 
@@ -1048,19 +1048,19 @@ const WRITE_PARAMS = {
 };
 /** The rendition guard, in every writing tool's description. */
 const RENDITION_GUARD =
-    ' A document whose rendition holds review annotations its YAML lacks (an answer, a comment, a reply not imported yet) is not written:'
-    + ' `renditionHoldsReview` with the `losses` (kind, id, section); import them first (tomAi_specImportAnswers) or pass `force: true`.';
+    ' A rendition holding review annotations its YAML lacks is kept: `renditionHoldsReview` with the `losses`;'
+    + ' tomAi_specImportAnswers first, or `force: true`.';
 const EXPECTED_REVISIONS = { type: 'object', additionalProperties: { type: 'string' }, description: '`{file: revision}` of the documents it reads; one that moved since is refused (`revisionConflict`).' };
 const STAGED =
-    ' Staged in `ztmp/` (a copy kept only in `stageFolder`), written through the store; `dryRun` answers the diff.'
+    ' Staged and written through the store (llm_tools.md § 4.23b); `dryRun` answers the diff.'
     + ' Refused: `dirtyInEditor`, `revisionConflict`, `readOnly`, `modelTooNew`, `verification`.'
-    + ' In a release in work: change marks naming `changeItems` (llm_tools.md § 4.23d).' + RENDITION_GUARD;
+    + ' In a release in work: change marks naming `changeItems` (§ 4.23d).' + RENDITION_GUARD;
 
 export const SPEC_BACKFILL_TOOL: SharedToolDefinition<SpecBackfillInput> = {
     name: 'tomAi_specBackfill',
     displayName: 'TomSpecs: Backfill',
     description:
-        'Carry the Phase 3 documents\' values into the Blueprint as plain values (tomspecs :spec-backfill): no marks, no author. Writes the Blueprint only. A set still holding marks or comment / question blocks is refused (`setHasMarks`, the places counted per document); a read document dirty in an editor too (`dirtyInEditor`). `path` keeps the findings at or below a Blueprint path. Answers `{ok, written, file, revision, changeCount, changes: [{kind, pair, path, field, old, new}], left: [findings with reason], leftCountsByCode, validation, rendition, diff}`.'
+        'Carry the Phase 3 documents\' values into the Blueprint as plain values (tomspecs :spec-backfill): no marks, no author. Writes the Blueprint only. A set still holding marks or comment / question blocks is refused (`setHasMarks`); a read document dirty in an editor too. `path` keeps the findings at or below a Blueprint path. Answers `{ok, written, file, revision, changeCount, changes, left, leftCountsByCode, validation, diff}` (§ 10).'
         + STAGED + SET_REFUSALS + FIRST_LOOK,
     tags: TAGS,
     readOnly: false,
@@ -1081,7 +1081,7 @@ export const SPEC_PREFILL_TOOL: SharedToolDefinition<SpecPrefillInput> = {
     name: 'tomAi_specPrefill',
     displayName: 'TomSpecs: Prefill',
     description:
-        'Start a Phase 3 document from the Blueprint (tomspecs :spec-prefill): every pair it holds nothing of yet filled once, then its derived places; a filled pair is skipped, so a second run writes nothing. `root` (`RSP`, or the type); `target` — default under `specRoot`: `documents/<project>.<abbreviation>.tomspecs.yaml` (the project from the Blueprint\'s file name); required with `files`. An existing target of another root: `rootMismatch`; a new one appearing meanwhile: `exists`. Answers `{ok, created, written, file, revision, filledPairs, skippedPairs, findingCount, findings}`: the work left.'
+        'Start a Phase 3 document from the Blueprint (tomspecs :spec-prefill): every pair it holds nothing of yet filled once, then its derived places; a filled pair is skipped, so a second run writes nothing. `root` (`RSP`, or the type); `target` — default `documents/<project>.<abbreviation>.tomspecs.yaml` under `specRoot`; required with `files`. Refused: `rootMismatch`, `exists`. Answers `{ok, created, written, file, filledPairs, skippedPairs, findings}`: the work left (§ 10).'
         + STAGED + SET_REFUSALS + FIRST_LOOK,
     tags: TAGS,
     readOnly: false,
@@ -1104,7 +1104,7 @@ export const SPEC_DERIVE_FIELDS_TOOL: SharedToolDefinition<SpecDeriveFieldsInput
     name: 'tomAi_specDeriveFields',
     displayName: 'TomSpecs: Derive Fields',
     description:
-        'Derive the derived places of one document (tomspecs :spec-derive-fields): inverses, extracted links, derived values, summaries, counts. `marked` (default true) writes them as review marks signed `author` (default `agent_<role>`, the role you work in) at `at`; `marked: false` writes plain values (a new document). `dryRun: true` with `changeCount: 0` is the closing check "nothing left to derive". Answers `{ok, written, file, revision, changeCount, changes: [{step, kind, path, field, old, new}], unresolved: [{path, code}], validation, rendition, diff}`.'
+        'Derive the derived places of one document (tomspecs :spec-derive-fields): inverses, extracted links, derived values, summaries, counts. `marked` (default true) writes them as review marks signed `author` (default `agent_<role>`) at `at`; `marked: false` plain values (a new document). `dryRun: true` with `changeCount: 0` is the check "nothing left to derive". Answers `{ok, written, file, changeCount, changes, unresolved, validation, diff}` (§ 10).'
         + STAGED + SET_REFUSALS + FIRST_LOOK,
     tags: TAGS,
     readOnly: false,
@@ -1127,9 +1127,9 @@ export const SPEC_NORMALIZE_TOOL: SharedToolDefinition<SpecNormalizeInput> = {
     name: 'tomAi_specNormalize',
     displayName: 'TomSpecs: Normalize',
     description:
-        'Write every value of the documents in its canonical Markdown form (tomspecs :spec-normalize, SOM §11.3; the one-time pass): the review flag `___check here___` as its comment mark, tables, emphasis, references, lead-ins, placeholders, URLs, spacing. No change marks: a normalization is no edit, also in a release in work. Answers `{ok, written, documents: [{file, revision, counts, changes: [{path, field, cases, before, after}], provenance, worklist: [{kind, path, field, line, text}]}], changeCount, counts, worklistCount, worklistMarkdown, worklistFile, diff}`: the worklist is what the normalizer leaves for you (boldLine, codeSpanSpaces, html, underscoreRun), written to `worklist` unless `dryRun`.'
-        + ' Staged in `ztmp/`, written through the store; `dryRun` answers the diff and writes nothing. Refused: `dirtyInEditor` (a document or the worklist), `revisionConflict`, `readOnly`, `modelTooNew`.'
-        + ' A document whose rendition holds review annotations its YAML lacks is left as it is and named in `refusedDocuments` (its entry `refused: {code: renditionHoldsReview, losses}`); the others are written. `force: true` overwrites it.'
+        'Write every value of the documents in its canonical Markdown form (tomspecs :spec-normalize, SOM §11.3; the one-time pass): the review flag `___check here___` as its comment mark, tables, emphasis, references, lead-ins, placeholders, URLs, spacing. No change marks, also in a release in work. Answers `{ok, written, documents, changeCount, counts, worklistCount, worklistMarkdown, worklistFile, diff}` (§ 10): the worklist is what the normalizer leaves for you, written to `worklist` unless `dryRun`.'
+        + ' Staged and written through the store; `dryRun` answers the diff and writes nothing. Refused: `dirtyInEditor`, `revisionConflict`, `readOnly`, `modelTooNew`.'
+        + ' A document whose rendition holds review annotations its YAML lacks is left as it is and named in `refusedDocuments` (`renditionHoldsReview`); the others are written; `force: true` overwrites it.'
         + SET_REFUSALS + FIRST_LOOK,
     tags: TAGS,
     readOnly: false,

@@ -76,7 +76,7 @@ export interface PageTextRequest {
     ignoreFocusOut?: boolean;
     /**
      * Several lines: a remote page shows a text area (Enter a new line, OK sends); VS Code's input box has one line,
-     * so at the desk the text is one line.
+     * so at the desk the text is one line — unless the page asks it itself ({@link PageHost.askText}).
      */
     multiline?: boolean;
 }
@@ -106,4 +106,9 @@ export interface PageHost extends PickerPort {
     post(message: unknown): Thenable<boolean> | Promise<boolean> | boolean | void;
     /** What the handler shows today as a status bar message or a VS Code notification. */
     notify(level: PageNotifyLevel, text: string): void;
+    /**
+     * A multi-line text asked in the page itself, in a text area (qmtextarea1, handlers/pageTextAsk.ts): set by a desk
+     * page that can show one (the Q&A editor). Undefined when cancelled.
+     */
+    askText?(request: PageTextRequest): Promise<string | undefined>;
 }

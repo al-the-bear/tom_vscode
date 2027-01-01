@@ -8,6 +8,7 @@
  * Opened via `tomAi.editor.promptQueue` command.
  */
 
+import { attachReloadBanner, handleReloadBannerMessage } from './reloadRound-handler';
 import { itemProcessFiled, itemProcessLine, type FiledTodo, type ItemFiled } from '../utils/promptOrigin';
 import { addProcessItemFlow, type ProcessAddDeps } from './queueProcessAdd';
 import { liveProcessDefinitions } from '../services/queuedProcessLive';
@@ -29,6 +30,8 @@ import { queuedUnitOf } from '../utils/queueProcessChoice';
 import { questShortDescription, windowWorkspaceQuests } from '../services/aiWorkspaceLive';
 import { PromptQueueManager, QueuedPrompt, applyTemplateWrapping } from '../managers/promptQueueManager';
 import * as questTodo from '../managers/questTodoManager';
+import { groupOrderRefusal } from '../utils/groupMemberOrder';
+import { groupMemberOrderAction } from './questTodoPanel-handler';
 import { SOFT_INTERRUPT_TIMEOUT_MS, type SoftInterruptState } from '../services/softInterrupt';
 import { itemRun, type LaneSummary } from '../utils/queueLanes';
 import { ChatVariablesStore } from '../managers/chatVariablesStore';
@@ -93,6 +96,10 @@ import { collectWindowActivity } from './windowActivity-handler';
 import { controlLabel, controlOf, isControlItem } from '../utils/queueControlItems';
 import { LIFT_SILENCE_COMMAND, pickAndQueueControlItem } from './queueControlHost';
 import { readWorkspaceSilence, silenceBanner } from '../services/workspaceSilence';
+import { versionCheckSummary } from '../services/versionBlockCheckLive';
+import { logQueue } from '../utils/queueLogger';
+import { questDefaultProfileState } from '../services/profileSwitch';
+import type { VersionCheckResult } from '../utils/todoBlockingCascade';
 
 /** The process state of the todo process a queue item belongs to (02b_rcy3): its todo, position text and light. */
 interface ItemProcessState { todoId: string; process: string; owner: string; text: string; light: string; detail: string }
@@ -243,6 +250,9 @@ function bindQueueEditorPanel(ctx: vscode.ExtensionContext, panel: vscode.Webvie
 
     // Register message handler BEFORE setting html so no messages are lost
     _panel.webview.onDidReceiveMessage(handleMessage);
+    // The reload round's banner (reloadready1): drawn by media/shared/reloadBanner.js.
+    const reloadBanner = attachReloadBanner((m) => panel.webview.postMessage(m));
+    panel.onDidDispose(() => reloadBanner.dispose());
     // The add form's `/command`, `/skill` and `@file` completion (Ctrl+Shift+Space).
     wireCompletionMessages(_panel.webview);
 
@@ -436,6 +446,8 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
     const host = session.host;
     const say = (level: PageNotifyLevel, text: string): void => { host.notify(level, text); };
     const refresh = (): void => { sendState(); };
+    // The reload round (reloadready1): the heading button starts it, the banner's buttons reload or cancel.
+    if (handleReloadBannerMessage(msg)) { return true; }
     switch (msg?.type) {
         case 'getState':
             if (session.remote) { postState(session); } else { sendState(); }
@@ -500,10 +512,39 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
             refresh();
             return true;
         }
+        case 'pickQuestDefaultProfile': {
+          // The quest default profile on the model row (profui1): the desk's or the phone's picker, the quest layer written.
+          const { pickQuestDefaultProfile } = await import('../services/profileSwitch.js');
+          const { readyProfileSwitchPort } = await import('../services/profileSwitchLive.js');
+          const picked = await pickQuestDefaultProfile(host, await readyProfileSwitchPort((line) => logQueue(line)));
+          if (picked !== undefined) { say('status', picked ? `Quest default profile: ${picked}` : 'Quest default profile: none (the workspace default)'); }
+          refresh();
+          return true;
+        }
+        case 'alignProfileDefaults': {
+          // The align button of the model row (profui1): where, the runs, a confirmation; then the change, reported.
+          const { alignProfileDefaults, profileSwitchSummary } = await import('../services/profileSwitch.js');
+          const { readyProfileSwitchPort, reportProfileSwitch } = await import('../services/profileSwitchLive.js');
+          const result = await alignProfileDefaults(host, await readyProfileSwitchPort((line) => logQueue(line)));
+          if (result) {
+              say(result.ok && !result.notAnswered.length ? 'info' : 'warning', profileSwitchSummary(result));
+              reportProfileSwitch(result, 'Align the profile defaults');
+          }
+          refresh();
+          return true;
+        }
         case 'proceedAnywayPhaseHold': {
             // The user's Proceed anyway past a phase hold (08_cex12): asked once more, recorded as a hand change.
             const yes = await host.confirm({ title: 'Start the next phase without waiting for the earlier members? It is recorded as a hand change in the release phase todo\'s notes.', text: '', confirmLabel: 'Proceed anyway' });
             if (yes && !qm.proceedAnywayPhaseHold(String(msg.id ?? ''))) { say('info', 'The item no longer waits at a phase hold.'); }
+            return true;
+        }
+        case 'checkVersionBlocks': {
+            // Check now beside a version blocker (verblock1): every package fetched fresh, what is met released; a held
+            // item goes on by itself once its todo is released (the todo watcher re-checks the held items).
+            const result = await vscode.commands.executeCommand<VersionCheckResult | undefined>('tomAi.checkVersionBlocks');
+            say('info', versionCheckSummary(result));
+            refresh();
             return true;
         }
         case 'acceptGroupOpen': {
@@ -654,9 +695,89 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
             // A checkpoint (wait-user control item, vscimpb188) passed: its run goes on.
             if (typeof msg.id === 'string' && !qm.continueCheckpoint(msg.id)) { say('warning', 'The checkpoint is no longer waiting.'); }
             return true;
+        case 'groupMemberAction': {
+            // A walked group's member list (qmemorder1): the todo panel's order actions, the row's quick actions, Pause here.
+            const r = await queueGroupMemberAction(String(msg.id ?? ''), String(msg.action ?? ''), typeof msg.member === 'string' ? msg.member : '', host);
+            if (r.message) { say(r.ok ? 'info' : 'warning', r.message); }
+            refresh();
+            return true;
+        }
+        case 'answerMemberDecisions': {
+            // A decision-needed member's Answer decisions at the desk: its decisions in the Q&A editor (a phone goes to its Q&A page).
+            if (session.remote) { return false; }
+            const quest = typeof msg.quest === 'string' && msg.quest ? msg.quest : (qm.groupOfItem(String(msg.id ?? ''))?.quest ?? '');
+            const todo = String(msg.member ?? '');
+            // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the Q&A editor imports the queue
+            (require('./qaPanel-handler') as typeof import('./qaPanel-handler')).showAnswers({ decision: `${todo.includes('/') ? todo.replace('/', '|') : `${quest}|${todo}`}` });
+            return true;
+        }
         default:
             return false;
     }
+}
+
+/**
+ * A member action of the group item `id` walks (qmemorder1): the todo panel's order actions (`sort`, `top`,
+ * `topAfterBlocking`, `removeCompleted`, `remove`) through its own groupMemberOrderAction, the item's sending member
+ * the anchor; `unblock` (the walk's unblock check), `done` (a user-action member, confirmed), `cancel` (a reason
+ * asked), `pause` (the item pauses at the member; again: no longer). Release, release phase and candidates groups
+ * refuse every action but `pause`. Asks through `host` — the desk's dialogs or the phone's pickers.
+ */
+export async function queueGroupMemberAction(id: string, action: string, member: string, host: Pick<PageHost, 'confirm' | 'input'>): Promise<{ ok: boolean; message?: string }> {
+    const qm = PromptQueueManager.instance;
+    if (action === 'pause') {
+        const r = qm.setPauseAtTodo(id, member || undefined);
+        if (!r.ok) { return { ok: false, message: 'The item is finished: it pauses nowhere.' }; }
+        return { ok: true, message: r.pauseAt ? `${id} pauses at ${r.pauseAt}: the run's sending goes off when the walk reaches it.` : `${id} no longer pauses at ${member}.` };
+    }
+    const g = qm.groupOfItem(id);
+    if (!g) { return { ok: false, message: 'The item walks no group todo: its members are not changed here.' }; }
+    const refused = groupOrderRefusal(questTodo.findTodoById(g.quest, g.groupId)?.groupKind);
+    if (refused) { return { ok: false, message: `${g.groupId}: ${refused}.` }; }
+    switch (action) {
+        case 'sort': case 'top': case 'topAfterBlocking': case 'removeCompleted': case 'remove': {
+            const r = await groupMemberOrderAction(g.quest, { action, groupId: g.groupId, ...(member ? { ref: member } : {}), running: g.running ?? null }, host);
+            return { ok: r.ok, ...(r.message ? { message: r.message } : {}) };
+        }
+        case 'unblock': {
+            const r = qm.unblockCheckMember(id, member);
+            return { ok: r.ok, message: r.message };
+        }
+        case 'done': case 'cancel': {
+            const slash = member.indexOf('/');
+            const [quest, todoId] = slash > 0 ? [member.slice(0, slash), member.slice(slash + 1)] : [g.quest, member];
+            const t = questTodo.findTodoById(quest, todoId);
+            if (!t) { return { ok: false, message: `${member} is no todo of ${quest}.` }; }
+            if (member === g.running) { return { ok: false, message: `${member} is running now.` }; }
+            if (action === 'done') {
+                if (t.userAction !== true) { return { ok: false, message: `${member} is not your own todo (user_action): the walk completes it.` }; }
+                const yes = await host.confirm({ title: `Mark ${member} completed?`, text: `${t.title ?? member} — your own todo; the walk goes on past it.`, confirmLabel: 'Completed' });
+                if (!yes) { return { ok: true }; }
+                questTodo.updateTodo(quest, todoId, { status: 'completed' });
+                return { ok: true, message: `${member} is completed.` };
+            }
+            const reason = await host.input({ title: `Cancel ${member}?`, prompt: 'Why is it cancelled? The reason goes into its notes.', placeholder: 'the reason', validate: (v) => (v.trim() ? undefined : 'A reason is needed.') });
+            if (reason === undefined) { return { ok: true }; }
+            const date = new Date().toISOString().slice(0, 10);
+            questTodo.updateTodo(quest, todoId, { status: 'cancelled', notes: [t.notes, `${date}: cancelled from the Prompt Queue (${id}): ${reason.trim()}`].filter(Boolean).join('\n\n') });
+            return { ok: true, message: `${member} is cancelled.` };
+        }
+        default:
+            return { ok: false, message: `Unknown member action ${action}.` };
+    }
+}
+
+/**
+ * The group actions an item's member list offers (qmemorder1): a GROUP item's or a group process's group, unless the
+ * group's own tools order it (a release, release phase or candidates group). Undefined: none (a prefix walk too).
+ */
+function groupActionsOf(item: { id: string }): { quest: string; groupId: string } | undefined {
+    try {
+        const g = PromptQueueManager.instance.groupOfItem(item.id);
+        if (!g) { return undefined; }
+        const kind = questTodo.findTodoById(g.quest, g.groupId)?.groupKind;
+        return groupOrderRefusal(kind) ? undefined : { quest: g.quest, groupId: g.groupId };
+    } catch { return undefined; }
 }
 
 /** The page messages a remote page may send (DP-part-queue-1); the rest answer "not available on the remote". */
@@ -665,7 +786,7 @@ export const QUEUE_REMOTE_MESSAGES: readonly string[] = [
     'runControl', 'toggleAutoSend', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
     'continueOnProfile', 'retryAllWaiting', 'resumeAtReset', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
     'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'acceptGroupOpen', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
-    'messageRunningItem', 'messageWaitingItem', 'answerItemAsk', 'moveUp', 'moveDown', 'moveToFront',
+    'checkVersionBlocks', 'pickQuestDefaultProfile', 'alignProfileDefaults', 'prepareReloadAllWindows', 'reloadBannerAction', 'messageRunningItem', 'messageWaitingItem', 'answerItemAsk', 'moveUp', 'moveDown', 'moveToFront', 'groupMemberAction',
 ];
 
 /** The control messages that act on the queue (the view-state ones above them need no queue). */
@@ -677,6 +798,8 @@ export function createQueueEditorRemoteSession(host: PageHost, deviceName: strin
     _remoteSessions.add(session);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let listener: { dispose(): void } | undefined;
+    // The reload round's banner on the phone's queue page too (reloadready1).
+    const reloadBanner = attachReloadBanner((m) => host.post(m as never));
     try {
         listener = PromptQueueManager.instance.onDidChange(() => {
             if (timer) { return; }
@@ -692,12 +815,12 @@ export function createQueueEditorRemoteSession(host: PageHost, deviceName: strin
                 host.notify('error', `Prompt Queue: ${(e as Error).message}`);
             }
         },
-        dispose: () => { _remoteSessions.delete(session); listener?.dispose(); if (timer) { clearTimeout(timer); } },
+        dispose: () => { _remoteSessions.delete(session); listener?.dispose(); reloadBanner.dispose(); if (timer) { clearTimeout(timer); } },
     };
 }
 
 /** The remote page that a message opening something in VS Code leads to, or undefined ("only at the desk"). */
-function queueNavigateUrl(msg: Record<string, unknown>): string | undefined {
+export function queueNavigateUrl(msg: Record<string, unknown>): string | undefined {
     if (msg.type === 'openFileLink') {
         const abs = typeof msg.href === 'string' ? fileLinkTarget(msg.href) : undefined;
         if (!abs || !/\.md$/i.test(abs)) { return undefined; }
@@ -706,6 +829,14 @@ function queueNavigateUrl(msg: Record<string, unknown>): string | undefined {
     if (msg.type === 'revealTodo') {
         const id = typeof msg.id === 'string' ? msg.id.trim() : '';
         return id ? machineUrl('questTodoPanel', { quest: typeof msg.quest === 'string' && msg.quest ? msg.quest : undefined, todo: id }) : undefined;
+    }
+    if (msg.type === 'answerMemberDecisions') {
+        // A decision-needed member's decisions (qmemorder1): the Q&A page's Decisions tab on that todo.
+        const todo = typeof msg.member === 'string' ? msg.member.trim() : '';
+        if (!todo) { return undefined; }
+        const slash = todo.indexOf('/');
+        const quest = slash > 0 ? todo.slice(0, slash) : (typeof msg.quest === 'string' && msg.quest ? msg.quest : undefined);
+        return machineUrl('qaPanel', { ...(quest ? { quest } : {}), todo: slash > 0 ? todo.slice(slash + 1) : todo });
     }
     if (msg.type === 'openPendingQuestion') {
         // The question the item waits on: its Q-and-A tab (an MD Browser ask: its Asks page) in this window.
@@ -735,6 +866,7 @@ export function registerQueueEditorRemote(ctx: vscode.ExtensionContext): void {
             openFileLink: queueNavigateUrl,
             revealTodo: queueNavigateUrl,
             openPendingQuestion: queueNavigateUrl,
+            answerMemberDecisions: queueNavigateUrl,
             openItemLiveTrail: () => undefined,
         },
         readyTypes: ['getState'],
@@ -897,12 +1029,12 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             const keyless = new Map(profileKeyStates(config?.anthropic, process.env).map((k) => [k.id, k.noApiKey]));
             const current = s.defaultAnthropicProfileId ?? '';
             const picked = await vscode.window.showQuickPick([
-              { label: `${mark(!current)}(default profile)`, value: '', description: 'the profile marked as default' },
+              { label: `${mark(!current)}(quest default)`, value: '', description: 'the quest\'s default profile (anthropic.defaultProfileId), else the one marked as default' },
               ...(config?.anthropic?.profiles ?? []).filter((p) => !!p && typeof p.id === 'string').map((p) => ({
                 label: `${mark(p.id === current)}${p.name || p.id}`, value: p.id,
                 description: [p.name && p.name !== p.id ? p.id : '', keyless.get(p.id) ? 'no API key in this window' : ''].filter(Boolean).join(' · '),
               })),
-            ], { title: `Default profile of run ${run ?? 'default'}`, placeHolder: `Current: ${current || '(default profile)'}` });
+            ], { title: `Default profile of run ${run ?? 'default'}`, placeHolder: `Current: ${current || '(quest default)'}` });
             // A picked profile derives its configuration (none kept from the old one).
             if (picked && picked.value !== current) { pqm.setDefaultTransport('anthropic', picked.value, undefined, run); }
           } else {
@@ -1188,9 +1320,14 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
     }
 
     switch (msg.type) {
-        case 'remove':
+        case 'remove': {
+            // A control item still at work (ctrlstuck1): asked first, saying what it did already; removed, its
+            // unanswered requests to other windows are withdrawn (its wait's own clean-up).
+            const note = qm.controlRemovalNote(String(msg.id ?? ''));
+            if (note !== undefined && !(await deskSession().host.confirm({ title: 'Remove this control item while it is at work?', text: note, confirmLabel: 'Remove' }))) { break; }
             qm.remove(msg.id);
             break;
+        }
         case 'toggleSendBetween':
             qm.toggleSendBetween(msg.id);
             break;
@@ -1731,17 +1868,8 @@ export async function pickItemProfile(id: string): Promise<void> {
     });
     if (!picked) { return; }
     const profileId = picked.value === QUEUE_DEFAULT_PICK ? undefined : picked.value;
-    let result = pqm.setItemProfile(id, profileId);
-    if (!result.ok && result.sessionMismatch) {
-        const useDefault = 'Use the default session';
-        const answer = await vscode.window.showWarningMessage(
-            `Profile "${picked.label}" cannot continue session "${result.sessionMismatch}".`,
-            { modal: true, detail: `${result.reason}\n\nThe item can run with this profile in the queue's default session instead.` },
-            useDefault,
-        );
-        if (answer !== useDefault) { return; }
-        result = pqm.setItemProfile(id, profileId, { defaultSession: true });
-    }
+    // A profile of the other kind runs in the session's slot of its kind (profkind1): nothing to ask.
+    const result = pqm.setItemProfile(id, profileId);
     if (!result.ok) { void vscode.window.showWarningMessage(`The profile was not changed: ${result.reason}.`); }
 }
 
@@ -2177,6 +2305,8 @@ function buildState(collapsed: ReadonlySet<string> = _collapsedItemIds): Record<
                 ...(!item.todoIdPattern && todoIdPatternOf(item) ? { todoIdPattern: todoIdPatternOf(item) } : {}),
                 // A GROUP item's members with → / ✓ / checkbox (vscimpb129).
                 ...(groupMembersOf(item) ? { groupMembers: groupMembersOf(item) } : {}),
+                // The order and quick actions on a GROUP item's or group process's member list (qmemorder1).
+                ...(groupActionsOf(item) ? { groupActions: groupActionsOf(item) } : {}),
                 // A process item (04_cex5): its nested display — header, release todo → … → steps → prompts.
                 ...(item.process ? { processTree: processTreeOf(item) } : {}),
                 // The role it runs as and where it comes from: its todo's, its own, its step's, its run's default (gsel11).
@@ -2191,6 +2321,8 @@ function buildState(collapsed: ReadonlySet<string> = _collapsedItemIds): Record<
                 ...answerFilesViewOf(item),
                 // A control item (vscimpb187): its kind label (CONTROL · PAUSE RUN r2 …) and what it waits for.
                 ...(controlOf(item) ? { controlLabel: controlLabel(controlOf(item)!), controlKind: controlOf(item)!.kind } : {}),
+                // The windows it asked and how far each got (ctrlstuck1): its body, checked off one by one.
+                ...((rows) => (rows ? { controlProgress: rows } : {}))(isControlItem(item) ? PromptQueueManager.instance.controlProgressOf(item.id) : undefined),
             };
             return Object.keys(extra).length ? { ...item, ...extra } : item;
         }),
@@ -2207,6 +2339,10 @@ function buildState(collapsed: ReadonlySet<string> = _collapsedItemIds): Record<
         whatChangedEnabled: whatChangedEnabledNow(),
         compactionPickers: (() => {
             try { return compactionPickerState(loadSendToChatConfig() as unknown as CompactionPickerConfig); } catch { return undefined; }
+        })(),
+        // The quest default profile on the model row (profui1): its id and name, else the workspace default's.
+        questDefaultProfile: (() => {
+            try { return questDefaultProfileState(loadSendToChatConfig()?.anthropic as never); } catch { return undefined; }
         })(),
         // The guideline picker's sections and shared levels (gsel5): the window's
         // buttons, the run's info line and each item's button resolve over them.
@@ -2406,7 +2542,8 @@ function queueLaneState(): { heldRuns: string[]; lanes: LaneSummary[]; runQueueS
         const runQueueSettings: Record<string, unknown> = {};
         const runs = new Set([...STANDARD_RUNS, ...processRuns, ...qm.allRunQueueSettings().map((r) => r.run), ...qm.items.map((i) => itemRun(i))]);
         for (const run of runs) {
-            runQueueSettings[run] = qm.runQueueSettings(run);
+            // The profile its items run with and where it comes from (profkind1): run, quest default, workspace default.
+            runQueueSettings[run] = { ...qm.runQueueSettings(run), profileChoice: qm.runProfileChoice(run) };
         }
         // The hidden runs (02_cex1): their tabs show behind the header's Hidden runs button; a release lane never is.
         const hiddenRuns = [...runs].filter((run) => isRunHidden(run, qm.runQueueSettings(run).hidden));
