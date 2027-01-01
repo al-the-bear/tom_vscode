@@ -3,7 +3,7 @@
  * label above its value; a value that can be changed is a link — each opens a VS Code picker on the host.
  *
  *   QC-1 the first bar (with the icon buttons): Position, Role, Default role, Guidelines, Variables; the second the
- *        run's defaults: Model (the Anthropic profile), Session, Template — the tab's
+ *        run's defaults: Model (the Anthropic profile; a run's own marked *(override)* of the quest default, profui1), Session, Template — the tab's
  *        run's (vscimpb60c); the fields of both bars each a `.ctx-label` over a `.ctx-value` (the two bars the same
  *        height and structure); no Quest, Run or Projects field; every value
  *        but another run's role is a link; there is no separate session row and no transport-picker row
@@ -84,7 +84,7 @@ describe('Prompt Queue editor — the context bar', () => {
             runQueueSettings: { default: { defaultTransport: 'anthropic', defaultAnthropicProfileId: 'opus', defaultMessageTemplateId: 'execute-todo' } },
             anthropicProfiles: [{ id: 'opus', name: 'Opus' }], anthropicUserMessageTemplates: [{ id: 'execute-todo', name: 'Execute TODO' }],
         }).window.document.getElementById('runDefaultsSummary');
-        assert.deepEqual(bare(anth), ['Model: Opus', 'Session: default@default', 'Template: Execute TODO']);
+        assert.deepEqual(bare(anth), ['Model: Opus (override)', 'Session: default@default', 'Template: Execute TODO']);
         assert.deepEqual(picks(anth), ['profile', 'session', 'template']);
     });
 

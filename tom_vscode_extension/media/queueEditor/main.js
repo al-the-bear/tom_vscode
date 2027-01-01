@@ -379,9 +379,18 @@ document.querySelectorAll('[data-pick-model]').forEach(function (a) {
   });
 });
 
+/* The quest default profile and the align button (profui1): VS Code's pickers on the host (the phone's on the remote). */
+(function () {
+  const link = document.getElementById('questDefaultProfileLink');
+  if (link) { link.addEventListener('click', function (ev) { ev.preventDefault(); vscode.postMessage({ type: 'pickQuestDefaultProfile' }); }); }
+  const align = document.getElementById('alignProfilesBtn');
+  if (align) { align.addEventListener('click', function () { vscode.postMessage({ type: 'alignProfileDefaults' }); }); }
+})();
+
 /* Render immediately from embedded state */
 try {
   renderCompactionPickers(__INITIAL__.compactionPickers);
+  renderQuestDefaultProfile(__INITIAL__.questDefaultProfile);
   renderNightMode(__INITIAL__.nightMode === true);
   renderWhatChanged(__INITIAL__.whatChangedEnabled !== false);
   renderAspectToolbar();
@@ -444,6 +453,7 @@ window.addEventListener('message', e => {
       applyRunSettings();
       silenceText = typeof msg.silence === 'string' ? msg.silence : '';
       renderCompactionPickers(msg.compactionPickers);
+      renderQuestDefaultProfile(msg.questDefaultProfile);
       renderNightMode(msg.nightMode === true);
       renderWhatChanged(msg.whatChangedEnabled !== false);
       aspectState = (msg.aspects && typeof msg.aspects === 'object') ? msg.aspects : null;
@@ -579,9 +589,11 @@ function updateContextSummary() {
   const profile = (anthropicProfiles || []).find(function(p) { return p && p.id === pid; });
   const source = settings.defaultAnthropicProfileId ? 'run' : (choice.source || '');
   const profileLabel = pid ? (profile && profile.name ? profile.name : pid) : '(default profile)';
-  field(defaultsEl, 'Model', link('profile', profileLabel + (source && source !== 'run' ? ' (' + source + ')' : ''),
+  // A run with its own default is an override of the quest default (profui1).
+  const sourceLabel = source === 'run' ? 'override' : source;
+  field(defaultsEl, 'Model', link('profile', profileLabel + (sourceLabel ? ' (' + sourceLabel + ')' : ''),
     'The Anthropic profile (its model and configuration) run ' + run + '\'s items are sent with unless they name their own'
-    + (source === 'run' ? ' — the run\'s own' : source ? ' — the ' + source : '') + '. Click to choose; "(quest default)" makes the run follow the quest default'), 'profile');
+    + (source === 'run' ? ' — the run\'s own, an override of the quest default' : source ? ' — the ' + source : '') + '. Click to choose; "(quest default)" makes the run follow the quest default'), 'profile');
   const sessionName = runQueueSessionName(queueDefaultSessionLabel, run);
   const session = describeQueueSession(sessionName, sessionInfo[sessionName]);
   field(defaultsEl, 'Session', link('session', sessionDisplayName(sessionName) + session.based,
@@ -1383,6 +1395,23 @@ function renderCompactionPickers(state) {
     link.dataset.value = value;
     link.title = title + ': ' + text + ' \u2014 the model that ' + what + '; also in the Configuration editor, History Compaction. Click to choose.';
   }
+}
+
+/**
+ * The quest default profile button of the model row (profui1): its name, else *none* (the workspace default, named);
+ * the tooltip says what it is and where it is also set.
+ */
+function renderQuestDefaultProfile(state) {
+  const link = document.getElementById('questDefaultProfileLink');
+  if (!link) { return; }
+  const s = state || {};
+  const workspace = s.workspaceId ? (s.workspaceName || s.workspaceId) : '';
+  const text = s.id ? (s.name || s.id) : 'none' + (workspace ? ' (' + workspace + ')' : '');
+  const span = link.querySelector('.model-choice-text');
+  if (span) { span.textContent = text; }
+  link.dataset.value = s.id || '';
+  link.title = 'Quest default profile: ' + (s.id ? text + ' (' + s.id + ')' : 'none — the workspace default' + (workspace ? ', ' + workspace : ''))
+    + ' \u2014 the profile every run and session of this quest uses unless a run names its own; also in the Configuration editor (anthropic.defaultProfileId, the quest\'s layer). Click to choose.';
 }
 
 /* ---- The guideline picker (gsel5; media/shared/aspectPicker.js) -------------- */

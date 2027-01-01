@@ -11,7 +11,7 @@ import { partnerOfMember } from '../utils/releaseTodoMembers';
 import { canUpdateRunningPrompt, sendUpdateToRunningPrompt } from '../services/agentSdkLiveInputs';
 import { mergeDependencyUpdate } from '../services/dependencyEvents';
 import { intakeInboxEvent, withStageDigest } from '../services/releaseEventHooks';
-import { DEFAULT_RUN, coordinatorRoleOfRun, isStandardRun, normalizeRun, parseReleaseRunName } from '../utils/processRuns';
+import { DEFAULT_RUN, STANDARD_RUNS, coordinatorRoleOfRun, isStandardRun, normalizeRun, parseReleaseRunName } from '../utils/processRuns';
 import { parseItemProcess, parsePromptOrigin, promptOriginToYaml, promptOriginVariables, type ItemProcess, type PromptOrigin } from '../utils/promptOrigin';
 import { todoChatVariablesPlan, todoProfilesRefusal, type TodoChatVariables } from '../utils/todoRunSettings';
 import { BUILTIN_RUN_QUEUE_SETTINGS, DEFAULT_RUN_ROLE, DEFAULT_SETTING_FIELDS, RUNS_BY_QUEST_KEY, defaultSettingsDiff, questRunsInFile, readQuestRunQueueSettings, runQueueSettingsToKeys, startWithDefaultsFrom, type RunQueueSettings } from '../utils/runQueueSettings';
@@ -11614,8 +11614,7 @@ export class PromptQueueManager {
      */
     resetRunProfiles(alsoStart = false): string[] {
         const reset: string[] = [];
-        for (const [run, settings] of [...this._runSettings]) {
-            if (!settings.defaultAnthropicProfileId && !settings.defaultAnthropicConfigId) { continue; }
+        for (const run of this.runsNamingProfile()) {
             this.setRunQueueSettings(run, { defaultAnthropicProfileId: undefined, defaultAnthropicConfigId: undefined }, 'Switch profile for the quest');
             reset.push(run);
         }
@@ -11626,6 +11625,19 @@ export class PromptQueueManager {
         }
         if (reset.length) { this.persistSettings(); }
         return reset;
+    }
+
+    /**
+     * The runs of this window's quest that name a default profile or configuration of their own (profui1): the runs with
+     * settings, the standard runs and the runs of the items — a run without settings of its own reads the start values,
+     * so it is among them when those name one. What a reset to the quest default changes.
+     */
+    runsNamingProfile(): string[] {
+        const runs = new Set<string>([...this._runSettings.keys(), ...STANDARD_RUNS, ...this._items.map((i) => itemRun(i))]);
+        return [...runs].filter((run) => {
+            const s = this._settingsOf(run);
+            return !!(s.defaultAnthropicProfileId || s.defaultAnthropicConfigId);
+        }).sort();
     }
 
     /** The profile the default session of `run` (or `session`) runs with, and where it comes from (profkind1). */

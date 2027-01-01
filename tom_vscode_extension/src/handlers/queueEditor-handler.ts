@@ -96,6 +96,8 @@ import { controlLabel, controlOf, isControlItem } from '../utils/queueControlIte
 import { LIFT_SILENCE_COMMAND, pickAndQueueControlItem } from './queueControlHost';
 import { readWorkspaceSilence, silenceBanner } from '../services/workspaceSilence';
 import { versionCheckSummary } from '../services/versionBlockCheckLive';
+import { logQueue } from '../utils/queueLogger';
+import { questDefaultProfileState } from '../services/profileSwitch';
 import type { VersionCheckResult } from '../utils/todoBlockingCascade';
 
 /** The process state of the todo process a queue item belongs to (02b_rcy3): its todo, position text and light. */
@@ -503,6 +505,27 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
             refresh();
             return true;
         }
+        case 'pickQuestDefaultProfile': {
+          // The quest default profile on the model row (profui1): the desk's or the phone's picker, the quest layer written.
+          const { pickQuestDefaultProfile } = await import('../services/profileSwitch.js');
+          const { readyProfileSwitchPort } = await import('../services/profileSwitchLive.js');
+          const picked = await pickQuestDefaultProfile(host, await readyProfileSwitchPort((line) => logQueue(line)));
+          if (picked !== undefined) { say('status', picked ? `Quest default profile: ${picked}` : 'Quest default profile: none (the workspace default)'); }
+          refresh();
+          return true;
+        }
+        case 'alignProfileDefaults': {
+          // The align button of the model row (profui1): where, the runs, a confirmation; then the change, reported.
+          const { alignProfileDefaults, profileSwitchSummary } = await import('../services/profileSwitch.js');
+          const { readyProfileSwitchPort, reportProfileSwitch } = await import('../services/profileSwitchLive.js');
+          const result = await alignProfileDefaults(host, await readyProfileSwitchPort((line) => logQueue(line)));
+          if (result) {
+              say(result.ok && !result.notAnswered.length ? 'info' : 'warning', profileSwitchSummary(result));
+              reportProfileSwitch(result, 'Align the profile defaults');
+          }
+          refresh();
+          return true;
+        }
         case 'proceedAnywayPhaseHold': {
             // The user's Proceed anyway past a phase hold (08_cex12): asked once more, recorded as a hand change.
             const yes = await host.confirm({ title: 'Start the next phase without waiting for the earlier members? It is recorded as a hand change in the release phase todo\'s notes.', text: '', confirmLabel: 'Proceed anyway' });
@@ -756,7 +779,7 @@ export const QUEUE_REMOTE_MESSAGES: readonly string[] = [
     'runControl', 'toggleAutoSend', 'proceedRun', 'resendLastPrompt', 'resetToPending', 'retryAllErrors', 'retryWaitingNow', 'retryRetryingNow',
     'continueOnProfile', 'retryAllWaiting', 'resumeAtReset', 'continueCheckpoint', 'interruptActiveForContinuation', 'interruptForContinuation', 'hardInterruptNow',
     'cancelSoftInterrupt', 'interruptWaitFor', 'skipBlockedTodo', 'runBlockedTodoAnyway', 'acceptGroupOpen', 'proceedAnywayLeases', 'proceedAnywayPhaseHold',
-    'checkVersionBlocks', 'messageRunningItem', 'messageWaitingItem', 'answerItemAsk', 'moveUp', 'moveDown', 'moveToFront', 'groupMemberAction',
+    'checkVersionBlocks', 'pickQuestDefaultProfile', 'alignProfileDefaults', 'messageRunningItem', 'messageWaitingItem', 'answerItemAsk', 'moveUp', 'moveDown', 'moveToFront', 'groupMemberAction',
 ];
 
 /** The control messages that act on the queue (the view-state ones above them need no queue). */
@@ -2307,6 +2330,10 @@ function buildState(collapsed: ReadonlySet<string> = _collapsedItemIds): Record<
         whatChangedEnabled: whatChangedEnabledNow(),
         compactionPickers: (() => {
             try { return compactionPickerState(loadSendToChatConfig() as unknown as CompactionPickerConfig); } catch { return undefined; }
+        })(),
+        // The quest default profile on the model row (profui1): its id and name, else the workspace default's.
+        questDefaultProfile: (() => {
+            try { return questDefaultProfileState(loadSendToChatConfig()?.anthropic as never); } catch { return undefined; }
         })(),
         // The guideline picker's sections and shared levels (gsel5): the window's
         // buttons, the run's info line and each item's button resolve over them.

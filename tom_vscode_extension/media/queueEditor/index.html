@@ -39,6 +39,10 @@
   <!-- Label-less choice buttons (gsel22): the chosen model as link text; a click opens VS Code's picker (pickCompactionModel). -->
   <a href="#" class="ctx-link model-choice" id="compactionModelLink" data-pick-model="compaction"><span class="codicon codicon-fold"></span> <span class="model-choice-text"></span></a>
   <a href="#" class="ctx-link model-choice" id="memoryModelLink" data-pick-model="memory"><span class="codicon codicon-lightbulb"></span> <span class="model-choice-text"></span></a>
+  <!-- The quest default profile (profui1): the profile the quest's runs and sessions use unless a run names its own;
+       then the align button: reset this quest's runs, or set the default in every open window or every quest. -->
+  <a href="#" class="ctx-link model-choice" id="questDefaultProfileLink"><span class="codicon codicon-account"></span> <span class="model-choice-text"></span></a>
+  <button class="ctx-btn-icon" id="alignProfilesBtn" title="Align the profile defaults…: reset all runs of this quest, or set this quest default in all open windows or in all quests of the workspace"><span class="codicon codicon-sync"></span></button>
   <!-- The guideline picker (gsel5, media/shared/aspectPicker.js): the window's
        choices, the all-windows change; per quest default and workspace level
        (gsel22) set from the window, clear, and edit its own selection. Drawn by main.js. -->

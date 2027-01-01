@@ -129,7 +129,8 @@ export type WindowRequest =
     | { type: 'remoteRevoke'; deviceId: string; from?: string }
     | { type: 'remoteTestPush'; subscriptionId: string; from?: string }
     | { type: 'takeProcessDecision'; run: string; label: string; from?: string }
-    | { type: 'finishReviewRound'; run: string; from?: string };
+    | { type: 'finishReviewRound'; run: string; from?: string }
+    | { type: 'alignProfile'; profileId?: string; resetRuns: boolean; from?: string };
 
 /** What a window does with the requests it is sent. */
 export interface WindowRequestHandlers {
@@ -176,6 +177,11 @@ export interface WindowRequestHandlers {
     takeProcessDecision?(run: string, label: string): RequestOutcome | Promise<RequestOutcome>;
     /** A paired phone finishes the review round of run `run`: a decision after it is left open (`data.decision`). */
     finishReviewRound?(run: string): RequestOutcome | Promise<RequestOutcome>;
+    /**
+     * Another window aligns the profile defaults (profui1): this quest's default becomes `profileId` (undefined: the
+     * workspace default), `resetRuns`: its runs use it; the reply's `data.runsReset` lists the runs reset.
+     */
+    alignProfile?(profileId: string | undefined, resetRuns: boolean): RequestOutcome | Promise<RequestOutcome>;
 }
 
 let rootDir: string | undefined;
@@ -429,6 +435,10 @@ function carryOut(handlers: WindowRequestHandlers, request: WindowRequest): Requ
                 ? handlers.takeProcessDecision(request.run, request.label) : false;
         case 'finishReviewRound':
             return handlers.finishReviewRound && typeof request.run === 'string' ? handlers.finishReviewRound(request.run) : false;
+        case 'alignProfile':
+            return handlers.alignProfile
+                ? handlers.alignProfile(typeof request.profileId === 'string' && request.profileId ? request.profileId : undefined, request.resetRuns === true)
+                : false;
         default: return false;
     }
 }

@@ -1358,6 +1358,11 @@ export async function activate(context: vscode.ExtensionContext) {
                 const { liveTimerEngineAccess } = await import('./tools/chat-enhancement-tools.js');
                 return takeTimedRequest(liveTimerEngineAccess, tool, input);
             },
+            // Another window aligns the profile defaults (profui1): this quest's default, and its runs reset when asked.
+            alignProfile: async (profileId, resetRuns) => {
+                const { alignProfileHere } = await import('./services/profileSwitchLive.js');
+                return alignProfileHere(profileId, resetRuns, (message) => bridgeLog(message, 'INFO'));
+            },
             // Another window's agent creates a lane of this quest (05_cex2), now or from the quest's inbox at start.
             createLane: async (input) => {
                 const { createLaneHere } = await import('./tools/laneCreationLive.js');
