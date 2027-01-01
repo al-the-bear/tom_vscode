@@ -222,6 +222,15 @@ export function clearSessionId(folder: string, name: string): void {
     write(folder, { ...kept, updatedAt: new Date().toISOString() });
 }
 
+/** Take session `name`'s base away (qmsession1): it becomes a normal session; its conversation and the rest stay. */
+export function dropSessionBase(folder: string, name: string): boolean {
+    const existing = readSession(folder, name);
+    if (!existing?.basedOn) { return false; }
+    const { basedOn: _dropped, ...rest } = existing;
+    write(folder, { ...rest, updatedAt: new Date().toISOString() });
+    return true;
+}
+
 /**
  * Record where session `name`'s live conversation is, as the turn that just ended left it (keeperkind1): `sdk` or
  * `history`. Only an existing session is written, and only when the kind changes.

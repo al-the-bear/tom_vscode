@@ -6,6 +6,8 @@
  *   QKS-1 a compaction on an Agent SDK-kept keeper whose folder holds stale history files of an earlier conversation:
  *         the summary clears both kinds, the re-seed is queued (not refused as a direct-API conversation), its finish
  *         ends the compaction
+ *   QKS-3 (qmsession1) the quest master's normal session does not wait while the keeper compacts (or before its
+ *         read-in); a session based on the keeper (planning) still does
  *   QKS-2 a refused keeper item (a genuine mismatch): the error still reaches the keeper, a Needs-attention entry names
  *         the session and the reason, once per kind and reason (the heartbeat retries it)
  */
@@ -108,5 +110,21 @@ describe('the quest keeper\'s conversation kind (keeperkind1)', () => {
         assert.match(attention[0].title, /the compaction of default@quest-keeper cannot go on/);
         assert.match(attention[0].text, /`default@quest-keeper`[\s\S]*profile "opus-5-5-agent-sdk-mm"/, 'the session and the reason');
         assert.match(attention[0].text, /Start the quest keeper fresh/);
+    });
+    test('QKS-3: the quest master does not wait for the keeper', () => {
+        const root = path.join(SANDBOX, 'k3');
+        keeperSession(root, { mode: 'continue', sessionId: 'S-keeper' }, false);
+        const h = harness(root, []);
+        const bases: Record<string, { basedOn?: string }> = { [KEEPER_SESSION]: {}, 'default@quest-master': {}, 'default@planning': { basedOn: KEEPER_SESSION } };
+        h.port.sessionBase = (name) => bases[name];
+        const k = new QuestKeeper(h.port);
+        // The keeper informed and compacting.
+        h.queued.push({ id: 'r1', status: 'sent', keeperKind: 'read-in' }, { id: 'c1', status: 'sending', keeperKind: 'compaction' });
+        h.setState({ summaries: [], readIn: { itemId: 'r1', status: 'done', need: 'based item', queuedAt: '2027-01-01T08:00:00Z', doneAt: '2027-01-01T08:05:00Z' }, compaction: { itemId: 'c1', stage: 'summarise', after: 'h0' } });
+        assert.equal(k.waitReason('default@quest-master'), undefined, 'a quest-master item is sent');
+        assert.match(k.waitReason('default@planning') ?? '', /compaction of default@quest-keeper/, 'planning, based on the keeper, waits');
+        // Before the keeper's read-in, too.
+        h.setState({ summaries: [] });
+        assert.equal(k.waitReason('default@quest-master'), undefined);
     });
 });

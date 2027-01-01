@@ -52,12 +52,19 @@ export interface StandardRunLane {
     hidden: boolean;
 }
 
+/**
+ * A standard run's default session base that an earlier default wrote and a start takes away again (qmsession1):
+ * `default@quest-master` was based on `default@quest-keeper` until the quest master's session became a normal one.
+ */
+export const FORMER_STANDARD_SESSION_BASES: Readonly<Record<string, string>> = { 'quest-master': 'default@quest-keeper' };
+
 /** The standard runs besides `default`, created when missing: their role, default session and visibility. */
 export const STANDARD_RUN_LANES: readonly StandardRunLane[] = [
-    // The informed session first: the other two are based on it.
+    // The informed session first: planning is based on it. The quest master's session is a normal one (qmsession1): it
+    // never waits for the keeper's read-in or compaction, and reads the quest's files itself (its role says which).
     { run: 'quest-keeper', role: 'quest_keeper', session: { mode: 'continue' }, hidden: true },
     { run: 'planning', role: 'todo_planner', session: { mode: 'per-prompt', basedOn: 'default@quest-keeper' }, hidden: true },
-    { run: 'quest-master', role: 'quest_master', session: { mode: 'continue', basedOn: 'default@quest-keeper' }, hidden: true },
+    { run: 'quest-master', role: 'quest_master', session: { mode: 'continue' }, hidden: true },
 ];
 
 /** Whether a run is hidden when its settings do not say: the standard runs but `default`. */

@@ -136,7 +136,7 @@ import { initializeToolDescriptions } from './tools/guideline-tools';
 // Chat Enhancement stores & managers
 import { ChatVariablesStore } from './managers/chatVariablesStore';
 import { ProcessStateStore } from './managers/processStateStore';
-import { createSession, ensureRunDefaultSession, listSessions, readSession } from './services/agentSdkSessionStore';
+import { createSession, dropSessionBase, ensureRunDefaultSession, listSessions, readSession } from './services/agentSdkSessionStore';
 import { sessionRun } from './utils/runSessions';
 import { registerProcessView } from './handlers/processPanel-handler';
 import { registerProcessFocus } from './handlers/processFocus-handler';
@@ -1171,9 +1171,15 @@ export async function activate(context: vscode.ExtensionContext) {
                 roleExists: (role) => { const dir = WsPaths.ai('roles', role); return !!dir && fs.existsSync(dir); },
                 sessionExists: (name) => !!readSession(sessionsDir, name),
                 createSession: (name, opts) => createSession(sessionsDir, name, opts),
+                // The quest master's session as a normal one (qmsession1): the former default base taken away.
+                sessionBase: (name) => readSession(sessionsDir, name)?.basedOn,
+                dropSessionBase: (name) => { dropSessionBase(sessionsDir, name); },
             });
             if (lanes.lanes.length || lanes.sessions.length || lanes.sendDefaults.length || lanes.errors.length) {
                 bridgeLog(`Standard runs: lanes ${lanes.lanes.join(', ') || 'none'} created, sessions ${lanes.sessions.join(', ') || 'none'}, send defaults (Auto-Start on, Auto-Pause off) ${lanes.sendDefaults.join(', ') || 'none'}${lanes.errors.length ? `; ${lanes.errors.join('; ')}` : ''}`, lanes.errors.length ? 'ERROR' : 'INFO');
+            }
+            if (lanes.unbased.length) {
+                bridgeLog(`Standard runs: ${lanes.unbased.join(', ')} no longer based on default@quest-keeper (a normal session now; its conversation stays) in quest ${questForLanes}`, 'INFO');
             }
         }
     } catch (err) {
