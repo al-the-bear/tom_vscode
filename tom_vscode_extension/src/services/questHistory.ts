@@ -36,7 +36,9 @@
  * `history/.build.<host>.lock` ({@link acquireHistoryBuildLock}; untracked)
  * while it runs and refreshes its time after every chunk; a lock not touched
  * for {@link HISTORY_BUILD_LOCK_STALE_MS} (10 minutes: its window died) is
- * taken over. A second build waits for the lock (`onLocked: 'wait'`, the
+ * taken over; the lock records a token, so a build that lost it never touches
+ * or removes the new holder's lock. The history files are written atomically
+ * (`utils/atomicWrite`): a reader in another window sees the old file or the new one. A second build waits for the lock (`onLocked: 'wait'`, the
  * user's rebuild) or skips (`'skip'`, the background builds; the report says
  * `locked`). Inside one window the builds are chained besides
  * (AnthropicHandler.runQuestHistoryBuild).
@@ -64,6 +66,7 @@ import {
 } from './compacted-history';
 import { formatHistoryAsMarkdown } from './historySnapshotFormat';
 import { historyWatermarkFile, readHostTrails, type HostTrailTurn } from './hostTrail';
+import { writeFileAtomic } from '../utils/atomicWrite';
 import { normaliseTodoDecisions } from '../utils/todoDecisions';
 import type { ConversationMessage } from './history-compaction';
 
@@ -298,7 +301,7 @@ export function readHistoryWatermark(questFolder: string): HistoryWatermark | un
 export function writeHistoryWatermark(questFolder: string, wm: HistoryWatermark): void {
     const file = historyWatermarkFile(questFolder);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, `${JSON.stringify(wm, null, 2)}\n`, 'utf-8');
+    writeFileAtomic(file, `${JSON.stringify(wm, null, 2)}\n`);
 }
 
 // ---------------------------------------------------------------------------
@@ -399,16 +402,16 @@ export function writeQuestHistorySnapshot(questFolder: string, quest: string, bl
     fs.mkdirSync(folder, { recursive: true });
     const messages = { compactedSummary: concatenateBodies(blocks) };
     const json = `${JSON.stringify({ messages, savedAt: wm.builtAt, watermark: wm }, null, 2)}\n`;
-    fs.writeFileSync(path.join(folder, 'history.json'), json, 'utf-8');
+    writeFileAtomic(path.join(folder, 'history.json'), json);
     const md = formatHistoryAsMarkdown({ messages, savedAt: wm.builtAt, questId: quest, title: `# Quest history — \`${quest}\`` });
     const covers = Object.entries(wm.hosts).map(([h, t]) => `${h} up to ${t}`).join(', ') || 'no trail turns';
     const todo = wm.lastArchivedTodo ? `, archived todos up to ${wm.lastArchivedTodo.id}` : '';
     const text = md.replace(/\n/, `\n\n_Covers ${covers}${todo}._\n`);
-    fs.writeFileSync(path.join(folder, 'history.md'), text, 'utf-8');
+    writeFileAtomic(path.join(folder, 'history.md'), text);
     if (archive) {
         const stamp = wm.builtAt.replace(/[-:]/g, '').replace('T', '_').slice(0, 15);
-        fs.writeFileSync(path.join(folder, `${stamp}.history.json`), json, 'utf-8');
-        fs.writeFileSync(path.join(folder, `${stamp}.history.md`), text, 'utf-8');
+        writeFileAtomic(path.join(folder, `${stamp}.history.json`), json);
+        writeFileAtomic(path.join(folder, `${stamp}.history.md`), text);
     }
 }
 
@@ -473,22 +476,27 @@ export interface HistoryBuildLock {
 }
 
 /** What a lock file says about its holder (for the log); undefined when it does not read. */
-export function readHistoryBuildLock(file: string): { pid?: number; startedAt?: string } | undefined {
-    try { return JSON.parse(fs.readFileSync(file, 'utf8')) as { pid?: number; startedAt?: string }; } catch { return undefined; }
+export function readHistoryBuildLock(file: string): { pid?: number; startedAt?: string; token?: string } | undefined {
+    try { return JSON.parse(fs.readFileSync(file, 'utf8')) as { pid?: number; startedAt?: string; token?: string }; } catch { return undefined; }
 }
+
+let lockTokens = 0;
 
 /**
  * Take the quest's build lock of `host` now: answers the lock, or undefined
  * while another build holds it. A lock older than `staleMs` (by its file
- * time) is taken over.
+ * time) is taken over. The lock records a token; `touch` and `release` act
+ * only while the file still holds it, so a build whose lock was taken over
+ * never refreshes or deletes the lock of the build that took it.
  */
 export function acquireHistoryBuildLock(questFolder: string, host: string, opts: { now?: () => Date; staleMs?: number } = {}): HistoryBuildLock | undefined {
     const file = historyBuildLockFile(questFolder, host);
     const now = (): Date => (opts.now ? opts.now() : new Date());
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    const token = `${process.pid}-${Date.now()}-${++lockTokens}`;
     const create = (): boolean => {
         try {
-            fs.writeFileSync(file, `${JSON.stringify({ pid: process.pid, startedAt: now().toISOString() })}\n`, { flag: 'wx' });
+            fs.writeFileSync(file, `${JSON.stringify({ pid: process.pid, startedAt: now().toISOString(), token })}\n`, { flag: 'wx' });
             return true;
         } catch (e) {
             if ((e as NodeJS.ErrnoException).code === 'EEXIST') { return false; }
@@ -503,15 +511,18 @@ export function acquireHistoryBuildLock(questFolder: string, host: string, opts:
         if (!create()) { return undefined; }
     }
     let released = false;
+    // Why: a build that ran past the stale time has lost its lock to another; the file is then the other's.
+    const owned = (): boolean => readHistoryBuildLock(file)?.token === token;
     return {
         touch: () => {
-            if (released) { return; }
+            if (released || !owned()) { return; }
             const t = now();
             try { fs.utimesSync(file, t, t); } catch { /* gone: released elsewhere */ }
         },
         release: () => {
             if (released) { return; }
             released = true;
+            if (!owned()) { return; }
             try { fs.rmSync(file, { force: true }); } catch { /* gone */ }
         },
     };

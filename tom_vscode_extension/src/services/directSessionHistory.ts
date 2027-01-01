@@ -33,6 +33,7 @@ import * as path from 'path';
 
 import { readSession } from './agentSdkSessionStore';
 import { RAW_TURNS_FILENAME } from './raw-turns-store';
+import { writeFileAtomic } from '../utils/atomicWrite';
 import { sessionRoot } from './sessionStorage';
 import type { SessionRecord } from '../utils/agentSdkSessions';
 import { DEFAULT_RUN_SESSION, LEGACY_DEFAULT_SESSION } from '../utils/runSessions';
@@ -170,7 +171,7 @@ export function resolveHistoryScope(questId: string, root: string, name: string,
     if (plan.iterationKey !== undefined && readIterationMarker(folder) !== plan.iterationKey) {
         clearHistory(folder);
         fs.mkdirSync(folder, { recursive: true });
-        fs.writeFileSync(path.join(folder, ITERATION_MARKER_FILE), JSON.stringify({ key: plan.iterationKey }, null, 2) + '\n');
+        writeFileAtomic(path.join(folder, ITERATION_MARKER_FILE), JSON.stringify({ key: plan.iterationKey }, null, 2) + '\n');
         note = `session "${plan.own}" starts iteration ${plan.iterationKey}`;
         if (plan.seedFrom) {
             const base = sessionHistoryFolder(root, plan.seedFrom);

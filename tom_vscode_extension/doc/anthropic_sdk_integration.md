@@ -439,7 +439,7 @@ The compacted history every session's prompt gets is the quest's, not a session'
 
 **The build** (`buildQuestHistory`; the handler's `runQuestHistoryBuild`, chained in a window): the new inputs — at most `rebuildFromLastNPrompts` of the newest, the older passed over — in chunks of `runEveryNRounds`, each one call of the compaction template (`${lastTurn}` the chunk: a turn as `[time · host · session]` prompt and answer, a todo as its record; `${existingBlocks}` / `${existingSummary}` the history so far). After each chunk the blocks, the snapshot and the advanced watermark are written; with extraction on, the chunk's turns are extracted per session (`runIncrementalMemoryExtraction` with the turn's session). A failing compaction call ends the build there. The first successful build on a host deletes the old per-session histories in `history/sessions/<session>/` (`compacted_history.md`, `history.json`, `history.md`, then the folders left empty) and this host's `history/<host>/sessions/*/compacted_history.md`, logs them and records it in the watermark, once.
 
-**One build per host.** A build holds `history/.build.<host>.lock` (`acquireHistoryBuildLock`; `{pid, startedAt}`, untracked — `SESSION_STORAGE_GITIGNORE_RULES`) from before it reads the watermark until it ends, failed or not, and refreshes the file's time after every chunk. A lock whose time is older than `HISTORY_BUILD_LOCK_STALE_MS` (10 minutes) is stale — its window is gone — and taken over. While another window of the host holds it, a build with `onLocked: 'skip'` returns `{locked: true}` at once (the background builds: the accumulator's and the first-send seed), one with `onLocked: 'wait'` polls every 2 s until it is free (**Rebuild history and memory**).
+**One build per host.** A build holds `history/.build.<host>.lock` (`acquireHistoryBuildLock`; `{pid, startedAt, token}`, untracked — `SESSION_STORAGE_GITIGNORE_RULES`) from before it reads the watermark until it ends, failed or not, and refreshes the file's time after every chunk. A lock whose time is older than `HISTORY_BUILD_LOCK_STALE_MS` (10 minutes) is stale — its window is gone — and taken over. The build's token is in the lock: it refreshes and removes the file only while the file still holds its token, so a slow build that finishes after its lock was taken over leaves the new holder's lock alone. The watermark, `history.json`, `history.md`, their timestamped copies and a per-iteration session's `iteration.json` are written atomically (`utils/atomicWrite.ts`: a temporary file renamed over the target), so a reader in another window never sees them empty or half written. While another window of the host holds it, a build with `onLocked: 'skip'` returns `{locked: true}` at once (the background builds: the accumulator's and the first-send seed), one with `onLocked: 'wait'` polls every 2 s until it is free (**Rebuild history and memory**).
 
 **From scratch** (`fromScratch`; the button's secondary action, Shift+click or right-click, confirmed in a modal dialog first): under the lock, `resetQuestHistory` deletes `history/compacted_history.md`, `history.json`, `history.md` and `history.watermark.json` (the timestamped snapshot copies stay), then every input is folded — every host's trail and the whole todo archive, without the `rebuildFromLastNPrompts` limit — with memory extraction. The report lists the deleted files (`reset`).
 
@@ -1876,13 +1876,13 @@ Detection is a single `child_process.execFile('claude', ['--version'], { timeout
 
 The SDK's async iterable yields typed messages. We map each to the trail shape the raw-trail viewer already knows:
 
-| SDK message                          | Trail action                                                  |
-|--------------------------------------|---------------------------------------------------------------|
-| `SDKUserMessage`                     | `logPrompt` with `phase: 'user'`                              |
-| `SDKAssistantMessage`                | `logResponse` with `phase: 'assistant'`, content blocks as-is |
-| Tool use inside an assistant message | Tool trail entry (same shape as direct path)                  |
-| Tool result (follow-up user turn)    | Tool trail entry update with output                           |
-| `SDKResultMessage`                   | `logResponse` with `phase: 'final'`, include usage totals     |
+| SDK message | Trail action |
+| --- | --- |
+| `SDKUserMessage` | `logPrompt` with `phase: 'user'` |
+| `SDKAssistantMessage` | `logResponse` with `phase: 'assistant'`, content blocks as-is |
+| Tool use inside an assistant message | Tool trail entry (same shape as direct path) |
+| Tool result (follow-up user turn) | Tool trail entry update with output |
+| `SDKResultMessage` | `logResponse` with `phase: 'final'`, include usage totals |
 
 The summary trail (§4.3) sees no shape change — its producer reads from the raw trail.
 
@@ -1907,19 +1907,19 @@ Switching back to **Direct API** restores all previously set direct-only field v
 
 ### 18.10 Cost and behavior matrix
 
-| Aspect              | `transport: 'direct'`                              | `transport: 'agentSdk'`                       |
-|---------------------|----------------------------------------------------|-----------------------------------------------|
-| Auth source         | `ANTHROPIC_API_KEY` env var                        | Host Claude Code install (key / OAuth / cloud)|
-| Billing             | Separate Anthropic account                         | Host Claude Code billing                      |
-| Tool-use loop       | Our `while`-loop in `anthropic-handler.ts`         | SDK-managed                                   |
-| Context compaction  | Our `history-compaction.ts` (§6)                   | SDK-managed                                   |
-| Prompt caching      | Our `cache_control` logic (§5.2)                   | SDK-managed                                   |
-| Memory injection    | Into system prompt at send time (§5.2)             | Pulled by agent via tools on demand           |
-| Memory writes       | Via `tomAi_*Memory` tools (same for both)          | Via `tomAi_*Memory` tools (same for both)     |
-| Trail entries       | `subsystem: 'anthropic'`                           | `subsystem: 'anthropic'` (same shape)         |
-| Approval gate       | In-handler intercept before `execute()`            | `canUseTool` callback before `execute()`      |
-| Model dropdown      | Live from `anthropic.models.list()` (§2)           | Live from `anthropic.models.list()` (same)    |
-| Panel status line   | `model · historyMode · last N tools · turns`       | `model · SDK-managed · last N tools · turns`  |
+| Aspect | `transport: 'direct'` | `transport: 'agentSdk'` |
+| --- | --- | --- |
+| Auth source | `ANTHROPIC_API_KEY` env var | Host Claude Code install (key / OAuth / cloud) |
+| Billing | Separate Anthropic account | Host Claude Code billing |
+| Tool-use loop | Our `while`-loop in `anthropic-handler.ts` | SDK-managed |
+| Context compaction | Our `history-compaction.ts` (§6) | SDK-managed |
+| Prompt caching | Our `cache_control` logic (§5.2) | SDK-managed |
+| Memory injection | Into system prompt at send time (§5.2) | Pulled by agent via tools on demand |
+| Memory writes | Via `tomAi_*Memory` tools (same for both) | Via `tomAi_*Memory` tools (same for both) |
+| Trail entries | `subsystem: 'anthropic'` | `subsystem: 'anthropic'` (same shape) |
+| Approval gate | In-handler intercept before `execute()` | `canUseTool` callback before `execute()` |
+| Model dropdown | Live from `anthropic.models.list()` (§2) | Live from `anthropic.models.list()` (same) |
+| Panel status line | `model · historyMode · last N tools · turns` | `model · SDK-managed · last N tools · turns` |
 
 ### 18.11 Interactive questions (`AskUserQuestion`)
 

@@ -18,6 +18,7 @@
  *        knows when to load another history
  *   DH-6 per-iteration: a new iteration key empties the session's folder and seeds it from the base
  *        again; the same key keeps it; a per-prompt session without a base loads nothing
+ *   DH-7 the iteration marker iteration.json is written atomically (a new inode per iteration, no temporary file)
  *   DH-5 the wiring (the handler and the queue manager import vscode and cannot run under node:test, so
  *        their sources are read): sendMessage chooses the scope from options.sessionKey before seeding,
  *        never for an isolated send; the session's tail and accumulator go through the scope's folder,
@@ -172,6 +173,20 @@ describe('direct-transport session history', () => {
 
         const solo = resolveHistoryScope('q', root, 'solo');
         assert.deepEqual([solo.persist, solo.fresh], [false, true], 'per prompt without a base: no history');
+    });
+
+    test('DH-7: the iteration marker is written atomically', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-marker-'));
+        fs.mkdirSync(path.join(root, HOST), { recursive: true });
+        fs.writeFileSync(path.join(root, HOST, 'walk.session.json'), JSON.stringify({ mode: 'per-iteration' }));
+        const folder = path.join(root, HOST, 'sessions', 'walk');
+        const marker = path.join(folder, 'iteration.json');
+        resolveHistoryScope('q', root, 'walk', 'it/1');
+        const ino = fs.statSync(marker).ino;
+        resolveHistoryScope('q', root, 'walk', 'it/2');
+        assert.equal(JSON.parse(fs.readFileSync(marker, 'utf8')).key, 'it/2');
+        assert.notEqual(fs.statSync(marker).ino, ino, 'replaced by a new file, not rewritten in place');
+        assert.deepEqual(fs.readdirSync(folder).filter((f) => f.endsWith('.tmp')), [], 'no temporary file left');
     });
 
     test('DH-5: the wiring', () => {
