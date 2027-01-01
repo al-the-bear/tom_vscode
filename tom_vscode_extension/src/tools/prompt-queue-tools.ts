@@ -1155,24 +1155,14 @@ export async function resendQueueItemImpl(access: PromptQueueAccess, input: Rese
 }
 
 export const RESEND_QUEUE_ITEM_DESCRIPTION =
-    'Re-send the **last dispatched stage** (pre-prompt / main / follow-up) of ' +
-    'a queue item without touching repetition counters. Use to recover from ' +
-    'rate-limit, quota-exceeded, overload, or interrupted responses — the ' +
-    'manager picks up where it left off without losing loop state. ' +
-    '**Distinct from `tomAi_addQueueItem`**: resend reuses the SAME item id ' +
-    'and re-runs the previous stage; adding a new item starts fresh. The item ' +
-    'must have a recorded `lastDispatched` (i.e. it was previously sent at ' +
-    'least once); resend on a never-sent item is an error. An item stopped for ' +
-    'lack of credit (its answer carries `outOfBudget`): pass `profileId` to ' +
-    'continue it on another Anthropic profile — the stopped stage is sent as ' +
-    'the out-of-budget prompt (what stopped where, the session\'s live trail, ' +
-    'the original prompt), in the item\'s session unless that profile cannot ' +
-    'continue its conversation (then `default`), and its later stages run on ' +
-    'that profile too; without it the same profile is tried again. The same for ' +
-    'an item stopped by a subscription limit (weekly / 5-hour; its answer carries ' +
-    '`subscriptionLimit`, it resumes by itself at the reset). `allWaiting: true` ' +
-    '(no `queueItemId`) is Retry all waiting: every item parked for a limit — of ' +
-    '`run`, of `profileId` when given — back to pending in its order (`released`).';
+    'Re-send the **last dispatched stage** (pre-prompt / main / follow-up) of a queue item without touching its repetition ' +
+    'counters: to recover from a rate limit, quota, overload or interrupted response, the manager going on where it left off. ' +
+    'Unlike `tomAi_addQueueItem` it reuses the SAME item id. The item must have been sent before (`lastDispatched`); a never-sent ' +
+    'item is an error. An item stopped for lack of credit (`outOfBudget`) or by a subscription limit (`subscriptionLimit`, which ' +
+    'resumes by itself at the reset): pass `profileId` to continue it on another Anthropic profile, its stopped stage sent as the ' +
+    'out-of-budget prompt and its later stages on that profile; without it the same profile is tried again. `allWaiting: true` ' +
+    '(no `queueItemId`) is Retry all waiting: every item parked for a limit — of `run`, of `profileId` when given — back to pending ' +
+    'in its order (`released`). Details: doc/llm_tools.md § 10.';
 
 export const RESEND_QUEUE_ITEM_TOOL: SharedToolDefinition<ResendQueueItemInput> = {
     name: 'tomAi_resendQueueItem',
@@ -1464,22 +1454,15 @@ export async function updateQueueItemImpl(access: PromptQueueAccess, input: Upda
 }
 
 export const UPDATE_QUEUE_ITEM_DESCRIPTION =
-    'Update an editable queue item: text, template, main-prompt repetition ' +
-    '(count/prefix/suffix), templateRepeatCount, the Anthropic profile and ' +
-    'configuration. **Only editable in ' +
-    '`staged` / `pending` states** — items in `sending`/`sent`/`error` are ' +
-    'frozen. `repeatCount`/`templateRepeatCount` accept literal numbers or ' +
-    'chat-variable names. To change pre-prompts use `tomAi_updateQueuePrePrompt`; ' +
-    'for follow-ups use `tomAi_updateQueueFollowUp`. `doneNotificationPrompt` (\'\' removes it), ' +
-    '`doneNotificationDisabled` and where the notification goes (`doneNotificationQuest`, `doneNotificationRun`; \'\' resets) ' +
-    'can be changed until the item is finished, also while it is sending. ' +
-    '`letNextGoFirst: true` on a pending or sending iteration item (a `<prefix>*` walk or a repeat count), or on a held ' +
-    'item (todo-blocked, decision-needed), lets the next pending item of its lane go first — a pending or held one moves ' +
-    'behind it now (a held one keeps its hold), a sending one after its running iteration, the walk resuming after it; ' +
-    '`false` cancels it. Refused without a following item in its lane. ' +
-    '`groupSelection: [ids]`: the todos a GROUP item\'s or a `<prefix>*` walk sends (staged, pending or sending). ' +
-    '`run`: moves a staged or pending item to that run of the quest (the end of its queue, its session renamed to the ' +
-    'run\'s `<session>@<run>`); refused for a sending item and an item of a Proceed run.';
+    'Update an editable queue item: text, template, main-prompt repetition (count/prefix/suffix), templateRepeatCount, the ' +
+    'Anthropic profile and configuration. **Only editable in `staged` / `pending` states** — items in `sending`/`sent`/`error` ' +
+    'are frozen. `repeatCount`/`templateRepeatCount` accept literal numbers or chat-variable names. Pre-prompts: ' +
+    '`tomAi_updateQueuePrePrompt`; follow-ups: `tomAi_updateQueueFollowUp`. The done notification (`doneNotificationPrompt`, ' +
+    '`doneNotificationDisabled`, `doneNotificationQuest`, `doneNotificationRun`; \'\' resets) can be changed until the item is ' +
+    'finished, also while it is sending. `letNextGoFirst: true` on an iteration item or a held one lets the next pending item of ' +
+    'its lane go first (`false` cancels it). `groupSelection: [ids]`: the todos a GROUP item\'s or a `<prefix>*` walk sends. ' +
+    '`run`: moves a staged or pending item to that run of the quest (refused for a sending item and an item of a Proceed run). ' +
+    'Details: doc/llm_tools.md § 10.';
 
 export const UPDATE_QUEUE_ITEM_TOOL: SharedToolDefinition<UpdateQueueItemInput> = {
     name: 'tomAi_updateQueueItem',
