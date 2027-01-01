@@ -626,6 +626,12 @@ export function entriesAfter(list: readonly EntryRecord[], entry: string, option
     }
 }
 
+/**
+ * The proposals answered in this window (their `proposalKey` → the option, or `written`): a proposal the next update
+ * brings again is not asked again (services/dependencyProposals.ts, *Asked once*).
+ */
+const ANSWERED_PROPOSALS = new Map<string, string>();
+
 /** The live proposal ports of release `r` (the asks, the writes into the PRM, the integration specification and the todos). */
 export function liveDependencyProposalPorts(deps: DependencyToolDeps, r: ResolvedRelease, rerun: () => Promise<string>): ProposalPorts {
     const release = `${r.product}@${r.version}`;
@@ -714,6 +720,34 @@ export function liveDependencyProposalPorts(deps: DependencyToolDeps, r: Resolve
             // No option in the reply: the ceiling's fallback answer when it waited out, else words without a choice.
             return timeoutMinutes !== undefined && !/^The (answers|user clicked)/.test(reply) ? { timedOut: true } : { closed: true };
         },
+        askMembers: async (_ps, q, timeoutMinutes) => {
+            const { ASK_USER_LIVE_TOOL } = require('./ask-user-tool') as typeof import('./ask-user-tool');
+            const { memberOptionsOfAskReply } = require('../services/dependencyProposals') as typeof import('../services/dependencyProposals');
+            const choices = [
+                ...q.options.map((o) => ({ id: `dep-all-${o.id}`, label: `All: ${o.label}`, kind: 'answer' as const, question: 1 })),
+                ...q.members.flatMap((_m, i) => q.options.map((o) => ({ id: `dep-m${i + 1}-${o.id}`, label: o.label, kind: 'answer' as const, question: i + 2 }))),
+            ];
+            const reply = String(await ASK_USER_LIVE_TOOL.execute({
+                title: q.title,
+                questions: [`${q.text}\n\n**For all of them:**`, ...q.members.map((m, i) => `${i + 1}. \`${m.todo}\`${m.title ? ` — ${m.title}` : ''}`)],
+                choices, ...(timeoutMinutes !== undefined ? { timeoutMinutes } : {}),
+            }));
+            if (reply.startsWith('askUser error')) { throw new Error(reply); }
+            const options = memberOptionsOfAskReply(reply, q.members.map((m) => m.todo), q.options.map((o) => o.id));
+            if (Object.keys(options).length) { return { options }; }
+            return timeoutMinutes !== undefined && !/^The (answers|user clicked)/.test(reply) ? { timedOut: true } : { closed: true };
+        },
+        titles: (todos) => {
+            const out: Record<string, string> = {};
+            for (const ref of todos) {
+                const parts = todoRefParts(ref);
+                const title = parts ? questTodo().findTodoById(parts[0], parts[1])?.title : undefined;
+                if (title) { out[ref] = title; }
+            }
+            return out;
+        },
+        answered: (key) => ANSWERED_PROPOSALS.get(key),
+        remember: (key, answer) => { ANSWERED_PROPOSALS.set(key, answer); },
         apply: async (p, option) => {
             const d = entryOf(p.entry);
             if (!d) { return { ok: false, error: `the PRM has no dependency change ${p.entry}` }; }
@@ -889,10 +923,10 @@ export const SYNC_DEPENDENCIES_TOOL: SharedToolDefinition<SyncDependenciesInput>
     displayName: 'Sync Dependencies',
     description:
         'The whole dependency update of a release (`tomspecs :spec-dep-update`): files what is unfiled, back-syncs the filed todos into the PRM, checks, '
-        + 'writes the planning state, and applies its plan — `create`, `place`, `update` (the owner\'s tracking flow, a moved entry\'s `source`) and '
+        + 'writes the planning state, and applies its plan — `create`, `place`, `update` (the owner\'s tracking flow, a moved or placed todo\'s `source`) and '
         + '`messages` (a withdrawn entry to the provider\'s quest master). Answers `{ok, release, entries, created, failed?, prmWrites, check, findings, '
         + 'proposals, derived}`: `proposals` (interfaceChanged, negotiationOutcome, bodyRefresh, memberAdded, todoDeleted) are for a person and never '
-        + 'applied by the update. `askProposals: true` puts each to the user, one question each (while the release\'s process runs: attended it waits '
+        + 'applied by the update. `askProposals: true` puts each to the user once, one question each (todos: one per kind and entry) (while the release\'s process runs: attended it waits '
         + 'for the answer, in night mode `releaseMaster.dependencyAskNightMinutes`), applies the answer and runs the update again; one nobody answers '
         + 'is written as a question (text: at the interface section of the integration specification; a todo: into its `decisions`), answered in '
         + '`questions` with where. `dryRun` answers the plan.',

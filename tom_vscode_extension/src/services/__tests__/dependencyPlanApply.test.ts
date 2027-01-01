@@ -20,12 +20,14 @@
  *         provider's quest master); `entries` and `parts` narrow what is applied
  *   DPA-6 the ids: one number sequence per stem in the owner's quest, archived and deleted ids counted
  *   DPA-7 a plan of another format or version is named, not applied
+ *   DPA-8 a tracking status is always one of the tracking flow's: an older plan's entry states mapped (agreed is
+ *         accepted, available delivered), one the flow lacks not written and named in `skipped`
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyDependencyPlan, depPlanProblem, depTodoId } from '../dependencyPlanApply.js';
+import { TRACKING_STATUSES, applyDependencyPlan, depPlanProblem, depTodoId, trackingStatusOf } from '../dependencyPlanApply.js';
 import { OWNER, STEM, fakesWithQuests, fullPlan } from './_depApplyFakes.js';
 
 type Json = Record<string, unknown>;
@@ -181,5 +183,22 @@ describe('applying a dependency update plan', () => {
         assert.match(depPlanProblem({ ...fullPlan(), format: 'x' }) ?? '', /format is "x"/);
         assert.match(depPlanProblem({ ...fullPlan(), formatVersion: '2.0' }) ?? '', /version "2\.0" is not 1\.x/);
         assert.match(depPlanProblem({ ...fullPlan(), place: undefined }) ?? '', /no `place` list/);
+    });
+
+    test('DPA-8: only the tracking flow\'s statuses are written', async () => {
+        assert.deepEqual(TRACKING_STATUSES, ['filed', 'accepted', 'in-work', 'delivered', 'refused', 'withdrawn']);
+        assert.deepEqual(['agreed', 'available', 'in-work', 'to-file', 'bogus'].map(trackingStatusOf), ['accepted', 'delivered', 'in-work', undefined, undefined]);
+        const f = fakesWithQuests();
+        const tracked = (status: string) => ({ title: 't', description: 't', status: 'in-progress', processes: [{ process: 'tracking', owner: OWNER, status, history: [] }] });
+        f.put(OWNER, 'todos.own.todo.yaml', { id: 'grp', ...tracked('filed') });
+        f.put(OWNER, 'todos.own.todo.yaml', { id: 'odd', ...tracked('filed') });
+        const plan = fullPlan();
+        const update = (todo: string, status: string) => ({ entry: 'DEP-9', todo: `${OWNER}/${todo}`, quest: OWNER, file: 'todos.own.todo.yaml', fields: { processes: [{ process: 'tracking', owner: OWNER, status }] } });
+        plan.update = [update('grp', 'available'), update('odd', 'to-file')];
+        const r = await applyDependencyPlan(f.ports, plan, { parts: ['update'] });
+        assert.equal(((f.get(OWNER, 'grp')!.processes as Json[])[0]).status, 'delivered', 'available is delivered');
+        assert.equal(((f.get(OWNER, 'odd')!.processes as Json[])[0]).status, 'filed', 'a status the flow lacks is not written');
+        assert.deepEqual(r.entries[0].updated, [`${OWNER}/grp`]);
+        assert.match(r.entries[0].skipped.join('\n'), /odd: the tracking status "to-file" is none of the flow's/);
     });
 });

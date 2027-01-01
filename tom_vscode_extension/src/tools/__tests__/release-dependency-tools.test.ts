@@ -21,6 +21,9 @@
  *   RDT-7 tomAi_syncDependencies with askProposals: each proposal of the final run put through the proposal ports
  *         (services/dependencyProposals.ts) and answered in `questions`, the update run again after an applied
  *         answer; without askProposals nothing is asked
+ *   RDT-11 (depgroupflow1) five members the provider added to one entry's group, which the update could not attribute:
+ *         one question listing them (askMembers), each member's answer applied; the same proposals in the next
+ *         update of this window are not asked again
  *   RDT-8 the live entry writes: refile drops the deleted todo from `spec.generated`, markRefused sets `spec.state`,
  *         addToEntry records the added todo, newEntry writes the next DEP-<n> — in a release in work as release change
  *         marks; an interface subtree replaced by the provider's fragment
@@ -93,7 +96,7 @@ function finalPlan(): Json {
 }
 
 /** A runner answering `:spec-dep-update`: the plan on `--plan-out`, the final plan on `--applied` (the record kept). */
-function depRunner(plan = fullPlan() as unknown as Json): { answer: (c: SpecReleaseCommand, a: string[]) => BinaryRun; applied: Json[] } {
+function depRunner(plan = fullPlan() as unknown as Json, final?: Json): { answer: (c: SpecReleaseCommand, a: string[]) => BinaryRun; applied: Json[] } {
     const applied: Json[] = [];
     return {
         applied,
@@ -101,7 +104,7 @@ function depRunner(plan = fullPlan() as unknown as Json): { answer: (c: SpecRele
             assert.equal(command, 'dep-update');
             const file = argOf(args, '--applied');
             if (file) { applied.push(JSON.parse(fs.readFileSync(file, 'utf8')) as Json); }
-            return { exitCode: 0, stdout: `${JSON.stringify({ release: 'app@1.2.0', written: true, plan: file ? finalPlan() : plan })}\n`, stderr: '' };
+            return { exitCode: 0, stdout: `${JSON.stringify({ release: 'app@1.2.0', written: true, plan: file ? (final ?? finalPlan()) : plan })}\n`, stderr: '' };
         },
     };
 }
@@ -274,6 +277,35 @@ describe('the dependency tools', () => {
         const plain = JSON.parse(await syncDependenciesImpl(d, { release: 'app@1.2.0' })) as Json;
         assert.equal(plain.questions, undefined);
         assert.deepEqual(asked, ['DEP-1 interfaceChanged'], 'nothing asked without askProposals');
+    });
+
+    test('RDT-11: added members: one question per entry, asked once', async () => {
+        const members = [1, 2, 3, 4, 5].map((n) => ({ kind: 'memberAdded', entry: 'DEP-1', todo: `core/m${n}`, group: 'own/grp', concerns: 'todo', ours: null, theirs: `core/m${n}`, options: ['newEntry', 'addToEntry', 'ignore'], detail: 'a member of the generated group own/grp that no entry lists' }));
+        const final = { ...finalPlan(), proposals: members };
+        const memory = new Map<string, string>();
+        const asked: string[] = [];
+        const applied: string[] = [];
+        const d = deps(depRunner(fullPlan() as unknown as Json, final).answer);
+        d.proposals = (_r, rerun) => ({
+            facts: () => ({ features: [], changeItems: [] }),
+            processRuns: () => true,
+            nightMode: () => false,
+            nightAskMinutes: () => 45,
+            ask: async (p) => { asked.push(`one ${p.todo}`); return { option: 'ignore' }; },
+            askMembers: async (ps, q) => { asked.push(`members ${q.members.length}`); return { options: Object.fromEntries(ps.map((p, i) => [p.todo, i === 2 ? 'ignore' : 'addToEntry'])) }; },
+            answered: (k) => memory.get(k),
+            remember: (k, a) => { memory.set(k, a); },
+            apply: async (p, option) => { applied.push(`${p.todo} ${option}`); return { ok: true }; },
+            writeQuestion: async () => ({ ok: true, where: 'nowhere' }),
+            rerun: async () => { await rerun(); return { ok: true }; },
+        } satisfies ProposalPorts);
+        const r = JSON.parse(await syncDependenciesImpl(d, { release: 'app@1.2.0', askProposals: true })) as Json;
+        assert.deepEqual(asked, ['members 5'], 'one question for the five members');
+        assert.deepEqual(applied, ['core/m1 addToEntry', 'core/m2 addToEntry', 'core/m4 addToEntry', 'core/m5 addToEntry']);
+        assert.deepEqual((r.questions as Json[]).map((q) => q.outcome), ['applied', 'applied', 'kept', 'applied', 'applied']);
+        const again = JSON.parse(await syncDependenciesImpl(d, { release: 'app@1.2.0', askProposals: true })) as Json;
+        assert.deepEqual(asked, ['members 5'], 'answered once: not asked again');
+        assert.ok((again.questions as Json[]).every((q) => q.outcome === 'answered'));
     });
 
     test('RDT-8: the live entry writes', async () => {
