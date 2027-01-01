@@ -70,6 +70,7 @@
  * pickers of Add todo, File into group and Send prompt shown through its host.
  */
 
+import { PageTextAsks } from './pageTextAsk';
 import { attachReloadBanner, handleReloadBannerMessage } from './reloadRound-handler';
 import { handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive';
 import { toolLog } from '../utils/toolLog';
@@ -668,7 +669,7 @@ export class QaPageSession {
                 }
                 case 'dismissSuggested': await dismissSuggestion(String(msg.key ?? ''), host); return;
                 case 'attentionAction': {
-                    const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId, remoteOf(host), { andQueue: msg.andQueue === true });
+                    const r = await performAttentionAction(String(msg.id ?? ''), String(msg.action ?? ''), ownWindowId, host, { andQueue: msg.andQueue === true });
                     if (r.ok) { say(host, 'info', r.message); } else if (!r.cancelled) { say(host, 'warning', r.message); }
                     this.refresh();
                     return;
@@ -1009,13 +1010,20 @@ function bindPanel(created: vscode.WebviewPanel): void {
         report: (where, error, details) => reportException(`webview:${where}`, error, details),
     });
     const host = createWebviewPageHost(created);
+    // A multi-line text asked in the page itself, in a text area (qmtextarea1): the quest master's instruction.
+    const textAsks = new PageTextAsks((m) => created.webview.postMessage(m));
+    host.askText = (request) => textAsks.ask(request);
     desk.host = host;
-    created.webview.onDidReceiveMessage((msg: Record<string, unknown>) => { if (!handleReloadBannerMessage(msg)) { void desk.onMessage(msg); } });
+    created.webview.onDidReceiveMessage((msg: Record<string, unknown>) => {
+        if (textAsks.answer(msg) || handleReloadBannerMessage(msg)) { return; }
+        void desk.onMessage(msg);
+    });
     // The reload round's banner (reloadready1): drawn by media/shared/reloadBanner.js.
     const reloadBanner = attachReloadBanner((m) => host.post(m as never));
     // Shown again — active, or visible in another group — the page reads the stores as they are now (vscimpb216).
     created.onDidChangeViewState(() => { if (created.visible) { desk.post(); } });
     created.onDidDispose(() => {
+        textAsks.cancelAll();
         reloadBanner.dispose();
         if (panel === created) { panel = undefined; }
         if (desk.host === host) { desk.host = undefined; }
@@ -1080,7 +1088,7 @@ export function showStoredAnswer(answer: UserAnswer): StoredAnswerShown {
 /** Tell the user what Add todo did; with `andQueue` (Add and queue, rmcfollow8) the todo filed is queued first. */
 async function reportAdded(result: AddTodoResult, host?: PageHost, andQueue = false, ctx: EntryActionContext = {}): Promise<void> {
     if (!result.ok && result.cancelled) { return; }
-    const outcome = await addedOutcome(result, ctx, entryActionPorts(ownWindowId, remoteOf(host)), andQueue);
+    const outcome = await addedOutcome(result, ctx, entryActionPorts(ownWindowId, host), andQueue);
     say(host, outcome.ok ? 'info' : 'error', outcome.message);
 }
 
@@ -1400,7 +1408,7 @@ export async function runQaEntryAction(entryTab: string, key: string, actionId: 
     const resolved = resolveEntry(entryTab, key);
     const action = resolved?.set.actions.find((a) => a.id === actionId);
     if (!resolved || !action) { return { ok: false, message: 'This entry or its action is no longer listed.' }; }
-    const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId, remoteOf(host)), undefined, { andQueue });
+    const outcome = await performEntryAction(action, resolved.set.ctx, entryActionPorts(ownWindowId, host), undefined, { andQueue });
     if (outcome.ok && outcome.answered && resolved.decision) {
         const d = resolved.decision;
         const r = writeTodoDecision(d.quest, d.todoId, d.index, action.label);

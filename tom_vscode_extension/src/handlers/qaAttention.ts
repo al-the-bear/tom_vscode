@@ -130,8 +130,9 @@ export function setAttentionActionTarget(t: AttentionActionTarget | undefined): 
 }
 
 /**
- * Run action `actionId` of item `id` and record it; answers what happened, for a message. `host`: the remote page it was
- * clicked on — its pickers, a run confirmed there and its output posted as `attentionRun` (Stop: handlers/remoteActionRun.ts).
+ * Run action `actionId` of item `id` and record it; answers what happened, for a message. `host`: the page it was
+ * clicked on — a remote page: its pickers, a run confirmed there and its output posted as `attentionRun` (Stop:
+ * handlers/remoteActionRun.ts); the desk's Q&A editor: its text area for the quest master's instruction (qmtextarea1).
  */
 export async function performAttentionAction(id: string, actionId: string, windowId: () => string, host?: PageHost, opts: { andQueue?: boolean } = {}): Promise<{ ok: boolean; message: string; cancelled?: true }> {
     const entry = readAttentionEntry(id);

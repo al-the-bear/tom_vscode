@@ -1,0 +1,44 @@
+/* A text asked in the page itself (qmtextarea1, media/shared/pageTextAsk.js): a dialog with a text area. */
+.pta-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 10vh;
+    background: rgba(0, 0, 0, 0.35);
+}
+.pta-dialog {
+    width: min(640px, 92vw);
+    padding: 12px;
+    border-radius: 4px;
+    border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+    color: var(--vscode-foreground);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.pta-title { font-weight: bold; margin-bottom: 4px; }
+.pta-prompt { opacity: 0.85; margin-bottom: 6px; }
+.pta-text {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 7em;
+    resize: vertical;
+    font-family: var(--vscode-font-family);
+    font-size: var(--vscode-font-size, 13px);
+    color: var(--vscode-input-foreground);
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.4));
+    padding: 4px 6px;
+}
+.pta-bar { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+.pta-bar button {
+    padding: 3px 12px;
+    border: 1px solid var(--vscode-button-border, transparent);
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+    cursor: pointer;
+    border-radius: 2px;
+}
+.pta-bar button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }

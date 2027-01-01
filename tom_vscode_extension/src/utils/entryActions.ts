@@ -10,7 +10,7 @@
  * | `fileIntoGroup` | files the todo record into a group todo (`group`, else the group picked) | `record`, `quest?`, `group?` |
  * | `queueTodo` | queues a todo (a group todo as a GROUP item): quest → run → session, at `position` | `todo` `<quest>/<id>`, `run?`, `position?` |
  * | `sendPrompt` | queues a prompt: quest → run → session → place, the entry's run preselected | `prompt`, `quest?`, `run?`, `position?` |
- * | `sendToQuestMaster` | asks the user's instruction (optional), then queues the prompt into a quest's `quest-master` run (preselected; another target can be picked) | `prompt`, `quest?`, `position?` |
+ * | `sendToQuestMaster` | asks the user's instruction in a text area (optional), then queues the prompt into a quest's `quest-master` run (preselected; another target can be picked) | `prompt`, `quest?`, `position?` |
  * | `answer` | an answering choice: recorded (Needs attention), the ask answered with its label (a question) | — |
  * | `run` | runs a command in a terminal of the window | `command`, `cwd?`, `shell?` |
  * | `copy` | copies a command to the clipboard | `command` |
