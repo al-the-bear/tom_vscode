@@ -778,23 +778,12 @@ function render() {
     return;
   }
 
-  // A prompt being edited survives the redraw a state push causes: its
-  // focus, caret and scroll position are put back.
-  const active = document.activeElement;
-  const editFocus = active && active.classList && (active.classList.contains('qe-text-edit') || active.classList.contains('keep-focus'))
-    ? { id: active.id, start: active.selectionStart, end: active.selectionEnd, scroll: active.scrollTop }
-    : null;
   // The first and last of the run's pending and held items get no Move up / Move down (rmcfollow17).
   const moveEnds = queueMoveEndsFn(runItems);
-  list.innerHTML = displayItems.map(function(item, idx) { return renderEntry(item, idx, moveEnds(item)); }).join('');
-  if (editFocus) {
-    const ta = document.getElementById(editFocus.id);
-    if (ta) {
-      ta.focus();
-      ta.setSelectionRange(editFocus.start, editFocus.end);
-      ta.scrollTop = editFocus.scroll;
-    }
-  }
+  const html = displayItems.map(function(item, idx) { return renderEntry(item, idx, moveEnds(item)); }).join('');
+  // A field being typed in survives the redraw a state push causes (qafocus1, media/shared/keepTyping.js): the same
+  // element stays, with its text as typed — a field that writes back only on change included —, its caret and scroll.
+  if (window.TomKeepTyping) { window.TomKeepTyping.keep(list, function() { list.innerHTML = html; }); } else { list.innerHTML = html; }
 }
 
 /* ---- Process runs: one tab per run (vscimpb45, vscimpb60b) ------------------- */

@@ -43,6 +43,7 @@ function setup(t: { after(fn: () => void): void }, items: unknown[]): { w: Win; 
         media('shared', 'queueEntryUtils.js'),
         media('shared', 'queueEntryRenderFunctions.js'),
         media('shared', 'queueEntryMessageHandlers.js'),
+        media('shared', 'keepTyping.js'),
         media('queueEditor', 'main.js'),
     ].join('\n;\n'));
     return { w, posted };
