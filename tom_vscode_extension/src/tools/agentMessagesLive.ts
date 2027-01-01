@@ -5,7 +5,8 @@
  * supervisors' reminder timer, and the hook that closes a `tell` whose item was sent. Started at activation
  * ({@link startAgentMessages}); the exchange tools (07_cex3) use {@link liveAgentMessages}. The release events'
  * lane digests are kept in the machine-local `_ai/local/` (services/releaseEventDigestStore.ts); the queue reaches
- * them through services/releaseEventHooks.ts (a stage's digest, the inbox intake).
+ * them through services/releaseEventHooks.ts (a stage's digest, the inbox intake). A dependency update placed in
+ * this window is run by the window itself (relevt3, services/dependencyAutoSync.ts: the delivery's `takeEvent`).
  */
 
 import * as os from 'os';
@@ -16,6 +17,7 @@ import { toolPort, hasToolPort } from './toolPorts';
 import { AgentExchangeStore, watchAgentExchanges } from '../services/agentExchanges';
 import { AgentMessageDelivery, type AgentMessageDeliveryPorts } from '../services/agentMessageDelivery';
 import { mergeDependencyUpdate } from '../services/dependencyEvents';
+import { DependencyAutoSync, type DependencyAutoSyncPorts } from '../services/dependencyAutoSync';
 import { addToDigestFile, takeDigest } from '../services/releaseEventDigestStore';
 import { setReleaseEventHooks } from '../services/releaseEventHooks';
 import { combineEvents } from '../utils/agentMessages';
@@ -32,6 +34,32 @@ import { WsPaths } from '../utils/workspacePaths';
 const REMINDER_TICK_MS = 30_000;
 
 let live: { store: AgentExchangeStore; delivery: AgentMessageDelivery; windowId: string } | undefined;
+/** The dependency updates this window runs itself (relevt3). */
+let autoSync: DependencyAutoSync | undefined;
+
+/** The live ports of the automatic dependency update: the sync tool's code, this window's queue and delivery. */
+function liveAutoSyncPorts(delivery: AgentMessageDelivery, log: (line: string) => void): DependencyAutoSyncPorts {
+    return {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- the release tools load the SOM runtime
+        sync: async (release) => (require('./release-dependency-tools') as typeof import('./release-dependency-tools')).liveSyncDependencies(release),
+        // A step of the release that writes its PRM: a process prompt sending in the release's lane.
+        stepWritesPrm: (_release, run) => (queue()?.items ?? []).some((i) => (i.run ?? 'default') === run && i.status === 'sending' && !i.agentMessage && !!(i.processRun || i.process)),
+        place: (run, body, meta) => delivery.placeEvent(run, body, meta),
+        record: (release, quest, run, line) => {
+            log(`Dependency update: ${line}`);
+            try {
+                // eslint-disable-next-line @typescript-eslint/no-require-imports -- the notification log is configured at activation
+                const { emitNotifications } = require('../services/notificationLog') as typeof import('../services/notificationLog');
+                // eslint-disable-next-line @typescript-eslint/no-require-imports -- pure drafts
+                const { dependencySyncedDraft } = require('../services/releaseNotifications') as typeof import('../services/releaseNotifications');
+                emitNotifications([dependencySyncedDraft(release, quest, run, line)]);
+            } catch { /* the log is not configured */ }
+        },
+        log,
+        setTimer: (ms, fn) => { const t = setTimeout(fn, ms); t.unref?.(); return { cancel: () => clearTimeout(t) }; },
+        now: () => new Date(),
+    };
+}
 
 /** This window's store and delivery; undefined before activation started them. */
 export function liveAgentMessages(): { store: AgentExchangeStore; delivery: AgentMessageDelivery; windowId: string } | undefined {
@@ -105,6 +133,7 @@ function livePorts(store: AgentExchangeStore, windowId: string): AgentMessageDel
         },
         setTimer: (ms, fn) => { setTimeout(fn, ms).unref?.(); },
         combineEvents: (waiting, next) => mergeDependencyUpdate(waiting, next) ?? combineEvents(waiting, next),
+        takeEvent: (_run, _body, meta) => autoSync?.take(_run, meta) ?? false,
         releaseStatus: (release) => {
             try {
                 // eslint-disable-next-line @typescript-eslint/no-require-imports -- the release tools load the SOM runtime
@@ -120,6 +149,7 @@ export function startAgentMessages(globalStorage: string, windowId: string, log:
     const store = new AgentExchangeStore(path.join(globalStorage, 'collab'));
     const delivery = new AgentMessageDelivery(livePorts(store, windowId));
     live = { store, delivery, windowId };
+    autoSync = new DependencyAutoSync(liveAutoSyncPorts(delivery, log));
     const deliver = (): void => {
         void delivery.deliverPending().then((ids) => { if (ids.length) { log(`Agent messages: delivered ${ids.join(', ')}`); } })
             .catch((err) => log(`Agent messages: delivery failed: ${err instanceof Error ? err.message : String(err)}`));
@@ -144,5 +174,5 @@ export function startAgentMessages(globalStorage: string, windowId: string, log:
         inboxIntake: async (run, body, meta) => { await delivery.placeEvent(run, body, meta); return true; },
     });
     deliver();
-    return () => { stopWatch(); clearInterval(timer); stopFinished?.(); void delivery.flushEvents(); setReleaseEventHooks({}); live = undefined; };
+    return () => { stopWatch(); clearInterval(timer); stopFinished?.(); void delivery.flushEvents(); setReleaseEventHooks({}); autoSync?.dispose(); autoSync = undefined; live = undefined; };
 }

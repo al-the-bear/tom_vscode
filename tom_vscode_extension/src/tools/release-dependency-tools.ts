@@ -834,6 +834,11 @@ function liveDeps(): DependencyToolDeps {
     return { ...liveReleaseDeps(), apply: liveDependencyApplyPorts(), proposals: (r, rerun) => liveDependencyProposalPorts(liveDeps(), r, rerun) };
 }
 
+/** The update of `release` as the extension runs it by itself (relevt3, services/dependencyAutoSync.ts): no proposals asked. */
+export async function liveSyncDependencies(release: string): Promise<Record<string, unknown>> {
+    return JSON.parse(await syncDependenciesImpl(liveDeps(), { release })) as Record<string, unknown>;
+}
+
 // ---------------------------------------------------------------------------
 // The tool definitions
 // ---------------------------------------------------------------------------

@@ -8,8 +8,11 @@
  *   `rel-<product>-<major>_<minor>_<patch>` of the quest that owns the product, else that quest's quest master; the
  *   delivery puts it into the quest's inbox when no window of the quest is open (services/agentMessageDelivery.ts).
  *   One item per event, for the owner's release only, even when the todo also sits in another release's group.
- * - **What it asks.** The item runs `tomAi_syncDependencies` with `askProposals` (services/dependencyProposals.ts): the
- *   update itself, then each proposal put to the user.
+ * - **Who runs it.** The window that owns the release runs the update itself (relevt3, services/dependencyAutoSync.ts):
+ *   it takes the event where it is placed, and the release master hears of it only for proposals, findings, failed
+ *   entries, a refused write, or when the update cannot run there — then with the update's result, or this text
+ *   ({@link dependencyUpdateBody}: run `tomAi_syncDependencies` with `askProposals`, services/dependencyProposals.ts)
+ *   and the reason.
  * - **Coalescing.** Events on several todos of one `PRM` that reach the run before its item is sent are one item: the
  *   queue joins the events of a release into its waiting event item, and {@link mergeDependencyUpdate} keeps one
  *   dependency update in it, listing every todo that changed.
@@ -89,7 +92,8 @@ export function dependencyUpdateText(data: Pick<DependencyUpdateData, 'quest' | 
         dependencyUpdateBody(data.release, data.prm, data.todos));
 }
 
-const isDependencyData = (d: unknown): d is DependencyUpdateData =>
+/** Whether event data is a dependency update's. */
+export const isDependencyUpdateData = (d: unknown): d is DependencyUpdateData =>
     !!d && typeof d === 'object' && (d as { event?: unknown }).event === DEPENDENCY_UPDATE_EVENT
     && typeof (d as { prm?: unknown }).prm === 'string' && Array.isArray((d as { todos?: unknown }).todos);
 
@@ -105,11 +109,12 @@ export function mergeDependencyUpdate(
     waiting: { meta: AgentMessageMeta; body: string },
     next: { meta: AgentMessageMeta; body: string },
 ): { meta: AgentMessageMeta; body: string } | undefined {
-    if (!isDependencyData(next.meta.data)) { return undefined; }
+    // An event the automatic update already ran (services/dependencyAutoSync.ts, `synced`) carries its own result: never merged.
+    if (!isDependencyUpdateData(next.meta.data) || (next.meta.data as { synced?: unknown }).synced) { return undefined; }
     const incoming = next.meta.data;
     const joined = (waiting.meta.events ?? 1) > 1 && Array.isArray(waiting.meta.data);
     const list: unknown[] = joined ? waiting.meta.data as unknown[] : [waiting.meta.data];
-    const at = list.findIndex((d) => isDependencyData(d) && d.prm === incoming.prm);
+    const at = list.findIndex((d) => isDependencyUpdateData(d) && !(d as { synced?: unknown }).synced && d.prm === incoming.prm);
     if (at < 0) { return undefined; }
     const held = list[at] as DependencyUpdateData;
     const todos = [...held.todos.filter((t) => !incoming.todos.some((n) => n.todo === t.todo)), ...incoming.todos];

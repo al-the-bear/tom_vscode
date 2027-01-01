@@ -37,7 +37,8 @@ export type PlaceMode = 'auto' | 'turn' | 'nextPrompt' | 'front' | 'end';
 export const PLACE_MODES: readonly PlaceMode[] = ['auto', 'turn', 'nextPrompt', 'front', 'end'];
 
 /** How an event went: into a turn, an item (now, or at the burst's end), the lane's digest, the inbox, dropped. */
-export type EventDelivery = 'waiting' | 'running' | 'queued' | 'buffered' | 'digest' | 'inbox' | 'dropped';
+/** `taken`: a mechanism of the window took it instead ({@link AgentMessageDeliveryPorts.takeEvent}). */
+export type EventDelivery = 'waiting' | 'running' | 'queued' | 'buffered' | 'digest' | 'inbox' | 'dropped' | 'taken';
 
 /** The lane digests of this window (utils/releaseEventDigest.ts), kept across a reload by their port. */
 export interface EventDigestPort {
@@ -81,6 +82,11 @@ export interface AgentMessageDeliveryPorts {
     now(): Date;
     /** The status of release `<product>@<version>` (its PRM's), when known: an event of a `withdrawn` release is dropped (09_cex2). */
     releaseStatus?(release: string): string | undefined;
+    /**
+     * A mechanism of the window that takes an event instead of placing it (relevt3: a dependency update the window runs
+     * itself, services/dependencyAutoSync.ts); true when it took it. Absent: every event is placed.
+     */
+    takeEvent?(run: string, body: string, meta: AgentMessageMeta): boolean;
     /** The lane digests; absent: an event that reaches no turn is an item. */
     digest?: EventDigestPort;
     /** Run `fn` after `ms` (the burst's end); absent: a burst item goes when {@link AgentMessageDelivery.flushEvents} is called. */
@@ -134,6 +140,8 @@ export class AgentMessageDelivery {
      * events and those it takes in from its inbox alike.
      */
     async placeEvent(run: string, body: string, meta: AgentMessageMeta): Promise<{ delivered: EventDelivery; item?: string }> {
+        // A dependency update this window runs itself (relevt3): the release master hears of it only when it needs it.
+        if (this.p.takeEvent?.(run, body, meta)) { return { delivered: 'taken' }; }
         const text = messageText(meta, body);
         const waitingItem = this.p.queue.waitingItem(run);
         if (waitingItem && this.p.queue.messageWaiting(waitingItem, text)) { return { delivered: 'waiting', item: waitingItem }; }

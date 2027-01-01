@@ -35,16 +35,19 @@ export type NotificationType =
     | 'itemQueued' | 'itemDeleted' | 'todoCreated' | 'todoUpdated' | 'todoChanged'
     | 'askOpened' | 'askClosed' | 'userNotified' | 'answer' | 'subprocessSuggested' | 'decisionWaiting' | 'userTodo' | 'queueHolding'
     | 'todoSuggested' | 'attention' | 'processSettings' | 'message' | 'agentCollab' | 'runFinished'
-    | 'releaseDependencyGate' | 'releaseProviderChanged' | 'releaseFlowChanged' | 'releaseTakeInOwed' | 'releaseRequestReceived' | 'releaseDone';
+    | 'releaseDependencyGate' | 'releaseProviderChanged' | 'releaseFlowChanged' | 'releaseTakeInOwed' | 'releaseRequestReceived' | 'releaseDone'
+    | 'releaseDependencySynced';
 
 /**
  * The release events (release_cycles 10_rcy10), each carrying its release: a dependency not agreed waiting for the
  * user's decision (open until answered), a provider changing a todo filed for a dependency (its status, a flow
  * status, a member added), a flow status changed on a todo a release follows, a take-in or owed replay after another
- * line's release was tagged, a request waiting in INCOMING REQUESTS, a release run at its end.
+ * line's release was tagged, a request waiting in INCOMING REQUESTS, a release run at its end, a dependency update the
+ * extension ran by itself (relevt3: what it applied, and whether the release master got it).
  */
 export const RELEASE_NOTIFICATION_TYPES: readonly NotificationType[] = [
     'releaseDependencyGate', 'releaseProviderChanged', 'releaseFlowChanged', 'releaseTakeInOwed', 'releaseRequestReceived', 'releaseDone',
+    'releaseDependencySynced',
 ];
 
 /** Every type, in the order the view's toggles show them. */
@@ -94,6 +97,8 @@ export const NOTIFICATION_TYPE_INFO: Readonly<Record<NotificationType, { label: 
     releaseTakeInOwed: { label: 'Take-in owed', icon: 'git-merge' },
     releaseRequestReceived: { label: 'Request', icon: 'inbox' },
     releaseDone: { label: 'Release done', icon: 'rocket' },
+    // relevt3: a dependency update the extension ran by itself (services/dependencyAutoSync.ts).
+    releaseDependencySynced: { label: 'Dependency update', icon: 'sync' },
 };
 
 /** What kind of thing waits for the user (an `askOpened` / `askClosed` event). */
@@ -298,6 +303,7 @@ const NOUN: Record<NotificationType, [string, string, string]> = {
     releaseTakeInOwed: ['take-in', 'take-ins', 'owed'],
     releaseRequestReceived: ['request', 'requests', 'received'],
     releaseDone: ['release', 'releases', 'done'],
+    releaseDependencySynced: ['dependency update', 'dependency updates', 'run by the extension'],
 };
 
 /** The verb of a user-directed event's line. */
@@ -319,6 +325,7 @@ const USER_VERB: Partial<Record<NotificationType, string>> = {
     releaseTakeInOwed: 'take-in owed',
     releaseRequestReceived: 'request received',
     releaseDone: 'release done',
+    releaseDependencySynced: 'dependency update run',
 };
 
 /** One event's short text. */

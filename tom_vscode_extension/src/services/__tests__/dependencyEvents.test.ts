@@ -12,12 +12,27 @@
  *   DEV-5 coalescing: a second event of the same PRM joins the waiting item as one update listing both todos (a todo
  *         listed again takes its latest change), the other events of the item kept; another PRM is no merge
  *   DEV-6 a todo whose source names no PRM entry: nothing queued for a release, the quest master told
+ *
+ * The update run by the extension itself (relevt3, services/dependencyAutoSync.ts), with a fake sync port and fake
+ * timers, taken where the owner's window places the event (AgentMessageDelivery.placeEvent's `takeEvent`):
+ *
+ *   DAS-1 a status-only update: the sync runs once, no event; one record line naming what changed and what was applied
+ *   DAS-2 an update with a proposal (and a finding, a failed entry): one event for the release master carrying the
+ *         result — what was applied, the proposal, the finding, the failure — and no instruction to run the update again
+ *   DAS-3 a burst of updates of one release: one run after the quiet window, the todos collected; another release runs
+ *         on its own
+ *   DAS-4 a refused write (revision conflict): one event naming the refusal
+ *   DAS-5 the update cannot run here (no tomspecs binary; a write it cannot attribute): today's event with the reason
+ *   DAS-6 a running step that writes the PRM defers the run until it ends; after the longest wait, today's event
+ *   DAS-7 an event the automatic update placed (`synced`) is placed, never taken again, and never merged into a
+ *         waiting update
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { mergeDependencyUpdate, parseDependencySource, queueDependencyUpdate, type DependencyUpdateData } from '../dependencyEvents';
+import { DependencyAutoSync, DEFER_RETRY_MS, MAX_DEFER_MS, SYNC_DEBOUNCE_MS, type DependencyAutoSyncPorts, type DependencySyncAnswer } from '../dependencyAutoSync';
 import { raiseTodoEvents, setTodoEventPorts } from '../todoEventRunner';
 import { AgentMessageDelivery } from '../agentMessageDelivery';
 import { routeEvent, type RouteRuns, type RoutingIndex, type RoutingRecord, type RouteTarget } from '../../utils/releaseEventRouting';
@@ -164,5 +179,183 @@ describe('the dependency_update event', () => {
         assert.deepEqual([sent[0].target.quest, sent[0].target.run], ['core', 'quest-master']);
         assert.match(sent[0].text, /names no dependency change of a PRM/);
         assert.ok(log.some((l) => l.includes('names no PRM entry')));
+    });
+});
+
+// ---------------------------------------------------------------------------
+// The update run by the extension itself (relevt3)
+// ---------------------------------------------------------------------------
+
+interface SyncWorld {
+    sync: DependencyAutoSync;
+    calls: string[];
+    placed: Array<{ run: string; body: string; meta: AgentMessageMeta }>;
+    records: string[];
+    answers: Record<string, DependencySyncAnswer>;
+    step: { writing: boolean };
+    /** Advance the fake clock by `ms`, firing the timers due (and their runs). */
+    advance(ms: number): Promise<void>;
+    /** A placed dependency update of `release` with `todos` (as the owner's window places it). */
+    update(release: string, todo: string, change: string): boolean;
+}
+
+function syncWorld(): SyncWorld {
+    let now = Date.parse('2027-01-01T10:00:00Z');
+    let timers: Array<{ at: number; fn: () => void; cancelled: boolean }> = [];
+    const w = {
+        calls: [] as string[], placed: [] as SyncWorld['placed'], records: [] as string[], answers: {} as Record<string, DependencySyncAnswer>, step: { writing: false },
+    } as SyncWorld;
+    const ports: DependencyAutoSyncPorts = {
+        sync: async (release) => { w.calls.push(release); return w.answers[release] ?? { ok: true, entries: [{ entry: 'DEP-3', ok: true }], created: [], prmWrites: [{}], findings: [], proposals: [] }; },
+        stepWritesPrm: () => w.step.writing,
+        place: async (run, body, meta) => { w.placed.push({ run, body, meta }); },
+        record: (_release, _quest, _run, line) => { w.records.push(line); },
+        log: () => undefined,
+        setTimer: (ms, fn) => { const t = { at: now + ms, fn, cancelled: false }; timers.push(t); return { cancel: () => { t.cancelled = true; } }; },
+        now: () => new Date(now),
+    };
+    w.sync = new DependencyAutoSync(ports);
+    w.advance = async (ms) => {
+        const end = now + ms;
+        for (;;) {
+            const due = timers.filter((t) => !t.cancelled && t.at <= end).sort((a, b) => a.at - b.at)[0];
+            if (!due) { break; }
+            now = due.at;
+            timers = timers.filter((t) => t !== due);
+            due.fn();
+            for (let i = 0; i < 5; i++) { await tick(); }
+        }
+        now = end;
+    };
+    w.update = (release, todo, change) => {
+        const [product, version] = release.split('@');
+        const data: DependencyUpdateData = {
+            event: 'dependency_update', todo, category: 'release-master', release, prm: `${product}/tom_specs/releases/${version}/${product}.prm.tomspecs.yaml`,
+            quest: 'uam', run: LANE, role: 'release_master', todos: [{ todo, entry: 'DEP-3', change }],
+        };
+        return w.sync.take(LANE, { kind: 'event', from: 'extension', data, release });
+    };
+    return w;
+}
+
+describe('the dependency update run by the extension (relevt3)', () => {
+    test('DAS-1: a status-only update is applied without an event, and recorded', async () => {
+        const w = syncWorld();
+        assert.equal(w.update('tom_uam@1.2.0', 'core/dep1', 'status in-work → available'), true, 'taken');
+        await w.advance(SYNC_DEBOUNCE_MS - 1);
+        assert.deepEqual(w.calls, [], 'not before the quiet window');
+        await w.advance(1);
+        assert.deepEqual(w.calls, ['tom_uam@1.2.0']);
+        assert.deepEqual(w.placed, [], 'no event: nothing needs the release master');
+        assert.equal(w.records.length, 1);
+        assert.match(w.records[0], /^Dependency update of tom_uam@1\.2\.0 applied by the extension \(DEP-3 status in-work → available\): 1 entry, 0 todos created, 1 PRM write; nothing needs a decision$/);
+    });
+
+    test('DAS-2: a proposal: one event with the result', async () => {
+        const w = syncWorld();
+        w.answers['tom_uam@1.2.0'] = {
+            ok: false, entries: [{ entry: 'DEP-3', ok: true }, { entry: 'DEP-4', ok: false }], created: [{}], prmWrites: [{}, {}],
+            proposals: [{ kind: 'interfaceChanged', entry: 'DEP-3', detail: 'the provider changed the export endpoint' }],
+            findings: [{ code: 'UNFILED', message: 'DEP-5 has no todo' }],
+            failed: [{ entry: 'DEP-4', error: 'the quest core has no window', rolledBack: true }],
+        };
+        w.update('tom_uam@1.2.0', 'core/dep1', 'status in-work → available');
+        await w.advance(SYNC_DEBOUNCE_MS);
+        assert.equal(w.calls.length, 1);
+        assert.equal(w.placed.length, 1, 'one event');
+        const e = w.placed[0];
+        assert.equal(e.run, LANE);
+        const data = e.meta.data as Record<string, unknown>;
+        assert.equal(data.synced, 'judgement');
+        assert.deepEqual((data.result as DependencySyncAnswer).proposals?.map((p) => p.kind), ['interfaceChanged'], 'the result carried');
+        assert.match(e.body, /Event for the release master of tom_uam@1\.2\.0/);
+        assert.match(e.body, /run by the extension/);
+        assert.match(e.body, /\*\*Applied:\*\* 2 entries, 1 todo created, 2 PRM writes\./);
+        assert.match(e.body, /\*\*Proposals\*\*[\s\S]*- interfaceChanged DEP-3: the provider changed the export endpoint/);
+        assert.match(e.body, /\*\*Check findings:\*\*\n- UNFILED: DEP-5 has no todo/);
+        assert.match(e.body, /\*\*Failed entries\*\*[\s\S]*- DEP-4: the quest core has no window/);
+        assert.match(e.body, /the update itself does not need to be run again/);
+        assert.match(w.records[0], /the release master decides 1 proposal\(s\), 1 finding\(s\), 1 failed entry$/);
+    });
+
+    test('DAS-3: a burst runs once', async () => {
+        const w = syncWorld();
+        w.update('tom_uam@1.2.0', 'core/dep1', 'status a → b');
+        await w.advance(10_000);
+        w.update('tom_uam@1.2.0', 'core/dep2', 'status c → d');
+        await w.advance(10_000);
+        w.update('tom_uam@1.2.0', 'core/dep1', 'status b → e');
+        w.update('tom_uam@2.0.0', 'core/dep9', 'status x → y');
+        assert.deepEqual(w.sync.waiting().sort(), ['tom_uam@1.2.0', 'tom_uam@2.0.0']);
+        await w.advance(SYNC_DEBOUNCE_MS);
+        assert.deepEqual(w.calls.sort(), ['tom_uam@1.2.0', 'tom_uam@2.0.0'], 'once per release');
+        assert.match(w.records.find((r) => r.includes('1.2.0'))!, /\(DEP-3 status c → d; DEP-3 status b → e\)/, 'the todos collected, a todo listed again takes its latest change');
+    });
+
+    test('DAS-4: a refused write raises an event naming it', async () => {
+        const w = syncWorld();
+        w.answers['tom_uam@1.2.0'] = { ok: false, code: 'revisionConflict', error: 'the PRM changed since it was read' };
+        w.update('tom_uam@1.2.0', 'core/dep1', 'status a → b');
+        await w.advance(SYNC_DEBOUNCE_MS);
+        assert.equal(w.placed.length, 1);
+        assert.equal((w.placed[0].meta.data as Record<string, unknown>).synced, 'refused');
+        assert.match(w.placed[0].body, /\*\*The update was refused\*\* \(`revisionConflict`\): the PRM changed since it was read\. Nothing of it was applied\./);
+        assert.match(w.records[0], /refused \(revisionConflict\)/);
+    });
+
+    test('DAS-5: the update cannot run here: today\'s event with the reason', async () => {
+        for (const [code, error] of [['binaryMissing', 'no tomspecs for this platform'], ['noActiveChangeItem', 'the write needs change items']]) {
+            const w = syncWorld();
+            w.answers['tom_uam@1.2.0'] = { ok: false, code, error };
+            w.update('tom_uam@1.2.0', 'core/dep1', 'status a → b');
+            await w.advance(SYNC_DEBOUNCE_MS);
+            assert.equal(w.placed.length, 1, code);
+            const e = w.placed[0];
+            assert.equal((e.meta.data as Record<string, unknown>).synced, 'fallback');
+            assert.match(e.body, /Run `tomAi_syncDependencies \{release: "tom_uam@1\.2\.0", askProposals: true\}`/, 'today\'s text');
+            assert.match(e.body, new RegExp(`\\*The extension did not run it itself:\\* ${code}: ${error}\\.`));
+            assert.equal((e.body.match(/Event for the release master/g) ?? []).length, 1, 'one head');
+        }
+    });
+
+    test('DAS-6: a step writing the PRM defers the run', async () => {
+        const w = syncWorld();
+        w.step.writing = true;
+        w.update('tom_uam@1.2.0', 'core/dep1', 'status a → b');
+        await w.advance(SYNC_DEBOUNCE_MS + 3 * DEFER_RETRY_MS);
+        assert.deepEqual(w.calls, [], 'not while the step runs');
+        w.step.writing = false;
+        await w.advance(DEFER_RETRY_MS);
+        assert.deepEqual(w.calls, ['tom_uam@1.2.0'], 'once the step ended');
+        // A step that never ends: after the longest wait, today's event.
+        const v = syncWorld();
+        v.step.writing = true;
+        v.update('tom_uam@1.2.0', 'core/dep1', 'status a → b');
+        await v.advance(SYNC_DEBOUNCE_MS + MAX_DEFER_MS + DEFER_RETRY_MS);
+        assert.deepEqual(v.calls, []);
+        assert.equal(v.placed.length, 1);
+        assert.match(v.placed[0].body, /did not run it itself:\* a step of the release kept writing its PRM for 60 minutes/);
+    });
+
+    test('DAS-7: a synced event is placed, not taken again, not merged', async () => {
+        const w = syncWorld();
+        const data = { event: 'dependency_update', todo: 'core/dep1', category: 'release-master', release: 'tom_uam@1.2.0', prm: 'p', quest: 'uam', run: LANE, role: 'release_master', todos: [], synced: 'judgement' };
+        assert.equal(w.sync.take(LANE, { kind: 'event', from: 'extension', data }), false);
+        assert.equal(w.sync.take(LANE, { kind: 'event', from: 'extension', data: { kind: 'lease-stale' } }), false, 'other events are placed as before');
+        const waiting = { meta: { kind: 'event', from: 'extension', data: { ...data, synced: undefined, todos: [{ todo: 'core/dep2', entry: 'DEP-4', change: 'x' }] } } as AgentMessageMeta, body: 'b' };
+        assert.equal(mergeDependencyUpdate(waiting, { meta: { kind: 'event', from: 'extension', data } as AgentMessageMeta, body: 'c' }), undefined, 'a synced event is never merged');
+        // The owner's window: its delivery hands the update to the automatic run instead of placing it.
+        const enqueued: string[] = [];
+        const delivery = new AgentMessageDelivery({
+            store: { exchanges: () => [], open: () => { throw new Error('no exchange'); }, delivered: () => undefined, close: () => undefined } as never,
+            windowQuest: () => 'uam', questWindowOpen: () => true,
+            queue: { waitingItem: () => undefined, runningTaker: () => undefined, messageWaiting: () => false, messageRunning: () => false, enqueue: async (run) => { enqueued.push(run); return 'i1'; }, waitingMessages: () => [], replaceReminder: () => false },
+            toInbox: () => undefined, supervisorsHere: () => [], reminderMinutes: () => 0, now: () => new Date(),
+            takeEvent: (run, _body, meta) => w.sync.take(run, meta),
+        });
+        const update = { ...data, synced: undefined, todos: [{ todo: 'core/dep1', entry: 'DEP-3', change: 'status a → b' }] };
+        assert.deepEqual(await delivery.placeEvent(LANE, 'text', { kind: 'event', from: 'extension', data: update, release: 'tom_uam@1.2.0' }), { delivered: 'taken' });
+        assert.deepEqual(enqueued, [], 'not queued for the release master');
+        assert.deepEqual(w.sync.waiting(), ['tom_uam@1.2.0']);
     });
 });

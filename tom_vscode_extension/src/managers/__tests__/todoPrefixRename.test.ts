@@ -167,7 +167,8 @@ describe('renames the commit guard accepts', () => {
         add(main, 'cleanup1_x-a');
         add(main, 'cleanup2_x-b', { blocked_by: ['cleanup1_x-a'] });
         const text = fs.readFileSync(main, 'utf8');
-        const named = /todo schema \(_ai\/schemas\/yaml\/todo\.schema\.json\) requires .*pattern \^\(\?=/;
+        // Why: the schema's pattern is named whatever its form (it changes with the id rule); the test checks it is named.
+        const named = /todo schema \(_ai\/schemas\/yaml\/todo\.schema\.json\) requires .*pattern \^\S+\$/;
         for (const dryRun of [true, false]) {
             const g = renameTodoPrefix(Q, 'cleanup', '_cleanup', { dryRun });
             assert.equal(g.ok, false);

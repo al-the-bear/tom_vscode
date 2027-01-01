@@ -11,7 +11,9 @@
  * - `releaseTakeInOwed` — another line's release was tagged and this release must take it in, or owes its replay
  *   (services/releaseEvents.ts `raiseReleaseTagged`);
  * - `releaseRequestReceived` — a request waiting in INCOMING REQUESTS (`tomAi_proposeChangeItem`, flow `proposed`);
- * - `releaseDone` — a release run reached its end (its release todo no longer active: the release watch's reconcile).
+ * - `releaseDone` — a release run reached its end (its release todo no longer active: the release watch's reconcile);
+ * - `releaseDependencySynced` — a dependency update the extension ran by itself (relevt3, services/dependencyAutoSync.ts):
+ *   what it applied, and whether the release master got it.
  *
  * An ask or a process decision of a release run (`rel-<product>-<x>_<y>_<z>`) gets the release too
  * ({@link withRunRelease}, applied to every emitted event). vscode-free and pure.
@@ -99,6 +101,11 @@ export function requestReceivedDraft(r: { product: string; quest: string; candid
 }
 
 /** A release run at its end. */
+/** A dependency update the extension ran by itself (relevt3): one line naming what changed, in the release's run. */
+export function dependencySyncedDraft(release: string, quest: string, run: string, line: string): NotificationDraft {
+    return releaseDraft('releaseDependencySynced', release, line, { kind: 'dependency-sync', run, releaseQuest: quest });
+}
+
 export function releaseDoneDraft(release: string, quest: string): NotificationDraft {
     return releaseDraft('releaseDone', release, `${release}: the release run reached its end`, { kind: 'done', releaseQuest: quest });
 }

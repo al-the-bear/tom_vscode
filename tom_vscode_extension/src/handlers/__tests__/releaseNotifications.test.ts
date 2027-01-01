@@ -2,7 +2,7 @@
  * The release events in USER NOTIFICATIONS and the status bar count (release_cycles 10_rcy10;
  * services/releaseNotifications.ts, utils/userNotifications.ts, handlers/releaseStatusBar.ts).
  *
- *   RNOT-1 the six types: listed and toggled; each written through the log, listed in USER NOTIFICATIONS with its
+ *   RNOT-1 the seven types: listed and toggled; each written through the log, listed in USER NOTIFICATIONS with its
  *          release named and linked, and merged in NOTIFICATIONS
  *   RNOT-2 an ask or decision of a `rel-*` run carries its release (the log fills it in); another run's does not
  *   RNOT-3 the dependency question is open until an ask of its run is answered after it
@@ -21,7 +21,7 @@ installVscodeStub();
 
 import { configureNotificationLog, emitNotifications, readNotificationEvents, type NotificationDraft } from '../../services/notificationLog.js';
 import {
-    dependencyGateDraft, followEventDrafts, releaseDoneDraft, releaseOfRunName, requestReceivedDraft, takeInOwedDrafts, withRunRelease,
+    dependencyGateDraft, followEventDrafts, releaseDoneDraft, dependencySyncedDraft, releaseOfRunName, requestReceivedDraft, takeInOwedDrafts, withRunRelease,
 } from '../../services/releaseNotifications.js';
 import { raiseTodoEvents, setTodoEventPorts } from '../../services/todoEventRunner.js';
 import { NOTIFICATION_TYPES, NOTIFICATION_TYPE_INFO, RELEASE_NOTIFICATION_TYPES, USER_NOTIFICATION_TYPES, groupLine, groupNotifications, type NotificationEvent } from '../../utils/notificationEvents.js';
@@ -44,8 +44,8 @@ function log(run = 'default'): { file: string; events(): NotificationEvent[] } {
 const read = (rel: string): string => fs.readFileSync(path.join(EXT, rel), 'utf8');
 
 describe('release events in USER NOTIFICATIONS (10_rcy10)', () => {
-    test('RNOT-1: the six types, listed, linked and merged', () => {
-        assert.deepEqual([...RELEASE_NOTIFICATION_TYPES], ['releaseDependencyGate', 'releaseProviderChanged', 'releaseFlowChanged', 'releaseTakeInOwed', 'releaseRequestReceived', 'releaseDone']);
+    test('RNOT-1: the seven types, listed, linked and merged', () => {
+        assert.deepEqual([...RELEASE_NOTIFICATION_TYPES], ['releaseDependencyGate', 'releaseProviderChanged', 'releaseFlowChanged', 'releaseTakeInOwed', 'releaseRequestReceived', 'releaseDone', 'releaseDependencySynced']);
         for (const t of RELEASE_NOTIFICATION_TYPES) {
             assert.ok(NOTIFICATION_TYPES.includes(t) && USER_NOTIFICATION_TYPES.includes(t), `${t} listed (the views' toggles)`);
             assert.ok(NOTIFICATION_TYPE_INFO[t].label && NOTIFICATION_TYPE_INFO[t].icon, `${t} has a toggle label and icon`);
@@ -58,11 +58,12 @@ describe('release events in USER NOTIFICATIONS (10_rcy10)', () => {
             ...takeInOwedDrafts('app@1.1.1', [{ release: 'app@1.2.0', action: 'takeIn' }]),
             requestReceivedDraft({ product: 'app', quest: 'q', candidate: 'c1', flow: 'proposed' }, { title: 'Export', neededBy: { release: 'core@2.0.0' } }, 'core')!,
             releaseDoneDraft('app@1.0.0', 'q'),
+            dependencySyncedDraft('app@1.2.0', 'q', 'rel-app-1_2_0', 'Dependency update of app@1.2.0 applied by the extension (DEP-3 status a → b): 1 entry, 0 todos created, 1 PRM write; nothing needs a decision'),
         ]);
         const events = l.events();
         assert.deepEqual(events.map((e) => [e.type, e.release]), [
             ['releaseDependencyGate', 'app@1.2.0'], ['releaseProviderChanged', 'app@1.2.0'], ['releaseFlowChanged', 'app@1.2.0'],
-            ['releaseTakeInOwed', 'app@1.2.0'], ['releaseRequestReceived', 'core@2.0.0'], ['releaseDone', 'app@1.0.0'],
+            ['releaseTakeInOwed', 'app@1.2.0'], ['releaseRequestReceived', 'core@2.0.0'], ['releaseDone', 'app@1.0.0'], ['releaseDependencySynced', 'app@1.2.0'],
         ], 'once per event and release; a target without a release none');
         const rows = userNotificationRows(events);
         assert.deepEqual(rows.map((r) => r.type).sort(), [...RELEASE_NOTIFICATION_TYPES].sort());
@@ -77,6 +78,10 @@ describe('release events in USER NOTIFICATIONS (10_rcy10)', () => {
         assert.match(provider.title, /app@1\.2\.0: the provider changed p\/d1 \(status not-started → in-progress\)/);
         assert.deepEqual(provider.release, { release: 'app@1.2.0', quest: 'q' }, 'the owning quest, not the provider window\'s');
         assert.equal(rows.find((r) => r.type === 'releaseDependencyGate')!.run, 'rel-app-1_2_0');
+        // relevt3: the dependency update the extension ran by itself, one line in the release's run.
+        const synced = rows.find((r) => r.type === 'releaseDependencySynced')!;
+        assert.match(synced.title, /^Dependency update of app@1\.2\.0 applied by the extension/);
+        assert.equal(synced.run, 'rel-app-1_2_0');
         // NOTIFICATIONS merges a type's events of one source.
         const two = [...events.filter((e) => e.type === 'releaseDone'), { ...events.find((e) => e.type === 'releaseDone')!, id: 'x2', release: 'app@1.1.0' }];
         const groups = groupNotifications(two);

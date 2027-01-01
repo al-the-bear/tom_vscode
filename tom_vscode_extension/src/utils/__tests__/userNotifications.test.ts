@@ -58,7 +58,7 @@ describe('USER NOTIFICATIONS', () => {
     test('UN-1: the types in NOTIFICATIONS', () => {
         assert.deepEqual(NOTIFICATION_TYPES.slice(0, 5), ['itemQueued', 'itemDeleted', 'todoCreated', 'todoUpdated', 'todoChanged'], 'the old five first, in order');
         assert.deepEqual(USER_NOTIFICATION_TYPES, ['askOpened', 'askClosed', 'userNotified', 'answer', 'subprocessSuggested', 'decisionWaiting', 'userTodo', 'queueHolding', 'todoSuggested', 'attention',
-            'releaseDependencyGate', 'releaseProviderChanged', 'releaseFlowChanged', 'releaseTakeInOwed', 'releaseRequestReceived', 'releaseDone'], 'the release events last (10_rcy10)');
+            'releaseDependencyGate', 'releaseProviderChanged', 'releaseFlowChanged', 'releaseTakeInOwed', 'releaseRequestReceived', 'releaseDone', 'releaseDependencySynced'], 'the release events last (10_rcy10; relevt3: the dependency update run by the extension)');
         for (const t of NOTIFICATION_TYPES) { assert.ok(NOTIFICATION_TYPE_INFO[t].label && NOTIFICATION_TYPE_INFO[t].icon, t); }
         assert.ok(USER_NOTIFICATION_TYPES.every((t) => NOTIFICATION_TYPES.includes(t)));
         // Merge rules: unchanged for the old types, the same for the new ones.
