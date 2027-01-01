@@ -201,12 +201,13 @@ describe('the release master\'s watch', () => {
         const delivery = new AgentMessageDelivery({
             store: { exchanges: () => [], open: () => { throw new Error('no'); }, delivered: () => undefined, close: () => undefined },
             windowQuest: () => 'q', questWindowOpen: () => true,
-            queue: { enqueue: async (run: string) => { queued.push(run); return 'i'; } } as unknown as AgentMessageDeliveryPorts['queue'],
+            queue: { waitingItem: () => undefined, runningTaker: () => undefined, enqueue: async (run: string) => { queued.push(run); return 'i'; } } as unknown as AgentMessageDeliveryPorts['queue'],
             toInbox: () => undefined, supervisorsHere: () => [], reminderMinutes: () => 0, now: () => at(0),
             releaseStatus: (r: string) => (r === 'old@1.0.0' ? 'withdrawn' : 'inWork'),
         } as unknown as AgentMessageDeliveryPorts);
         assert.deepEqual(await delivery.sendEvent({ quest: 'q', run: 'rel-old-1_0_0' }, 'x', { release: 'old@1.0.0' }), { delivered: 'dropped' });
-        assert.equal((await delivery.sendEvent({ quest: 'q', run: 'rel-app-1_2_0' }, 'x', { release: 'app@1.2.0' })).delivered, 'queued');
+        assert.equal((await delivery.sendEvent({ quest: 'q', run: 'rel-app-1_2_0' }, 'x', { release: 'app@1.2.0' })).delivered, 'buffered', 'no turn, no digest: an item at the burst\'s end (relevt1)');
+        await delivery.flushEvents();
         assert.deepEqual(queued, ['rel-app-1_2_0']);
     });
     test('RWS-5: deadlines at risk, once per dependency change and phase', async () => {

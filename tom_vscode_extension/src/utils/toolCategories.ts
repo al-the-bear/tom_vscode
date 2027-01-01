@@ -21,6 +21,7 @@ export const CATEGORY_MAP: Record<string, string[]> = {
     'Agent Collaboration': [
         'tomAi_getCollaborators',
         'tomAi_sendToAgent',
+        'tomAi_placeMessage',
         'tomAi_answerAgent',
         'tomAi_closeExchange',
         'tomAi_getInbox',

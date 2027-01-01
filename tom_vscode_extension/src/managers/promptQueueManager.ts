@@ -9,6 +9,7 @@
 import { partnerOfMember } from '../utils/releaseTodoMembers';
 import { canUpdateRunningPrompt, sendUpdateToRunningPrompt } from '../services/agentSdkLiveInputs';
 import { mergeDependencyUpdate } from '../services/dependencyEvents';
+import { intakeInboxEvent, withStageDigest } from '../services/releaseEventHooks';
 import { DEFAULT_RUN, coordinatorRoleOfRun, isStandardRun, normalizeRun, parseReleaseRunName } from '../utils/processRuns';
 import { parseItemProcess, parsePromptOrigin, promptOriginToYaml, promptOriginVariables, type ItemProcess, type PromptOrigin } from '../utils/promptOrigin';
 import { todoChatVariablesPlan, todoProfilesRefusal, type TodoChatVariables } from '../utils/todoRunSettings';
@@ -8026,8 +8027,13 @@ export class PromptQueueManager {
         try {
             // The prompt runs as the process position it belongs to (processRunContext).
             // Its tool calls run as this item: a wait for the user they open is shown on it (userWaits).
+            // A prompt of the lane's process, a quiet check or a release-master item carries the lane's release events
+            // once (relevt1, services/releaseEventHooks.ts).
+            const sentText = stageItem
+                ? withStageDigest({ run: itemRun(stageItem), ofProcess: !!(stageItem.processRun || stageItem.process), ...(stageItem.agentMessage ? { agentMessage: stageItem.agentMessage } : {}) }, expandedText)
+                : expandedText;
             const result = await runAsQueueItem(waitItem?.id, () => runInProcessPosition(resolved.processRun, () => runWithQueueRole(roleSource, () => AnthropicHandler.instance.sendMessage({
-                userText: expandedText,
+                userText: sentText,
                 profile: coercedProfile,
                 configuration,
                 tools: ALL_SHARED_TOOLS,
@@ -8646,6 +8652,12 @@ export class PromptQueueManager {
     private async _queueInboxItem(inbox: InboxItem, file: string): Promise<void> {
         // A control item another quest sent (vscimpb187): queued as one in the named run, without session or profile.
         if (inbox.control) { await this._queueInboxControlItem(inbox, inbox.control, file); return; }
+        // A release event another quest's window sent follows the event rules here (relevt1): a turn, the front of the
+        // lane for an urgent kind, the lane's digest, a burst item — not an item of its own at the end of the lane.
+        if (inbox.agentMessage?.kind === 'event') {
+            const run = inbox.run && questRunExists(WsPaths.getWorkspaceQuestId() || 'default', inbox.run) ? inbox.run : DEFAULT_RUN;
+            if (await intakeInboxEvent(run, inbox.text, inbox.agentMessage)) { logQueue(`Inbox item ${file}: an event from ${inbox.from.quest}, placed in run ${run}`); return; }
+        }
         const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
         const folder = this.sessionsFolder();
         const conversion = planInboxConversion(inbox, {

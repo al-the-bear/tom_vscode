@@ -3,7 +3,9 @@
  * `<globalStorage>/collab/` (services/agentExchanges.ts), the delivery over this window's queue
  * (services/agentMessageDelivery.ts), the watcher that delivers what the store gets for this window's quest, the
  * supervisors' reminder timer, and the hook that closes a `tell` whose item was sent. Started at activation
- * ({@link startAgentMessages}); the exchange tools (07_cex3) use {@link liveAgentMessages}.
+ * ({@link startAgentMessages}); the exchange tools (07_cex3) use {@link liveAgentMessages}. The release events'
+ * lane digests are kept in the machine-local `_ai/local/` (services/releaseEventDigestStore.ts); the queue reaches
+ * them through services/releaseEventHooks.ts (a stage's digest, the inbox intake).
  */
 
 import * as os from 'os';
@@ -13,6 +15,11 @@ import { randomUUID } from 'crypto';
 import { toolPort, hasToolPort } from './toolPorts';
 import { AgentExchangeStore, watchAgentExchanges } from '../services/agentExchanges';
 import { AgentMessageDelivery, type AgentMessageDeliveryPorts } from '../services/agentMessageDelivery';
+import { mergeDependencyUpdate } from '../services/dependencyEvents';
+import { addToDigestFile, takeDigest } from '../services/releaseEventDigestStore';
+import { setReleaseEventHooks } from '../services/releaseEventHooks';
+import { combineEvents } from '../utils/agentMessages';
+import { withDigestBlock } from '../utils/releaseEventDigest';
 import { ensureQueueFolder } from '../storage/queueFileStorage';
 import { groupsSupervisedBy, type AgentRunRef } from '../utils/agentGroups';
 import { reminderMinutesOf } from '../utils/agentMessages';
@@ -40,6 +47,18 @@ function queue(): import('../managers/promptQueueManager').PromptQueueManager | 
 
 const windowQuest = (): string => WsPaths.getWorkspaceQuestId() || '';
 
+/** Where the lane digests are kept: the machine-local `_ai/local/`. */
+const digestFolder = (): string | undefined => WsPaths.ai('local');
+
+/** Whether a process of this window's quest is in progress in lane `run` (its next prompt takes the lane's digest). */
+function processInProgress(run: string): boolean {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo processes read the todo files
+        const { listTodoProcesses } = require('../managers/todoProcessPositions') as typeof import('../managers/todoProcessPositions');
+        return listTodoProcesses(windowQuest() || 'default').some((r) => r.run === run && r.levels[0]?.completed !== true);
+    } catch { return false; }
+}
+
 /** The live ports of the delivery. */
 function livePorts(store: AgentExchangeStore, windowId: string): AgentMessageDeliveryPorts {
     return {
@@ -51,10 +70,11 @@ function livePorts(store: AgentExchangeStore, windowId: string): AgentMessageDel
             runningTaker: (run) => queue()?.runningMessageTakerOfRun(run)?.id,
             messageWaiting: (id, text) => queue()?.messageWaitingItem(id, text).ok === true,
             messageRunning: (id, text) => queue()?.messageRunningItem(id, text).ok === true,
-            enqueue: async (run, body, meta) => {
+            enqueue: async (run, body, meta, opts) => {
                 const q = queue();
                 if (!q) { throw new Error('The prompt queue is not running in this window.'); }
-                const item = await q.enqueue({ originalText: body, agentMessage: meta, run, runIsExplicit: true, initialStatus: 'pending', automatic: true });
+                // `message`: the queue-position rule puts it at the front of its lane, behind a sending item (utils/queuePositionRule.ts).
+                const item = await q.enqueue({ originalText: body, agentMessage: meta, run, runIsExplicit: true, initialStatus: 'pending', automatic: true, ...(opts?.front ? { message: true } : {}) });
                 return item.id;
             },
             waitingMessages: (run) => (queue()?.waitingMessagesOfRun(run) ?? []).map((i) => ({ id: i.id, agentMessage: i.agentMessage })),
@@ -79,6 +99,12 @@ function livePorts(store: AgentExchangeStore, windowId: string): AgentMessageDel
         },
         reminderMinutes: () => reminderMinutesOf(loadSendToChatConfig()?.collab?.reminderMinutes),
         now: () => new Date(),
+        digest: {
+            holds: (run) => !!digestFolder() && processInProgress(run),
+            add: (run, event) => { const folder = digestFolder(); if (folder) { addToDigestFile(folder, windowQuest() || 'default', run, event); } },
+        },
+        setTimer: (ms, fn) => { setTimeout(fn, ms).unref?.(); },
+        combineEvents: (waiting, next) => mergeDependencyUpdate(waiting, next) ?? combineEvents(waiting, next),
         releaseStatus: (release) => {
             try {
                 // eslint-disable-next-line @typescript-eslint/no-require-imports -- the release tools load the SOM runtime
@@ -109,6 +135,14 @@ export function startAgentMessages(globalStorage: string, windowId: string, log:
             log(`Agent messages: ${item.id} finished, the exchange not updated: ${err instanceof Error ? err.message : String(err)}`);
         }
     });
+    // The queue's two release-event hooks: a stage's lane digest, the inbox intake.
+    setReleaseEventHooks({
+        stageDigest: (item, text) => {
+            const folder = digestFolder();
+            return folder && item.run ? withDigestBlock(text, takeDigest(folder, windowQuest() || 'default', item.run)) : text;
+        },
+        inboxIntake: async (run, body, meta) => { await delivery.placeEvent(run, body, meta); return true; },
+    });
     deliver();
-    return () => { stopWatch(); clearInterval(timer); stopFinished?.(); live = undefined; };
+    return () => { stopWatch(); clearInterval(timer); stopFinished?.(); void delivery.flushEvents(); setReleaseEventHooks({}); live = undefined; };
 }

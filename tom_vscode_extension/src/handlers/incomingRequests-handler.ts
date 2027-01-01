@@ -169,14 +169,17 @@ class IncomingRequestsViewProvider implements vscode.WebviewViewProvider {
 
 /**
  * A message to the release master of `release` (its lane `rel-<product>-<x>_<y>_<z>`) in `providerQuest`: true when
- * it is queued in that lane, false when it waits in the quest's inbox (or there is no messaging in this window).
+ * it is placed in that lane (a turn, an item, the lane's digest), false when it waits in the quest's inbox (or there
+ * is no messaging in this window).
  */
 async function liveSendToReleaseMaster(providerQuest: string, release: string, text: string, data: Record<string, unknown>): Promise<boolean> {
     const { releaseRunName } = require('../utils/processRuns') as typeof import('../utils/processRuns');
     const messages = (require('../tools/agentMessagesLive') as typeof import('../tools/agentMessagesLive')).liveAgentMessages();
     if (!messages) { return false; }
     const [product, version] = release.split('@');
-    return (await messages.delivery.sendEvent({ quest: providerQuest, run: releaseRunName(product, version) }, text, { data, release })).delivered === 'queued';
+    const delivered = (await messages.delivery.sendEvent({ quest: providerQuest, run: releaseRunName(product, version) }, text, { data, release })).delivered;
+    // Placed in this window (a turn, an item, the lane's digest, a burst item): told; the inbox or dropped: not yet.
+    return delivered !== 'inbox' && delivered !== 'dropped';
 }
 
 /** Register INCOMING REQUESTS in @TOM PRODUCT. */

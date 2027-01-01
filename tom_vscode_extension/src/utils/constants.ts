@@ -187,6 +187,7 @@ export const AVAILABLE_LLM_TOOLS = [
     // Agent collaboration (07_cex3)
     'tomAi_getCollaborators',
     'tomAi_sendToAgent',
+    'tomAi_placeMessage',
     'tomAi_answerAgent',
     'tomAi_closeExchange',
     'tomAi_getInbox',
