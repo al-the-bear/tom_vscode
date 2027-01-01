@@ -238,7 +238,24 @@ function liveMigrationPorts(base: SpecReleaseDeps): RootMigrationPorts | undefin
         },
         writeReleaseFields: (quest, todoId, f) => {
             // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's key
-            todos.updateTodo(quest, todoId, { title: f.title, group_kind: f.groupKind, release: f.release, product: f.product } as Parameters<typeof todos.updateTodo>[2]);
+            todos.updateTodo(quest, todoId, { title: f.title, description: f.description, group_kind: f.groupKind, release: f.release, product: f.product } as Parameters<typeof todos.updateTodo>[2]);
+        },
+        dateCode: () => (require('../utils/idPrefix') as typeof import('../utils/idPrefix')).buildIdPrefix(new Date()),
+        todoFiles: () => {
+            // Every quest's todo files: a rename rewrites references across quests (questTodoManager renameQuestTodo).
+            const out: string[] = [];
+            let quests: string[] = [];
+            try { quests = fs.readdirSync(questsRoot); } catch { quests = []; }
+            for (const q of quests) {
+                let names: string[] = [];
+                try { names = fs.readdirSync(path.join(questsRoot, q)); } catch { continue; }
+                for (const n of names) { if (n.endsWith('.todo.yaml')) { out.push(path.join(questsRoot, q, n)); } }
+            }
+            return out;
+        },
+        renameTodo: (quest, from, to) => {
+            const r = todos.renameQuestTodo(quest, from, to);
+            return r.ok ? { ok: true } : { ok: false, reason: r.reason };
         },
         writeProcessEntry: (quest, todoId, run, variables) => {
             const key = { quest, todoId, process: 'tom_specs' };
@@ -258,6 +275,8 @@ function liveMigrationPorts(base: SpecReleaseDeps): RootMigrationPorts | undefin
             items: (queue()?.items ?? []).map((i) => ({
                 id: i.id, run: itemRun(i),
                 ofTodo: i.processRun?.todoId === todoId || (i.process as { todo?: string } | undefined)?.todo === todoId || i.todoIdPattern === todoId,
+                // A finished item of an earlier step keeps no other todo in the lane (specmig2).
+                ...(i.status === 'sent' || i.status === 'chat-sent' ? { finished: true } : {}),
             })),
             sessions: sessions.listSessions(sessionFolder(quest)).map((s) => s.name),
         }),

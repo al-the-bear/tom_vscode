@@ -10,8 +10,9 @@
  *   folders, `node_modules`, `ztmp`, `zom_*` and nested clones (another repository, searched only when the quest
  *   names it). A folder two quests find (a repository both name) goes to the quest named like the repository
  *   holding it; with no such quest it is reported and nobody gets it. A folder that is a product folder already
- *   is left to its quest. The product: the quest's id, the name from the first heading of
- *   the folder's `README.md` (else the quest id), the folder, no projects. Two or more such folders are reported
+ *   is left to its quest. The product: the quest's id, the name the quest's display name (the `**Quest Name:**`
+ *   line of `overview.<quest>.md`), else the first heading of the folder's `README.md`, which often names the
+ *   specification rather than the product, else the quest id; the folder, no projects. Two or more such folders are reported
  *   (a note) and get no product; none, nothing.
  * - **Repo-based quests** keep their record in their own repository: reported (a note), left as they are.
  *
@@ -85,6 +86,14 @@ function readmeTitle(folder: string): string | undefined {
         if (m) { return m[1]; }
     }
     return undefined;
+}
+
+/** The quest's display name: the `**Quest Name:**` line of its overview, or undefined. */
+function questDisplayName(questsRoot: string, quest: string): string | undefined {
+    let text: string;
+    try { text = fs.readFileSync(path.join(questsRoot, quest, `overview.${quest}.md`), 'utf8'); } catch { return undefined; }
+    const m = /^\*\*Quest Name:\*\*\s*(.+?)\s*$/m.exec(text.replace(/\r\n?/g, '\n'));
+    return m && m[1] ? m[1] : undefined;
 }
 
 const posix = (p: string): string => p.split(path.sep).join('/');
@@ -162,7 +171,7 @@ export function migrateQuestProducts(ctx: QuestProductsContext): void {
             ctx.note(quest, `specification folder ${folder}, but the quest id "${quest}" is no product id: no product written`);
             continue;
         }
-        const name = readmeTitle(path.join(ctx.root, folder)) ?? quest;
+        const name = questDisplayName(questsRoot, quest) ?? readmeTitle(path.join(ctx.root, folder)) ?? quest;
         ctx.change(quest, `${QUEST_RECORD_FILE}: product ${quest} "${name}" (folder ${folder})`);
         if (ctx.apply) {
             const written = writeQuestProduct(questsRoot, quest, { id: quest, name, folder }, { mode: 'add' });

@@ -174,6 +174,9 @@ async function migrateIn(r: ReturnType<typeof makeRoot>, o: { mode?: string; del
             fs.appendFileSync(r.todoFile, `    group_kind: release\n    release: ${f.release}\n`);
         },
         writeProcessEntry: (_q, _id, run) => { release.run = run; },
+        dateCode: () => 'baae',
+        todoFiles: () => [r.todoFile],
+        renameTodo: () => ({ ok: true }),
         readRelease: () => release as { groupKind?: string; release?: string; run?: string },
         laneSnapshot: () => ({ otherTodos: [], items: [], sessions: [] }),
         lane: { moveQueueLane: () => undefined, renameSession: () => true, renameChatVariables: () => undefined },
@@ -228,9 +231,9 @@ describe('tomAi_migrateSpecRoot on real repositories (specmig1)', () => {
         assert.ok(reports.some((m) => /moving the files \(2 of 2/.test(m)), reports.join('\n'));
         assert.deepEqual(answer.estimate, { folders: 2, files: 2, documents: 1, referenceFiles: 2, references: 2 });
         const stages = (answer.stages as Array<{ stage: string; ms: number }>).map((s) => s.stage);
-        assert.deepEqual(stages, ['dryRun', 'tomspecs:before', 'tomspecs:move', 'tomspecs:write', 'tomspecs:done', 'releaseTodo', 'afterCheck', 'commits']);
+        assert.deepEqual(stages, ['dryRun', 'tomspecs:before', 'tomspecs:move', 'tomspecs:write', 'tomspecs:done', 'releaseTodo', 'afterCheck', 'renameTodo', 'commits']);
         assert.ok((answer.stages as Array<{ stage: string; ms: number }>).find((s) => s.stage === 'tomspecs:write')!.ms >= 1000, 'the stage times');
-        assert.equal(lease.released, 0);
+        assert.deepEqual([lease.claimed, lease.released], [2, 1], 'claimed, then handed to the renamed release todo (specmig2)');
     });
 
     test('RWU-4: a tomspecs built before --progress: binaryOutdated, nothing moved', async () => {

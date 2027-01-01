@@ -160,6 +160,8 @@ export interface LaneRenameItem {
     run: string;
     /** The item runs the moving todo (its process, its walk, its TODO item). */
     ofTodo: boolean;
+    /** The item is finished (sent): it holds nothing in the lane and keeps no other todo in it (specmig2). */
+    finished?: boolean;
 }
 
 /** What a lane rename does ({@link planLaneRename}). */
@@ -167,8 +169,9 @@ export interface LaneRenamePlan {
     from: string;
     to: string;
     /**
-     * The lane is shared — another todo's process runs in it, or an item of it belongs to another todo — so it is not
-     * renamed: only the moving todo's own items go to the new lane.
+     * The lane is shared — another todo's process runs in it, or an unfinished item of it belongs to another todo — so
+     * it is not renamed: only the moving todo's own items go to the new lane. Finished items of earlier steps do not
+     * make it shared.
      */
     shared: boolean;
     /** The queue items whose run becomes `to`. */
@@ -195,7 +198,7 @@ export function planLaneRename(input: {
     const from = normalizeRun(input.from);
     const to = normalizeRun(input.to);
     const inLane = input.items.filter((i) => normalizeRun(i.run) === from);
-    const shared = isStandardRun(from) || input.otherTodos.length > 0 || inLane.some((i) => !i.ofTodo);
+    const shared = isStandardRun(from) || input.otherTodos.length > 0 || inLane.some((i) => !i.ofTodo && !i.finished);
     if (from === to) { return { from, to, shared, items: [], settings: false, sessions: [] }; }
     if (shared) {
         return { from, to, shared, items: inLane.filter((i) => i.ofTodo).map((i) => i.id), settings: false, sessions: [] };

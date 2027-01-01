@@ -14,7 +14,9 @@
  *      (`stateFileRemains`): the automatic `_ai` format migration moves it into a todo first. Its position must be one
  *      the current tom_specs process has (`positionUnknown`, naming the phases and steps it offers).
  *   3. **A step boundary and clean trees:** no queue item of the todo's lane pending or sending (`notAtStepBoundary`),
- *      no change in the product repository or in `_ai` (`dirtyTree`, naming the paths).
+ *      no change in the product repository or in the quest's folder of `_ai` (`dirtyTree`, naming the paths). The
+ *      machine-written journals and trails there (`history/`, the Q&A journals) and the rest of `_ai` do not count:
+ *      other quests and sessions write them all the time, and the undo resets only the paths the migration writes.
  *   4. **The rights:** inside a process step it writes; elsewhere the call is an ask you confirm (`declined`).
  *   5. **The lease** `named://release/<product>@1.x` is claimed for the todo (`held` refuses, naming the holder).
  *   4a. **The dry run first:** the command with `--dry-run` gives the plan (the folders and files that move, the release
@@ -28,15 +30,20 @@
  *      the release document and the rewritten references, and relinks the links out of the moved folders. It runs
  *      with a two-hour limit (spec-checks.ts SPEC_ROOT_MIGRATE_TIMEOUT_MS, not a check's five minutes), its progress
  *      lines (`--progress`) shown in a cancellable progress notification; the answer names each stage's time.
- *   7. **The release todo:** the process todo gets `group_kind: release`, `release`, `product` and the title
- *      "Specification of `<product name>` 1.0.0"; its `tom_specs` entry the variables `release-version`,
- *      `release-line`, `release-folder`, `release-kind`, `release-path`, `process-subject` and the run
- *      `rel-<product>-1_0_0`; the lane is renamed (utils/processRuns.ts `planLaneRename`: a shared lane stays, only
- *      the todo's own items move).
+ *   7. **The release todo:** the process todo gets `group_kind: release`, `release`, `product`, the title
+ *      "Specification of <product name> 1.0.0" and a description naming its release, lane and folder; its
+ *      `tom_specs` entry the variables `release-version`, `release-line`, `release-folder`, `release-kind`,
+ *      `release-path`, `process-subject` and the run `rel-<product>-1_0_0`; the lane is renamed
+ *      (utils/processRuns.ts `planLaneRename`: a shared lane stays, only the todo's own items move; finished items do
+ *      not make it shared).
+ *   8a. **Its id** (after the after-check): renamed by the release todo id rule `<product>_r1-0-0_<date code>-specification`
+ *      (tom_specs_phases_and_todos.md § 3) with the rename-todo logic (references follow, a stub keeps the old id);
+ *      an id that follows the rule already is kept. The lease is handed to the new id.
  *   8. **The after-check:** the release folder holds its release document and `documents/`, the todo reads back as the
  *      release todo.
- *   9. **Commits:** one in the product repository and one in `_ai`, each by path; MD Browser panels on moved files are
- *      closed and opened again on the new paths.
+ *   9. **Commits:** one in the product repository (the whole release folder with it: a file the command made there is
+ *      never left staged) and one in `_ai` (with every todo file the rename changed), each by path; MD Browser panels
+ *      on moved files are closed and opened again on the new paths.
  *
  * **Undone when it stops:** a timeout, a cancel, a crash or a failed check of the command, and a failed later step
  * (the release todo, the after-check, a commit) undo everything, in both repositories: the moved folders renamed back
@@ -140,8 +147,14 @@ export interface RootMigrationPorts {
     now?(): number;
     /** The file holding the todo (absolute). */
     todoFile(quest: string, todoId: string): string | undefined;
-    /** Write the release todo's fields (title, group_kind, release, product). */
-    writeReleaseFields(quest: string, todoId: string, fields: { title: string; groupKind: 'release'; release: string; product: string }): void;
+    /** Write the release todo's fields (title, description, group_kind, release, product). */
+    writeReleaseFields(quest: string, todoId: string, fields: { title: string; description: string; groupKind: 'release'; release: string; product: string }): void;
+    /** Today's date code (tomAi_generateIdPrefix): the release todo's id carries it. */
+    dateCode(): string;
+    /** Every todo file of the quests (absolute): what a todo rename may rewrite, read before it to know what it changed. */
+    todoFiles(): string[];
+    /** Rename todo `from` of `quest` to `to` with the rename-todo logic (its references, the stub of the old id). */
+    renameTodo(quest: string, from: string, to: string): { ok: true } | { ok: false; reason: string };
     /** Write the todo's tom_specs entry: its run and variables. */
     writeProcessEntry(quest: string, todoId: string, run: string, variables: Record<string, string>): void;
     /** Read back the todo's release fields and its tom_specs run. */
@@ -188,6 +201,25 @@ function providersYaml(list: MigrationProvider[]): string {
     return list.length
         ? list.map((p) => `- id: ${q(p.id)}\n  name: ${q(p.name)}\n  kind: ${p.kind}\n  quest: ${q(p.quest)}\n${p.repository ? `  repository: ${q(p.repository)}\n` : ''}${p.specRoot ? `  specRoot: ${q(p.specRoot)}\n` : ''}`).join('')
         : '[]\n';
+}
+
+/**
+ * The files in a quest's folder other writers change all the time (specmig2): the session trails and histories, the
+ * Q&A journals. The clean-tree check passes them by; the migration writes none of them but its reference rewrite.
+ */
+const MACHINE_WRITTEN = [/(^|\/)history\//, /(^|\/)qa\.[^/]*\.md$/, /(^|\/)question_and_answers\//, /(^|\/)tool_timings\.md$/, /(^|\/)ai_hook_parity\.md$/];
+
+/** The path of a `git status --porcelain` line (the new one of a rename). */
+const porcelainPath = (line: string): string => { const p = line.slice(3); const arrow = p.indexOf(' -> '); return arrow >= 0 ? p.slice(arrow + 4) : p; };
+
+/** The release todo's id by the id rule (tom_specs_phases_and_todos.md § 3): `<product>_r<version>_<date code>-specification`. */
+export function releaseTodoIdFor(product: string, version: string, dateCode: string): string {
+    return `${releaseTodoIdStem(product, version)}${dateCode}-specification`;
+}
+
+/** What every release todo id of `<product>@<version>` starts with: `<product>_r<version with hyphens>_`. */
+function releaseTodoIdStem(product: string, version: string): string {
+    return `${product}_r${version.replace(/\./g, '-')}_`;
 }
 
 /** Paths changed in a clean-tree check: `git status --porcelain` lines limited to `scope`. */
@@ -359,7 +391,9 @@ export async function migrateSpecRoot(ports: RootMigrationPorts, input: RootMigr
     const productRepo = topOf(ports, specRoot);
     if (!productRepo) { return refuse('notInGit', `${p.folderRel} is in no git repository.`); }
     const dirtyProduct = dirtyPaths(ports, productRepo, '.');
-    const dirtyAi = dirtyPaths(ports, ports.aiRoot, '.');
+    // In _ai only the quest's folder, without its machine-written journals and trails (specmig2).
+    const questRel = path.relative(ports.aiRoot, ports.questFolder(p.quest)).split(path.sep).join('/');
+    const dirtyAi = dirtyPaths(ports, ports.aiRoot, [questRel]).filter((l) => !MACHINE_WRITTEN.some((re) => re.test(porcelainPath(l))));
     if (dirtyProduct.length || dirtyAi.length) {
         return refuse('dirtyTree', 'The product repository and _ai must have no changes: commit or move them first.', {
             ...(dirtyProduct.length ? { product: { repository: productRepo, changes: dirtyProduct.slice(0, 20) } } : {}),
@@ -447,7 +481,11 @@ export async function migrateSpecRoot(ports: RootMigrationPorts, input: RootMigr
     const folderRel = path.relative(ports.root, releaseFolder).split(path.sep).join('/');
     let laneResult: { sessionsKept: string[] } = { sessionsKept: [] };
     try {
-        ports.writeReleaseFields(p.quest, todo.todoId, { title: `Specification of \`${p.name}\` ${MIGRATION_VERSION}`, groupKind: 'release', release, product: p.id });
+        ports.writeReleaseFields(p.quest, todo.todoId, {
+            title: `Specification of ${p.name} ${MIGRATION_VERSION}`,
+            description: `The release todo of ${release}, the initial development of the specification of ${p.name}: the tom_specs process runs on it in lane ${lane}; its release folder is ${folderRel}.`,
+            groupKind: 'release', release, product: p.id,
+        });
         ports.writeProcessEntry(p.quest, todo.todoId, lane, {
             ...todo.variables,
             /* eslint-disable @typescript-eslint/naming-convention -- the process's variable names */
@@ -472,6 +510,32 @@ export async function migrateSpecRoot(ports: RootMigrationPorts, input: RootMigr
     if (!ports.exists(prm) || !ports.exists(path.join(releaseFolder, 'documents'))) { return undoAll('afterCheckFailed', `releases/${MIGRATION_VERSION}/ lacks its release document or documents/.`); }
     if (back?.groupKind !== 'release' || back.release !== release || back.run !== lane) { return undoAll('afterCheckFailed', `${todo.todoId} does not read back as the release todo of ${release} in ${lane}.`); }
 
+    // 8a. Its id by the release todo id rule (specmig2), the lease handed to it; the todo files read before, so the
+    // commit takes what the rename changed and an undo puts them back.
+    clock.mark('renameTodo');
+    let releaseTodoId = todo.todoId;
+    const todoFilesBefore = new Map<string, string>();
+    if (!todo.todoId.startsWith(releaseTodoIdStem(p.id, MIGRATION_VERSION))) {
+        for (const f of ports.todoFiles()) { todoFilesBefore.set(f, ports.exists(f) ? ports.readFile(f) : ''); }
+        const newId = releaseTodoIdFor(p.id, MIGRATION_VERSION, ports.dateCode());
+        const renamed = ports.renameTodo(p.quest, todo.todoId, newId);
+        if (!renamed.ok) { return undoAll('renameFailed', `${todo.todoId} could not be renamed to ${newId} (${renamed.reason}).`); }
+        releaseTodoId = newId;
+        await ports.releaseLease(p.id, '1.x', owner);
+        const moved = await ports.claimLease(p.id, '1.x', { ...owner, releaseTodoId: newId });
+        if (!moved.ok) {
+            restoreTodoFiles();
+            return undoAll('renameFailed', `the release lease could not be handed to ${newId} (${moved.error}).`);
+        }
+        owner.releaseTodoId = newId;
+    }
+    /** The todo files the rename changed, back as they were. */
+    function restoreTodoFiles(): void {
+        for (const [f, text] of todoFilesBefore) { if (ports.readFile(f) !== text) { ports.writeFile(f, text); } }
+    }
+    const renameChanged = [...todoFilesBefore].filter(([f, text]) => ports.readFile(f) !== text).map(([f]) => f);
+    for (const f of ports.todoFiles()) { if (!todoFilesBefore.has(f) && releaseTodoId !== todo.todoId) { renameChanged.push(f); } }
+
     // 9. Commits and panels: the product repository first; a failed commit undoes everything (the product commit
     // taken back first when the _ai commit fails).
     clock.mark('commits');
@@ -479,16 +543,19 @@ export async function migrateSpecRoot(ports: RootMigrationPorts, input: RootMigr
     const aiTop = topOf(ports, ports.aiRoot) ?? ports.aiRoot;
     const commits: Answer[] = [];
     const message = `spec-root-migrate: move ${p.folderRel} into releases/${MIGRATION_VERSION} (${release})`;
-    const productRels = byRepo.get(productRepo) ?? [];
+    // The whole release folder (specmig2): a file the command made there and staged (an ideas README) goes with it.
+    const productRels = [...new Set([...(byRepo.get(productRepo) ?? []), path.relative(productRepo, releaseFolder).split(path.sep).join('/')])];
     const c1 = commitByPath(ports, productRepo, productRels, message);
-    if (c1.error) { return undoAll('commitFailed', `the commit in ${productRepo} failed (${c1.error}).`); }
+    if (c1.error) { restoreTodoFiles(); return undoAll('commitFailed', `the commit in ${productRepo} failed (${c1.error}).`); }
     commits.push({ repository: productRepo, ...c1 });
-    const aiRels = [...(byRepo.get(aiTop) ?? []), ...(todoFile ? [path.relative(ports.aiRoot, todoFile)] : [])];
-    const c2 = commitByPath(ports, aiTop, [...new Set(aiRels)], `${message}: ${todo.todoId} is its release todo`);
+    const aiRels = [...(byRepo.get(aiTop) ?? []), ...(todoFile ? [path.relative(ports.aiRoot, todoFile)] : []), ...renameChanged.map((f) => path.relative(aiTop, f))]
+        .map((r) => r.split(path.sep).join('/'));
+    const c2 = commitByPath(ports, aiTop, [...new Set(aiRels)], `${message}: ${releaseTodoId} is its release todo${releaseTodoId !== todo.todoId ? ` (renamed from ${todo.todoId})` : ''}`);
     if (c2.error) {
         // Why: the product commit is this run's own and not pushed; taking it back leaves the moves in the working
         // tree, which the undo then resets by path.
         ports.git(productRepo, ['reset', '-q', 'HEAD~1']);
+        restoreTodoFiles();
         return undoAll('commitFailed', `the commit in ${aiTop} failed (${c2.error}); the commit ${c1.commit} in ${productRepo} was taken back.`);
     }
     commits.push({ repository: aiTop, ...c2 });
@@ -504,7 +571,7 @@ export async function migrateSpecRoot(ports: RootMigrationPorts, input: RootMigr
     }
     return {
         ok: true,
-        release, folder: folderRel, releaseTodo: todo.todoId, lane, laneRenamed: !plan2.shared, ...(plan2.shared ? { movedItems: plan2.items } : {}),
+        release, folder: folderRel, releaseTodo: releaseTodoId, ...(releaseTodoId !== todo.todoId ? { renamedFrom: todo.todoId } : {}), lane, laneRenamed: !plan2.shared, ...(plan2.shared ? { movedItems: plan2.items } : {}),
         ...(laneResult.sessionsKept.length ? { sessionsKept: laneResult.sessionsKept } : {}),
         providers, commits, reopenedPanels: reopened, estimate, stages: clock.finish(), result: done,
     };

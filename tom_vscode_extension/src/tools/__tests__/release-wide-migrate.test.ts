@@ -18,6 +18,16 @@
  *          path, the MD Browser panels on moved files reopened on the new paths; `dryRun` runs the before-checks only
  *   RWM-4  a shared lane: not renamed, only the todo's items moved
  *   RWM-5  a failed command or after-check undoes everything: the moves by path, the todo file, the lane, the lease
+ *   RWM-7  (specmig2) finished items of other todos do not make a lane shared: a lane holding only sent items of
+ *          earlier steps is renamed whole; an unfinished item of another todo still keeps it
+ *   RWM-8  the release todo renamed by the id rule `<product>_r<version>_<date code>-specification` (its references and
+ *          stub by the rename), the lease handed to the new id, every todo file the rename changed in the _ai commit;
+ *          an id that follows the rule already is kept; a refused rename undoes the migration
+ *   RWM-9  the title `Specification of <product name> 1.0.0` without code quotes, and the release todo's description
+ *   RWM-10 the product commit holds the whole release folder: a file the command made and staged there (an ideas
+ *          README) is committed, none is left staged
+ *   RWM-11 the clean-tree check in _ai covers the migrated quest's folder only, and there not the machine-written
+ *          journals and trails: unrelated dirty files elsewhere in _ai do not stop it
  */
 
 import { describe, test } from 'node:test';
@@ -46,7 +56,9 @@ interface World {
     lease: { claimed: number; released: number; held?: boolean };
     lane: Array<[string, string, readonly string[], boolean]>;
     sessionsRenamed: Array<[string, string]>;
-    release: { groupKind?: string; release?: string; run?: string };
+    release: { groupKind?: string; release?: string; run?: string; title?: string; description?: string };
+    renamed: Array<[string, string]>;
+    leaseOwners: string[];
     variables?: Record<string, string>;
     closed: string[];
     opened: string[];
@@ -57,12 +69,12 @@ interface World {
 function world(o: {
     todos?: MigrationProcessTodo[]; stateFiles?: string[]; busy?: boolean; inStep?: boolean; confirm?: boolean; runOutcome?: SpecJsonRun['outcome'];
     passed?: boolean; items?: LaneRenameItem[]; otherTodos?: string[]; product?: Json; cloned?: boolean; failReadBack?: boolean;
-    ignoredRefs?: string[];
+    ignoredRefs?: string[]; renameRefused?: string;
 } = {}): World {
     const w: World = {
         files: new Map([[`${AI}/quests/q/todos.q.todo.yaml`, 'ORIGINAL']]),
         exists: new Set([SPEC, `${SPEC}/documents`]),
-        gitCalls: [], dirty: new Map(), lease: { claimed: 0, released: 0 }, lane: [], sessionsRenamed: [], release: {}, closed: [], opened: [], migrateArgs: [], movedBack: [],
+        gitCalls: [], dirty: new Map(), lease: { claimed: 0, released: 0 }, lane: [], sessionsRenamed: [], release: {}, closed: [], opened: [], migrateArgs: [], movedBack: [], renamed: [], leaseOwners: [],
         ports: undefined as unknown as RootMigrationPorts,
     };
     const todos = o.todos ?? [{ todoId: 'proc1_aa-specs', title: 'Specs', run: 'specs', phase: 'phase2', step: 'deepening', completed: false, variables: { 'process-subject': 'old' } }];
@@ -85,7 +97,12 @@ function world(o: {
                 const hit = args.slice(2).filter((a) => (o.ignoredRefs ?? []).some((i) => a === `quests/q/${i}`));
                 return { code: hit.length ? 0 : 1, stdout: hit.join('\n'), stderr: '' };
             }
-            if (args[0] === 'status') { return { code: 0, stdout: (w.dirty.get(dir) ?? []).join('\n'), stderr: '' }; }
+            if (args[0] === 'status') {
+                // Limited to the pathspec after `--`, as git limits it.
+                const scope = args.slice(args.indexOf('--') + 1);
+                const inScope = (l: string): boolean => scope.some((sp) => sp === '.' || l.slice(3) === sp || l.slice(3).startsWith(`${sp.replace(/\/$/, '')}/`));
+                return { code: 0, stdout: (w.dirty.get(dir) ?? []).filter(inScope).join('\n'), stderr: '' };
+            }
             if (args[0] === 'rev-parse') { return { code: 0, stdout: 'abc123\n', stderr: '' }; }
             return { code: 0, stdout: '', stderr: '' };
         },
@@ -94,8 +111,18 @@ function world(o: {
         removeTree: (abs) => { for (const e of [...w.exists]) { if (e === abs || e.startsWith(`${abs}/`)) { w.exists.delete(e); } } },
         moveBack: (to, from) => { w.movedBack.push([to, from]); for (const e of [...w.exists]) { if (e === to || e.startsWith(`${to}/`)) { w.exists.delete(e); w.exists.add(from + e.slice(to.length)); } } },
         scratch: () => '/r/ztmp/q_261217_spec-root-migrate',
-        claimLease: async () => { if (w.lease.held) { return { ok: false, code: 'held', error: 'held by rel-app-1_0_0 of quest x', holder: { quest: 'x' } }; } w.lease.claimed++; return { ok: true }; },
-        releaseLease: async () => { w.lease.released++; },
+        claimLease: async (_p, _l, owner) => { if (w.lease.held) { return { ok: false, code: 'held', error: 'held by rel-app-1_0_0 of quest x', holder: { quest: 'x' } }; } w.lease.claimed++; w.leaseOwners.push(`+${owner.releaseTodoId}`); return { ok: true }; },
+        releaseLease: async (_p, _l, owner) => { w.lease.released++; w.leaseOwners.push(`-${owner.releaseTodoId}`); },
+        dateCode: () => 'baae',
+        todoFiles: () => [...w.files.keys()].filter((f) => f.endsWith('.todo.yaml')),
+        renameTodo: (_q, from, to) => {
+            if (o.renameRefused) { return { ok: false, reason: o.renameRefused }; }
+            w.renamed.push([from, to]);
+            w.files.set(`${AI}/quests/q/todos.q.todo.yaml`, 'RENAMED');
+            w.files.set(`${AI}/quests/q/todos-deleted.q.todo.yaml`, 'STUB');
+            w.files.set(`${AI}/quests/other/todos.other.todo.yaml`, 'REFERENCE REWRITTEN');
+            return { ok: true };
+        },
         runMigrate: async (args) => {
             w.migrateArgs.push(args);
             const dry = args.includes('--dry-run');
@@ -113,9 +140,9 @@ function world(o: {
             return { command: 'root-migrate', exitCode: o.runOutcome === 'refused' ? 2 : 0, stderr: [], outcome: o.runOutcome ?? 'clean', json, ...(o.runOutcome === 'refused' ? { refused: { code: 'dirtyTree' } } : {}) } as SpecJsonRun;
         },
         todoFile: () => `${AI}/quests/q/todos.q.todo.yaml`,
-        writeReleaseFields: (_q, _id, f) => { w.release = { ...w.release, groupKind: f.groupKind, release: f.release }; w.files.set(`${AI}/quests/q/todos.q.todo.yaml`, 'CHANGED'); },
+        writeReleaseFields: (_q, _id, f) => { w.release = { ...w.release, groupKind: f.groupKind, release: f.release, title: f.title, description: f.description }; w.files.set(`${AI}/quests/q/todos.q.todo.yaml`, 'CHANGED'); },
         writeProcessEntry: (_q, _id, run, variables) => { w.release.run = run; w.variables = variables; },
-        readRelease: () => (o.failReadBack ? { groupKind: 'release' } : w.release),
+        readRelease: () => (o.failReadBack ? { groupKind: 'release' } : { groupKind: w.release.groupKind, release: w.release.release, run: w.release.run }),
         laneSnapshot: () => ({ otherTodos: o.otherTodos ?? [], items: o.items ?? [{ id: 'i1', run: 'specs', ofTodo: true }], sessions: ['default@specs', 'author@specs', 'default@default'] }),
         lane: {
             moveQueueLane: (from, to, ids, settings) => { w.lane.push([from, to, ids, settings]); },
@@ -207,14 +234,14 @@ describe('tomAi_migrateSpecRoot (10_rcy1)', () => {
         const releaseFolder = `${SPEC}/releases/1.0.0/ideas/idea.md`;
         assert.ok(refs.some((r) => releaseFolder.startsWith(`${r}/`)), `the release folder's idea copies under one of ${refs.join(', ')}`);
         assert.match(w.files.get(w.migrateArgs[0][11])!, /kind: internalTomSpecs/);
-        assert.deepEqual(w.release, { groupKind: 'release', release: 'app@1.0.0', run: 'rel-app-1_0_0' });
+        assert.deepEqual([w.release.groupKind, w.release.release, w.release.run], ['release', 'app@1.0.0', 'rel-app-1_0_0']);
         assert.deepEqual(w.variables, {
             'process-subject': 'app 1.0.0 (initial)', 'release-version': '1.0.0', 'release-line': '1.x', 'release-folder': 'repo/products/app/releases/1.0.0',
             'release-kind': 'initial', 'release-path': 'initial',
         });
         assert.deepEqual(w.lane, [['specs', 'rel-app-1_0_0', ['i1'], true]]);
         assert.deepEqual(w.sessionsRenamed, [['default@specs', 'default@rel-app-1_0_0'], ['author@specs', 'author@rel-app-1_0_0']]);
-        assert.equal(w.lease.claimed, 1);
+        assert.deepEqual(w.leaseOwners, ['+proc1_aa-specs', '-proc1_aa-specs', '+app_r1-0-0_baae-specification'], 'claimed, then handed to the renamed release todo');
         const commits = w.gitCalls.filter((c) => c.args[0] === 'commit');
         assert.deepEqual(commits.map((c) => c.dir), ['/r/repo', AI], 'one commit per repository');
         for (const c of commits) { assert.ok(c.args.includes('--only'), 'by path'); }
@@ -308,6 +335,80 @@ describe('tomAi_migrateSpecRoot (10_rcy1)', () => {
         assert.deepEqual(r.estimate, { folders: 2, files: 3, documents: 2, referenceFiles: 1, references: 1 });
         assert.match(asked, /3 file\(s\) in 2 folder\(s\), 2 document\(s\)/);
         assert.match(asked, /two hours/);
-        assert.deepEqual((r.stages as Json[]).map((x) => x.stage), ['dryRun', 'releaseTodo', 'afterCheck', 'commits']);
+        assert.deepEqual((r.stages as Json[]).map((x) => x.stage), ['dryRun', 'releaseTodo', 'afterCheck', 'renameTodo', 'commits']);
+    });
+    test('RWM-7: finished items of other todos do not make a lane shared', async () => {
+        const sent: LaneRenameItem[] = [{ id: 's1', run: 'specs', ofTodo: false, finished: true }, { id: 's2', run: 'specs', ofTodo: false, finished: true }];
+        const whole = planLaneRename({ from: 'specs', to: 'rel-app-1_0_0', otherTodos: [], items: sent, sessions: ['default@specs'] });
+        assert.deepEqual([whole.shared, whole.items, whole.settings], [false, ['s1', 's2'], true], 'only sent items: renamed whole, the sent items with it');
+        const open = planLaneRename({ from: 'specs', to: 'rel-app-1_0_0', otherTodos: [], items: [...sent, { id: 'p1', run: 'specs', ofTodo: false }], sessions: [] });
+        assert.equal(open.shared, true, 'an unfinished item of another todo keeps it shared');
+        const w = world({ items: sent });
+        const r = await migrate(w);
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.equal(r.laneRenamed, true);
+        assert.equal(r.movedItems, undefined);
+        assert.deepEqual(w.lane, [['specs', 'rel-app-1_0_0', ['s1', 's2'], true]]);
+        assert.deepEqual(w.sessionsRenamed.map(([f]) => f), ['default@specs', 'author@specs']);
+    });
+
+    test('RWM-8: the release todo renamed by the id rule', async () => {
+        const w = world();
+        const r = await migrate(w);
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.deepEqual(w.renamed, [['proc1_aa-specs', 'app_r1-0-0_baae-specification']]);
+        assert.equal(r.releaseTodo, 'app_r1-0-0_baae-specification');
+        assert.equal(r.renamedFrom, 'proc1_aa-specs');
+        assert.deepEqual(w.leaseOwners, ['+proc1_aa-specs', '-proc1_aa-specs', '+app_r1-0-0_baae-specification'], 'the lease handed to the new id');
+        const ai = w.gitCalls.filter((c) => c.args[0] === 'commit' && c.dir === AI)[0];
+        for (const f of ['quests/q/todos.q.todo.yaml', 'quests/q/todos-deleted.q.todo.yaml', 'quests/other/todos.other.todo.yaml']) {
+            assert.ok(ai.args.includes(f), `${f} in the _ai commit`);
+        }
+        // An id that follows the rule already is kept.
+        const kept = world({ todos: [{ todoId: 'app_r1-0-0_aaaa-specification', title: 'S', run: 'specs', phase: 'phase2', step: 'deepening', completed: false, variables: {} }] });
+        const k = await migrate(kept);
+        assert.equal(k.ok, true, JSON.stringify(k));
+        assert.deepEqual(kept.renamed, []);
+        assert.equal(k.releaseTodo, 'app_r1-0-0_aaaa-specification');
+        // A refused rename undoes the migration.
+        const refused = world({ renameRefused: 'an id the quest has' });
+        const f = await migrate(refused);
+        assert.equal(f.code, 'renameFailed');
+        assert.match(String(f.error), /an id the quest has/);
+        assert.equal(refused.files.get(`${AI}/quests/q/todos.q.todo.yaml`), 'ORIGINAL');
+        assert.equal(refused.gitCalls.filter((c) => c.args[0] === 'commit').length, 0);
+    });
+
+    test('RWM-9: the title and the description', async () => {
+        const w = world({ product: { quest: 'q', id: 'app', name: 'Tom App', folder: SPEC, folderRel: 'repo/products/app' } });
+        const r = await migrate(w);
+        assert.equal(r.ok, true, JSON.stringify(r));
+        assert.equal(w.release.title, 'Specification of Tom App 1.0.0', 'no code quotes');
+        assert.match(String(w.release.description), /^The release todo of app@1\.0\.0, the initial development of the specification of Tom App: the tom_specs process runs on it in lane rel-app-1_0_0; its release folder is repo\/products\/app\/releases\/1\.0\.0\.$/);
+    });
+
+    test('RWM-10: the whole release folder in the product commit', async () => {
+        const w = world();
+        const r = await migrate(w);
+        assert.equal(r.ok, true, JSON.stringify(r));
+        const product = w.gitCalls.filter((c) => c.args[0] === 'commit' && c.dir === '/r/repo')[0];
+        assert.ok(product.args.includes('products/app/releases/1.0.0'), `the release folder committed whole: ${product.args.join(' ')}`);
+        const add = w.gitCalls.filter((c) => c.args[0] === 'add' && c.dir === '/r/repo')[0];
+        assert.ok(add.args.includes('products/app/releases/1.0.0'), 'and added whole');
+    });
+
+    test('RWM-11: the clean-tree check covers the migrated quest', async () => {
+        const w = world();
+        w.dirty.set(AI, [
+            ' M quests/other/qa.host.other.md', ' M quests/vscode_extension/tool_timings.md', ' M quests/al_the_bear/history/host/ai_hook_parity.md',
+            ' M quests/q/history/trail.host.md', ' M quests/q/history/host/sessions/default/live-trail.md', ' M quests/q/qa.host.q.md', '?? quests/q/question_and_answers/x.qa.yaml',
+        ]);
+        const r = await migrate(w);
+        assert.equal(r.ok, true, `unrelated and machine-written files do not stop it: ${JSON.stringify(r)}`);
+        const status = w.gitCalls.find((c) => c.args[0] === 'status' && c.dir === AI)!;
+        assert.deepEqual(status.args.slice(status.args.indexOf('--') + 1), ['quests/q'], 'the quest folder only');
+        const dirty = world();
+        dirty.dirty.set(AI, [' M quests/q/todos.q.todo.yaml']);
+        assert.equal((await migrate(dirty)).code, 'dirtyTree', 'its own todo file still does');
     });
 });
