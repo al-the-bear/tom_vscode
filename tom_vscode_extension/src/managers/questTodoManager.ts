@@ -21,7 +21,7 @@ import { spawnSync } from 'child_process';
 import { AiomFormatError, TodoRecord } from 'tom_aiom_ts';
 import type { TodoForQueueItem } from '../utils/todoQueueItems';
 import type { TodoProcessEntry } from '../utils/todoReleaseModel';
-import { commitTodoText, filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, TodoText, TodoTextFormatError, yamlEntry, type TodoDecisionEntry as TodoDecision } from 'tom_aiom_ts_api';
+import { commitTodoText, filedStatus, qualifiedTodoAddress, resolveQuestTodo, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, TodoText, TodoTextFormatError, yamlEntry, type TodoDecisionEntry as TodoDecision } from 'tom_aiom_ts_api';
 import { WsPaths } from '../utils/workspacePaths';
 import { normalizeAspectChoices } from '../utils/aspectChoices';
 import { normalizeTodoChatVariables } from '../utils/todoRunSettings';
@@ -1583,17 +1583,15 @@ export function listWorkspaceTodoFiles(): string[] {
 }
 
 /**
- * A todo of another quest named in quest `questId` as `<quest>/<id>`: its quest and id; undefined for a plain id, an
- * id naming `questId` itself, or a malformed one. A walk over a reference to another quest's group runs the record's
- * members through its own quest under such ids (utils/todoWalkOrder.ts): reads answer the member as a reference
- * entry's record (`ref`, `recordQuest`), writes reach the member's own file.
+ * Todo `todoId` of quest `questId` as tom_aiom_ts_api addresses it — its own id, or `<quest>/<id>` of another quest
+ * (`qualifiedTodoAddress`), a reference entry followed to its record across quests (`resolveQuestTodo`) — in this
+ * manager's file form (`_sourceFile`) with the quest it lies in; undefined when there is none. A walk over a reference to
+ * another quest's group runs the record's members through its own quest under such ids (utils/todoWalkOrder.ts).
  */
-export function qualifiedTodoOfOtherQuest(questId: string, todoId: string): { quest: string; id: string } | undefined {
-    const slash = todoId.indexOf('/');
-    if (slash <= 0) { return undefined; }
-    const quest = todoId.slice(0, slash);
-    const id = todoId.slice(slash + 1);
-    return quest !== questId && id !== '' && !id.includes('/') ? { quest, id } : undefined;
+function questTodoJson(questId: string, todoId: string): { quest: string; item: TodoJson } | undefined {
+    const context = pomContextForFile(questFolder(questId));
+    const found = resolveQuestTodo(context, questId, todoId);
+    return found ? { quest: found.quest, item: mapToTodo(found.hit.entry.json ?? {}, path.basename(found.hit.file.path)) } : undefined;
 }
 
 /**
@@ -1603,10 +1601,9 @@ export function qualifiedTodoOfOtherQuest(questId: string, todoId: string): { qu
 function findTodoByIdJson(questId: string, todoId: string): TodoJson | undefined {
     // A todo of another quest named `<quest>/<id>` (a member of a referenced group a walk runs here): answered as a
     // reference entry's record, as the walk reads it.
-    const other = qualifiedTodoOfOtherQuest(questId, todoId);
-    if (other) {
-        const record = findTodoByIdJson(other.quest, other.id);
-        return record ? { ...record, id: todoId, ref: todoId, recordQuest: record.recordQuest ?? other.quest } : undefined;
+    if (qualifiedTodoAddress(questId, todoId)) {
+        const record = questTodoJson(questId, todoId);
+        return record ? { ...record.item, id: todoId, ref: todoId, recordQuest: record.quest } : undefined;
     }
     // Resolving an id must still reach a todo that was archived or deleted —
     // otherwise the caller cannot tell "no such todo" from "retired todo".
@@ -1635,13 +1632,8 @@ export function releaseOfTodo(questId: string, todoId: string): { release: strin
  * deleted record answered), read through this manager; undefined when it is no reference entry or does not resolve.
  */
 function resolveTodoPointerJson(questId: string, todoId: string): { quest: string; item: TodoJson } | undefined {
-    // `<quest>/<id>` of another quest: that todo (its own reference followed).
-    const other = qualifiedTodoOfOtherQuest(questId, todoId);
-    if (other) {
-        const raw = lookupInQuest(other.quest, other.id);
-        if (raw?.ref) { return resolveTodoPointerJson(other.quest, other.id); }
-        return raw ? { quest: other.quest, item: raw } : undefined;
-    }
+    // `<quest>/<id>` of another quest: that todo, its own reference followed (tom_aiom_ts_api).
+    if (qualifiedTodoAddress(questId, todoId)) { return questTodoJson(questId, todoId); }
     const root = path.dirname(questFolder(questId));
     const res = new TodoResolver(liveTodoSource(root)).resolve(questId, todoId);
     if (!res.entry || res.entry.entry.ref === undefined || !res.record) { return undefined; }
@@ -1900,10 +1892,12 @@ function updateTodoJson(
 ): TodoJson | undefined {
     // A todo of another quest named `<quest>/<id>` (a member of a referenced group a walk runs here): written in its
     // own quest, as a reference entry's record is.
-    const other = qualifiedTodoOfOtherQuest(questId, todoId);
-    if (other) {
-        const after = updateTodoJson(other.quest, other.id, updates);
-        return after ? { ...after, id: todoId, ref: todoId, recordQuest: after.recordQuest ?? other.quest } : undefined;
+    // The address is tom_aiom_ts_api's (the record behind it); the write is this manager's, with its reactions.
+    if (qualifiedTodoAddress(questId, todoId)) {
+        const record = questTodoJson(questId, todoId);
+        if (!record) { return undefined; }
+        const after = updateTodoJson(record.quest, record.item.id, updates);
+        return after ? { ...after, id: todoId, ref: todoId, recordQuest: record.quest } : undefined;
     }
     // A reference entry holds only `id` and `ref`: the update is written into its record, in the record's quest
     // (a walk that reached the pointer; the todo tools refuse such a write before it gets here).

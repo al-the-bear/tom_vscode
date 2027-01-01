@@ -170,6 +170,7 @@ import { buildTodoContext, runWithTodoContext, type TodoContext } from '../utils
 import { TodoResolver } from '../utils/todoResolver';
 import { groupEndText, groupStartText, parseWalkStage, parseWalkStageRuns, parseWalkStagesDone, promptStageOf, todoFinishedText, walkStageLabel, walkStageRunsToYaml, type PromptStage, type StageTodo, type WalkStage, type WalkStageRun, type WalkStageRunKind, type WalkStagesDone } from '../utils/groupWalkStages';
 import { applyQueueDefaultTransportToItem, collectWalkTodos, applyRepeatEditToItem, applyRepetitionAffixes, buildNextTemplateIterationParams, computeRemovalEffect, computeRepeatEditability, convertStagedToPending, decideAdvanceAfterCompletion, emptyTodoIterationReason, isEmptyTodoIterationError, parseTodoWalk, pickNextTodoForIteration, planMainStageDispatch, todoPrefixPatternError, walkableRepeatIds, releaseResolvedDecisionItems, releaseUnblockedTodos, needsAttentionStatus, blockHoldingWalk, resolveResendText, resolveTodoPrefixRepeatCount, shouldAutoPauseOnEmpty, type TodoIterationEntry, type TodoIterationSource, type TodoUnblockPort } from '../utils/queueStep3Utils';
+import { qualifiedTodoAddress } from 'tom_aiom_ts_api';
 import { todoForStage, todoYamlBlock, withTodoYaml, type IterationStage } from '../utils/todoIterationRecord';
 import { applyCrashRecovery } from '../utils/queueCrashRecoveryUtils';
 import { mergeQueueReload } from '../utils/queueReloadMergeUtils';
@@ -12404,9 +12405,9 @@ function questTodoBlockData(questId: string, only?: ReadonlySet<string>): { stat
 function readQuestTodoBlock(questId: string, todoId: string): string | undefined {
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { readAllTodos, resolveTodoPointer, todoJsonOf, qualifiedTodoOfOtherQuest } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
+        const { readAllTodos, resolveTodoPointer, todoJsonOf } = require('../managers/questTodoManager') as typeof import('../managers/questTodoManager');
         // `<quest>/<id>` of another quest (a member of a referenced group): the todo's record from its own quest.
-        const other = qualifiedTodoOfOtherQuest(questId, todoId);
+        const other = qualifiedTodoAddress(questId, todoId);
         if (other) { return readQuestTodoBlock(other.quest, other.id); }
         const todo = readAllTodos(questId).find((t) => t.id === todoId);
         if (!todo) { return undefined; }
