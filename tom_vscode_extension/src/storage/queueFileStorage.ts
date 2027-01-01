@@ -190,7 +190,8 @@ export interface QueuePromptYaml {
     /** A `wait-user` control item: when its checkpoint opened (ISO). */
     'control-opened-at'?: string;
     /** A control item's requests to other windows it waits on, kept over a reload (vscimpb214). */
-    'control-requests'?: Array<{ id: string; file: string; to: string; 'sent-at': number }>;
+    'control-requests'?: Array<{ id: string; file: string; to: string; 'sent-at': number; reply?: { ok: boolean; window: string; quest?: string; at: string } }>;
+    'control-report'?: Array<{ to: string; state: string; window?: string; at?: string }>;
     /** A process item: the work of a process step; its walk's todos send one what-changed prompt at its end (vscimpb97). */
     'process-item'?: boolean;
     /** The Status Page's *Send prompt after reload*: the window that queued it (vscimpb109). */

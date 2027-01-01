@@ -30,6 +30,9 @@
  *   QH-5 a plain item with 2 ids: `todos x1,x2` as before
  *   QH-6 a group walk whose member list marks the member being sent: no `[<member>]` badge
  *   QH-7 one case per item kind: its header chips as the table says
+ *   QH-9 (ctrlstuck1) a silence control item waiting for 11 windows: its badge and wait text cut to the chip room (the
+ *         ellipsis class), every window in the wait's tooltip, the trash, file and position kept (never shrinking);
+ *         its body lists the 11 windows with their marks, folded to one line
  *   QH-8 the layout: every chip carries the ellipsis class and no chip text is longer than the cut-off (long names
  *        cut with … and the full text in the tooltip); the styles cut chips with an ellipsis and let the header wrap
  *        to a second row only at narrow widths
@@ -184,5 +187,37 @@ describe('the queue item header (rmcfollow18)', () => {
         for (const decl of [/max-width:/, /overflow:\s*hidden/, /text-overflow:\s*ellipsis/, /white-space:\s*nowrap/]) { assert.match(rule, decl); }
         assert.match(css, /\.status-pos\s*\{[^}]*flex-shrink:\s*0/, 'the position never shrinks out of view');
         assert.match(css, /@media \(max-width: \d+px\)\s*\{[^@]*\.status-bar\s*\{[^}]*flex-wrap:\s*wrap/, 'a second row only at narrow widths');
+    });
+
+    test('QH-9: a control item waiting for 11 windows', (t) => {
+        const quests = ['ai_runtime', 'al_the_bear', 'build_tom', 'tom_core', 'tom_deploy', 'tom_forge', 'tom_secrets_manager', 'tom_specs', 'tom_uam', 'webwork', 'tom_lint'];
+        const progress = quests.map((q, i) => (i < 9 ? { to: `quest ${q}`, label: `the window of ${q}`, state: 'confirmed', window: `w-${i}`, at: '2026-12-31T14:40:20Z' } : { to: `quest ${q}`, label: `the window of ${q}`, state: 'waiting' }));
+        const item = {
+            ...base, id: 'ctl', status: 'sending', run: 'another', controlKind: 'silence', controlLabel: 'CONTROL · SILENCE the workspace (interrupt all, automatic sources held)',
+            control: { kind: 'silence' }, controlWait: 'waiting for the window of webwork, the window of tom_lint to confirm', controlProgress: progress,
+        };
+        const w = editor(t, [item], 'another');
+        const max = w.QUEUE_CHIP_MAX_CHARS as number;
+        const badge = header(w, 'ctl').querySelector('.control-badge');
+        const wait = header(w, 'ctl').querySelector('.control-wait');
+        for (const el of [badge, wait]) {
+            assert.ok(el.classList.contains('chip-ellipsis'), `${el.className}: the ellipsis class`);
+            assert.ok(el.textContent.length <= max, `${el.textContent}: at most ${max} characters`);
+        }
+        assert.match(badge.getAttribute('title'), /CONTROL · SILENCE the workspace \(interrupt all, automatic sources held\)/, 'the full label in the tooltip');
+        for (const q of quests) { assert.ok(wait.getAttribute('title').includes(`the window of ${q}`), `${q} in the wait's tooltip`); }
+        assert.ok(header(w, 'ctl').querySelector('.status-icons .codicon-trash'), 'the trash is there');
+        assert.ok(header(w, 'ctl').querySelector('.status-icons .codicon-go-to-file'), 'the file button is there');
+        assert.ok(header(w, 'ctl').querySelector('.status-pos'));
+        assert.match(media('shared', 'queueEntryStyles.css'), /\.status-icons \{[^}]*flex-shrink: 0;/, 'the status line\'s buttons never shrink out of view');
+        const body = rowOf(w, 'ctl').querySelector('.control-progress');
+        assert.match(body.querySelector('.gm-head-label').textContent, /^Windows \(11\): 9 confirmed, 2 waiting$/);
+        const rows = [...body.querySelectorAll('.cp-row')];
+        assert.equal(rows.length, 11, 'every window listed');
+        assert.deepEqual([rows[0].querySelector('.cp-mark').textContent, rows[10].querySelector('.cp-mark').textContent], ['✓', '…']);
+        assert.match(rows[0].textContent, /the window of ai_runtime answered by window w-0 at 14:40/);
+        const folded = w.document.createElement('div');
+        folded.innerHTML = w.renderControlProgress(item, false);
+        assert.equal(folded.textContent, 'Windows (11): 9 confirmed, 2 waiting', 'folded: one line');
     });
 });

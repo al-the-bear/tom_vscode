@@ -57,6 +57,14 @@
  *         of another release does not see them; `timeoutMinutes` turns it to error with needs attention; run again
  *         after a reload it keeps the time its lane first reached it and finds a Notify made meanwhile; a Wait as a
  *         step's child holds the step's process-move marker until its name is in the store
+ *   CQ-16 (ctrlstuck1) a silence item carried over a reload of its window: the replies it read before count (recorded on
+ *         its requests), a taken request whose reply is gone counts as unknown after the bounded wait — `sent`, the
+ *         result naming both; with every reply gone and its silence in force, `sent` at once with the unknown ones;
+ *         each reply is recorded on its request the moment it is read; the body's rows and the report; the wait
+ *         text names at most 3 windows, then `+N more`
+ *   CQ-17 a silence lifted by hand while its silence item waits ends the item (`sent`, `…; lifted by hand at HH:MM`),
+ *         its unanswered requests withdrawn, its lane going on; removing a sending control item withdraws its
+ *         unanswered requests, the confirmation first saying what it did already (the silence in force)
  */
 
 import test, { after, describe } from 'node:test';
@@ -156,7 +164,7 @@ const host: QueueControlHost = {
         return others.map((w) => fakeRequest(w.windowId));
     },
     // The other window's reply (vscimpb214): at once, unless `holdReplies` keeps it back (not taken).
-    replyOf: (r) => (unanswered.has(r.id) ? undefined : replyErrors.has(r.id) ? { ok: false, window: r.to, error: replyErrors.get(r.id), at: '' } : { ok: true, window: r.to, at: '' }),
+    replyOf: (r) => (unanswered.has(r.id) || lostReplies.has(r.id) ? undefined : replyErrors.has(r.id) ? { ok: false, window: r.to, error: replyErrors.get(r.id), at: '' } : { ok: true, window: r.to, at: '' }),
     requestPending: (r) => unanswered.has(r.id),
     withdrawRequest: (r) => { withdrawn.push(r.id); unanswered.delete(r.id); },
     notify: async (input) => { notified.push({ ...input }); },
@@ -182,6 +190,8 @@ let requestSeq = 0;
 let holdReplies = false;
 const unanswered = new Set<string>();
 const replyErrors = new Map<string, string>();
+/** Requests taken whose reply is gone (the reply file read before a reload, or swept). */
+const lostReplies = new Set<string>();
 const withdrawn: string[] = [];
 function fakeRequest(windowId: string): RequestHandle {
     const id = `req${++requestSeq}`;
@@ -226,7 +236,9 @@ function clear(): void {
     holdReplies = false;
     unanswered.clear();
     replyErrors.clear();
+    lostReplies.clear();
     withdrawn.length = 0;
+    (queue() as unknown as { _carriedReplyMs: number })._carriedReplyMs = 60_000;
     (queue() as unknown as { _replyLateMs: number })._replyLateMs = 120_000;
 }
 
@@ -818,5 +830,91 @@ describe('Notify and Wait for notifications (08_cex8)', () => {
         queue().wakeControlWaits();
         await done(child);
         assert.equal(verdict(), 'move');
+    });
+});
+
+describe('control items over a reload (ctrlstuck1)', () => {
+    /** A silence item of run `run` as a reload leaves it: `sending` before, its requests on record. */
+    const carried = async (run: string, requests: Array<RequestHandle & { reply?: { ok: boolean; window: string; at: string } }>): Promise<QueuedPrompt> => {
+        const checked = validateQueueControl({ kind: 'silence' });
+        assert.ok(checked.ok);
+        const i = await queue().enqueue({ originalText: controlText(checked.control), control: checked.control, run, initialStatus: 'staged', deferSend: true });
+        byId(i.id).controlRequests = requests;
+        queue().setRunQueueSettings(run, { autoSend: true, autoPause: false });
+        assert.deepEqual(queue().changeItemStatus(i.id, 'pending'), { ok: true });
+        return i;
+    };
+    const req = (id: string, to: string, reply?: string) => ({ id, file: '', to, sentAt: Date.now() - 5_000, ...(reply ? { reply: { ok: true, window: reply, at: '2026-12-31T14:40:20Z' } } : {}) });
+
+    test('CQ-16: the replies kept over a reload, the unknown ones named, never waiting forever', async () => {
+        clear();
+        (queue() as unknown as { _carriedReplyMs: number })._carriedReplyMs = 150;
+        // One reply read before the reload (recorded), one taken whose reply is gone, one taken whose reply is there.
+        lostReplies.add('lost-1');
+        const some = await carried('r16', [req('read-1', 'w-b', 'w-b'), req('lost-1', 'quest q3'), req('there-1', 'w-d')]);
+        await done(some);
+        assert.equal(byId(some.id).status, 'sent');
+        assert.equal(byId(some.id).answerText, 'silenced the workspace: sent before this window was reloaded (2 windows confirmed, 1 unknown (reload))');
+        assert.deepEqual(byId(some.id).controlReport?.map((e) => [e.to, e.state]), [['w-b', 'confirmed'], ['quest q3', 'unknown'], ['w-d', 'confirmed']]);
+        assert.deepEqual(queue().controlProgressOf(some.id)?.map((r) => [r.label, r.state]), [['window w-b', 'confirmed'], ['the window of q3', 'unknown'], ['window w-d', 'confirmed']], 'the body lists them, also once done');
+        assert.deepEqual(withdrawn, [], 'an unknown one is not withdrawn: it was taken');
+        // Every reply gone, its silence in force: at once, without the bounded wait.
+        (queue() as unknown as { _carriedReplyMs: number })._carriedReplyMs = 600_000;
+        for (const id of ['gone-1', 'gone-2']) { lostReplies.add(id); }
+        const checked = validateQueueControl({ kind: 'silence' });
+        assert.ok(checked.ok);
+        const gone = await carried('r16b', [req('gone-1', 'quest q2'), req('gone-2', 'quest q3')]);
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        (require('../../services/workspaceSilence.js') as typeof import('../../services/workspaceSilence')).writeWorkspaceSilence({ quest: 'q1', run: 'r16b', windowId: 'w-own', itemId: gone.id, since: new Date().toISOString() });
+        queue().wakeControlWaits();
+        await done(gone);
+        assert.equal(byId(gone.id).answerText, 'silenced the workspace: sent before this window was reloaded (2 unknown (reload))');
+        queue().liftSilence();
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        (require('../../services/workspaceSilence.js') as typeof import('../../services/workspaceSilence')).writeWorkspaceSilence(undefined);
+
+        // A reply is recorded on its request the moment it is read; the wait names 3 windows and `+N more`.
+        others = ['w-1', 'w-2', 'w-3', 'w-4', 'w-5'].map((windowId) => ({ windowId, quest: `q-${windowId}`, runs: [{ run: 'main' }] }));
+        holdReplies = true;
+        const silence = await control('r16c', { kind: 'silence' });
+        await until('the wait text', () => /^waiting for window w-1, window w-2, window w-3 \+2 more to confirm$/.test(byId(silence.id).controlWait ?? ''));
+        const first = byId(silence.id).controlRequests![0];
+        unanswered.delete(first.id);
+        await until('the first reply recorded', () => byId(silence.id).controlRequests?.find((r) => r.id === first.id)?.reply?.window === 'w-1');
+        assert.equal(byId(silence.id).status, 'sending', 'the others still open');
+        assert.deepEqual(queue().controlProgressOf(silence.id)?.map((r) => r.state), ['confirmed', 'untaken', 'untaken', 'untaken', 'untaken']);
+        unanswered.clear();
+        await done(silence);
+        assert.match(byId(silence.id).answerText ?? '', /^silenced the workspace: \d+ run\(s\) held in 6 window\(s\) \(5 windows confirmed\)$/);
+        queue().liftSilence();
+    });
+
+    test('CQ-17: lifted by hand, and removed while at work', async () => {
+        clear();
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
+        holdReplies = true;
+        const silence = await control('r17', { kind: 'silence' });
+        const next = await queue().enqueue({ originalText: 'after the silence', run: 'r17', initialStatus: 'pending', deferSend: true });
+        await until('waiting', () => /^waiting for window w-b to confirm$/.test(byId(silence.id).controlWait ?? ''));
+        const open = [...unanswered];
+        queue().liftSilence({ by: 'by hand' });
+        assert.equal(byId(silence.id).status, 'sent', 'ended at once');
+        assert.match(byId(silence.id).answerText ?? '', /^silenced the workspace; lifted by hand at \d\d:\d\d$/);
+        await until('its request withdrawn', () => open.every((id) => withdrawn.includes(id)));
+        assert.deepEqual(byId(silence.id).controlReport?.map((e) => e.state), ['withdrawn']);
+        await until('its lane goes on', () => byId(next.id).status !== 'pending');
+
+        // Removed while at work: the confirmation says what it did; its unanswered request is withdrawn.
+        clear();
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
+        holdReplies = true;
+        const again = await control('r17b', { kind: 'silence' });
+        await until('waiting', () => /^waiting for window w-b to confirm$/.test(byId(again.id).controlWait ?? ''));
+        assert.match(queue().controlRemovalNote(again.id) ?? '', /^0 of 1 window\(s\) confirmed; the 1 unanswered request\(s\) are withdrawn\. The workspace is silenced \(since .+\); removing the item does not lift it: use Lift silence\.$/);
+        assert.equal(queue().controlRemovalNote(next.id), undefined, 'not a sending control item: no confirmation');
+        const pending = [...unanswered];
+        queue().remove(again.id);
+        await until('withdrawn', () => pending.every((id) => withdrawn.includes(id)));
+        queue().liftSilence();
     });
 });

@@ -257,7 +257,7 @@ export function liveQueueControlHost(ownWindowId: string): QueueControlHost {
 export function liftSilenceEverywhere(ownWindowId: string): { told: number; runs: number; staged: number } {
     // Watched rather than answered: a window that does not take it is reported (the sender's notice).
     const told = publishSilence(ownWindowId, undefined, false).length;
-    const restored = PromptQueueManager.instance.liftSilence();
+    const restored = PromptQueueManager.instance.liftSilence({ by: 'by hand' });
     return { told, ...restored };
 }
 
@@ -266,7 +266,7 @@ export function queueControlRequestHandlers(): Pick<WindowRequestHandlers, 'cont
     return {
         controlRun: (action: RunControlAction, run: string, opts) => PromptQueueManager.instance.applyRunControl(action, run, opts),
         silence: (silence) => PromptQueueManager.instance.applySilence(silence),
-        unsilence: () => { PromptQueueManager.instance.liftSilence(); return true; },
+        unsilence: () => { PromptQueueManager.instance.liftSilence({ by: 'in another window' }); return true; },
         // Answered when done: the requesting item's answer says what happened here (vscimpb214).
         setChatVariable: (run, name, value) => setChatVariableHere(run, name, value).then(outcomeOf),
         // A control item's Proceed of a user step is refused (no confirmation); a phone sends `confirmed` after asking.

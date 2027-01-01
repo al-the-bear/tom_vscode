@@ -1278,9 +1278,14 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
     }
 
     switch (msg.type) {
-        case 'remove':
+        case 'remove': {
+            // A control item still at work (ctrlstuck1): asked first, saying what it did already; removed, its
+            // unanswered requests to other windows are withdrawn (its wait's own clean-up).
+            const note = qm.controlRemovalNote(String(msg.id ?? ''));
+            if (note !== undefined && !(await deskSession().host.confirm({ title: 'Remove this control item while it is at work?', text: note, confirmLabel: 'Remove' }))) { break; }
             qm.remove(msg.id);
             break;
+        }
         case 'toggleSendBetween':
             qm.toggleSendBetween(msg.id);
             break;
@@ -2283,6 +2288,8 @@ function buildState(collapsed: ReadonlySet<string> = _collapsedItemIds): Record<
                 ...answerFilesViewOf(item),
                 // A control item (vscimpb187): its kind label (CONTROL · PAUSE RUN r2 …) and what it waits for.
                 ...(controlOf(item) ? { controlLabel: controlLabel(controlOf(item)!), controlKind: controlOf(item)!.kind } : {}),
+                // The windows it asked and how far each got (ctrlstuck1): its body, checked off one by one.
+                ...((rows) => (rows ? { controlProgress: rows } : {}))(isControlItem(item) ? PromptQueueManager.instance.controlProgressOf(item.id) : undefined),
             };
             return Object.keys(extra).length ? { ...item, ...extra } : item;
         }),

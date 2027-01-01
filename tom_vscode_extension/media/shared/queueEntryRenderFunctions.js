@@ -404,9 +404,10 @@ function renderEntry(item, idx, ends) {
         : relocatable ? '. It belongs to a Proceed run, so it stays in this run.' : '')) + '">'
     + (runMovable ? '<span class="codicon codicon-arrow-swap"></span>' : '') + escapeHtml(queueChipText('run ' + itemRunName, runMovable ? 2 : 0)) + '</span>';
   if (isControl && !item.processMove) {
-    processBadge += '  <span class="control-badge control-' + escapeHtml(String(item.controlKind || '')) + '" title="' + escapeHtml('A control item: never sent to a model. When its lane reaches it, with every earlier item of its run sent, it does what it says; it ends sent with a one-line result, or as an error with the reason (resettable).') + '">[' + escapeHtml(String(item.controlLabel)) + ']</span>';
+    // Both cut to a chip's room (ctrlstuck1): the header never pushes its buttons out of view; the tooltip says it all.
+    processBadge += '  <span class="control-badge chip-ellipsis control-' + escapeHtml(String(item.controlKind || '')) + '" title="' + escapeHtml('[' + String(item.controlLabel) + '] A control item: never sent to a model. When its lane reaches it, with every earlier item of its run sent, it does what it says; it ends sent with a one-line result, or as an error with the reason (resettable).') + '">' + escapeHtml(queueChipText('[' + String(item.controlLabel) + ']')) + '</span>';
     if (item.controlWait) {
-      processBadge += '  <span class="control-wait" title="What it waits for">' + escapeHtml(String(item.controlWait)) + '</span>';
+      processBadge += '  <span class="control-wait chip-ellipsis" title="' + escapeHtml('What it waits for: ' + String(item.controlWait) + (Array.isArray(item.controlProgress) && item.controlProgress.length ? '\n' + item.controlProgress.map(function(r) { return r.label + ': ' + controlProgressMark(r.state).text; }).join('\n') : '')) + '">' + escapeHtml(queueChipText(String(item.controlWait))) + '</span>';
     }
     // A checkpoint (wait-user, vscimpb188) waiting for you: Continue lets its run go on.
     if (item.controlKind === 'wait-user' && safeStatus === 'sending') {
@@ -669,6 +670,8 @@ function renderEntry(item, idx, ends) {
     // A GROUP item's or a walk's members, under the header (vscimpb129): the list while the item is expanded, one
     // summary line while it is collapsed — the triangle and Collapse all fold walks too (pefix4).
     renderGroupMembers(item, safeId, expanded) +
+    // A control item's windows (ctrlstuck1): each window it asked, checked off as it answers.
+    renderControlProgress(item, expanded) +
     // A process item's nested display (04_cex5): its header, and the tree while expanded, the current path while folded.
     renderProcessTree(item, safeId, expanded) +
     // Waiting for its background work: always visible, with the ? list and the three choices.
@@ -949,6 +952,50 @@ function memberAnswerSummary(item, memberId) {
     took = mins < 1 ? '< 1 min' : mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min';
   }
   return { first: first, took: took };
+}
+
+/** The marks of a control item's windows (ctrlstuck1), by the state of the request to each. */
+var CONTROL_PROGRESS_MARKS = {
+  confirmed: { mark: '\u2713', text: 'confirmed' },
+  refused: { mark: '\u2717', text: 'refused' },
+  unknown: { mark: '?', text: 'answer unknown: its reply was lost in a reload of this window, or never came' },
+  withdrawn: { mark: '\u2013', text: 'withdrawn: the item stopped before its window answered' },
+  untaken: { mark: '\u23f3', text: 'not taken yet: the request waits for its window' },
+  waiting: { mark: '\u2026', text: 'taken: waiting for its answer' },
+};
+
+/** The mark of a request's state in a control item's body. */
+function controlProgressMark(state) {
+  return CONTROL_PROGRESS_MARKS[state] || { mark: '\u00b7', text: String(state || '') };
+}
+
+/**
+ * A control item's windows (ctrlstuck1), under its header: every window it asked, with ✓ confirmed, ✗ refused,
+ * ? unknown, – withdrawn, ⏳ not taken yet, … waiting for its answer — kept once the item is done. Folded: one line.
+ */
+function renderControlProgress(item, expanded) {
+  var rows = item.controlProgress;
+  if (!Array.isArray(rows) || rows.length === 0) { return ''; }
+  var counts = {};
+  rows.forEach(function(r) { counts[r.state] = (counts[r.state] || 0) + 1; });
+  var order = ['confirmed', 'refused', 'unknown', 'withdrawn', 'waiting', 'untaken'];
+  var summary = order.filter(function(s) { return counts[s]; }).map(function(s) { return counts[s] + ' ' + (s === 'untaken' ? 'not taken' : s); }).join(', ');
+  var head = 'Windows (' + rows.length + ')';
+  if (expanded === false) {
+    return '<div class="group-members control-progress gm-collapsed" title="Expand the item (its triangle) for the list"><span class="gm-head">' + head + ':</span> ' + escapeHtml(summary) + '</div>';
+  }
+  var legend = order.map(function(s) { return controlProgressMark(s).mark + '  ' + controlProgressMark(s).text; }).join('\n');
+  var list = rows.map(function(r) {
+    var m = controlProgressMark(r.state);
+    var answered = r.window ? 'answered by window ' + r.window + (r.at ? ' at ' + String(r.at).slice(11, 16) : '') : '';
+    var tip = [r.label, m.text, answered].filter(Boolean).join(' \u00b7 ');
+    return '<div class="gm-row cp-row cp-' + escapeHtml(String(r.state)) + '" title="' + escapeHtml(tip) + '">'
+      + '<span class="gm-mark cp-mark" title="' + escapeHtml(m.text) + '">' + m.mark + '</span>'
+      + ' <span class="gm-id">' + escapeHtml(r.label) + '</span>'
+      + (answered ? ' <span class="gm-status">' + escapeHtml(answered) + '</span>' : '')
+      + '</div>';
+  }).join('');
+  return '<div class="group-members control-progress"><div class="gm-head"><span class="gm-head-label">' + head + ': ' + escapeHtml(summary) + '</span> <span class="gm-legend" title="' + escapeHtml(legend) + '">\u24d8</span></div>' + list + '</div>';
 }
 
 /** The mark of `key` in GROUP_MEMBER_MARKS (one legend for the marks and their tooltips). */

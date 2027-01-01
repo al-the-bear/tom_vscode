@@ -38,13 +38,14 @@ import { revisioningModesOf } from '../utils/processDefinition';
 import {
     ALL_RUNS, ALL_WINDOWS, HOLD_WAIT_ASK_MS, TODO_FINISHED_STATUSES, barrierText, barrierVerdict, controlOf, controlVerdict, isControlItem,
     controlText, itemBefore, notYetHeld, parseProcessMoveSpec, readStoredControl, renderNotifyText, storedControl, todoRef, waitTimeText, waitTimeUntil,
-    type BarrierParticipant, type HoldTarget, type QueueControl,
+    confirmationText, controlProgressRows, controlRequestLabel, namesWithMore,
+    type BarrierParticipant, type ControlProgressRow, type ControlReportEntry, type ControlRequestReply, type HoldTarget, type QueueControl,
 } from '../utils/queueControlItems';
 import { barrierFilesOf, readBarrierParticipant, readBarrierParticipants, removeBarrierParticipant, writeBarrierParticipant } from '../services/queueBarriers';
 import { readSilenceRestore, readWorkspaceSilence, writeSilenceRestore, type SilenceRestore, type WorkspaceSilence } from '../services/workspaceSilence';
 import { activityLineOf, runActivity, runBusy } from '../utils/runActivity';
 import { LiveTrailWriter, type LiveTrailEvent } from '../services/live-trail';
-import { REQUEST_TAKE_LIMIT_MS, type RequestHandle, type RequestReply, type RunControlAction } from '../services/windowRequests';
+import { REPLY_KEEP_MS, REQUEST_TAKE_LIMIT_MS, type RequestHandle, type RequestReply, type RunControlAction } from '../services/windowRequests';
 
 /** A run of another open window, as a control item sees it (its state file). */
 export interface ControlWindowRun {
@@ -108,13 +109,31 @@ export interface QueueControlHost {
     checkpoint(info: { itemId: string; run: string; text: string; title?: string; channel?: string; open: boolean }): void;
 }
 
+/** A control item's request to another window, with the reply it read (ctrlstuck1: kept over a reload). */
+export type ControlRequest = RequestHandle & { reply?: ControlRequestReply };
+
 /** A control item's requests as the queue file keeps them (`control-requests`); undefined when none or malformed. */
-function controlRequestsFromYaml(raw: unknown): RequestHandle[] | undefined {
+function controlRequestsFromYaml(raw: unknown): ControlRequest[] | undefined {
     if (!Array.isArray(raw)) { return undefined; }
-    const out = raw.flatMap((r): RequestHandle[] => {
+    const out = raw.flatMap((r): ControlRequest[] => {
         const o = r as Record<string, unknown>;
+        const rep = o?.reply as Record<string, unknown> | undefined;
+        const reply = rep && typeof rep.window === 'string' ? { ok: rep.ok !== false, window: rep.window, ...(typeof rep.quest === 'string' ? { quest: rep.quest } : {}), at: typeof rep.at === 'string' ? rep.at : '' } : undefined;
         return o && typeof o.id === 'string' && typeof o.file === 'string' && typeof o.to === 'string'
-            ? [{ id: o.id, file: o.file, to: o.to, sentAt: typeof o['sent-at'] === 'number' ? o['sent-at'] : Date.now() }]
+            ? [{ id: o.id, file: o.file, to: o.to, sentAt: typeof o['sent-at'] === 'number' ? o['sent-at'] : Date.now(), ...(reply ? { reply } : {}) }]
+            : [];
+    });
+    return out.length ? out : undefined;
+}
+
+/** A control item's report as the queue file keeps it (`control-report`); undefined when none or malformed. */
+function controlReportFromYaml(raw: unknown): ControlReportEntry[] | undefined {
+    if (!Array.isArray(raw)) { return undefined; }
+    const states = ['confirmed', 'refused', 'unknown', 'withdrawn'];
+    const out = raw.flatMap((r): ControlReportEntry[] => {
+        const o = r as Record<string, unknown>;
+        return o && typeof o.to === 'string' && states.includes(String(o.state))
+            ? [{ to: o.to, state: o.state as ControlReportEntry['state'], ...(typeof o.window === 'string' ? { window: o.window } : {}), ...(typeof o.at === 'string' ? { at: o.at } : {}) }]
             : [];
     });
     return out.length ? out : undefined;
@@ -707,7 +726,12 @@ export interface QueuedPrompt {
      * The requests to other windows a control item waits on (vscimpb214), kept over a reload of this window: run again,
      * the item waits for those it sent already instead of sending them again (a Proceed would run twice).
      */
-    controlRequests?: RequestHandle[];
+    controlRequests?: ControlRequest[];
+    /**
+     * How a control item's requests to other windows ended (ctrlstuck1): confirmed, refused, unknown (its reply was
+     * lost in a reload, or never came), withdrawn — its body lists them, also once it is done. Persisted as `control-report`.
+     */
+    controlReport?: ControlReportEntry[];
     /**
      * A process item (vscimpb97): the work of a process step — the prompt
      * Proceed queues for a position, its process-move marker, and what the
@@ -5727,6 +5751,8 @@ export class PromptQueueManager {
         // run of the same item does not take over an older wait (vscimpb188).
         const token = ++this._controlTokenSeq;
         this._controlTokens.set(item.id, token);
+        // A fresh run starts a fresh report; a run carried over a reload keeps what it recorded (ctrlstuck1).
+        if (!item.controlRequests?.length) { item.controlReport = undefined; }
         let outcome: { ok: true; result: string } | { ok: false; error: string };
         try {
             // Requests it sent before this window's reload: some taken already, so it waits for them, not sends again.
@@ -5742,6 +5768,14 @@ export class PromptQueueManager {
         if (!liveItem || liveItem.status !== 'sending') {
             // Abandoned: the status the user set stays; a wait-time starts afresh when it runs again.
             if (liveItem) { liveItem.controlWait = undefined; liveItem.controlUntil = undefined; liveItem.controlOpenedAt = undefined; liveItem.controlRequests = undefined; }
+            // Ended from outside as done (its silence lifted by hand, ctrlstuck1): its lane goes on.
+            if (liveItem?.status === 'sent') {
+                logQueue(`Control item ${item.id} (${control.kind}): ended — ${liveItem.answerText ?? 'done'}`);
+                this.persist();
+                this._onDidChange.fire();
+                if (this._shouldAdvanceQueueAfter(liveItem)) { void this.sendNext(); }
+                return;
+            }
             logQueue(`Control item ${item.id} (${control.kind}): abandoned — its status was changed by hand or it was removed`);
             return;
         }
@@ -5772,13 +5806,18 @@ export class PromptQueueManager {
         const prior = item.controlRequests ?? [];
         const host = this._controlHost;
         if (!prior.length || !host) { item.controlRequests = undefined; return undefined; }
-        if (prior.every((r) => host.requestPending(r))) {
+        if (prior.every((r) => !r.reply && host.requestPending(r))) {
             for (const r of prior) { host.withdrawRequest(r); }
             item.controlRequests = undefined;
             return undefined;
         }
-        const replies = await this._awaitReplies(item, token, prior);
-        return `${controlText(control)}: sent before this window was reloaded${PromptQueueManager._confirmed(replies)}`;
+        // The replies read before the reload count (ctrlstuck1); a request taken whose reply is gone is unknown after a
+        // bounded wait — at once for a silence whose silence is in force, an unsilence whose silence is gone.
+        const effectDone = control.kind === 'silence' ? () => readWorkspaceSilence()?.itemId === item.id
+            : control.kind === 'unsilence' ? () => readWorkspaceSilence() === undefined : undefined;
+        const replies = await this._awaitReplies(item, token, prior, { carried: true, ...(effectDone ? { effectDone } : {}) });
+        const what = control.kind === 'silence' ? 'silenced the workspace' : control.kind === 'unsilence' ? 'lifted the silence' : controlText(control);
+        return `${what}: sent before this window was reloaded${PromptQueueManager._confirmed(replies)}`;
     }
 
     /** Who a control item acts as: `<quest>/<run>`. */
@@ -5834,7 +5873,7 @@ export class PromptQueueManager {
             }
             case 'unsilence': {
                 const told = this._controlHost?.publishSilence(undefined) ?? [];
-                const restored = this.liftSilence();
+                const restored = this.liftSilence({ by: `by control item ${item.id}` });
                 const replies = await this._awaitReplies(item, token, told);
                 return `lifted the silence (${told.length + 1} window(s); here ${restored.runs} run(s) resumed, ${restored.staged} item(s) released)${PromptQueueManager._confirmed(replies)}`;
             }
@@ -5881,16 +5920,55 @@ export class PromptQueueManager {
     /** How long a request may wait for its reply before the item says it was not taken (tests shorten it). */
     private _replyLateMs = REQUEST_TAKE_LIMIT_MS;
 
+    /** How long a request carried over a reload waits for a reply that may be gone before it counts as unknown (tests shorten it). */
+    private _carriedReplyMs = 60_000;
+
     /** Who a request went to, for the item's wait and error: `the window of <quest>` or `window <id>`. */
     private static _requestLabel(request: RequestHandle): string {
-        return request.to.startsWith('quest ') ? `the window of ${request.to.slice('quest '.length)}` : `window ${request.to}`;
+        return controlRequestLabel(request.to);
     }
 
-    /** ` (its window confirmed)` / ` (N windows confirmed)` after an item's answer; nothing when nothing was sent. */
+    /**
+     * ` (its window confirmed)` / ` (N windows confirmed)` after an item's answer, with the unknown ones
+     * ` (9 windows confirmed, 2 unknown (reload))`; nothing when nothing was sent. An unknown answer is a reply marked
+     * `data.unknown` by {@link _awaitReplies}.
+     */
     private static _confirmed(replies: readonly RequestReply[]): string {
-        if (!replies.length) { return ''; }
-        const windows = new Set(replies.map((r) => r.window)).size;
-        return windows === 1 ? ' (its window confirmed)' : ` (${windows} windows confirmed)`;
+        const unknown = replies.filter((r) => r.data?.unknown);
+        const known = replies.filter((r) => !r.data?.unknown);
+        return confirmationText(new Set(known.map((r) => r.window)).size, unknown.length, unknown.some((r) => r.data?.unknown === 'reload'));
+    }
+
+    /**
+     * The rows of a control item's body (ctrlstuck1): each window it asked and how far it got — confirmed, refused,
+     * unknown, withdrawn, not taken yet, taken and waiting for its answer. Undefined when it asked none.
+     */
+    controlProgressOf(id: string): ControlProgressRow[] | undefined {
+        const item = this.getById(id);
+        const host = this._controlHost;
+        if (!item || (!item.controlRequests?.length && !item.controlReport?.length)) { return undefined; }
+        return controlProgressRows(item.controlRequests ?? [], item.controlReport, (r) => !!host?.requestPending(r as RequestHandle));
+    }
+
+    /**
+     * What a sending control item has done so far, for the confirmation before it is removed (ctrlstuck1): the
+     * windows that confirmed and those still open, and for a silence whether it is in force. Undefined: not a sending
+     * control item.
+     */
+    controlRemovalNote(id: string): string | undefined {
+        const item = this.getById(id);
+        if (!item || item.status !== 'sending' || !isControlItem(item)) { return undefined; }
+        const rows = this.controlProgressOf(id) ?? [];
+        const confirmed = rows.filter((r) => r.state === 'confirmed').length;
+        const open = rows.filter((r) => r.state === 'untaken' || r.state === 'waiting').length;
+        const kind = item.control?.kind;
+        const silence = readWorkspaceSilence();
+        const parts = [
+            rows.length ? `${confirmed} of ${rows.length} window(s) confirmed${open ? `; the ${open} unanswered request(s) are withdrawn` : ''}.` : '',
+            kind === 'silence' && silence?.itemId === id ? `The workspace is silenced (since ${silence.since}); removing the item does not lift it: use Lift silence.` : '',
+            kind === 'unsilence' && silence ? 'The silence is still in force.' : '',
+        ].filter(Boolean);
+        return parts.join(' ') || 'It has not acted on another window yet.';
     }
 
     /**
@@ -5900,30 +5978,53 @@ export class PromptQueueManager {
      * waits on). A refusal is the item's error. Stopped or removed, the item
      * withdraws the requests not answered, so none acts later by surprise.
      */
-    private async _awaitReplies(item: QueuedPrompt, token: number, requests: readonly RequestHandle[]): Promise<RequestReply[]> {
+    private async _awaitReplies(item: QueuedPrompt, token: number, requests: readonly RequestHandle[], opts: { carried?: boolean; effectDone?: () => boolean } = {}): Promise<RequestReply[]> {
         const host = this._controlHost;
         if (!host || !requests.length) { return []; }
         const replies = new Map<string, RequestReply>();
+        const unknown = new Map<string, 'reload' | 'expired'>();
+        const started = Date.now();
         // Kept on the item over a reload of this window (persisted), until answered or withdrawn.
-        const keep = (live: QueuedPrompt | undefined, list: RequestHandle[] | undefined): void => {
+        const keep = (live: QueuedPrompt | undefined, list: ControlRequest[] | undefined): void => {
             if (!live) { return; }
             live.controlRequests = list && list.length ? list : undefined;
             this.persist();
         };
         const own = this._items.find((i) => i.id === item.id);
-        keep(own, [...(own?.controlRequests ?? []).filter((r) => !requests.some((x) => x.id === r.id)), ...requests]);
-        const names = (rs: readonly RequestHandle[]): string => [...new Set(rs.map((r) => PromptQueueManager._requestLabel(r)))].join(', ');
+        const entries: ControlRequest[] = requests.map((r) => own?.controlRequests?.find((x) => x.id === r.id) ?? { ...r });
+        keep(own, [...(own?.controlRequests ?? []).filter((r) => !requests.some((x) => x.id === r.id)), ...entries]);
+        // The replies read before a reload of this window count (ctrlstuck1): the reply file is removed once read.
+        for (const e of entries) { if (e.reply?.ok) { replies.set(e.id, { ...e.reply }); } }
+        // Each reply is recorded on its request at once, so a reload meanwhile keeps it.
+        const record = (r: RequestHandle, reply: RequestReply): void => {
+            const live = this._items.find((i) => i.id === item.id);
+            const e = live?.controlRequests?.find((x) => x.id === r.id);
+            if (e) {
+                e.reply = { ok: reply.ok, window: reply.window, ...(reply.quest ? { quest: reply.quest } : {}), at: reply.at || new Date().toISOString() };
+                this.persist();
+                this._onDidChange.fire();
+            }
+        };
+        const names = (rs: readonly RequestHandle[]): string => namesWithMore(rs.map((r) => PromptQueueManager._requestLabel(r)));
         let finished = false;
         try {
             await this._controlWaitLoop(item, token, () => {
                 for (const r of requests) {
-                    if (replies.has(r.id)) { continue; }
+                    if (replies.has(r.id) || unknown.has(r.id)) { continue; }
                     const reply = host.replyOf(r);
-                    if (!reply) { continue; }
-                    if (!reply.ok) { throw new Error(`${PromptQueueManager._requestLabel(r)}: ${reply.error ?? 'refused'}`); }
-                    replies.set(r.id, reply);
+                    if (reply) {
+                        record(r, reply);
+                        if (!reply.ok) { throw new Error(`${PromptQueueManager._requestLabel(r)}: ${reply.error ?? 'refused'}`); }
+                        replies.set(r.id, reply);
+                        continue;
+                    }
+                    // Taken, and its reply cannot appear any more: too old (the reply sweep), or carried over a reload
+                    // whose reply is gone — after a bounded wait, or at once when the state file shows it acted.
+                    if (host.requestPending(r)) { continue; }
+                    if (Date.now() - r.sentAt >= REPLY_KEEP_MS) { unknown.set(r.id, 'expired'); continue; }
+                    if (opts.carried && (opts.effectDone?.() || Date.now() - started >= this._carriedReplyMs)) { unknown.set(r.id, 'reload'); }
                 }
-                const left = requests.filter((r) => !replies.has(r.id));
+                const left = requests.filter((r) => !replies.has(r.id) && !unknown.has(r.id));
                 if (!left.length) { return { done: '' }; }
                 const late = left.filter((r) => Date.now() - r.sentAt >= this._replyLateMs);
                 const untaken = late.filter((r) => host.requestPending(r));
@@ -5931,10 +6032,20 @@ export class PromptQueueManager {
                 return { wait: late.length ? `waiting for ${names(late)} to answer` : `waiting for ${names(left)} to confirm` };
             });
             finished = true;
-            return requests.map((r) => replies.get(r.id)!);
+            return requests.map((r) => replies.get(r.id) ?? { ok: true, window: r.to, at: '', data: { unknown: unknown.get(r.id) ?? 'reload' } });
         } finally {
-            if (!finished) { for (const r of requests) { if (!replies.has(r.id)) { host.withdrawRequest(r); } } }
+            if (!finished) { for (const r of requests) { if (!replies.has(r.id) && !unknown.has(r.id)) { host.withdrawRequest(r); } } }
             const live = this._items.find((i) => i.id === item.id);
+            // How each request ended, for the item's body (ctrlstuck1).
+            if (live) {
+                const ended = requests.map((r): ControlReportEntry => {
+                    const e = live.controlRequests?.find((x) => x.id === r.id);
+                    const reply = replies.get(r.id) ?? (e?.reply ? { ...e.reply } : undefined);
+                    if (reply) { return { to: r.to, state: reply.ok ? 'confirmed' : 'refused', window: reply.window, ...(reply.at ? { at: reply.at } : {}) }; }
+                    return { to: r.to, state: unknown.has(r.id) ? 'unknown' : 'withdrawn' };
+                });
+                live.controlReport = [...(live.controlReport ?? []), ...ended];
+            }
             keep(live, live?.controlRequests?.filter((r) => !requests.some((x) => x.id === r.id)));
         }
     }
@@ -6585,10 +6696,21 @@ export class PromptQueueManager {
      * user had paused stays paused), the items it staged go pending, the inbox
      * is taken. Answers how many runs and items it put back.
      */
-    liftSilence(): { runs: number; staged: number } {
+    liftSilence(opts: { by?: string } = {}): { runs: number; staged: number } {
         const quest = this.activeQuestId() || 'default';
         const restore: SilenceRestore = readSilenceRestore(quest);
         this._silence = undefined;
+        // A silence item of this window still waiting (its windows' answers, its runs to hold) ends (ctrlstuck1): its
+        // silence is over, so it must not keep its lane sending. Its wait stops at its next look; unanswered requests are withdrawn.
+        const at = new Date().toTimeString().slice(0, 5);
+        for (const s of this._items.filter((i) => i.status === 'sending' && i.control?.kind === 'silence')) {
+            s.status = 'sent';
+            s.sentAt = new Date().toISOString();
+            s.answerText = `silenced the workspace${PromptQueueManager._confirmed((s.controlRequests ?? []).filter((r) => r.reply?.ok).map((r) => ({ ...r.reply!, at: r.reply!.at })))}; lifted ${opts.by ?? 'by hand'} at ${at}`;
+            s.controlWait = undefined;
+            logQueue(`Control item ${s.id} (silence): ${s.answerText}`);
+        }
+        this.wakeControlWaits();
         let staged = 0;
         for (const id of restore.staged) {
             const item = this._items.find((i) => i.id === id && i.status === 'staged');
@@ -11901,6 +12023,7 @@ export class PromptQueueManager {
                 ...(typeof main['control-until'] === 'string' && main['control-until'] ? { controlUntil: main['control-until'] } : {}),
                 ...(typeof main['control-opened-at'] === 'string' && main['control-opened-at'] ? { controlOpenedAt: main['control-opened-at'] } : {}),
                 ...(controlRequestsFromYaml(main['control-requests']) ? { controlRequests: controlRequestsFromYaml(main['control-requests']) } : {}),
+                ...(controlReportFromYaml(main['control-report']) ? { controlReport: controlReportFromYaml(main['control-report']) } : {}),
                 ...(main['process-item'] === true ? { processItem: true } : {}),
                 ...(typeof main['reload-prompt']?.['window-id'] === 'string' ? { reloadPrompt: { windowId: main['reload-prompt']['window-id'] } } : {}),
                 answerText: main['answer-text'] || undefined,
@@ -12100,7 +12223,8 @@ export class PromptQueueManager {
             ...(storedControl(item) ? { control: storedControl(item) } : {}),
             ...(item.controlUntil ? { 'control-until': item.controlUntil } : {}),
             ...(item.controlOpenedAt ? { 'control-opened-at': item.controlOpenedAt } : {}),
-            ...(item.controlRequests?.length ? { 'control-requests': item.controlRequests.map((r) => ({ id: r.id, file: r.file, to: r.to, 'sent-at': r.sentAt })) } : {}),
+            ...(item.controlRequests?.length ? { 'control-requests': item.controlRequests.map((r) => ({ id: r.id, file: r.file, to: r.to, 'sent-at': r.sentAt, ...(r.reply ? { reply: { ...r.reply } } : {}) })) } : {}),
+            ...(item.controlReport?.length ? { 'control-report': item.controlReport.map((e) => ({ ...e })) } : {}),
             ...(item.processItem ? { 'process-item': true } : {}),
             ...(item.reloadPrompt ? { 'reload-prompt': { 'window-id': item.reloadPrompt.windowId } } : {}),
             ...(item.answerText ? { 'answer-text': item.answerText } : {}),
