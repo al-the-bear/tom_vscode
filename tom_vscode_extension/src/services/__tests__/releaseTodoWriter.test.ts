@@ -1,4 +1,8 @@
-/* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys (snake_case) */
+/* eslint-disable @typescript-eslint/naming-convention -- the todo schema's YAML keys (snake_case) *   RTW-8 (relphid1) the ids by TD-106: the release todo `<product>_r<version>_<date code>-<description>`, a release phase
+ *         todo `<product>_r<version>_p<phase>_<date code>-<description>` — phase3 → p3-1 (the process has phase3-2),
+ *         phase3-2 → p3-2, phase4 → p4-1, phase7 → p7, phasee → pe; the description from the title (its *Phase 3.1 —*
+ *         lead-in and its *of Tom UAM 1.0.0* dropped), from the default title *Phase 3.1 of <release>* without one
+ */
 /**
  * The release-todo tools (collab_execution 08_cex7; services/releaseTodoWriter.ts, tools/release-todo-tools.ts), with
  * memory ports and a stubbed confirmation.
@@ -27,6 +31,7 @@ import type { PartnerPlacement } from '../../utils/releaseTodoMembers';
 import { createReleaseTodoImpl, getReleaseStateImpl, updateReleaseTodoImpl } from '../../tools/release-todo-tools';
 import type { ReleaseModel } from '../../utils/releaseView';
 import { withTiming } from '../../tools/__tests__/_timing.js';
+import { defaultPhaseTodoTitle, idDescription, releasePhaseNumber, releasePhaseTodoId, releaseTodoId } from '../../utils/releaseTodoIds';
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -88,7 +93,7 @@ function world(): World {
 
 const UAM: WriterCaller = { quest: 'uam' };
 const REL = 'tom_uam@1.2.0';
-const RID = 'rel_alnm-tom_uam-1-2-0';
+const RID = 'tom_uam_r1-2-0_alnm-release-of-tom-uam';
 const find = (w: World, q: string, id: string): Rec | undefined => w.live[q].find((t) => t.id === id);
 
 /** A world with the release todo created and its process started (a `tom_specs` entry, running). */
@@ -104,7 +109,7 @@ function withRelease(running = false): World {
 describe('the release-todo tools', () => {
     test('RTW-1: creating the release todo', () => {
         const w = world();
-        const r = createReleaseTodo(w.p, { release: REL, title: 'Release 1.2.0', review: 'review', correlationId: 'iss-7' }, UAM);
+        const r = createReleaseTodo(w.p, { release: REL, title: 'Release 1.2.0 of Tom UAM', review: 'review', correlationId: 'iss-7' }, UAM);
         assert.deepEqual(r, { ok: true, quest: 'uam', id: RID, release: REL, warnings: [] });
         const rel = find(w, 'uam', RID)!;
         assert.deepEqual([rel.group_kind, rel.release, rel.product, rel.status, rel.comprised_of, rel.review, rel.origin_correlation_id], ['release', REL, 'tom_uam', 'group', [], 'review', 'iss-7']);
@@ -123,8 +128,8 @@ describe('the release-todo tools', () => {
         const w = withRelease();
         const r = await updateReleaseTodo(w.p, { release: REL, changes: [{ op: 'addPhaseTodo', releasePhase: 'phaseR' }, { op: 'addPhaseTodo', releasePhase: 'phase4', title: 'Implementation' }] }, UAM);
         assert.ok(r.ok, JSON.stringify(r));
-        const ph4 = 'relph_alnm-tom_uam-1-2-0-phase4';
-        const phR = 'relph_alnm-tom_uam-1-2-0-phaseR';
+        const ph4 = 'tom_uam_r1-2-0_p4_alnm-implementation';
+        const phR = 'tom_uam_r1-2-0_pr_alnm-phase-r';
         const rel = find(w, 'uam', RID)!;
         assert.deepEqual(rel.phases, [[ph4], [phR]], 'ordered by the release process\'s phases');
         assert.deepEqual([find(w, 'uam', ph4)!.group_kind, find(w, 'uam', ph4)!.release_phase, find(w, 'uam', ph4)!.title], ['release_phase', 'phase4', 'Implementation']);
@@ -133,20 +138,20 @@ describe('the release-todo tools', () => {
         assert.equal(await code([{ op: 'addPhaseTodo', releasePhase: 'phase9' }] as never[]), 'unknownReleasePhase');
         w.answer = false;
         assert.equal(await code([{ op: 'removePhaseTodo', phaseTodo: phR }] as never[]), 'declined', 'a large change, declined');
-        assert.match(w.confirms[0], /remove the release phase todo relph_alnm-tom_uam-1-2-0-phaseR/);
+        assert.match(w.confirms[0], /remove the release phase todo tom_uam_r1-2-0_pr_alnm-phase-r/);
         assert.deepEqual(find(w, 'uam', RID)!.phases, [[ph4], [phR]], 'nothing written');
         w.answer = true;
         const removed = await updateReleaseTodo(w.p, { release: REL, changes: [{ op: 'removePhaseTodo', phaseTodo: phR }], reason: 'no release step needed' }, UAM);
         assert.equal((removed as { confirmed?: boolean }).confirmed, true);
         assert.deepEqual([find(w, 'uam', RID)!.phases, find(w, 'uam', phR)!.status], [[[ph4]], 'cancelled']);
-        assert.match(String(find(w, 'uam', RID)!.notes), /removed the release phase todo relph_alnm-tom_uam-1-2-0-phaseR\. Reason: no release step needed/);
+        assert.match(String(find(w, 'uam', RID)!.notes), /removed the release phase todo tom_uam_r1-2-0_pr_alnm-phase-r\. Reason: no release step needed/);
     });
 
     test('RTW-3: members', async () => {
         const w = withRelease();
         await updateReleaseTodo(w.p, { release: REL, changes: [{ op: 'addPhaseTodo', releasePhase: 'phase4' }, { op: 'addPhaseTodo', releasePhase: 'phaseR' }] }, UAM);
-        const ph4 = 'relph_alnm-tom_uam-1-2-0-phase4';
-        const phR = 'relph_alnm-tom_uam-1-2-0-phaseR';
+        const ph4 = 'tom_uam_r1-2-0_p4_alnm-phase-4';
+        const phR = 'tom_uam_r1-2-0_pr_alnm-phase-r';
         const add = await updateReleaseTodo(w.p, { release: REL, changes: [
             { op: 'addMember', phaseTodo: ph4, member: 'g1' },
             { op: 'addMember', phaseTodo: ph4, member: 'core/dep' },
@@ -196,7 +201,7 @@ describe('the release-todo tools', () => {
     test('RTW-5: the state', async () => {
         const w = withRelease();
         await updateReleaseTodo(w.p, { release: REL, changes: [{ op: 'addPhaseTodo', releasePhase: 'phase4' }] }, UAM);
-        const ph4 = 'relph_alnm-tom_uam-1-2-0-phase4';
+        const ph4 = 'tom_uam_r1-2-0_p4_alnm-phase-4';
         await updateReleaseTodo(w.p, { release: REL, changes: [{ op: 'addMember', phaseTodo: ph4, member: 'g1' }, { op: 'addMember', phaseTodo: ph4, member: 'core/dep' }] }, UAM);
         const state = getReleaseState(w.p, { release: REL }) as { ok: true; releaseTodo: { phaseTodos: Array<{ id: string; members: Array<{ ref: string; state: string }> }>; process?: { process: string } } };
         assert.equal(state.ok, true);
@@ -244,5 +249,37 @@ describe('the release-todo tools', () => {
         assert.equal(JSON.parse(await getReleaseStateImpl(w.p, { release: 'tom_x@1.0.0' }, view)).code, 'noReleaseTodo');
         const later = JSON.parse(await getReleaseStateImpl(w.p, { release: REL, since: '2099-01-01' }, view));
         assert.equal(later.releaseTodo.nothingNew, true, '`since` still answers nothingNew');
+    });
+
+    test('RTW-8: the ids by TD-106', async () => {
+        // The tom_specs process's phases (its definition): phase3, phase4, phase5 and phase6 have a second part.
+        const TOM_SPECS = ['phase0', 'phase1', 'phase2', 'phase3', 'phase3-2', 'phase4', 'phase4-2', 'phase5', 'phase5-2', 'phase6', 'phase6-2', 'phase7', 'phase8', 'phases', 'phasee', 'phasee-off', 'phaser', 'phasee-2'];
+        assert.deepEqual(['phase3', 'phase3-2', 'phase4', 'phase7', 'phase8', 'phaser', 'phasee', 'phasee-off', 'phase0'].map((p) => releasePhaseNumber(p, TOM_SPECS)),
+            ['3-1', '3-2', '4-1', '7', '8', 'r', 'e-1', 'e-off', '0']);
+        assert.equal(releasePhaseNumber('phase3'), '3', 'no process known: no part');
+        assert.equal(idDescription('Phase 3.1 — Detailed Specifications of Tom UAM 1.0.0', '1.0.0', 'x'), 'detailed-specifications');
+        assert.equal(idDescription('Phase 3.1 of tom_uam@1.0.0', '1.0.0', 'x'), 'phase-3-1');
+        assert.equal(idDescription('Tom UAM 1.0.0 (initial)', '1.0.0', 'x'), 'tom-uam-initial');
+        assert.equal(idDescription('1.0.0', '1.0.0', 'phase 7'), 'phase-7', 'nothing left: the fallback');
+        assert.equal(releasePhaseTodoId('tom_uam', '1.0.0', 'phase3', TOM_SPECS, 'alßp', 'Phase 3.1 — Detailed Specifications of Tom UAM 1.0.0'), 'tom_uam_r1-0-0_p3-1_alßp-detailed-specifications');
+        assert.equal(releasePhaseTodoId('tom_uam', '1.0.0', 'phase3-2', TOM_SPECS, 'alßp', 'Phase 3.2 — Earlier Results Brought Level of Tom UAM 1.0.0'), 'tom_uam_r1-0-0_p3-2_alßp-earlier-results-brought-level');
+        assert.equal(releasePhaseTodoId('tom_uam', '1.0.0', 'phase7', TOM_SPECS, 'alßp', 'Phase 7 — Application Candidate of Tom UAM 1.0.0'), 'tom_uam_r1-0-0_p7_alßp-application-candidate');
+        assert.equal(defaultPhaseTodoTitle('tom_uam@1.0.0', 'phase4', TOM_SPECS), 'Phase 4.1 of tom_uam@1.0.0');
+        assert.equal(releaseTodoId('tom_uam', '1.0.0', 'alßp', 'Tom UAM 1.0.0 (initial)'), 'tom_uam_r1-0-0_alßp-tom-uam-initial');
+        // Through tomAi_updateReleaseTodo, with the process's phases: the ids and the titles.
+        const w = withRelease();
+        (w.p.lookup as { processPhases: (p: string) => string[] | undefined }).processPhases = (p) => (p === 'tom_specs' ? TOM_SPECS : undefined);
+        const r = await updateReleaseTodo(w.p, { release: REL, changes: [
+            { op: 'addPhaseTodo', releasePhase: 'phase3', title: 'Phase 3.1 — Detailed Specifications of Tom UAM 1.2.0' },
+            { op: 'addPhaseTodo', releasePhase: 'phase3-2' },
+            { op: 'addPhaseTodo', releasePhase: 'phase7' },
+        ] }, UAM);
+        assert.ok(r.ok, JSON.stringify(r));
+        const ids = ['tom_uam_r1-2-0_p3-1_alnm-detailed-specifications', 'tom_uam_r1-2-0_p3-2_alnm-phase-3-2', 'tom_uam_r1-2-0_p7_alnm-phase-7'];
+        assert.deepEqual(find(w, 'uam', RID)!.comprised_of, ids);
+        assert.deepEqual(ids.map((id) => find(w, 'uam', id)!.title), ['Phase 3.1 — Detailed Specifications of Tom UAM 1.2.0', 'Phase 3.2 of tom_uam@1.2.0', 'Phase 7 of tom_uam@1.2.0']);
+        // Every id fits the todo schema's id pattern.
+        const pattern = /^(?:[a-z][a-z0-9_äñößü-]*|[0-9][a-z0-9_äñößü-]*[a-zäñößü][a-z0-9_äñößü-]*)$/;
+        for (const id of [...ids, RID]) { assert.match(id, pattern, id); }
     });
 });

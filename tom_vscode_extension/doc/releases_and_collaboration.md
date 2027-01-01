@@ -158,7 +158,7 @@ A **process** is a definition in `_ai/processes/<id>/` (`<id>.process.yaml`, `<i
 
 ```yaml
 # a todo carrying a process (the position shortened)
-- id: rel_alkk-tom_uam-1-2-0
+- id: tom_uam_r1-2-0_alkk-tom-uam-minor
   title: Tom UAM 1.2.0 (minor)
   status: group
   processes:
@@ -304,22 +304,22 @@ A TODO or GROUP item whose work type names a process becomes a process item at i
 
 ### What it is
 
-A release has exactly **one release todo** (`group_kind: release`, `rel_<date code>-<product>-<x>-<y>-<z>`) in the quest that holds the product; `tom_specs` runs on it. Its members are **release phase todos** (`group_kind: release_phase`, `relph_…`), one per release phase that needs work, ordered by the release todo's `phases`. A release phase todo holds the groups and todos of that phase, its own phases ordering them. Members live where they live: groups of this quest, groups of another quest by reference (chapter 11), members placed with a partner quest.
+A release has exactly **one release todo** (`group_kind: release`, `<product>_r<x>-<y>-<z>_<date code>-<description>`) in the quest that holds the product; `tom_specs` runs on it. Its members are **release phase todos** (`group_kind: release_phase`, `<product>_r<x>-<y>-<z>_p<phase>_<date code>-<description>`, the phase's number with hyphens: `p3-1` for phase3 of a process that also has phase3-2, `p3-2`, `p7`), one per release phase that needs work, ordered by the release todo's `phases`. A release phase todo holds the groups and todos of that phase, its own phases ordering them. Members live where they live: groups of this quest, groups of another quest by reference (chapter 11), members placed with a partner quest.
 
 ```yaml
 # todos.tom_uam.todo.yaml
-- id: rel_alkk-tom_uam-1-2-0
+- id: tom_uam_r1-2-0_alkk-tom-uam-minor
   title: Tom UAM 1.2.0 (minor)
   status: group
   group_kind: release
   release: tom_uam@1.2.0
   product: tom_uam
-  comprised_of: [relph_alkk-tom_uam-1-2-0-phase3, relph_alkk-tom_uam-1-2-0-phase6]
+  comprised_of: [tom_uam_r1-2-0_p3-1_alkk-detailed-specifications, tom_uam_r1-2-0_p6-1_alkk-implementation]
   phases:
-    - [relph_alkk-tom_uam-1-2-0-phase3]
-    - [relph_alkk-tom_uam-1-2-0-phase6]
-- id: relph_alkk-tom_uam-1-2-0-phase3
-  title: "Tom UAM 1.2.0: phase 3"
+    - [tom_uam_r1-2-0_p3-1_alkk-detailed-specifications]
+    - [tom_uam_r1-2-0_p6-1_alkk-implementation]
+- id: tom_uam_r1-2-0_p3-1_alkk-detailed-specifications
+  title: "Phase 3.1 — Detailed Specifications of Tom UAM 1.2.0"
   status: group
   group_kind: release_phase
   release_phase: phase3

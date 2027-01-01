@@ -21,6 +21,7 @@
 import { readReleaseTodoPlan, type PlanFinding, type PlanLookup, type PlanRecord, type ReleaseTodoPlan } from '../utils/releaseTodoPlan';
 import { buildReleaseTodoView, type PhaseTodoRunRecord, type ReleaseTodoView, type ViewQueueItem } from '../utils/releaseTodoView';
 import { releaseRunName } from '../utils/processRuns';
+import { defaultPhaseTodoTitle, releasePhaseTodoId, releaseTodoId } from '../utils/releaseTodoIds';
 
 export interface ReleaseTodoWriterPorts {
     lookup: PlanLookup;
@@ -130,7 +131,8 @@ export function createReleaseTodo(ports: ReleaseTodoWriterPorts, input: CreateRe
     if (!ports.prmExists(quest, rel.product, rel.version)) { return refuse('prmMissing', `The release ${input.release} has no PRM yet (its release folder): create the release folder first (tomAi_createReleaseFolder).`); }
     const existing = findReleaseTodo(ports.lookup, input.release);
     if (existing) { return refuse('releaseTwice', `${existing.quest}/${existing.id} is the release todo of ${input.release} already: a release has exactly one.`); }
-    const id = `rel_${ports.dateCode()}-${rel.product}-${rel.major}-${rel.minor}-${rel.patch}`;
+    // TD-106: `<product>_r<version>_<date code>-<description of the title>` (utils/releaseTodoIds.ts).
+    const id = releaseTodoId(rel.product, rel.version, ports.dateCode(), input.title);
     const idProblem = ports.idRefusal?.(id) ?? (ports.lookup.record(quest, id) ? `quest ${quest} has a todo ${id} already` : undefined);
     if (idProblem) { return refuse('idRefused', idProblem); }
     const todo: Record<string, unknown> = {
@@ -260,11 +262,13 @@ export async function updateReleaseTodo(ports: ReleaseTodoWriterPorts, input: Up
                 if (!phase) { return refuse('missingReleasePhase', 'addPhaseTodo needs `releasePhase`.'); }
                 if (processPhases && !processPhases.includes(phase)) { return refuse('unknownReleasePhase', `${phase} is no phase of the release's process ${before.process} (its phases: ${processPhases.join(', ')}).`); }
                 if (phaseTodoIds().some((id) => str(get(quest, id)?.release_phase) === phase)) { return refuse('phaseTodoTwice', `The release todo has a release phase todo for ${phase} already.`); }
-                const id = `relph_${ports.dateCode()}-${rel.product}-${rel.major}-${rel.minor}-${rel.patch}-${phase.replace(/[^A-Za-z0-9-]/g, '-')}`;
+                // TD-106: `<product>_r<version>_p<phase>_<date code>-<description of the title>` (utils/releaseTodoIds.ts).
+                const title = str(c.title) ?? defaultPhaseTodoTitle(input.release, phase, processPhases ?? []);
+                const id = releasePhaseTodoId(rel.product, rel.version, phase, processPhases ?? [], ports.dateCode(), title);
                 const idProblem = ports.idRefusal?.(id) ?? (ports.lookup.record(quest, id) ? `quest ${quest} has a todo ${id} already` : undefined);
                 if (idProblem) { return refuse('idRefused', idProblem); }
                 changes.set(`${quest}/${id}`, {
-                    id, title: str(c.title) ?? `${input.release} — ${phase}`, status: 'group', group_kind: 'release_phase', release_phase: phase,
+                    id, title, status: 'group', group_kind: 'release_phase', release_phase: phase,
                     product: rel.product, comprised_of: [],
                     description: `The work of the release ${input.release} in its phase ${phase}: its members (groups and todos of quest ${quest}, groups of other quests, partner members), in the order of its phases.`,
                 });
