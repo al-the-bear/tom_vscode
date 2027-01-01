@@ -19,6 +19,8 @@
  *   QT-10 (qaschema1) the schema line names the root's schema (the folder of `.tom/tom_root.yaml`, not a `.tom` above
  *        it such as `~/.tom`), relative to the real file: written through a symlinked `_ai` mount it is the path from
  *        the real clone, and it resolves there; a `.tom` that marks no root is passed over
+ *   QT-11 (qatrailord1) records of the same second with the same title (`<desc>`, `<desc>-2`, … `<desc>-10`) are read
+ *        in the order they were written, and the limit removes the first of them first
  */
 
 import { describe, test, after, afterEach } from 'node:test';
@@ -208,6 +210,17 @@ describe('the Q&A trail', () => {
         const all = readQaTrail(folder);
         assert.deepEqual(all.map((r) => [r.id, r.host]), [['q-a', 'hosta'], ['q-b', 'hostb']], 'a file that is no record is skipped');
         for (const r of all) { assert.ok(r.file.endsWith('.qa.yaml')); assertValid(r); }
+    });
+
+    test('QATR-11: records of the same second in the order they were written', () => {
+        const folder = questFolder();
+        const draft = { kind: 'question' as const, quest: 'q', host: 'hosta', run: 'default', tool: 't', time: new Date(ASKED).toISOString(), title: 'Same' };
+        const ids = Array.from({ length: 11 }, (_, i) => `q-s${i + 1}`);
+        const names = ids.map((id) => path.basename(writeQaTrailRecord(folder, { ...draft, id })));
+        assert.deepEqual(names.slice(0, 3).map((n) => n.replace(/^.*_/, '')), ['Same.qa.yaml', 'Same-2.qa.yaml', 'Same-3.qa.yaml']);
+        assert.deepEqual(readQaTrail(folder).map((r) => r.id), ids, 'listed as written: the first, then -2 … -10, -11');
+        assert.equal(pruneQaTrail(folder, 'hosta', 9), 2);
+        assert.deepEqual(readQaTrail(folder).map((r) => r.id), ids.slice(2), 'the limit removes the first written first');
     });
 
     test('QATR-9: the schema is generated into .tom and activation configures the trail', () => {

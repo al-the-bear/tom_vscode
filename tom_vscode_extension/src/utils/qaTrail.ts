@@ -267,7 +267,30 @@ export function readQaTrail(questFolder: string): QaTrailEntry[] {
         const rec = readRecord(path.join(dir, name));
         if (rec) { out.push({ ...rec, file: name }); }
     }
-    return out.sort((a, b) => a.time.localeCompare(b.time) || a.file.localeCompare(b.file));
+    return out.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : compareQaTrailFileNames(a.file, b.file)));
+}
+
+/**
+ * The order of two trail file names: the order the records were written. A name taken in the same second gets
+ * `-2`, `-3`, … ({@link writeQaTrailRecord}), so `<desc>` comes before `<desc>-2` and `<desc>-9` before `<desc>-10`;
+ * other names compare by code points (the name starts with its time stamp).
+ */
+export function compareQaTrailFileNames(a: string, b: string): number {
+    const stem = (n: string): string => (n.endsWith(QA_TRAIL_EXTENSION) ? n.slice(0, -QA_TRAIL_EXTENSION.length) : n);
+    const sa = stem(a);
+    const sb = stem(b);
+    if (sa === sb) { return 0; }
+    // Why: the stems, not the names — `-` sorts before the extension's `.`, which put `<desc>-2` first.
+    const counter = (s: string): { base: string; n: number } | undefined => {
+        const m = /^(.*)-(\d+)$/.exec(s);
+        return m ? { base: m[1], n: Number(m[2]) } : undefined;
+    };
+    const ca = counter(sa);
+    const cb = counter(sb);
+    if (cb && cb.base === sa && cb.n >= 2) { return -1; }
+    if (ca && ca.base === sb && ca.n >= 2) { return 1; }
+    if (ca && cb && ca.base === cb.base && ca.n !== cb.n) { return ca.n - cb.n; }
+    return sa < sb ? -1 : 1;
 }
 
 /** An MD Browser ask's document text, cut at {@link QA_TRAIL_DOCUMENT_MAX}. */
@@ -277,7 +300,7 @@ export function trailDocumentText(text: string): { text: string; truncated?: tru
 
 function listTrailFiles(dir: string): string[] {
     try {
-        return fs.readdirSync(dir).filter((n) => n.endsWith(QA_TRAIL_EXTENSION)).sort();
+        return fs.readdirSync(dir).filter((n) => n.endsWith(QA_TRAIL_EXTENSION)).sort(compareQaTrailFileNames);
     } catch {
         return [];
     }
