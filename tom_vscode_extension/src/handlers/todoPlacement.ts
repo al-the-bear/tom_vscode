@@ -150,14 +150,14 @@ export function placeInIdGroup(questId: string, ids: readonly string[], prefix: 
 
 /** A group todo's phases as member lists; undefined when it has none. */
 function phaseListsOf(group: questTodo.QuestTodoRecord): string[][] | undefined {
-    return group.phases ? group.phases.map((p) => [...p.value]) : undefined;
+    return group.phases ? group.phases.map((p) => [...p]) : undefined;
 }
 
 /** The record changes writing a group's member order: its `comprisedOf`, and its `phases` when given. */
 function memberChanges(order: { comprisedOf: string[]; phases?: string[][] }): questTodo.TodoRecordChanges {
     return {
         comprisedOf: order.comprisedOf,
-        ...(order.phases ? { phases: order.phases.map((value) => ({ alternative: 'stringList' as const, value })) } : {}),
+        ...(order.phases ? { phases: order.phases } : {}),
     };
 }
 

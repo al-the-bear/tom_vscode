@@ -8,7 +8,7 @@
  *   QP-4 writeQuestProduct keeps comments and order, adds and updates; refuses a duplicate id (add), an invalid
  *        entry, a missing record and a file changed since expectedRevision (recordChanged)
  *   QP-5 the key rule: initials, extended by the last part while taken or too short, a digit past that;
- *        writeQuestKey places it after `type`, keeping comments
+ *        writeQuestKey adds it at the record's end (the rest of the text kept, comments included)
  *   QP-6 a new quest's record (the scaffold) has its key, free among the quests there, and no products
  */
 
@@ -140,7 +140,7 @@ describe('quest products', () => {
         assert.equal(questKeyFor('2fast'), undefined, 'a key starts with a letter');
         const root = questsRoot();
         assert.equal(writeQuestKey(root, 'gamma', 'GA'), true);
-        assert.equal(fs.readFileSync(path.join(root, 'gamma', 'quest.yaml'), 'utf8'), '# no products\ntype: folder\nkey: GA\nrepositories: []\n');
+        assert.equal(fs.readFileSync(path.join(root, 'gamma', 'quest.yaml'), 'utf8'), '# no products\ntype: folder\nrepositories: []\nkey: GA\n', 'added at the end, the rest kept');
         assert.equal(writeQuestKey(root, 'delta', 'DE'), false, 'no record');
     });
     test('QUESTPRO-6: the scaffold writes the key', () => {

@@ -14,14 +14,18 @@
  *   the initials of the id's `_`-separated parts, extended by the next character of the last part while it
  *   is too short or taken ({@link questKeyFor}).
  *
- * {@link writeQuestProduct} is the one write path every product tool uses: it keeps the record's comments
- * and order. vscode-free; tested in `__tests__/questProducts.test.ts`.
+ * The record is read and written through `tom_aiom_ts_api`'s records module (its file functions, on the quests
+ * folder the caller names): {@link writeQuestProduct} is the one write path every product tool uses, and an edit
+ * changes only the text it reaches — the record's comments, order and list style stay. vscode-free; tested in
+ * `__tests__/questProducts.test.ts` and `__tests__/questRecordsCharacterization.test.ts`.
  */
 
-import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { isMap, isSeq, parseDocument, YAMLMap, YAMLSeq } from 'yaml';
+import { editRecordFile, readRecordFile as readRecordFileApi, textRevision, type RecordRead, type RecordWriteResult, type YamlEdit } from 'tom_aiom_ts_api';
+import { QuestRecord } from 'tom_aiom_ts';
+
+import { questFolderNames } from './questFolders';
 
 /** A quest's own record file, in its folder. */
 export const QUEST_RECORD_FILE = 'quest.yaml';
@@ -74,19 +78,24 @@ function recordFile(questsRoot: string, quest: string): string {
     return path.join(questsRoot, quest, QUEST_RECORD_FILE);
 }
 
-/** The revision of a record's text: what `expectedRevision` compares with. */
+/** The revision of a record's text: what `expectedRevision` compares with (the API's content hash). */
 export function recordRevision(text: string): string {
-    return createHash('sha256').update(text, 'utf8').digest('hex');
+    return textRevision(text);
+}
+
+/**
+ * The quest's own record read through the API's records module (a missing file reads with `text: null`). The file
+ * functions, not the quest-level ones: the callers name the quests folder (`questsRoot`), which the quest-level ones
+ * take from the layout.
+ */
+function readRecordFile(questsRoot: string, quest: string): RecordRead<QuestRecord> {
+    return readRecordFileApi(recordFile(questsRoot, quest), QuestRecord);
 }
 
 /** The record as plain data; undefined without the file or when it does not read as a mapping. */
 function readRecord(questsRoot: string, quest: string): Record<string, unknown> | undefined {
-    let text: string;
-    try { text = fs.readFileSync(recordFile(questsRoot, quest), 'utf8'); } catch { return undefined; }
-    const doc = parseDocument(text);
-    if (doc.errors.length) { return undefined; }
-    const data = doc.toJS() as unknown;
-    return data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : undefined;
+    const json = readRecordFile(questsRoot, quest).json;
+    return json && typeof json === 'object' && !Array.isArray(json) ? json as Record<string, unknown> : undefined;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
@@ -162,10 +171,8 @@ export function resolveProductRef(ref: string, ctx: { questsRoot: string; window
 
 /** Every `<product>@<quest>` whose `projects` lists `projectId`, sorted. */
 export function productsOfProject(questsRoot: string, projectId: string): string[] {
-    let quests: string[] = [];
-    try { quests = fs.readdirSync(questsRoot, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort(); } catch { return []; }
     const out: string[] = [];
-    for (const quest of quests) {
+    for (const quest of questFolderNames(questsRoot)) {
         for (const p of readQuestProducts(questsRoot, quest)) {
             if (p.projects?.includes(projectId)) { out.push(`${p.id}@${quest}`); }
         }
@@ -199,117 +206,91 @@ function productNode(product: QuestProduct): Record<string, unknown> {
     };
 }
 
+/** Why a record cannot take a write: missing, changed since it was read, or not a mapping; undefined when it can. */
+function recordRefusal(read: RecordRead<QuestRecord>, quest: string, expectedRevision: string | undefined): { ok: false; code: ProductWriteRefusal; error: string } | undefined {
+    if (read.text === null) { return { ok: false, code: 'noRecord', error: `Quest ${quest} has no record (_ai/quests/${quest}/${QUEST_RECORD_FILE}).` }; }
+    if (expectedRevision && expectedRevision !== read.revision) {
+        return { ok: false, code: 'recordChanged', error: `_ai/quests/${quest}/${QUEST_RECORD_FILE} changed since it was read: read it again.` };
+    }
+    if (!read.json || typeof read.json !== 'object' || Array.isArray(read.json)) {
+        return { ok: false, code: 'recordUnreadable', error: `_ai/quests/${quest}/${QUEST_RECORD_FILE} does not read as a YAML mapping.` };
+    }
+    return undefined;
+}
+
+/** A refused API write as a product write's refusal. */
+function writeRefusal(r: RecordWriteResult, quest: string): { ok: false; code: ProductWriteRefusal; error: string } {
+    if (r.code === 'changed') { return { ok: false, code: 'recordChanged', error: `_ai/quests/${quest}/${QUEST_RECORD_FILE} changed since it was read: read it again.` }; }
+    if (r.code === 'invalid') { return { ok: false, code: 'invalidProduct', error: `The product is not valid: ${r.error ?? ''}.` }; }
+    return { ok: false, code: 'recordUnreadable', error: r.error ?? `_ai/quests/${quest}/${QUEST_RECORD_FILE} was not written.` };
+}
+
 /**
- * Add or update one product of a quest's record, keeping the file's comments and order (`yaml` Document).
- * `mode`: `add` refuses an id the quest has (`duplicateProduct`); `update` replaces the entry of that id;
- * `upsert` (default) does either. Refused, nothing written: an invalid entry (`invalidProduct`), a record
- * that is missing (`noRecord`) or does not read (`recordUnreadable`), and a file changed since
- * `expectedRevision` (`recordChanged`). Answers the new revision.
+ * Add or update one product of a quest's record, through the API's records module: only the product's lines change,
+ * the record's comments and order stay. `mode`: `add` refuses an id the quest has (`duplicateProduct`); `update`
+ * replaces the entry of that id; `upsert` (default) does either. Refused, nothing written: an invalid entry
+ * (`invalidProduct`), a record that is missing (`noRecord`) or does not read (`recordUnreadable`), and a file changed
+ * since `expectedRevision` (`recordChanged`). Answers the new revision.
  */
 export function writeQuestProduct(questsRoot: string, quest: string, product: QuestProduct, opts: { expectedRevision?: string; mode?: 'add' | 'update' | 'upsert' } = {}): ProductWriteResult {
     const problems = productProblems(product);
     if (problems.length) { return { ok: false, code: 'invalidProduct', error: `The product is not valid: ${problems.join('; ')}.` }; }
-    const file = recordFile(questsRoot, quest);
-    let text: string;
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return { ok: false, code: 'noRecord', error: `Quest ${quest} has no record (_ai/quests/${quest}/${QUEST_RECORD_FILE}).` }; }
-    if (opts.expectedRevision && opts.expectedRevision !== recordRevision(text)) {
-        return { ok: false, code: 'recordChanged', error: `_ai/quests/${quest}/${QUEST_RECORD_FILE} changed since it was read: read it again.` };
-    }
-    const doc = parseDocument(text);
-    if (doc.errors.length || !isMap(doc.contents)) {
-        return { ok: false, code: 'recordUnreadable', error: `_ai/quests/${quest}/${QUEST_RECORD_FILE} does not read as a YAML mapping.` };
-    }
-    let seq = doc.get('products', true);
-    if (seq !== undefined && !isSeq(seq)) {
+    const read = readRecordFile(questsRoot, quest);
+    const refused = recordRefusal(read, quest, opts.expectedRevision);
+    if (refused) { return refused; }
+    const products = (read.json as Record<string, unknown>).products;
+    if (products !== undefined && products !== null && !Array.isArray(products)) {
         return { ok: false, code: 'recordUnreadable', error: `_ai/quests/${quest}/${QUEST_RECORD_FILE}: products is no list.` };
     }
+    const at = Array.isArray(products) ? products.findIndex((p) => (p as Record<string, unknown> | null)?.id === product.id) : -1;
     const mode = opts.mode ?? 'upsert';
-    const node = doc.createNode(productNode(product)) as YAMLMap;
-    let created = false;
-    if (!seq) {
-        if (mode === 'update') { return { ok: false, code: 'invalidProduct', error: `Quest ${quest} has no product "${product.id}" to update.` }; }
-        seq = new YAMLSeq();
-        (seq as YAMLSeq).items.push(node);
-        doc.set('products', seq);
-        created = true;
-    } else {
-        const items = (seq as YAMLSeq).items;
-        const at = items.findIndex((i) => isMap(i) && (i as YAMLMap).get('id') === product.id);
-        if (at >= 0) {
-            if (mode === 'add') { return { ok: false, code: 'duplicateProduct', error: `Quest ${quest} has a product "${product.id}" already.` }; }
-            const old = items[at] as YAMLMap;
-            node.commentBefore = old.commentBefore;
-            node.comment = old.comment;
-            items[at] = node;
-        } else {
-            if (mode === 'update') { return { ok: false, code: 'invalidProduct', error: `Quest ${quest} has no product "${product.id}" to update.` }; }
-            items.push(node);
-            created = true;
-        }
-    }
-    const out = doc.toString({ indentSeq: indentSeqOf(text) });
-    fs.writeFileSync(file, out, 'utf8');
-    return { ok: true, file, created, revision: recordRevision(out) };
+    if (at >= 0 && mode === 'add') { return { ok: false, code: 'duplicateProduct', error: `Quest ${quest} has a product "${product.id}" already.` }; }
+    if (at < 0 && mode === 'update') { return { ok: false, code: 'invalidProduct', error: `Quest ${quest} has no product "${product.id}" to update.` }; }
+    const value = productNode(product);
+    const edit: YamlEdit = at >= 0
+        ? { op: 'set', path: ['products', at], value }
+        : Array.isArray(products) ? { op: 'append', path: ['products'], value } : { op: 'set', path: ['products'], value: [value] };
+    const r = editRecordFile(read.path, QuestRecord, [edit], { expectedRevision: read.revision ?? undefined });
+    if (!r.ok) { return writeRefusal(r, quest); }
+    return { ok: true, file: r.path, created: at < 0, revision: r.revision ?? '' };
 }
 
 /**
- * Remove one product from a quest's record, keeping the file's comments and order; the last one removes `products`.
+ * Remove one product from a quest's record, through the API's records module; the last one removes `products`.
  * Answers the removed entry. Refused, nothing written: an unknown id (`invalidProduct`), a record that is missing or
  * does not read, a file changed since `expectedRevision` (`recordChanged`).
  */
 export function removeQuestProduct(questsRoot: string, quest: string, id: string, opts: { expectedRevision?: string } = {}):
     | { ok: true; file: string; removed: QuestProduct; revision: string }
     | { ok: false; code: ProductWriteRefusal; error: string } {
-    const file = recordFile(questsRoot, quest);
-    let text: string;
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return { ok: false, code: 'noRecord', error: `Quest ${quest} has no record (_ai/quests/${quest}/${QUEST_RECORD_FILE}).` }; }
-    if (opts.expectedRevision && opts.expectedRevision !== recordRevision(text)) {
+    const read = readRecordFile(questsRoot, quest);
+    if (read.text === null) { return { ok: false, code: 'noRecord', error: `Quest ${quest} has no record (_ai/quests/${quest}/${QUEST_RECORD_FILE}).` }; }
+    if (opts.expectedRevision && opts.expectedRevision !== read.revision) {
         return { ok: false, code: 'recordChanged', error: `_ai/quests/${quest}/${QUEST_RECORD_FILE} changed since it was read: read it again.` };
     }
-    const doc = parseDocument(text);
-    const seq = doc.errors.length || !isMap(doc.contents) ? undefined : doc.get('products', true);
-    if (!seq || !isSeq(seq)) { return { ok: false, code: 'invalidProduct', error: `Quest ${quest} has no product "${id}".` }; }
-    const items = (seq as YAMLSeq).items;
-    const at = items.findIndex((i) => isMap(i) && (i as YAMLMap).get('id') === id);
-    const removed = at >= 0 ? asProduct((items[at] as YAMLMap).toJSON()) : undefined;
+    const products = (read.json as Record<string, unknown> | null)?.products;
+    const at = Array.isArray(products) ? products.findIndex((p) => (p as Record<string, unknown> | null)?.id === id) : -1;
+    const removed = at >= 0 ? asProduct((products as unknown[])[at]) : undefined;
     if (!removed) { return { ok: false, code: 'invalidProduct', error: `Quest ${quest} has no product "${id}".` }; }
-    items.splice(at, 1);
-    if (items.length === 0) { doc.delete('products'); }
-    const out = doc.toString({ indentSeq: indentSeqOf(text) });
-    fs.writeFileSync(file, out, 'utf8');
-    return { ok: true, file, removed, revision: recordRevision(out) };
+    const edit: YamlEdit = (products as unknown[]).length === 1 ? { op: 'remove', path: ['products'] } : { op: 'remove', path: ['products', at] };
+    const r = editRecordFile(read.path, QuestRecord, [edit], { expectedRevision: read.revision ?? undefined });
+    if (!r.ok) { return writeRefusal(r, quest); }
+    return { ok: true, file: r.path, removed, revision: r.revision ?? '' };
 }
 
 /** The record's revision now; undefined without a record. */
 export function questRecordRevision(questsRoot: string, quest: string): string | undefined {
-    try { return recordRevision(fs.readFileSync(recordFile(questsRoot, quest), 'utf8')); } catch { return undefined; }
-}
-
-/** Whether a YAML text indents its block sequences (`key:\n  - x`) or not (`key:\n- x`). */
-function indentSeqOf(text: string): boolean {
-    return !/^( *)[^\s#-][^\n]*:\n\1- /m.test(text);
+    return readRecordFile(questsRoot, quest).revision ?? undefined;
 }
 
 /**
- * Set a record's `key`, keeping comments and order: placed after `type` when the record has none yet.
- * Answers false when the record is missing or does not read.
+ * Set a record's `key`, through the API's records module (the rest of the record keeps its text). Answers false when
+ * the record is missing or does not read.
  */
 export function writeQuestKey(questsRoot: string, quest: string, key: string): boolean {
-    const file = recordFile(questsRoot, quest);
-    let text: string;
-    try { text = fs.readFileSync(file, 'utf8'); } catch { return false; }
-    const doc = parseDocument(text);
-    if (doc.errors.length || !isMap(doc.contents)) { return false; }
-    const map = doc.contents as YAMLMap;
-    if (map.has('key')) {
-        map.set('key', key);
-    } else {
-        const pair = doc.createPair('key', key);
-        const at = map.items.findIndex((p) => String((p.key as { value?: unknown })?.value ?? p.key) === 'type');
-        map.items.splice(at >= 0 ? at + 1 : map.items.length, 0, pair as (typeof map.items)[number]);
-    }
-    fs.writeFileSync(file, doc.toString({ indentSeq: indentSeqOf(text) }), 'utf8');
-    return true;
+    const read = readRecordFile(questsRoot, quest);
+    if (recordRefusal(read, quest, undefined)) { return false; }
+    return editRecordFile(read.path, QuestRecord, [{ op: 'set', path: ['key'], value: key }], { expectedRevision: read.revision ?? undefined }).ok;
 }
 
 /**
@@ -343,9 +324,7 @@ export function questKeyFor(id: string, taken: ReadonlySet<string> = new Set()):
 /** The keys the quests under `questsRoot` have now (their records' `key`), except `exceptQuest`'s. */
 export function takenQuestKeys(questsRoot: string, exceptQuest?: string): Set<string> {
     const out = new Set<string>();
-    let quests: string[] = [];
-    try { quests = fs.readdirSync(questsRoot, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name); } catch { return out; }
-    for (const q of quests) {
+    for (const q of questFolderNames(questsRoot)) {
         if (q === exceptQuest) { continue; }
         const k = readQuestKey(questsRoot, q);
         if (k) { out.add(k); }

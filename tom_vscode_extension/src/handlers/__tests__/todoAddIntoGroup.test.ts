@@ -198,7 +198,7 @@ describe('add into a running or queued group', () => {
             const r = await addTodoWithPickers({ quest: 'q3', todo: { id: 'add1_x', title: 'Added', description: 'd', status: 'not-started', priority: 'medium' } }, undefined, next.port);
             assert.ok(r.ok, JSON.stringify(r));
             assert.deepEqual(findTodoById('q3', 'pgrp1_x')!.comprisedOf, ['pa1_x', 'add1_x', 'pb1_x'], 'right after the running member');
-            assert.deepEqual(findTodoById('q3', 'pgrp1_x')!.phases?.map((p) => p.value), [['pa1_x', 'add1_x'], ['pb1_x']], 'in its phase');
+            assert.deepEqual(findTodoById('q3', 'pgrp1_x')!.phases?.map((p) => [...p]), [['pa1_x', 'add1_x'], ['pb1_x']], 'in its phase');
             assert.match(next.asked.at(-1).title, /its place in pgrp1_x/);
             const end = scriptedPort(['=', 'Into a group todo', 'Phased', 'At the end']);
             assert.ok((await addTodoWithPickers({ quest: 'q3', todo: { id: 'add2_x', title: 'Added 2', description: 'd', status: 'not-started', priority: 'medium' } }, undefined, end.port)).ok);

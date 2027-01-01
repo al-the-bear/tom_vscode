@@ -2,7 +2,7 @@
  * `_ai` format version 12, step `quest-products` (utils/questProductsMigration.ts) on a fixture root with `_ai`.
  *
  *   QPM-1 keys: every folder quest without one gets the scaffold's key, in the order of the ids, an existing key
- *         taken (clashes extend the key); a dry run writes nothing; comments stay
+ *         taken (clashes extend the key), added at the record's end; a dry run writes nothing; comments stay
  *   QPM-2 products: a quest with one specification folder gets one product (id, the README's first heading, the
  *         folder); two folders are a note and nothing; a code package holding `documents/` is no specification; a
  *         nested clone is not searched unless the quest names it; a folder two quests find goes to the quest named
@@ -104,7 +104,8 @@ describe('format version 12: quest products', () => {
         assert.deepEqual(readQuestProducts(q, 'tom_uam'), [{ id: 'tom_uam', name: 'Tom UAM', folder: 'ws/tom_uam/tom_specs' }]);
         for (const quest of ['tom_sqm', 'tom_agent', 'two_specs', 'code_pkg', 'deep_one', 'tom_cli']) { assert.deepEqual(readQuestProducts(q, quest), [], `${quest}: no product`); }
         const text = fs.readFileSync(path.join(q, 'tom_uam', 'quest.yaml'), 'utf8');
-        assert.ok(text.startsWith('# The record of tom_uam.\ntype: folder\nkey: TU\nrepositories:\n'), 'the comment stays; key after type');
+        assert.equal(text, '# The record of tom_uam.\ntype: folder\nrepositories:\n  - ws/tom_uam\nkey: TU\nproducts:\n  - id: tom_uam\n    name: Tom UAM\n    folder: ws/tom_uam/tom_specs\n',
+            'the comment and the order stay; the key and the products added at the end');
     });
 
     test('QPM-3: idempotent', () => {

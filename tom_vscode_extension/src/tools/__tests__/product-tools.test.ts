@@ -111,7 +111,7 @@ describe('the product tools', () => {
         assert.match(uam.notRemovable, /release todos name it \(rel1\)/);
         assert.equal(r.products[1].folderState, 'notSet');
         assert.equal(r.products[1].removable, true);
-        assert.match(r.revision, /^[0-9a-f]{64}$/);
+        assert.match(r.revision, /^[0-9a-f]{16}$/, 'the record\'s revision: tom_aiom_ts_api\'s content hash');
         const all = parse(await listProductsImpl(deps, { questId: '*' }));
         assert.deepEqual(all.quests, ['qa', 'qb', 'qc']);
         assert.equal(all.count, 3);

@@ -31,7 +31,9 @@ put(`_ai/quests/${QUEST}/overview.${QUEST}.md`, '# Q1\n');
 put(`_ai/quests/${QUEST}/progress.${QUEST}.md`, '# Progress\n');
 put(`_ai/quests/${QUEST}/notes/quest-notes.md`, '# Notes\n');
 put(`_ai/quests/${QUEST}/todos.${QUEST}.todo.yaml`, 'todos:\n  - id: a1_x-open\n    title: Open one\n    status: not-started\n  - id: a2_x-done\n    title: Done one\n    status: completed\n');
-put(`_ai/quests/${QUEST}/todos-archived.${QUEST}.todo.yaml`, 'todos:\n  - id: a0_x-recent\n    title: Archived lately\n    status: completed\n    archived: 2026-12-01\n  - id: a9_x-old\n    title: Archived long ago\n    status: completed\n    archived: 2026-01-01\n');
+// Archived lately: a few days back from today, inside the read-in's 30-day window whatever the date of the run.
+const RECENTLY = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+put(`_ai/quests/${QUEST}/todos-archived.${QUEST}.todo.yaml`, `todos:\n  - id: a0_x-recent\n    title: Archived lately\n    status: completed\n    archived: ${RECENTLY}\n` + '  - id: a9_x-old\n    title: Archived long ago\n    status: completed\n    archived: 2026-01-01\n');
 put(`_ai/quests/${QUEST}/config/extension_config.${QUEST}.yaml`, 'defaultResources:\n  - git://github.com/me/libs#pkg/\n');
 put('libs/pkg/README.md', '# Pkg\n');
 put('libs/pkg/doc/guide.md', '# Guide\n');

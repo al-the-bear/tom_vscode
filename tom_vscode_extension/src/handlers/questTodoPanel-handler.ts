@@ -4195,7 +4195,7 @@ export async function groupMemberOrderAction(quest: string, req: { action: strin
     if (!group || !(group.status === 'group' || Array.isArray(group.comprisedOf))) { return { ok: false, written: false, message: `${req.groupId} is no group todo of ${quest}.` }; }
     const refused = groupOrderRefusal(group.groupKind);
     if (refused) { return { ok: false, written: false, message: `${req.groupId}: ${refused}.` }; }
-    const order = { comprisedOf: [...(group.comprisedOf ?? [])], ...(group.phases ? { phases: group.phases.map((p) => [...p.value]) } : {}) };
+    const order = { comprisedOf: [...(group.comprisedOf ?? [])], ...(group.phases ? { phases: group.phases.map((p) => [...p]) } : {}) };
     const members = groupOrderMembers(quest, order.comprisedOf);
     const running = runningGroupMember(quest, req.groupId);
     let r: OrderResult;

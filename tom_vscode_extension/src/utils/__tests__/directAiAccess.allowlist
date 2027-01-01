@@ -3,7 +3,8 @@
 # Checked by src/utils/__tests__/directAiAccess.test.ts against the scan in _directAiAccess.ts.
 # Format: <file> | <concept> | <note>
 #   - "→ <API module>": a direct access the migration replaces. Each concept's todo rewires the file and deletes its line.
-#   - "permanent: <reason>": an exception that stays (the format migrations, the extension's local state).
+#   - "permanent: <reason>": an exception that stays (the format migrations, files in a concept's folder the model does not
+#     cover, the extension's local state).
 #     A permanent line with concept "*" covers every concept of that file.
 #
 # The list only shrinks: a line the scan no longer finds fails the test until it is deleted, and a new access the
@@ -38,7 +39,6 @@ src/tools/product-tools.ts | questRecords | → tom_aiom_ts_api quest records an
 src/utils/aiWorkspace.ts | questRecords | → tom_aiom_ts_api quest records and products
 src/utils/linkResolver.ts | questRecords | → tom_aiom_ts_api quest records and products
 src/utils/questCheckout.ts | questRecords | → tom_aiom_ts_api quest records and products
-src/utils/questProducts.ts | questRecords | → tom_aiom_ts_api quest records and products
 src/utils/questRegistry.ts | questRecords | → tom_aiom_ts_api quest records and products
 src/utils/questScaffold.ts | questRecords | → tom_aiom_ts_api quest records and products
 src/utils/releaseView.ts | questRecords | → tom_aiom_ts_api quest records and products
@@ -58,15 +58,12 @@ src/utils/workspaceRegistry.ts | questConfig | → tom_aiom_ts_api quest configu
 # processes
 src/extension.ts | processes | → tom_aiom_ts_api process definitions and positions
 src/handlers/questTodoPanel-handler.ts | processes | → tom_aiom_ts_api process definitions and positions
-src/managers/processStateStore.ts | processes | → tom_aiom_ts_api process definitions and positions
-src/managers/todoProcessPositions.ts | processes | → tom_aiom_ts_api process definitions and positions
 src/services/processStateFillIn.ts | processes | → tom_aiom_ts_api process definitions and positions
 src/services/queuedProcessLive.ts | processes | → tom_aiom_ts_api process definitions and positions
 src/tools/process-write-tools.ts | processes | → tom_aiom_ts_api process definitions and positions
 src/tools/quest-process-tools.ts | processes | → tom_aiom_ts_api process definitions and positions
 src/tools/releaseCandidatesLive.ts | processes | → tom_aiom_ts_api process definitions and positions
 src/tools/releaseWideLive.ts | processes | → tom_aiom_ts_api process definitions and positions
-src/utils/processRepository.ts | processes | → tom_aiom_ts_api process definitions and positions
 src/utils/questScaffold.ts | processes | → tom_aiom_ts_api process definitions and positions
 src/utils/variableResolver.ts | processes | → tom_aiom_ts_api process definitions and positions
 
@@ -185,6 +182,9 @@ src/utils/queueRunsMigration.ts | queue | permanent: format migration — reads 
 src/utils/queueRunsMigration.ts | sessions | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
 src/utils/queueRunsMigration.ts | todos | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
 src/utils/scopeProjectMigration.ts | todos | permanent: format migration — reads old formats the API does not model (DP-part-extension-migration-2)
+
+# --- permanent: files in a concept's folder the model does not cover ---
+src/utils/processRepository.ts | processes | permanent: the definitions and flow facets go through tom_aiom_ts_api; left are the process descriptions (<id>.md) and the listing of the folder the caller names, no files the model covers
 
 # --- permanent: the extension's local state (machine-local files, VS Code storage; MIGRATION_LOCAL_STATE.md) ---
 

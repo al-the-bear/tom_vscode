@@ -10137,7 +10137,7 @@ export class PromptQueueManager {
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
         const store = require('./questTodoManager') as typeof import('./questTodoManager');
         const group = store.findTodoById(quest, groupId);
-        const phases = group?.phases?.map((ph) => ph.value);
+        const phases = group?.phases;
         const phase = phases?.find((ph) => ph.includes(head.id));
         for (let guard = 0; guard < entries.length; guard++) {
             const rest = entries.map((e) => (taken.has(e.id) ? { ...e, excluded: true } : e));
@@ -12184,12 +12184,12 @@ function readQuestTodoEntries(questId: string, ran?: ReadonlySet<string>, onReco
         // A reference entry is walked as its record (tom_todo_model 7): its status, title and members; the walk's
         // reads and writes of it reach the record through the todo manager. One that does not resolve is passed.
         const todos = readAllTodos(questId).flatMap((t) => {
-            if (!t.ref) { return [{ id: t.id, todo: t, members: t.comprisedOf, phases: t.phases?.map((ph) => [...ph.value]) }]; }
+            if (!t.ref) { return [{ id: t.id, todo: t, members: t.comprisedOf, phases: t.phases?.map((ph) => [...ph]) }]; }
             const record = resolveTodoPointer(questId, t.id);
             if (!record) { return []; }
             const qualify = (m: string): string => (m.includes('/') ? m : `${record.quest}/${m}`);
             const members = record.todo.comprisedOf?.map(qualify);
-            const phases = record.todo.phases?.map((ph) => ph.value.map(qualify));
+            const phases = record.todo.phases?.map((ph) => ph.map(qualify));
             // A reference to another quest's group: a walk over it walks the record's members in that quest.
             const recordQuest = record.quest !== questId && (members?.length || phases?.length) ? record.quest : undefined;
             return [{ id: t.id, todo: record.todo, members, phases, ...(recordQuest ? { recordQuest } : {}) }];
@@ -12246,7 +12246,7 @@ function referencedGroupMemberEntries(own: readonly TodoIterationSource[], ran?:
                 ...(partner ? { partnerQuest: partner } : {}),
                 ...(t.userAction === true ? { userAction: true } : {}),
                 ...(t.comprisedOf ? { comprisedOf: t.comprisedOf.map(qualify) } : {}),
-                ...(t.phases ? { phases: t.phases.map((p) => p.value.map(qualify)) } : {}),
+                ...(t.phases ? { phases: t.phases.map((p) => p.map(qualify)) } : {}),
                 ...(t.status === 'waiting-for-repeat' && t.repeat?.rule === 'manual' && !(ran?.has(ref)) ? { walkableRepeat: true } : {}),
             });
         }

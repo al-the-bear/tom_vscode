@@ -37,12 +37,15 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { Document, isMap, parseDocument } from 'yaml';
+import { Document, isMap } from 'yaml';
+import { commitRecordText, readRecordFile, readRecordText } from 'tom_aiom_ts_api';
+import { QuestRecord } from 'tom_aiom_ts';
 
 import { aiWorkspaceFile, readAiWorkspaceQuestList, writeAiWorkspaceQuests } from './aiWorkspace';
 import { defaultGitRunner, type GitRunner } from './aiMergeDriverSetup';
 import { QUEST_ID_PATTERN } from './questScaffold';
 import { questFormatLeftovers } from './questFormat';
+import { questFolderNames } from './questFolders';
 
 /** `_ai/quest_repos/`: the descriptors of the repo-based quests. */
 export const QUEST_DESCRIPTORS_FOLDER = 'quest_repos';
@@ -151,11 +154,13 @@ export function questDescriptorIds(aiRoot: string): string[] {
 function readDescriptor(aiRoot: string, id: string): { entry: QuestEntry; repo?: { name: string; url: string } } | { problem: string } {
     const at = `${QUEST_DESCRIPTORS_FOLDER}/${id}${QUEST_DESCRIPTOR_SUFFIX}`;
     if (!QUEST_ID_PATTERN.test(id)) { return { problem: `${at}: the quest id may hold only letters, digits and _` }; }
-    let raw: string;
-    try { raw = fs.readFileSync(questDescriptorFile(aiRoot, id), 'utf8'); } catch (e) { return { problem: `${at}: ${e instanceof Error ? e.message : String(e)}` }; }
-    const doc = parseDocument(raw);
-    if (doc.errors.length) { return { problem: `${at} does not parse: ${doc.errors[0].message}` }; }
-    const data = doc.toJS() as unknown;
+    // Read through the API's records module; the checks below are the registry's own (a descriptor the
+    // generated class refuses for another reason is still read, as before).
+    const read = readRecordFile(questDescriptorFile(aiRoot, id), QuestRecord);
+    const problem = read.problems[0];
+    if (read.text === null) { return { problem: `${at}: ${problem?.message ?? 'not readable'}` }; }
+    if (read.json === null && problem?.code === 'parse') { return { problem: `${at} does not parse: ${problem.message}` }; }
+    const data = read.json;
     if (!data || typeof data !== 'object' || Array.isArray(data)) { return { problem: `${at} is not a mapping` }; }
     const e = data as Record<string, unknown>;
     if (e.type === 'repo') {
@@ -220,10 +225,8 @@ function flowMap(value: Record<string, string>): string {
  */
 export function recordedQuestRepositories(aiRoot: string, id: string): string[] {
     for (const file of [questDescriptorFile(aiRoot, id), path.join(questFolder(aiRoot, id), 'quest.yaml')]) {
-        try {
-            const data = parseDocument(fs.readFileSync(file, 'utf8')).toJS() as { repositories?: unknown } | null;
-            if (data && Array.isArray(data.repositories)) { return data.repositories.filter((r): r is string => typeof r === 'string'); }
-        } catch { /* not there */ }
+        const data = readRecordFile(file, QuestRecord).json as { repositories?: unknown } | null;
+        if (data && Array.isArray(data.repositories)) { return data.repositories.filter((r): r is string => typeof r === 'string'); }
     }
     return [];
 }
@@ -255,11 +258,14 @@ export function writeQuestRegistry(aiRoot: string, registry: QuestRegistry): str
         keep.add(q.id);
         const file = questDescriptorFile(aiRoot, q.id);
         const text = questDescriptorText(q, registry, recordedQuestRepositories(aiRoot, q.id));
-        let before: string | undefined;
-        try { before = fs.readFileSync(file, 'utf8'); } catch { /* new */ }
-        if (before === text) { continue; }
+        const before = readRecordFile(file, QuestRecord);
+        if (before.text === text) { continue; }
+        // The generated text as a whole, checked with the record class, through the API's atomic write and read-back.
+        const after = readRecordText(file, text, QuestRecord);
+        if (after.problems.length) { throw new Error(`${QUEST_DESCRIPTORS_FOLDER}/${q.id}${QUEST_DESCRIPTOR_SUFFIX}: ${after.problems[0].pointer || '/'}: ${after.problems[0].message}`); }
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, text, 'utf8');
+        const written = commitRecordText(file, before.text, text, before.json, after.json);
+        if (!written.ok) { throw new Error(written.error ?? `${file} was not written`); }
         changed.push(`${QUEST_DESCRIPTORS_FOLDER}/${q.id}${QUEST_DESCRIPTOR_SUFFIX}`);
     }
     for (const id of questDescriptorIds(aiRoot)) {
@@ -440,10 +446,7 @@ export function questTopLevelEntries(aiRoot: string, id: string): string[] {
 
 /** The quest folders under `_ai/quests/` (hidden folders left out), sorted. */
 export function questFolderIds(aiRoot: string): string[] {
-    try {
-        return fs.readdirSync(path.join(aiRoot, 'quests'), { withFileTypes: true })
-            .filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name).sort();
-    } catch { return []; }
+    return questFolderNames(path.join(aiRoot, 'quests'));
 }
 
 // ---------------------------------------------------------------------------

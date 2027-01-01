@@ -9,14 +9,16 @@
  *   QRCH-1 reading products: an entry without id or name is skipped, non-text projects dropped, empty optional
  *          fields left out; a record that is no mapping or does not parse reads as no products and no key
  *   QRCH-2 adding and updating, the exact text: comments and key order kept, the new entry's keys in the schema's
- *          order with empty ones left out, appended last; an update replaces the entry (its own comment kept, the
- *          comments on its fields dropped) in place; `created`, and the revision is the new text's
- *   QRCH-3 a record without products gets `products:` at its end; a flat list anywhere (`key:\n- x`) makes every
- *          list of the file flat on the next edit
+ *          order with empty ones left out, appended last; an update replaces the entry in place (its own comment
+ *          and the comment on its id line kept, a dropped field's comment gone with it); `created`, and the revision
+ *          is the new text's
+ *   QRCH-3 a record without products gets `products:` at its end; each list keeps its own style (a flat list
+ *          `key:\n- x` elsewhere in the file does not flatten the others)
  *   QRCH-4 refusals write nothing: update of an unknown id (also without products), products that is no list, a
  *          record that does not parse, an invalid product (each problem's message), a stale revision, no record
  *   QRCH-5 removing: the entry answered, the text otherwise kept; the last one removes `products` with the comment
- *          above it; an unknown id, a stale revision and no record refused
+ *          above it; an unknown id, a stale revision and no record refused, and so is a record the quest schema
+ *          refuses (a key it does not know), nothing written
  *   QRCH-6 the stubs: the ids of `*.quest.yaml` files, sorted; the quest folders (hidden folders and files left
  *          out); a folder with a stub is the stub's quest; the recorded repositories from the stub, else the
  *          checkout's `quest.yaml`
@@ -119,7 +121,7 @@ describe('quest records and products (characterization)', () => {
             '  - inhouse/qrch2',
             'products:',
             '  # the app',
-            '  - id: qb_app',
+            '  - id: qb_app # inline',
             '    name: QB App 2',
             '    description: The app.',
             '    projects:',
@@ -127,10 +129,10 @@ describe('quest records and products (characterization)', () => {
             '  - id: qb_cli',
             '    name: QB CLI',
             '    folder: inhouse/qb/cli',
-        ), 'replaced in place: the entry\'s comment kept, its fields\' comments dropped');
+        ), 'replaced in place: the entry\'s comment and its id line\'s kept, the dropped folder\'s comment gone with it');
     });
 
-    test('QRCH-3 a record without products; a flat list flattens the file', () => {
+    test('QRCH-3 a record without products; each list keeps its style', () => {
         const file = record('qrch3', lines('# no products yet', 'type: folder', 'key: QR'));
         assert.equal(writeQuestProduct(QUESTS, 'qrch3', { id: 'qr_app', name: 'QR App' }).ok, true);
         assert.equal(read(file), lines('# no products yet', 'type: folder', 'key: QR', 'products:', '  - id: qr_app', '    name: QR App'));
@@ -151,13 +153,13 @@ describe('quest records and products (characterization)', () => {
             'repositories:',
             '- inhouse/qrch3b',
             'products:',
-            '- id: qf_app',
-            '  name: QF App',
-            '  projects:',
-            '  - QF',
-            '- id: qf_lib',
-            '  name: QF Lib',
-        ));
+            '  - id: qf_app',
+            '    name: QF App',
+            '    projects:',
+            '      - QF',
+            '  - id: qf_lib',
+            '    name: QF Lib',
+        ), 'the flat list stays flat, the indented ones stay indented');
     });
 
     test('QRCH-4 refusals write nothing', () => {
@@ -197,12 +199,12 @@ describe('quest records and products (characterization)', () => {
             '    name: Q5 B',
             '    projects:',
             '      - Q5B',
-            'tail: kept',
+            'key: Q5',
         ));
         const r = removeQuestProduct(QUESTS, 'qrch5', 'q5_b');
         assert.equal(r.ok, true);
         assert.deepEqual(r.ok && r.removed, { id: 'q5_b', name: 'Q5 B', projects: ['Q5B'] });
-        assert.equal(read(file), lines('type: folder', '# The products below.', 'products:', '  - id: q5_a', '    name: Q5 A', 'tail: kept'));
+        assert.equal(read(file), lines('type: folder', '# The products below.', 'products:', '  - id: q5_a', '    name: Q5 A', 'key: Q5'));
         assert.equal(r.ok && r.revision, recordRevision(read(file)));
 
         const refusal = (x: ReturnType<typeof removeQuestProduct>): string => (x.ok ? 'ok' : x.code);
@@ -211,8 +213,15 @@ describe('quest records and products (characterization)', () => {
         assert.equal(refusal(removeQuestProduct(QUESTS, 'qrch5none', 'q5_a')), 'noRecord');
 
         assert.equal(removeQuestProduct(QUESTS, 'qrch5', 'q5_a').ok, true);
-        assert.equal(read(file), lines('type: folder', 'tail: kept'), 'the last one removes products and the comment above it');
+        assert.equal(read(file), lines('type: folder', 'key: Q5'), 'the last one removes products and the comment above it');
         assert.equal(refusal(removeQuestProduct(QUESTS, 'qrch5', 'q5_a')), 'invalidProduct', 'no products left');
+
+        // A record the quest schema refuses (a key it does not know) is not written: every write checks the whole record.
+        const unknownKey = record('qrch5t', lines('type: folder', 'products:', '  - id: q5_t', '    name: Q5 T', 'tail: kept'));
+        const refused = removeQuestProduct(QUESTS, 'qrch5t', 'q5_t');
+        assert.equal(refusal(refused), 'invalidProduct');
+        assert.match((refused as { error: string }).error, /\/tail: unknown field/);
+        assert.equal(read(unknownKey), lines('type: folder', 'products:', '  - id: q5_t', '    name: Q5 T', 'tail: kept'), 'nothing written');
     });
 });
 

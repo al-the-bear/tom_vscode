@@ -1330,8 +1330,8 @@ function quoteYaml11Ambiguous(doc: Document): void {
     });
 }
 
-/** `def` as a plain object, keys in their documented order and empty ones left out. */
-function orderedProcessDefinition(def: ProcessDefinition): Raw {
+/** `def` as a plain object, keys in their documented order and empty ones left out (what its file writes). */
+export function orderedProcessDefinition(def: ProcessDefinition): Raw {
     const pick = (obj: object, keys: string[]): Raw => {
         const out: Raw = {};
         for (const key of keys) {

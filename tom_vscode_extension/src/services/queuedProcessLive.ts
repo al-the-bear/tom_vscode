@@ -117,7 +117,7 @@ function sourceOf(t: QuestTodoRecord, id: string = t.id): TodoIterationSource {
         id, title: t.title || t.description, status: t.status,
         ...(t.userAction === true ? { userAction: true } : {}),
         ...(t.comprisedOf ? { comprisedOf: [...t.comprisedOf] } : {}),
-        ...(t.phases ? { phases: t.phases.map((p) => [...p.value]) } : {}),
+        ...(t.phases ? { phases: t.phases.map((p) => [...p]) } : {}),
     };
 }
 
@@ -241,7 +241,7 @@ function liveParentOf(ref: string): string | undefined {
     const id = ref.slice(slash + 1);
     const names = (members: unknown[], q: string): boolean => members.some((m) => String(m) === id && q === quest || String(m) === ref);
     for (const t of readAllTodos(quest)) {
-        const members = [...(t.comprisedOf ?? []), ...(t.phases ?? []).flatMap((p) => p.value)];
+        const members = [...(t.comprisedOf ?? []), ...(t.phases ?? []).flatMap((p) => [...p])];
         if (t.id !== id && names(members, quest)) { return `${quest}/${t.id}`; }
     }
     return undefined;

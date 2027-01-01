@@ -10,15 +10,21 @@
  *
  * `<processes>` is `_ai/processes`, in the one shared `_ai` clone. Where a process is on a todo lives in that
  * todo's `processes` entry (managers/processStateStore.ts, utils/processStateYaml.ts), not here.
+ *
+ * The definition and the facet are read and written through `tom_aiom_ts_api`'s processes module (its file
+ * functions: the folder is the caller's): a definition written keeps the file's text where it did not change, a
+ * facet is written as given; both checked with the generated class, written atomically and read back. The checks
+ * of a definition are the extension's own (processDefinition.ts, processFlowFacet.ts). The description is no file
+ * the model covers.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { parse } from 'yaml';
-
+import { commitRecordText, editRecordFile, readRecordFile, readRecordText } from 'tom_aiom_ts_api';
+import { FlowFacet as FlowFacetRecord, ProcessDefinition as ProcessDefinitionRecord } from 'tom_aiom_ts';
 import {
+    orderedProcessDefinition,
     parseProcessYaml,
-    stringifyProcessDefinition,
     validateProcessDefinition,
     type ProcessDefinition,
     type ProcessProblem,
@@ -76,7 +82,8 @@ function fileState(file: string): string {
     } catch { return '-'; }
 }
 
-function readText(file: string): string {
+/** The description (`<id>.md`), `''` when absent: no file the model covers. */
+function readDescription(file: string): string {
     try { return fs.readFileSync(file, 'utf-8'); } catch { return ''; }
 }
 
@@ -116,8 +123,9 @@ export class ProcessRepository {
 
     /** A folder's flow facet read: the facet when valid, and its problems. */
     private readFacet(id: string, flowPath: string): { facet?: FlowFacet; flowErrors: FlowProblem[] } {
-        if (!fs.existsSync(flowPath)) { return { flowErrors: [] }; }
-        const parsed = parseFlowYaml(readText(flowPath));
+        const read = readRecordFile(flowPath, FlowFacetRecord);
+        if (read.text === null) { return { flowErrors: [] }; }
+        const parsed = parseFlowYaml(read.text);
         const flowErrors = [...parsed.errors];
         if (parsed.facet && parsed.facet.id !== id) {
             flowErrors.push({ path: 'id', message: `"${parsed.facet.id}" differs from its folder "${id}"` });
@@ -161,17 +169,19 @@ export class ProcessRepository {
     /** One folder's entry read from its files (each parsed once); undefined when it holds no process. */
     private readEntry(id: string, yamlPath: string, mdPath: string, flowPath: string): ProcessEntry | undefined {
         const flow = this.readFacet(id, flowPath);
-        if (!fs.existsSync(yamlPath)) {
+        const read = readRecordFile(yamlPath, ProcessDefinitionRecord);
+        if (read.text === null) {
             if (!fs.existsSync(flowPath)) { return undefined; }
-            return { id, yamlPath, mdPath, errors: [], description: readText(mdPath), kind: 'flow', flowPath, ...flow };
+            return { id, yamlPath, mdPath, errors: [], description: readDescription(mdPath), kind: 'flow', flowPath, ...flow };
         }
-        const text = readText(yamlPath);
         parsedFiles++;
-        // Parsed once: the document kept as `raw`, a copy of it validated (the validation must not change `raw`).
-        let raw: unknown;
-        let parseError: string | undefined;
-        try { raw = parse(text); } catch (e) { raw = undefined; parseError = (e as Error).message.split('\n')[0]; }
-        const parsed = parseError !== undefined ? { errors: [{ path: '(yaml)', message: parseError }] } as ReturnType<typeof parseProcessYaml> : validateProcessDefinition(structuredClone(raw));
+        // Parsed once by the API: the document kept as `raw`, a copy of it validated by the extension's rules (the
+        // validation must not change `raw`). A text that does not parse has no `raw`.
+        const parseProblem = read.json === null ? read.problems[0] : undefined;
+        const raw: unknown = parseProblem?.code === 'parse' ? undefined : read.json ?? undefined;
+        const parsed = parseProblem?.code === 'parse'
+            ? { errors: [{ path: '(yaml)', message: parseProblem.message }] } as ReturnType<typeof parseProcessYaml>
+            : validateProcessDefinition(structuredClone(raw));
         const errors = [...parsed.errors];
         if (parsed.definition && parsed.definition.id !== id) {
             errors.push({ path: 'id', message: `"${parsed.definition.id}" differs from its folder "${id}"` });
@@ -181,7 +191,7 @@ export class ProcessRepository {
             definition: errors.length ? undefined : parsed.definition,
             raw,
             errors,
-            description: readText(mdPath),
+            description: readDescription(mdPath),
             kind: 'process',
             flowPath,
             ...flow,
@@ -207,9 +217,14 @@ export class ProcessRepository {
         if (parsed.facet.id !== id) { return { ok: false, error: `id: "${parsed.facet.id}" differs from the process "${id}"` }; }
         try {
             const { dir, mdPath, flowPath } = this.paths(id);
+            const text = flowText.endsWith('\n') ? flowText : `${flowText}\n`;
+            const after = readRecordText(flowPath, text, FlowFacetRecord);
+            if (after.problems.length) { return { ok: false, error: after.problems.map((p) => `${p.pointer || '/'}: ${p.message}`).join('\n') }; }
             fs.mkdirSync(dir, { recursive: true });
             ENTRY_CACHE.get(this.processesDir)?.delete(id);
-            fs.writeFileSync(flowPath, flowText.endsWith('\n') ? flowText : `${flowText}\n`, 'utf-8');
+            const before = readRecordFile(flowPath, FlowFacetRecord);
+            const written = commitRecordText(flowPath, before.text, text, before.json, after.json);
+            if (!written.ok) { return { ok: false, error: written.error ?? `${flowPath} was not written` }; }
             if (description !== undefined) { fs.writeFileSync(mdPath, description, 'utf-8'); }
             return { ok: true };
         } catch (e) {
@@ -265,7 +280,9 @@ export class ProcessRepository {
             const { dir, yamlPath, mdPath } = this.paths(def.id);
             fs.mkdirSync(dir, { recursive: true });
             ENTRY_CACHE.get(this.processesDir)?.delete(def.id);
-            fs.writeFileSync(yamlPath, stringifyProcessDefinition(def, readText(yamlPath)), 'utf-8');
+            // The API's definition write: only what differs from the file is rewritten (a new file is written whole).
+            const written = editRecordFile(yamlPath, ProcessDefinitionRecord, [{ op: 'set', path: [], value: orderedProcessDefinition(def) }], { create: true });
+            if (!written.ok) { return { ok: false, error: written.error ?? `${yamlPath} was not written` }; }
             fs.writeFileSync(mdPath, description, 'utf-8');
             return { ok: true };
         } catch (e) {
