@@ -110,7 +110,8 @@ export function forgetTodoFile(filePath: string): void {
  * sit together; without either it goes last.
  */
 export function setBlocking(doc: Document, node: YAMLMap, blocking: string[]): void {
-    if (!blocking.length) { node.delete('blocking'); return; }
+    // A reference entry (`{id, ref}`) never carries the derived `blocking` (todowrite1): its record does.
+    if (!blocking.length || node.has('ref')) { node.delete('blocking'); return; }
     if (node.has('blocking')) { node.set('blocking', doc.createNode(blocking)); return; }
     const pair = doc.createPair('blocking', blocking);
     const keyOf = (p: { key: unknown }) => (isScalar(p.key) ? p.key.value : p.key);
