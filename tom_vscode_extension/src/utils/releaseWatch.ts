@@ -9,7 +9,13 @@
  *   release's lanes and the release master's open exchanges — each held state with the time it was first seen.
  * - **The events** ({@link watchEvents}), each raised once (it is in the next snapshot, so the next comparison does not
  *   raise it again): a release phase finished (the release todo's process left a phase, or a release phase todo's
- *   current phase moved on: its phase hold released), a dependency deadline at risk, a stale lease, a window gone.
+ *   current phase moved on: its phase hold released), the dependency deadlines at risk, a stale lease, a window gone.
+ * - **Deadlines at risk** are reported once per dependency change and release phase ({@link RiskReport}, kept in the
+ *   snapshot's `reported` and carried over, also across a reload: `WatchInput.reported`): again only when the risk
+ *   changes — the release moved to a later phase, the needed-by phase or date changed, the provider's expected date
+ *   moved past it, or the entry went back from delivered to not delivered. A change of its tracking state alone
+ *   (to-file → filed) and an entry missing from one read of the `PRM` raise nothing. The entries newly at risk in one
+ *   look are one event: a table of the dependency change, its interface, when it is needed and the provider's state.
  *   The other events of a release are raised where they happen (a failed item, a hand change, an inconsistent hold, a
  *   Wait's timeout, a review limit, a flow-status or dependency change, a release tagged on another line).
  * - **Nothing new** ({@link nothingNew}): the two snapshots say the same, the times aside. **Overdue**
@@ -44,6 +50,21 @@ export interface WatchDependency {
     /** A phase of this release (`phase4`) or a date (`YYYY-MM-DD`). */
     byContract?: string;
     byImplementation?: string;
+    /** The interface's document path in our specification (`spec.interface`). */
+    interface?: string;
+    /** The provider (`PRV-PROV-<n>`). */
+    provider?: string;
+}
+
+/**
+ * What a deadline at risk was reported for: the release phase it was reported in, the needed-by field and deadline,
+ * and the provider's expected date when that is what makes it late. The same report is not raised again.
+ */
+export interface RiskReport {
+    phase: number;
+    field: string;
+    deadline: string;
+    late?: string;
 }
 
 export interface WatchInput {
@@ -60,6 +81,8 @@ export interface WatchInput {
     exchanges?: ReadonlyArray<{ id: string; since: string }>;
     /** Now (ISO). */
     now: string;
+    /** The reports of an earlier watch (kept across a reload); the previous snapshot's win. */
+    reported?: Record<string, RiskReport>;
 }
 
 export interface ReleaseWatchSnapshot {
@@ -73,6 +96,10 @@ export interface ReleaseWatchSnapshot {
     failures: string[];
     /** Dependency changes at risk: id → why. */
     atRisk: Record<string, string>;
+    /** The deadlines at risk reported so far: id → what was reported (carried over while the entry is at risk). */
+    reported: Record<string, RiskReport>;
+    /** The rows this snapshot reports: entries newly at risk, or whose risk changed. */
+    newRisks: Array<{ id: string; report: RiskReport; why: string; dependency: WatchDependency }>;
     staleLeases: string[];
     goneWindows: string[];
     /** Holds and Waits not passing (`<phase todo>#<phase>`): since when. */
@@ -107,19 +134,37 @@ function addDays(date: string, days: number): string {
  * before the provider's expected availability (`due`).
  */
 export function dependencyAtRisk(dep: WatchDependency, phase: number, today: string): string | undefined {
-    if (dep.state === 'available' || DONE.has(dep.status ?? '')) { return undefined; }
+    return dependencyRisk(dep, phase, today)?.why;
+}
+
+/** Whether the provider delivered `dep`: available, or its todo done. */
+export function dependencyDelivered(dep: WatchDependency): boolean {
+    return dep.state === 'available' || DONE.has(dep.status ?? '');
+}
+
+/** {@link dependencyAtRisk} with what the risk rests on: the field, its deadline, the provider's late date. */
+export function dependencyRisk(dep: WatchDependency, phase: number, today: string): { field: string; deadline: string; late?: string; why: string } | undefined {
+    if (dependencyDelivered(dep)) { return undefined; }
     for (const [field, deadline] of [['byContract', dep.byContract], ['byImplementation', dep.byImplementation]] as const) {
         if (!deadline) { continue; }
         if (/^phase/.test(deadline)) {
             const n = releasePhaseNumber(deadline);
-            if (phase >= n - 1) { return `${field} ${deadline}: the release is at Phase ${phase}, ${dep.state ?? 'not available'}`; }
+            if (phase >= n - 1) { return { field, deadline, why: `${field} ${deadline}: the release is at Phase ${phase}, ${dep.state ?? 'not available'}` }; }
             continue;
         }
         if (!DATE.test(deadline)) { continue; }
-        if (deadline <= addDays(today, DEADLINE_RISK_DAYS)) { return `${field} ${deadline}: ${deadline < today ? 'passed' : 'near'}, ${dep.state ?? 'not available'}`; }
-        if (dep.due && DATE.test(dep.due) && dep.due > deadline) { return `${field} ${deadline}: the provider expects it on ${dep.due}`; }
+        if (deadline <= addDays(today, DEADLINE_RISK_DAYS)) { return { field, deadline, why: `${field} ${deadline}: ${deadline < today ? 'passed' : 'near'}, ${dep.state ?? 'not available'}` }; }
+        if (dep.due && DATE.test(dep.due) && dep.due > deadline) { return { field, deadline, late: dep.due, why: `${field} ${deadline}: the provider expects it on ${dep.due}` }; }
     }
     return undefined;
+}
+
+/** Whether `now` is a new risk against what was reported: a later phase, another deadline, a provider later again. */
+function riskChanged(was: RiskReport | undefined, now: RiskReport): boolean {
+    if (!was) { return true; }
+    if (now.phase > was.phase) { return true; }
+    if (now.field !== was.field || now.deadline !== was.deadline) { return true; }
+    return now.late !== undefined && now.late !== was.late;
 }
 
 /** The snapshot of `input`; held states keep the time `prev` first saw them. */
@@ -140,9 +185,27 @@ export function watchSnapshot(input: WatchInput, prev?: ReleaseWatchSnapshot): R
         }
     }
     const atRisk: Record<string, string> = {};
+    // Why: the reports are carried over, not recomputed from this read alone — an entry missing from one read of the
+    // PRM (written meanwhile) or read with another tracking state must not be reported again.
+    const reported: Record<string, RiskReport> = { ...(prev?.reported ?? input.reported ?? {}) };
+    const newRisks: ReleaseWatchSnapshot['newRisks'] = [];
     for (const d of input.dependencies ?? []) {
-        const why = dependencyAtRisk(d, phaseNo, today);
-        if (why) { atRisk[d.id] = why; }
+        const risk = dependencyRisk(d, phaseNo, today);
+        if (!risk) {
+            // Delivered: a later risk is new again. Not at risk with the phase known: its deadline moved away.
+            // With no phase read (a process in transition), a phase deadline cannot be judged: the report stays.
+            if (dependencyDelivered(d) || phase) { delete reported[d.id]; }
+            continue;
+        }
+        atRisk[d.id] = risk.why;
+        const report: RiskReport = { phase: phaseNo, field: risk.field, deadline: risk.deadline, ...(risk.late ? { late: risk.late } : {}) };
+        const was = reported[d.id];
+        if (riskChanged(was, report)) {
+            newRisks.push({ id: d.id, report, why: risk.why, dependency: d });
+            reported[d.id] = report;
+        } else if (was && report.phase < was.phase) {
+            reported[d.id] = { ...report, phase: was.phase };
+        }
     }
     return {
         at: now, release: input.release,
@@ -150,7 +213,7 @@ export function watchSnapshot(input: WatchInput, prev?: ReleaseWatchSnapshot): R
         processCompleted: !!view.process?.completed,
         phaseTodos, members,
         failures: [...view.failures].sort(),
-        atRisk,
+        atRisk, reported, newRisks,
         staleLeases: [...(input.staleLeases ?? [])].sort(),
         goneWindows: [...(input.goneWindows ?? [])].sort(),
         waits,
@@ -163,9 +226,11 @@ export type WatchEventKind = 'phase-finished' | 'deadline-at-risk' | 'lease-stal
 
 export interface WatchEvent {
     kind: WatchEventKind;
-    /** What it is about (a phase, a phase todo, a dependency, a lease, a quest). */
+    /** What it is about (a phase, a phase todo, the release phase of the deadlines at risk, a lease, a quest). */
     key: string;
     text: string;
+    /** The dependency changes a `deadline-at-risk` event lists. */
+    entries?: string[];
 }
 
 /** The events `next` raises against `prev` (see the module comment); the first snapshot raises no phase event. */
@@ -194,11 +259,7 @@ export function watchEvents(prev: ReleaseWatchSnapshot | undefined, next: Releas
             }
         }
     }
-    for (const [id, why] of Object.entries(next.atRisk)) {
-        if (prev?.atRisk[id] === undefined) {
-            out.push({ kind: 'deadline-at-risk', key: id, text: `**Dependency deadline at risk** — ${r}: the dependency change ${id} (${why}). Read the dependency changes and decide with the user: wait, move the change items that need it, or ask the provider.` });
-        }
-    }
+    if (next.newRisks.length) { out.push(deadlineEvent(next)); }
     for (const lease of next.staleLeases) {
         if (!prev?.staleLeases.includes(lease)) {
             out.push({ kind: 'lease-stale', key: lease, text: `**Stale lease** — ${r}: the lease ${lease} went stale (not renewed for 30 minutes). Only the user frees it: tell the user what it holds up.` });
@@ -212,11 +273,34 @@ export function watchEvents(prev: ReleaseWatchSnapshot | undefined, next: Releas
     return out;
 }
 
+/** A table cell: one line, no pipe. */
+const cell = (text: string): string => text.replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|');
+
+/** The one event of a snapshot's new risks: a table of the rows (see the module comment). */
+function deadlineEvent(next: ReleaseWatchSnapshot): WatchEvent {
+    const phase = next.phase ?? 'no phase';
+    const rows = next.newRisks.map(({ id, report, dependency: d }) => {
+        const provider = [d.provider, d.state ?? 'not available', report.late ? `expected ${report.late}` : (d.due ? `due ${d.due}` : '')].filter(Boolean).join(', ');
+        return `| ${cell(`${id}${d.title ? ` — ${d.title}` : ''}`)} | ${cell(d.interface ?? '—')} | ${report.field} ${report.deadline} | ${cell(provider)} |`;
+    });
+    const n = next.newRisks.length;
+    const text = [
+        `**Dependency deadline at risk** — ${next.release} at ${phase}: ${n === 1 ? 'one dependency change is' : `${n} dependency changes are`} newly at risk or at a changed risk (those reported in this phase before are not repeated).`,
+        '',
+        '| Dependency change | Interface | Needed by | Provider |',
+        '| --- | --- | --- | --- |',
+        ...rows,
+        '',
+        'Read the dependency changes and decide with the user: wait, move the change items that need it, or ask the provider. The phase\'s gate shows the open list (the release\'s at-risk reasons).',
+    ].join('\n');
+    return { kind: 'deadline-at-risk', key: `at-risk@${phase}`, text, entries: next.newRisks.map((x) => x.id) };
+}
+
 /** What the snapshot says, the times aside. */
 function signature(s: ReleaseWatchSnapshot): string {
     return JSON.stringify([
         s.phase ?? '', s.processCompleted, Object.entries(s.phaseTodos).sort(), Object.entries(s.members).sort(), s.failures,
-        Object.entries(s.atRisk).sort(), s.staleLeases, s.goneWindows, Object.keys(s.waits).sort(),
+        Object.keys(s.reported).sort().map((k) => [k, s.reported[k]]), s.staleLeases, s.goneWindows, Object.keys(s.waits).sort(),
         s.running.map((x) => x.item), s.exchanges.map((x) => x.id),
     ]);
 }

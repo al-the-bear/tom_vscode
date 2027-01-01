@@ -49,8 +49,10 @@ function releaseDraft(type: NotificationType, release: string, title: string, o:
 }
 
 /** The question about a dependency not agreed (the release watch's `deadline-at-risk`), in the release's run. */
-export function dependencyGateDraft(release: string, quest: string, lane: string, key: string, text: string): NotificationDraft {
-    return releaseDraft('releaseDependencyGate', release, `${release}: the dependency change ${key} is not agreed — your decision`, {
+export function dependencyGateDraft(release: string, quest: string, lane: string, key: string, text: string, entries?: readonly string[]): NotificationDraft {
+    // One list per release and phase: the draft names its entries; a key of one entry stays as it was.
+    const subject = entries?.length ? `the dependency change${entries.length === 1 ? '' : 's'} ${entries.join(', ')} ${entries.length === 1 ? 'is' : 'are'} at risk` : `the dependency change ${key} is not agreed`;
+    return releaseDraft('releaseDependencyGate', release, `${release}: ${subject} — your decision`, {
         kind: 'dependency', key: `${release}#${key}`, run: lane, releaseQuest: quest, details: [text.replace(/\*\*/g, '')],
     });
 }

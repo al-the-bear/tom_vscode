@@ -14,6 +14,11 @@
  *   RWS-4 events raised where they happen: a flow-status change of a todo of a release, any change of a dependency
  *         todo, sent only to a release's coordinator (none for a todo of no release, none for what its own `on_event`
  *         covers); a Wait's timeout named as one in the manual way; an event of a withdrawn release dropped
+ *   RWS-5 (depriskdedup1) deadlines at risk, once per dependency change and release phase: a tracking-state change
+ *         alone (to-file → filed, not available → filed) and an entry missing from one read raise nothing; a later
+ *         phase raises one, a changed needed-by raises one; ten entries at risk together are one event with one list
+ *         (a table, one row each); the reports are kept through a reload (saveReported / loadReported); delivered and
+ *         at risk again is new
  */
 
 import test, { describe } from 'node:test';
@@ -27,7 +32,7 @@ import {
 import type { TimerGroup } from '../../utils/timerGroups';
 import type { TimedRequestSpec } from '../../utils/timedStore';
 import type { ReleaseTodoView } from '../../utils/releaseTodoView';
-import type { WatchInput } from '../../utils/releaseWatch';
+import type { RiskReport, WatchDependency, WatchEvent, WatchInput } from '../../utils/releaseWatch';
 import { releaseFollowEvents } from '../../utils/todoEvents';
 import { raiseTodoEvents, setTodoEventPorts } from '../todoEventRunner';
 import type { RouteTarget } from '../../utils/releaseEventRouting';
@@ -63,6 +68,10 @@ const view = (position: string, currentPhase = 0): ReleaseTodoView => ({
 interface World {
     ports: ReleaseWatchPorts;
     events: Array<{ kind: string; key: string }>;
+    /** Every event as sent. */
+    sent: WatchEvent[];
+    /** What saveReported kept, per release. */
+    kept: Map<string, Record<string, RiskReport>>;
     checks: string[];
     logs: string[];
     cleared: number;
@@ -71,7 +80,7 @@ interface World {
 
 function world(): World {
     const w: World = {
-        events: [], checks: [], logs: [], cleared: 0,
+        events: [], sent: [], kept: new Map(), checks: [], logs: [], cleared: 0,
         state: { view: view('phase2 › s1'), extra: {}, error: false, checkWaiting: false, minutes: 10, answers: {} },
         ports: undefined as never,
     };
@@ -80,7 +89,9 @@ function world(): World {
         input: async () => ({ release: REL.release, view: w.state.view, ...w.state.extra }),
         lane: () => ({ ...(w.state.lastItemAt ? { lastItemAt: w.state.lastItemAt } : {}), checkWaiting: w.state.checkWaiting, error: w.state.error }),
         quietMinutes: () => w.state.minutes,
-        sendEvent: (_r, e) => { w.events.push({ kind: e.kind, key: e.key }); },
+        sendEvent: (_r, e) => { w.events.push({ kind: e.kind, key: e.key }); w.sent.push(e); },
+        loadReported: (r) => w.kept.get(r.release),
+        saveReported: (release, reported) => { if (reported) { w.kept.set(release, JSON.parse(JSON.stringify(reported)) as Record<string, RiskReport>); } else { w.kept.delete(release); } },
         queueCheck: async (_r, text) => { w.checks.push(text); return `c${w.checks.length}`; },
         answerOf: (id) => w.state.answers[id],
         clearSession: () => { w.cleared += 1; },
@@ -197,5 +208,76 @@ describe('the release master\'s watch', () => {
         assert.deepEqual(await delivery.sendEvent({ quest: 'q', run: 'rel-old-1_0_0' }, 'x', { release: 'old@1.0.0' }), { delivered: 'dropped' });
         assert.equal((await delivery.sendEvent({ quest: 'q', run: 'rel-app-1_2_0' }, 'x', { release: 'app@1.2.0' })).delivered, 'queued');
         assert.deepEqual(queued, ['rel-app-1_2_0']);
+    });
+    test('RWS-5: deadlines at risk, once per dependency change and phase', async () => {
+        const w = world();
+        let watch = new ReleaseWatch(w.ports, at(0));
+        const risks = (): WatchEvent[] => w.sent.filter((e) => e.kind === 'deadline-at-risk');
+        const dep = (id: string, extra: Partial<WatchDependency> = {}): WatchDependency => ({
+            id, title: `Interface ${id}`, interface: `IIS/externalInterfaces/${id}`, provider: 'PRV-PROV-1', byContract: 'phase4', state: 'to-file', ...extra,
+        });
+        w.state.view = view('phase3 › s1');
+        w.state.extra = { dependencies: [dep('DEP-1')] };
+        await watch.tick(REL, at(1));
+        assert.equal(risks().length, 1, 'reported');
+        assert.deepEqual(risks()[0].entries, ['DEP-1']);
+        assert.equal(risks()[0].key, 'at-risk@phase3', 'one list per release and phase');
+
+        // A status change alone raises nothing: to-file → filed, not available → filed.
+        w.state.extra = { dependencies: [dep('DEP-1', { state: 'filed' })] };
+        await watch.tick(REL, at(2));
+        w.state.extra = { dependencies: [dep('DEP-1', { state: undefined })] };
+        await watch.tick(REL, at(3));
+        w.state.extra = { dependencies: [dep('DEP-1', { state: 'filed', status: 'in-progress' })] };
+        await watch.tick(REL, at(4));
+        // A read of the PRM that found nothing (written meanwhile) drops no report.
+        w.state.extra = { dependencies: [] };
+        await watch.tick(REL, at(5));
+        w.state.extra = { dependencies: [dep('DEP-1', { state: 'filed' })] };
+        await watch.tick(REL, at(6));
+        assert.equal(risks().length, 1, 'a status change or a missing read raises nothing');
+
+        // A later phase of the release raises one.
+        w.state.view = view('phase4 › s1');
+        await watch.tick(REL, at(7));
+        assert.equal(risks().length, 2, 'the release moved to a later phase');
+        assert.equal(risks()[1].key, 'at-risk@phase4');
+        await watch.tick(REL, at(8));
+        assert.equal(risks().length, 2, 'once in that phase');
+
+        // A changed needed-by raises one.
+        w.state.extra = { dependencies: [dep('DEP-1', { state: 'filed', byContract: 'phase5' })] };
+        await watch.tick(REL, at(9));
+        assert.equal(risks().length, 3, 'the needed-by phase changed');
+        assert.match(risks()[2].text, /\| DEP-1 — Interface DEP-1 \| IIS\/externalInterfaces\/DEP-1 \| byContract phase5 \| PRV-PROV-1, filed \|/);
+
+        // Ten entries at risk together: one event, one list.
+        const ten = Array.from({ length: 10 }, (_, i) => dep(`DEP-${i + 10}`));
+        w.state.extra = { dependencies: [dep('DEP-1', { state: 'filed', byContract: 'phase5' }), ...ten] };
+        await watch.tick(REL, at(10));
+        assert.equal(risks().length, 4, 'one event');
+        const list = risks()[3];
+        assert.deepEqual(list.entries, ten.map((d) => d.id), 'only the new rows');
+        assert.equal(list.text.split('\n').filter((l) => /^\| DEP-/.test(l)).length, 10, 'one table row each');
+        assert.match(list.text, /10 dependency changes are newly at risk/);
+
+        // Kept through a reload: a new watch starts from the kept reports and raises nothing.
+        assert.deepEqual(Object.keys(w.kept.get(REL.release) ?? {}).sort(), ['DEP-1', ...ten.map((d) => d.id)].sort());
+        watch = new ReleaseWatch(w.ports, at(11));
+        await watch.tick(REL, at(12));
+        assert.equal(risks().length, 4, 'nothing again after a reload');
+
+        // Delivered, then at risk again: new.
+        w.state.extra = { dependencies: [dep('DEP-1', { state: 'available', byContract: 'phase5' }), ...ten] };
+        await watch.tick(REL, at(13));
+        assert.equal(w.kept.get(REL.release)!['DEP-1'], undefined, 'delivered: the report goes');
+        w.state.extra = { dependencies: [dep('DEP-1', { state: 'filed', byContract: 'phase5' }), ...ten] };
+        await watch.tick(REL, at(14));
+        assert.equal(risks().length, 5, 'not delivered again: reported again');
+        assert.deepEqual(risks()[4].entries, ['DEP-1']);
+
+        // The release ended: its reports go.
+        watch.forget(REL.release);
+        assert.equal(w.kept.has(REL.release), false);
     });
 });

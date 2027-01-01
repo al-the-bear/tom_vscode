@@ -132,7 +132,7 @@ describe('release events in USER NOTIFICATIONS (10_rcy10)', () => {
         } finally { setTodoEventPorts(undefined); }
         assert.deepEqual(drafts.map((d) => [d.type, d.release, d.todo?.id]), [['releaseProviderChanged', 'app@1.2.0', 'd1'], ['releaseFlowChanged', 'app@1.2.0', 't1']], 'a todo of no release raises none');
         // The live places that raise the underlying events emit them.
-        assert.match(read('src/tools/releaseWatchLive.ts'), /e\.kind === 'deadline-at-risk'\) \{ notify\(\[[\s\S]{0,160}dependencyGateDraft\(r\.release, r\.quest, r\.lane, e\.key, e\.text\)/);
+        assert.match(read('src/tools/releaseWatchLive.ts'), /e\.kind === 'deadline-at-risk'\) \{ notify\(\[[\s\S]{0,160}dependencyGateDraft\(r\.release, r\.quest, r\.lane, e\.key, e\.text, e\.entries\)/);
         assert.match(read('src/tools/releaseWatchLive.ts'), /if \(r\.removed\.length\) \{ notify\(r\.removed\.map\(\(release\) => releaseDoneDraft\(release, windowQuest\(\)\)\)\); \}/);
         assert.match(read('src/tools/releaseEventsLive.ts'), /takeInOwedDrafts\(`\$\{now\.product\}@\$\{now\.version\}`, out\)/);
         assert.match(read('src/tools/release-planning-tools.ts'), /const draft = requestReceivedDraft\(result, input, caller\.quest\);\s+if \(draft\) \{ \(deps\.notify \?\? emitNotifications\)\(\[draft\]\); \}/);

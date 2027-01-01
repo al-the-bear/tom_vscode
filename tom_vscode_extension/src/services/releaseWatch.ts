@@ -13,6 +13,9 @@
  *   without an item for the release master, nothing in the lane is in error, no check waits, and something is new or
  *   overdue. With nothing new one line goes to the notification log. The tenth check asks for a summary; the check
  *   after it clears the release master's session and starts it again from that summary.
+ * - **The reported deadlines** (the snapshot's `reported`, utils/releaseWatch.ts) are kept through
+ *   {@link ReleaseWatchPorts.saveReported}: the first look after a reload starts from them, so it does not report again
+ *   what the release master heard before.
  *
  * vscode-free: everything goes through {@link ReleaseWatchPorts} and {@link ReleaseTimerStore}.
  */
@@ -21,7 +24,7 @@ import type { TimedRequest, TimedRequestSpec } from '../utils/timedStore';
 import { releaseTimerGroupName, parseReleaseTimerGroupName, type TimerGroup, type TimerOwner } from '../utils/timerGroups';
 import {
     checkPrompt, checkSummaryOf, COMPACT_EVERY_CHECKS, nothingNew, overdueOf, quietCheckDecision, watchEvents, watchSnapshot,
-    type QuietCheckDecision, type QuietLane, type ReleaseWatchSnapshot, type WatchEvent, type WatchInput,
+    type QuietCheckDecision, type QuietLane, type ReleaseWatchSnapshot, type RiskReport, type WatchEvent, type WatchInput,
 } from '../utils/releaseWatch';
 
 /** The timer kinds of a release's group. */
@@ -119,6 +122,10 @@ export interface ReleaseWatchPorts {
     /** Clear the release master's session (`default@<lane>`): its next prompt starts a new conversation. */
     clearSession(r: WatchedRelease): void;
     log(line: string): void;
+    /** The deadlines at risk reported for the release before (kept across a reload); absent: nothing kept. */
+    loadReported?(r: WatchedRelease): Record<string, RiskReport> | undefined;
+    /** Keep what is reported now; `undefined` drops it (the release ended). */
+    saveReported?(release: string, reported: Record<string, RiskReport> | undefined): void;
 }
 
 interface WatchState {
@@ -153,7 +160,10 @@ export class ReleaseWatch {
         const input = await this.p.input(r, now);
         if (!input) { return { events: [], check: 'off' }; }
         const iso = now.toISOString();
-        const next = watchSnapshot({ ...input, now: iso }, s.snapshot);
+        const kept = s.snapshot ? undefined : this.p.loadReported?.(r);
+        const next = watchSnapshot({ ...input, now: iso, ...(kept ? { reported: kept } : {}) }, s.snapshot);
+        const before = s.snapshot?.reported ?? kept ?? {};
+        if (JSON.stringify(before) !== JSON.stringify(next.reported)) { this.p.saveReported?.(r.release, next.reported); }
         const events = watchEvents(s.snapshot, next);
         for (const e of events) { this.p.sendEvent(r, e); }
         const same = nothingNew(s.snapshot, next) && !events.length;
@@ -186,5 +196,8 @@ export class ReleaseWatch {
     }
 
     /** Forget a release that ended. */
-    forget(release: string): void { this.state.delete(release); }
+    forget(release: string): void {
+        this.state.delete(release);
+        this.p.saveReported?.(release, undefined);
+    }
 }

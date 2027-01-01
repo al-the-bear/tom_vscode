@@ -9,7 +9,9 @@
  */
 
 import type { ReleaseWatchPorts, WatchedRelease } from '../services/releaseWatch';
-import type { WatchDependency, WatchInput } from '../utils/releaseWatch';
+import * as fs from 'fs';
+import * as path from 'path';
+import type { RiskReport, WatchDependency, WatchInput } from '../utils/releaseWatch';
 
 const DONE_STATES = new Set(['done', 'missing']);
 
@@ -18,6 +20,12 @@ const queue = () => (require('../managers/promptQueueManager') as typeof import(
 function notify(drafts: Parameters<typeof import('../services/notificationLog').emitNotifications>[0]): void {
     try { (require('../services/notificationLog') as typeof import('../services/notificationLog')).emitNotifications(drafts); } catch { /* the log is not configured */ }
 }
+/** Where the release's reported deadlines are kept: machine-local, `_ai/local/release-watch.<product>@<version>.json`. */
+const reportedFile = (release: string): string => {
+    const { WsPaths } = require('../utils/workspacePaths') as typeof import('../utils/workspacePaths');
+    return path.join(WsPaths.ai('local') ?? path.join(WsPaths.wsRoot ?? '.', '_ai', 'local'), `release-watch.${release.replace(/[^A-Za-z0-9@._-]/g, '_')}.json`);
+};
+
 const windowQuest = (): string => (require('../utils/workspacePaths') as typeof import('../utils/workspacePaths')).WsPaths.getWorkspaceQuestId() || '';
 
 /** The releases of this window's quest whose release todo still runs (its release lease's rule: tools/leasesLive.ts). */
@@ -55,6 +63,7 @@ function dependenciesOf(release: string): WatchDependency[] {
         return (parsed?.dependencyChanges ?? []).map((d) => ({
             id: d.id, ...(d.title ? { title: d.title } : {}), ...(d.state ? { state: d.state } : {}), ...(d.status ? { status: d.status } : {}),
             ...(d.due ? { due: d.due } : {}), ...(d.byContract ? { byContract: d.byContract } : {}), ...(d.byImplementation ? { byImplementation: d.byImplementation } : {}),
+            ...(d.interface ? { interface: d.interface } : {}), ...(d.provider ? { provider: d.provider } : {}),
         }));
     } catch { return []; }
 }
@@ -132,7 +141,19 @@ export function liveReleaseWatchPorts(): ReleaseWatchPorts {
             const { liveReleaseEvent } = require('./release-todo-control-tools') as typeof import('./release-todo-control-tools');
             liveReleaseEvent(r.quest, r.releaseTodo, e.text, { kind: e.kind, key: e.key, release: r.release });
             // A dependency change not agreed: the question for the user in USER NOTIFICATIONS (10_rcy10).
-            if (e.kind === 'deadline-at-risk') { notify([(require('../services/releaseNotifications') as typeof import('../services/releaseNotifications')).dependencyGateDraft(r.release, r.quest, r.lane, e.key, e.text)]); }
+            if (e.kind === 'deadline-at-risk') { notify([(require('../services/releaseNotifications') as typeof import('../services/releaseNotifications')).dependencyGateDraft(r.release, r.quest, r.lane, e.key, e.text, e.entries)]); }
+        },
+        // The reports, machine-local in `_ai/local/` (the watch runs per window on this machine).
+        loadReported: (r) => {
+            try { return JSON.parse(fs.readFileSync(reportedFile(r.release), 'utf8')) as Record<string, RiskReport>; } catch { return undefined; }
+        },
+        saveReported: (release, reported) => {
+            const file = reportedFile(release);
+            try {
+                if (!reported) { fs.rmSync(file, { force: true }); return; }
+                fs.mkdirSync(path.dirname(file), { recursive: true });
+                (require('../utils/atomicWrite') as typeof import('../utils/atomicWrite')).writeFileAtomic(file, `${JSON.stringify(reported, null, 2)}\n`);
+            } catch { /* not kept: the next reload reports them once more */ }
         },
         queueCheck: async (r, text) => {
             const item = await queue().enqueue({

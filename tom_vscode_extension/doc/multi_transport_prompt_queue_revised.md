@@ -1175,7 +1175,7 @@ Every release run hears its own events as event items for its `release_master` (
 | A hand change | `services/releaseTodoControl.ts` |
 | A flow-status change of a todo of the release; any change of a todo the dependency update filed (a provider changing its dependency group) | `utils/todoEvents.ts` `releaseFollowEvents`, sent only where the routing finds a release |
 | A release of the product tagged on another line | `services/releaseEvents.ts` (§ 4.31) |
-| A release phase finished, a dependency deadline at risk, a stale lease, a window gone | the release watch (`services/releaseWatch.ts`), each once |
+| A release phase finished, a dependency deadline at risk, a stale lease, a window gone | the release watch (`services/releaseWatch.ts`), each once; the deadlines at risk once per dependency change and release phase, the entries of one look as one table (`utils/releaseWatch.ts`, the reports kept in `_ai/local/release-watch.<release>.json`) |
 
 A release lane's message, event and check items run as `release_master` and take the lane's queued-prompt work type of the category `release-master`: the process `release-master` (`_ai/processes/release-master/`) walks each in five points — read, classify, read the state with `tomAi_getReleaseState`, answer or act or escalate, record in the release todo's notes. The release watch also queues the **quiet check**: a check item (`agentMessage.kind: check`) after `releaseMaster.quietCheckMinutes` without an item for the release master. The timer group and the rules are in `_agent_guidelines/prompt_queue_timed_templates.md` § The release's timer group.
 
