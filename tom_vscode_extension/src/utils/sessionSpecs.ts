@@ -9,15 +9,18 @@
  * base's setting, without a base on). {@link parseSessionSpec}
  * reads and checks one; the store's `ensureSession` creates it.
  *
- * A session's profile (`profileId` in its file) is the Anthropic profile its
- * prompts run with unless the prompt names its own; a session without one
- * runs with the queue default — item -> session -> queue default
- * ({@link effectiveProfileId}).
+ * The profile a prompt runs with ({@link resolveProfileChoice}, profkind1): the
+ * stage's, else the item's, else the session's pinned one, else the run's own
+ * default, else the quest default (`anthropic.defaultProfileId`, the quest's
+ * configuration layer), else the workspace default
+ * (`anthropic.profiles[].isDefault`). A session's `profileId` counts only when
+ * pinned (`profilePinned`).
  *
- * A conversation lives in one place: an Agent SDK session (a profile whose
- * history mode is `sdk-managed`) or our own history files (every other
- * profile). A profile of the other kind cannot continue it
- * ({@link transportMismatch}).
+ * A session keeps one conversation per kind: an Agent SDK slot (a profile whose
+ * history mode is `sdk-managed`) and an own-history slot (every other profile).
+ * A prompt continues the slot of its profile's kind; after a switch, or in a
+ * slot not used for a while, it is told so first ({@link slotSwitchOf},
+ * {@link switchBriefing}).
  */
 
 import { isValidSessionName, normalizeSessionMode, type SessionMode, type SessionRecord } from './agentSdkSessions';
@@ -134,9 +137,116 @@ export function lookupProfile(section: ProfileSection | undefined, id: string | 
     };
 }
 
-/** The profile a prompt runs with: the item's own, else its session's, else the queue default. */
-export function effectiveProfileId(item: string | undefined, session: string | undefined, queueDefault: string | undefined): string | undefined {
-    return item || session || queueDefault || undefined;
+/** Where the profile a prompt runs with comes from (profkind1). */
+export type ProfileSource = 'stage' | 'item' | 'pinned in session' | 'run' | 'quest default' | 'workspace default';
+
+/** The profile a prompt runs with, and where it comes from: the first of the levels that names one. */
+export function resolveProfileChoice(levels: {
+    stage?: string;
+    item?: string;
+    pinnedSession?: string;
+    run?: string;
+    questDefault?: string;
+    workspaceDefault?: string;
+}): { id?: string; source?: ProfileSource } {
+    const order: Array<[ProfileSource, string | undefined]> = [
+        ['stage', levels.stage], ['item', levels.item], ['pinned in session', levels.pinnedSession],
+        ['run', levels.run], ['quest default', levels.questDefault], ['workspace default', levels.workspaceDefault],
+    ];
+    for (const [source, id] of order) { if (id) { return { id, source }; } }
+    return {};
+}
+
+/** The profile a session pins (honoured only when pinned deliberately, profkind1). */
+export function pinnedProfileOf(record: Pick<SessionRecord, 'profileId' | 'profilePinned'> | undefined): string | undefined {
+    return record?.profilePinned ? record.profileId : undefined;
+}
+
+/**
+ * The quest default (`anthropic.defaultProfileId`, when it names a profile) and the workspace default (the profile
+ * marked `isDefault`).
+ */
+export function configuredDefaultProfiles(section: { defaultProfileId?: string; profiles?: ReadonlyArray<{ id?: string; isDefault?: boolean } | null | undefined> } | undefined): { questDefault?: string; workspaceDefault?: string } {
+    const profiles = (section?.profiles ?? []).filter((p): p is { id?: string; isDefault?: boolean } => !!p && !!p.id);
+    const quest = section?.defaultProfileId && profiles.some((p) => p.id === section.defaultProfileId) ? section.defaultProfileId : undefined;
+    const workspace = profiles.find((p) => p.isDefault === true)?.id;
+    return { ...(quest ? { questDefault: quest } : {}), ...(workspace ? { workspaceDefault: workspace } : {}) };
+}
+
+/** A slot unused for longer than this gets the briefing again (profkind1). */
+export const SLOT_STALE_DAYS = 7;
+
+/** What a prompt finds in its session's slot (profkind1): a switch from the other kind, or an old slot. */
+export interface SlotSwitch {
+    /** The slot the prompt runs in. */
+    kind: ConversationKind;
+    /** The slot the last turn used, when it was the other one (with its profile and last turn). */
+    from?: { kind: ConversationKind; profileId?: string; lastTurnAt?: string };
+    /** This slot's last turn (undefined: the slot is new). */
+    slotLastTurnAt?: string;
+    /** The prompt gets the briefing: after a switch of kind, or in a slot older than {@link SLOT_STALE_DAYS}. */
+    brief: boolean;
+}
+
+/** What a prompt of kind `kind` finds in session `record` (no record: a new session, nothing to say). */
+export function slotSwitchOf(record: Pick<SessionRecord, 'conversation' | 'slots' | 'sessionId'> | undefined, kind: ConversationKind, now: Date, staleDays = SLOT_STALE_DAYS): SlotSwitch {
+    const own = record?.slots?.[kind];
+    const last = record?.conversation;
+    const other: ConversationKind = kind === 'sdk' ? 'history' : 'sdk';
+    const switched = !!last && last !== kind;
+    const stale = !!own && now.getTime() - Date.parse(own.lastTurnAt) > staleDays * 86_400_000;
+    const otherSlot = record?.slots?.[other];
+    return {
+        kind,
+        ...(switched ? { from: { kind: other, ...(otherSlot?.profileId ? { profileId: otherSlot.profileId } : {}), ...(otherSlot?.lastTurnAt ? { lastTurnAt: otherSlot.lastTurnAt } : {}) } } : {}),
+        ...(own ? { slotLastTurnAt: own.lastTurnAt } : {}),
+        brief: switched || stale,
+    };
+}
+
+/** `3 months ago`, `5 days ago`, `2 hours ago`, `just now`. */
+export function ageText(iso: string | undefined, now: Date): string {
+    if (!iso) { return 'new'; }
+    const ms = now.getTime() - Date.parse(iso);
+    if (!Number.isFinite(ms)) { return 'unknown'; }
+    const units: Array<[string, number]> = [['year', 365 * 86_400_000], ['month', 30 * 86_400_000], ['week', 7 * 86_400_000], ['day', 86_400_000], ['hour', 3_600_000], ['minute', 60_000]];
+    for (const [unit, size] of units) {
+        const n = Math.floor(ms / size);
+        if (n >= 1) { return `${n} ${unit}${n === 1 ? '' : 's'} ago`; }
+    }
+    return 'just now';
+}
+
+const KIND_WORDS: Record<ConversationKind, string> = { sdk: 'an Agent SDK conversation', history: 'our own history (direct API)' };
+
+/** The trail line of a switch: `profile kind changed: sdk → history (slot last used <date>)`. */
+export function slotSwitchTrailLine(sw: SlotSwitch): string | undefined {
+    if (!sw.from) { return undefined; }
+    return `profile kind changed: ${sw.from.kind} → ${sw.kind} (slot last used ${sw.slotLastTurnAt ?? 'never: new'})`;
+}
+
+/**
+ * The block before the first prompt in a slot after a switch, or in an old slot (profkind1): what ran before, how old
+ * this slot's own conversation is, and what to read to be up to date — the reading list of the quest keeper's read-in
+ * where it fits. `profileName`: a profile's display name.
+ */
+export function switchBriefing(sw: SlotSwitch, ctx: { quest: string; session: string; profileId?: string; profileName?: (id: string) => string | undefined; now: Date }): string | undefined {
+    if (!sw.brief) { return undefined; }
+    const name = (id: string | undefined): string => (id ? `"${ctx.profileName?.(id) ?? id}" (\`${id}\`)` : 'another profile');
+    const lines = ['## Session switch: read yourself in first', ''];
+    if (sw.from) {
+        lines.push(`Session \`${ctx.session}\` ran with ${name(sw.from.profileId)}, in ${KIND_WORDS[sw.from.kind]}, until ${sw.from.lastTurnAt ?? 'recently'}. This prompt runs with ${name(ctx.profileId)}, in ${KIND_WORDS[sw.kind]}: that conversation is not part of yours.`);
+    }
+    lines.push(sw.slotLastTurnAt
+        ? `Your own conversation in this session is old: its last turn was ${ageText(sw.slotLastTurnAt, ctx.now)} (${sw.slotLastTurnAt}). Much may have happened since.`
+        : 'Your own conversation in this session is new: you know nothing of the quest\'s recent work yet.');
+    lines.push('', `Before you act on the prompt below, read yourself in from the quest \`${ctx.quest}\`'s files:`, '',
+        `- the quest overview \`_ai/quests/${ctx.quest}/overview.${ctx.quest}.md\`;`,
+        `- the live trails written since ${sw.slotLastTurnAt ? 'your last turn' : 'the last days'}, newest first (\`_ai/quests/${ctx.quest}/history/<host>/sessions/*/live-trail.md\`; quests_and_processes.md § 5);`,
+        `- the open work in the todo file \`_ai/quests/${ctx.quest}/todos.${ctx.quest}.todo.yaml\`;`,
+        `- the quest's notes (\`_ai/quests/${ctx.quest}/notes/\`) and memory (\`_ai/quests/${ctx.quest}/memory/\`).`,
+        '', 'Then carry out the prompt.');
+    return lines.join('\n');
 }
 
 /**
@@ -155,12 +265,4 @@ export function conversationKindOf(record: SessionRecord | undefined, hasOwnHist
     const updated = record?.updatedAt ? Date.parse(record.updatedAt) : NaN;
     if (historyMtimeMs !== undefined && Number.isFinite(updated) && historyMtimeMs < updated) { return undefined; }
     return 'history';
-}
-
-/** Why `profile` cannot continue session `name`'s conversation; undefined when it can. */
-export function transportMismatch(name: string, kind: ConversationKind | undefined, profile: SessionProfile | undefined): string | undefined {
-    if (!kind || !profile || kind === profile.continuity) { return undefined; }
-    const where = (k: ConversationKind): string => (k === 'sdk' ? 'an Agent SDK session (history mode sdk-managed)' : 'our own history files (direct API, or an Agent SDK profile with our history)');
-    return `Session "${name}" has a conversation in ${where(kind)}; profile "${profile.id}" keeps its conversation in ${where(profile.continuity)} and cannot continue it. `
-        + 'Use a profile of the same kind, or another session.';
 }

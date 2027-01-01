@@ -31,19 +31,17 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { clearSessionId, dropSessionConversationKind, listSessions, readSession } from './agentSdkSessionStore';
+import { clearSessionId, dropSessionConversationKind, readSession } from './agentSdkSessionStore';
 import { RAW_TURNS_FILENAME } from './raw-turns-store';
 import { writeFileAtomic } from '../utils/atomicWrite';
 import { sessionRoot } from './sessionStorage';
 import type { SessionRecord } from '../utils/agentSdkSessions';
 import { DEFAULT_RUN_SESSION, LEGACY_DEFAULT_SESSION } from '../utils/runSessions';
-import { conversationKindOf, transportMismatch, type ConversationKind, type SessionProfile } from '../utils/sessionSpecs';
+import { conversationKindOf, type ConversationKind } from '../utils/sessionSpecs';
 
 /**
- * The sessions every quest has: the chat panel's and the prompt queue's. Each
- * has its own history like any other session, but their files may hold both
- * kinds of conversation (an Agent SDK session id and our own history) from
- * before sessions existed, so the transport check does not apply to them.
+ * The sessions every quest has: the chat panel's and the prompt queue's. Each has its own history like any other
+ * session, and like every session keeps one conversation per kind (profkind1).
  */
 export const BUILT_IN_SESSIONS: readonly string[] = ['chat', DEFAULT_RUN_SESSION, LEGACY_DEFAULT_SESSION];
 
@@ -172,25 +170,6 @@ export function clearSessionConversation(root: string, name: string, now: Date =
     return archived ? { archived } : {};
 }
 
-/**
- * Stale own-history files of SDK-kept sessions, moved aside (the recovery at start, keeperkind1): a session whose
- * record has no SDK session id and no recorded `history` kind, whose profile (`profileOf`) keeps an SDK session, and
- * whose history files predate its last update. Answers the sessions it cleaned.
- */
-export function recoverStaleSessionHistory(root: string, profileOf: (record: SessionRecord) => SessionProfile | undefined, now: Date = new Date()): string[] {
-    const out: string[] = [];
-    for (const r of listSessions(root)) {
-        if (r.sessionId || r.iteration?.sessionId || r.conversation === 'history') { continue; }
-        if (profileOf(r)?.continuity !== 'sdk') { continue; }
-        const folder = sessionHistoryFolder(root, r.name);
-        const mtime = latestHistoryMtimeMs(folder);
-        const updated = r.updatedAt ? Date.parse(r.updatedAt) : NaN;
-        if (mtime === undefined || !Number.isFinite(updated) || mtime >= updated) { continue; }
-        if (archiveHistory(folder, now)) { out.push(r.name); }
-    }
-    return out;
-}
-
 /** The file a per-iteration session's folder names its iteration in. */
 export const ITERATION_MARKER_FILE = 'iteration.json';
 
@@ -232,9 +211,12 @@ export interface HistoryScope {
     note?: string;
 }
 
-/** Whether a session based on `base` starts from its history files: only when `base`'s live conversation is ours (an SDK base is forked instead). */
+/**
+ * Whether a session based on `base` starts from its history files: when `base` has any (profkind1: its own-history
+ * slot, whatever slot its last turn used — every transport writes them, so it is as current as the base).
+ */
 function seedsHistory(root: string, base: string): boolean {
-    return sessionConversationKind(root, base) === 'history';
+    return hasSessionHistory(sessionHistoryFolder(root, base));
 }
 
 /**
@@ -287,16 +269,4 @@ export function resolveHistoryScope(questId: string, root: string, name: string,
         ...(plan.fresh ? { fresh: true as const } : {}),
         ...(note ? { note } : {}),
     };
-}
-
-/**
- * Why `profile` cannot run in session `name` of the history folder `root`:
- * the session's conversation is kept where that profile does not keep one
- * (an Agent SDK session continued by a profile with our own history, or the
- * reverse). The built-in sessions (`chat`, `default`) may hold both and are
- * never refused; a session without a conversation yet takes any profile.
- */
-export function sessionTransportMismatch(root: string, name: string, profile: SessionProfile | undefined): string | undefined {
-    if (BUILT_IN_SESSIONS.includes(name)) { return undefined; }
-    return transportMismatch(name, sessionConversationKind(root, name), profile);
 }

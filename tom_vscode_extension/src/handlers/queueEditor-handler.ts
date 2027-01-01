@@ -997,12 +997,12 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             const keyless = new Map(profileKeyStates(config?.anthropic, process.env).map((k) => [k.id, k.noApiKey]));
             const current = s.defaultAnthropicProfileId ?? '';
             const picked = await vscode.window.showQuickPick([
-              { label: `${mark(!current)}(default profile)`, value: '', description: 'the profile marked as default' },
+              { label: `${mark(!current)}(quest default)`, value: '', description: 'the quest\'s default profile (anthropic.defaultProfileId), else the one marked as default' },
               ...(config?.anthropic?.profiles ?? []).filter((p) => !!p && typeof p.id === 'string').map((p) => ({
                 label: `${mark(p.id === current)}${p.name || p.id}`, value: p.id,
                 description: [p.name && p.name !== p.id ? p.id : '', keyless.get(p.id) ? 'no API key in this window' : ''].filter(Boolean).join(' · '),
               })),
-            ], { title: `Default profile of run ${run ?? 'default'}`, placeHolder: `Current: ${current || '(default profile)'}` });
+            ], { title: `Default profile of run ${run ?? 'default'}`, placeHolder: `Current: ${current || '(quest default)'}` });
             // A picked profile derives its configuration (none kept from the old one).
             if (picked && picked.value !== current) { pqm.setDefaultTransport('anthropic', picked.value, undefined, run); }
           } else {
@@ -1836,17 +1836,8 @@ export async function pickItemProfile(id: string): Promise<void> {
     });
     if (!picked) { return; }
     const profileId = picked.value === QUEUE_DEFAULT_PICK ? undefined : picked.value;
-    let result = pqm.setItemProfile(id, profileId);
-    if (!result.ok && result.sessionMismatch) {
-        const useDefault = 'Use the default session';
-        const answer = await vscode.window.showWarningMessage(
-            `Profile "${picked.label}" cannot continue session "${result.sessionMismatch}".`,
-            { modal: true, detail: `${result.reason}\n\nThe item can run with this profile in the queue's default session instead.` },
-            useDefault,
-        );
-        if (answer !== useDefault) { return; }
-        result = pqm.setItemProfile(id, profileId, { defaultSession: true });
-    }
+    // A profile of the other kind runs in the session's slot of its kind (profkind1): nothing to ask.
+    const result = pqm.setItemProfile(id, profileId);
     if (!result.ok) { void vscode.window.showWarningMessage(`The profile was not changed: ${result.reason}.`); }
 }
 
@@ -2515,7 +2506,8 @@ function queueLaneState(): { heldRuns: string[]; lanes: LaneSummary[]; runQueueS
         const runQueueSettings: Record<string, unknown> = {};
         const runs = new Set([...STANDARD_RUNS, ...processRuns, ...qm.allRunQueueSettings().map((r) => r.run), ...qm.items.map((i) => itemRun(i))]);
         for (const run of runs) {
-            runQueueSettings[run] = qm.runQueueSettings(run);
+            // The profile its items run with and where it comes from (profkind1): run, quest default, workspace default.
+            runQueueSettings[run] = { ...qm.runQueueSettings(run), profileChoice: qm.runProfileChoice(run) };
         }
         // The hidden runs (02_cex1): their tabs show behind the header's Hidden runs button; a release lane never is.
         const hiddenRuns = [...runs].filter((run) => isRunHidden(run, qm.runQueueSettings(run).hidden));

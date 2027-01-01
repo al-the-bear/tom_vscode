@@ -38,7 +38,7 @@ export const READ_IN_ARCHIVED_DAYS = 30;
 export const SUMMARY_HEADING = '## Summary';
 
 /** Why the informed session is needed now (logged and kept with the read-in). */
-export type KeeperNeed = 'based item' | 'planning' | 'release' | 'review' | 'judge' | 'heartbeat' | 'inform now' | 'fresh start';
+export type KeeperNeed = 'based item' | 'planning' | 'release' | 'review' | 'judge' | 'heartbeat' | 'inform now' | 'fresh start' | 'profile kind change';
 
 /** One kept summary. */
 export interface KeeperSummary {
@@ -51,7 +51,7 @@ export interface KeeperSummary {
 /** The keeper's state on this host. */
 export interface KeeperState {
     /** The last read-in: queued (its item open), done, or failed (its item in error: retried like any item). */
-    readIn?: { itemId: string; status: 'queued' | 'done' | 'failed'; need: KeeperNeed; queuedAt: string; doneAt?: string; error?: string };
+    readIn?: { itemId: string; status: 'queued' | 'done' | 'failed'; need: KeeperNeed; queuedAt: string; doneAt?: string; error?: string; kind?: 'sdk' | 'history' };
     /** The read-in's summary. */
     readInSummary?: KeeperSummary;
     /** The last compaction summaries, oldest first, at most {@link KEPT_SUMMARIES}. */
@@ -95,6 +95,11 @@ export interface KeeperPort {
     ensureKeeperSession(): void;
     /** Forget the informed session's conversation (a compaction). */
     clearKeeperConversation(): void;
+    /**
+     * The informed session's kinds (profkind1): `profile`, the kind of the profile its prompts run with now (an Agent
+     * SDK conversation, or our own history); `conversation`, the slot its last turn used. Undefined when not known.
+     */
+    keeperKinds?(): { profile?: 'sdk' | 'history'; conversation?: 'sdk' | 'history' };
     items(): KeeperQueueItem[];
     /** Queue `text` at the front of the keeper's lane, in the informed session, as the keeper role. */
     enqueueKeeperItem(text: string, kind: KeeperItemKind): Promise<{ id: string }>;
@@ -263,8 +268,29 @@ export class QuestKeeper {
         const state = this.port.readState();
         const readInChanged = this.reconcileReadIn(state);
         const compactionChanged = this.reconcileCompaction(state);
-        if (readInChanged || compactionChanged) { this.port.writeState(state); }
+        const kindChanged = this.reconcileKind(state);
+        if (readInChanged || compactionChanged || kindChanged) { this.port.writeState(state); }
+        if (kindChanged) {
+            void this.ensureInformed('profile kind change').catch((err) => this.port.log(`Quest keeper: the read-in could not be queued: ${String(err)}`));
+        }
         return state;
+    }
+
+    /**
+     * The read-in against the profile the informed session runs with now (profkind1): a read-in done in the other kind
+     * of conversation (its recorded kind, else the slot the last turn used) is not this slot's — the slot of the new
+     * kind starts empty or out of date. The read-in is dropped, so the keeper reads itself in again; answers whether it
+     * was.
+     */
+    private reconcileKind(state: KeeperState): boolean {
+        const readIn = state.readIn;
+        if (!readIn || readIn.status !== 'done') { return false; }
+        const kinds = this.port.keeperKinds?.();
+        const informed = readIn.kind ?? kinds?.conversation;
+        if (!kinds?.profile || !informed || informed === kinds.profile) { return false; }
+        delete state.readIn;
+        this.port.log(`Quest keeper: the profile's kind changed (${informed} → ${kinds.profile}): read in again in the new slot`);
+        return true;
     }
 
     /** The read-in of `state` against the queue (reconciledState); answers whether it changed. */
@@ -363,7 +389,8 @@ export class QuestKeeper {
             const now = this.port.now();
             const item = await this.port.enqueueKeeperItem(readInPrompt(this.port.readInSources(now)), 'read-in');
             const state = this.port.readState();
-            state.readIn = { itemId: item.id, status: 'queued', need, queuedAt: now.toISOString() };
+            const kind = this.port.keeperKinds?.().profile;
+            state.readIn = { itemId: item.id, status: 'queued', need, queuedAt: now.toISOString(), ...(kind ? { kind } : {}) };
             this.port.writeState(state);
             this.port.log(`Quest keeper: read-in ${item.id} queued (${need})`);
             return { queued: true, readInId: item.id };

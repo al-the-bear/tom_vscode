@@ -510,6 +510,16 @@
         "category": "@Tom"
       },
       {
+        "command": "tomAi.switchQuestProfile",
+        "title": "@T: Switch profile for the quest",
+        "category": "@Tom"
+      },
+      {
+        "command": "tomAi.switchWorkspaceProfile",
+        "title": "@T: Switch profile for all quests of the workspace",
+        "category": "@Tom"
+      },
+      {
         "command": "tomAi.checkVersionBlocks",
         "title": "@T: Check version blocks now",
         "category": "@Tom"

@@ -44,6 +44,8 @@ Where each key of the release and collaboration mechanisms is written, at which 
 | `releaseMaster.quietCheckMinutes` | — | `config:` | yes | `services/releaseWatch.ts` |
 | `questKeeperHeartbeat.prompt` | — | `config:` | yes | `services/questKeeperHeartbeat.ts` (the setup marker `questKeeperHeartbeatSetup` in the host file) |
 | `questKeeperNotifications` | — | `config:` | yes | `services/whatChanged.ts` |
+| the profile: `default-anthropic-profile-id` / `anthropic.defaultProfileId` | `default-anthropic-profile-id` (the run's own; `''` = follows the quest default) | `config:` `anthropic.defaultProfileId` (the quest default) | `anthropic.defaultProfileId`, else `profiles[].isDefault` | `utils/sessionSpecs.ts` `resolveProfileChoice` (stage > item > pinned session > run > quest default > workspace default), `services/profileSwitch.ts` (*Switch profile for the quest*) |
+| `todoBlocking.versionCheckMinutes` | — | `config:` | yes (default 15) | `services/versionBlockCheck.ts` |
 
 - **A running process** sets several of them at the run level while its item runs (`settings` of its definition: `review`, `leases`, `branches.autoMerge`, `whatChanged`, `releaseMaster.quietCheckMinutes`, `deputy: user`; `utils/processSettings.ts`, `services/processSettingsRuntime.ts`); a switch without a registered applier is inert.
 - **Outside the extension configuration:** a quest's `products` and `issue_intake` are in its `quest.yaml` (`utils/questProducts.ts`, `utils/issueIntake.ts`); the VS Code setting `tomAi.releases.statusBar` switches the releases-need-you status bar item.

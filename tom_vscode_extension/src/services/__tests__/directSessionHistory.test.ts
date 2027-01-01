@@ -20,13 +20,11 @@
  *        again; the same key keeps it; a per-prompt session without a base loads nothing
  *   DH-7 the iteration marker iteration.json is written atomically (a new inode per iteration, no temporary file)
  *   DH-8 (keeperkind1) clearSessionConversation clears both kinds — the SDK id, the recorded kind, the history files —
- *        and keeps the files in `cleared/<stamp>/`; the reported case (an SDK-kept session, stale history files, its id
- *        cleared) is no longer refused by sessionTransportMismatch, a genuine direct conversation still refuses an SDK
- *        profile and the reverse
- *   DH-9 a based session copies only its base's kind: an SDK base's history files are not copied (the SDK session is
- *        forked), a history base's are (and no SDK fork)
- *   DH-10 the recovery at start: an SDK-kept session without an id whose files predate its update gets them moved
- *        aside; a direct one, a newer file, a session with an id are left
+ *        and keeps the files in `cleared/<stamp>/`
+ *   DH-9 (profkind1) a based session starts from its base's slot of its kind: the base's history files are copied
+ *        whatever slot the base used last (every transport writes them), and its SDK session is forked
+ *   DH-10 (profkind1) the slots stay side by side: a session holding an SDK conversation keeps its history files, and
+ *        one whose last turn was ours keeps its SDK id (nothing is moved aside at start any more)
  *   DH-5 the wiring (the handler and the queue manager import vscode and cannot run under node:test, so
  *        their sources are read): sendMessage chooses the scope from options.sessionKey before seeding,
  *        never for an isolated send; the session's tail and accumulator go through the scope's folder,
@@ -52,11 +50,9 @@ import {
     clearSessionConversation,
     hasSessionHistory,
     planDirectHistory,
-    recoverStaleSessionHistory,
     resolveHistoryScope,
     sessionConversationKind,
     sessionHistoryFolder,
-    sessionTransportMismatch,
 } from '../directSessionHistory.js';
 import { planSessionStartIn, readSession, recordSessionConversation, sessionFilePath } from '../agentSdkSessionStore.js';
 
@@ -205,8 +201,6 @@ describe('direct-transport session history', () => {
 
     test('DH-8: clearing the whole conversation', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-clear-'));
-        const SDK = { id: 'sdk', continuity: 'sdk' as const };
-        const DIRECT = { id: 'direct', continuity: 'history' as const };
         const record = (name: string, body: Record<string, unknown>): void => {
             fs.mkdirSync(path.dirname(sessionFilePath(root, name)), { recursive: true });
             fs.writeFileSync(sessionFilePath(root, name), JSON.stringify(body));
@@ -217,10 +211,6 @@ describe('direct-transport session history', () => {
             for (const f of ['rawTurns.json', 'compaction_rounds.json']) { fs.writeFileSync(path.join(folder, f), '[["x"]]'); fs.utimesSync(path.join(folder, f), when, when); }
             return folder;
         };
-        // The reported case: the keeper's SDK id cleared, its folder holds history files of 2026-12-28.
-        record('keeper', { mode: 'continue', updatedAt: '2026-12-31T20:00:43.270Z' });
-        history('keeper', new Date('2026-12-28T11:09:00Z'));
-        assert.equal(sessionTransportMismatch(root, 'keeper', SDK), undefined, 'stale files: no direct conversation, the SDK profile may start it');
         // clearSessionConversation: both kinds go, the files are kept aside.
         record('both', { mode: 'continue', sessionId: 'S1', conversation: 'sdk', updatedAt: '2026-12-01T00:00:00Z' });
         const folder = history('both', new Date());
@@ -231,55 +221,39 @@ describe('direct-transport session history', () => {
         assert.ok(cleared.archived && cleared.archived.startsWith(path.join(folder, CLEARED_HISTORY_FOLDER)));
         assert.deepEqual(fs.readdirSync(cleared.archived!).sort(), ['compaction_rounds.json', 'rawTurns.json'], 'kept aside, readable');
         assert.equal(sessionConversationKind(root, 'both'), undefined, 'a fresh start');
-        // A genuine direct conversation still refuses an SDK profile, and a genuine SDK one a direct profile.
-        record('direct', { mode: 'continue', updatedAt: '2026-12-01T00:00:00Z' });
-        history('direct', new Date());
-        recordSessionConversation(root, 'direct', 'history');
-        assert.match(sessionTransportMismatch(root, 'direct', SDK) ?? '', /our own history files/);
-        record('sdkonly', { mode: 'continue', sessionId: 'S2', conversation: 'sdk' });
-        history('sdkonly', new Date());
-        assert.match(sessionTransportMismatch(root, 'sdkonly', DIRECT) ?? '', /an Agent SDK session/, 'its turns wrote history files too, still an SDK conversation');
-        assert.equal(sessionTransportMismatch(root, 'sdkonly', SDK), undefined);
     });
 
-    test('DH-9: a based session copies only its base\'s kind', () => {
+    test('DH-9: a based session starts from its base\'s slot of its kind', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-based-'));
         const write = (folder: string, file: string, text: string): void => { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(path.join(folder, file), text); };
         write(path.join(root, HOST), 'sdkbase.session.json', JSON.stringify({ mode: 'continue', sessionId: 'S9', conversation: 'sdk' }));
         write(path.join(root, HOST), 'fromsdk.session.json', JSON.stringify({ mode: 'continue', basedOn: 'sdkbase' }));
         write(path.join(root, HOST, 'sessions', 'sdkbase'), 'rawTurns.json', 'sdk turns');
         resolveHistoryScope('q', root, 'fromsdk');
-        assert.equal(hasSessionHistory(path.join(root, HOST, 'sessions', 'fromsdk')), false, 'an SDK base: no history files copied');
-        assert.deepEqual([planSessionStartIn(root, 'fromsdk').resume, planSessionStartIn(root, 'fromsdk').fork], ['S9', true], 'its SDK session forked');
-        write(path.join(root, HOST), 'histbase.session.json', JSON.stringify({ mode: 'continue', sessionId: 'STALE', conversation: 'history' }));
+        assert.equal(fs.readFileSync(path.join(root, HOST, 'sessions', 'fromsdk', 'rawTurns.json'), 'utf8'), 'sdk turns', 'the base\'s history files, though its last turn was SDK');
+        assert.deepEqual([planSessionStartIn(root, 'fromsdk').resume, planSessionStartIn(root, 'fromsdk').fork], ['S9', true], 'and its SDK session forked');
+        write(path.join(root, HOST), 'histbase.session.json', JSON.stringify({ mode: 'continue', sessionId: 'OLD', conversation: 'history' }));
         write(path.join(root, HOST), 'fromhist.session.json', JSON.stringify({ mode: 'continue', basedOn: 'histbase' }));
         write(path.join(root, HOST, 'sessions', 'histbase'), 'rawTurns.json', 'our turns');
         resolveHistoryScope('q', root, 'fromhist');
         assert.equal(fs.readFileSync(path.join(root, HOST, 'sessions', 'fromhist', 'rawTurns.json'), 'utf8'), 'our turns', 'a history base: its files copied');
-        assert.equal(planSessionStartIn(root, 'fromhist').resume, undefined, 'and no SDK fork of a stale id');
+        assert.equal(planSessionStartIn(root, 'fromhist').resume, 'OLD', 'the base\'s SDK slot is forked too: a prompt of that kind starts from it');
     });
 
-    test('DH-10: the recovery at start', () => {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-recover-'));
-        const old = new Date('2026-12-28T11:09:00Z');
-        const make = (name: string, body: Record<string, unknown>, when: Date): string => {
-            fs.mkdirSync(path.join(root, HOST), { recursive: true });
-            fs.writeFileSync(sessionFilePath(root, name), JSON.stringify(body));
-            const folder = sessionHistoryFolder(root, name);
-            fs.mkdirSync(folder, { recursive: true });
-            fs.writeFileSync(path.join(folder, 'rawTurns.json'), '[1]');
-            fs.utimesSync(path.join(folder, 'rawTurns.json'), when, when);
-            return folder;
-        };
-        make('stale', { mode: 'continue', profileId: 'sdk', updatedAt: '2026-12-31T20:00:00Z' }, old);
-        make('direct', { mode: 'continue', profileId: 'direct', updatedAt: '2026-12-31T20:00:00Z' }, old);
-        make('newer', { mode: 'continue', profileId: 'sdk', updatedAt: '2026-12-01T00:00:00Z' }, old);
-        make('withid', { mode: 'continue', profileId: 'sdk', sessionId: 'S', updatedAt: '2026-12-31T20:00:00Z' }, old);
-        const profileOf = (r: { profileId?: string }) => (r.profileId ? { id: r.profileId, continuity: r.profileId === 'sdk' ? 'sdk' as const : 'history' as const } : undefined);
-        assert.deepEqual(recoverStaleSessionHistory(root, profileOf), ['stale']);
-        assert.equal(hasSessionHistory(sessionHistoryFolder(root, 'stale')), false);
-        for (const n of ['direct', 'newer', 'withid']) { assert.equal(hasSessionHistory(sessionHistoryFolder(root, n)), true, `${n}: left`); }
-        assert.deepEqual(recoverStaleSessionHistory(root, profileOf), [], 'once');
+    test('DH-10: the slots stay side by side', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-slots-'));
+        fs.mkdirSync(path.join(root, HOST), { recursive: true });
+        fs.writeFileSync(sessionFilePath(root, 'both'), JSON.stringify({ mode: 'continue', sessionId: 'S1', updatedAt: '2026-12-31T20:00:00Z' }));
+        const folder = sessionHistoryFolder(root, 'both');
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(path.join(folder, 'rawTurns.json'), '[1]');
+        recordSessionConversation(root, 'both', 'history', 'direct');
+        assert.equal(readSession(root, 'both')?.sessionId, 'S1', 'the SDK slot stays');
+        assert.equal(sessionConversationKind(root, 'both'), 'history');
+        recordSessionConversation(root, 'both', 'sdk', 'sdk');
+        assert.equal(hasSessionHistory(folder), true, 'the own-history slot stays');
+        assert.equal(sessionConversationKind(root, 'both'), 'sdk');
+        assert.deepEqual(Object.keys(readSession(root, 'both')?.slots ?? {}).sort(), ['history', 'sdk']);
     });
 
     test('DH-5: the wiring', () => {

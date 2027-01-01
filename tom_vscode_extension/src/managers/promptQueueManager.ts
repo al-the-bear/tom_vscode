@@ -262,7 +262,6 @@ import { fillTemplate, userMessageTemplateBody } from '../utils/userMessageTempl
 import { directApiKeyEnvVar, isMissingApiKeyFailure, missingApiKeyFailureText, missingDirectApiKey, missingApiKeyMessage, stageKeyRefusal } from '../utils/anthropicApiKeyCheck';
 import type { ChangeSource } from './chatVariablesStore';
 import { createSession, deleteSession, ensureSession, readSession } from '../services/agentSdkSessionStore';
-import { sessionTransportMismatch } from '../services/directSessionHistory';
 import { removeSessionStorage } from '../services/sessionStorage';
 import {
     applyPlanToItem,
@@ -286,8 +285,7 @@ import {
 } from '../utils/questInbox';
 import { getWorkspaceName } from '../utils/panelYamlStore';
 import * as os from 'os';
-import { lookupProfile, parseSessionSpec, specExtras, type ProfileSection, type SessionSpec } from '../utils/sessionSpecs';
-import { pickAnthropicProfile } from '../utils/anthropicApiKeyCheck';
+import { configuredDefaultProfiles, lookupProfile, parseSessionSpec, pinnedProfileOf, resolveProfileChoice, specExtras, type ProfileSection, type ProfileSource, type SessionSpec } from '../utils/sessionSpecs';
 import { ensureRunId, iterationKeyFor } from '../utils/queueIterations';
 import { emitNotifications } from '../services/notificationLog';
 import { queueItemDraft } from '../utils/notificationDrafts';
@@ -1415,9 +1413,9 @@ export class PromptQueueManager {
 
     /**
      * Why the todos `ids` of `item`'s walk cannot run with their profiles (decisions 2 and 3, utils/todoRunSettings.ts):
-     * a profile this window does not have, or one of another conversation family than the item's session — its
-     * conversation, else the profile the item's other prompts run with. Checked when the item is queued and again
-     * when a todo's turn comes; undefined when they can.
+     * a profile this window does not have. Another conversation family than the session's is no reason: the todo runs
+     * in the session's slot of its kind (profkind1). Checked when the item is queued and again when a todo's turn
+     * comes; undefined when they can.
      */
     private _todoProfilesRefusal(item: QueuedPrompt, ids?: readonly string[]): string | undefined {
         const walk = parseTodoWalk(item.repeatCount);
@@ -1433,26 +1431,9 @@ export class PromptQueueManager {
             todos = wanted.map((id) => ({ id, profile: qt.findTodoById(questId, id)?.profile }));
         } catch { return undefined; }
         if (!todos.some((t) => t.profile)) { return undefined; }
-        const section = loadSendToChatConfig()?.anthropic as (ProfileSection & { profiles?: Array<{ id?: string; isDefault?: boolean } | null> }) | undefined;
-        const base = this.resolveStageTransportAsQueued(item);
-        const baseProfile = lookupProfile(section, pickAnthropicProfile(section?.profiles ?? [], base.anthropicProfileId)?.id);
-        // A profile that is missing, or of another family than the item's other prompts. When every todo names its
-        // profile no prompt of the walk runs with the item's own: the todos are held to the first one's family.
-        const everyTodoNamesOne = todos.every((t) => t.profile);
-        const familyOf = everyTodoNamesOne ? lookupProfile(section, todos[0].profile) : baseProfile;
-        const refusal = todoProfilesRefusal(todos, (id) => lookupProfile(section, id), {
-            name: base.session,
-            ...(familyOf ? { base: { id: familyOf.id, continuity: familyOf.continuity } } : {}),
-        });
-        if (refusal) { return refusal; }
-        // A profile that cannot continue the conversation the session already holds.
-        if (!base.session || base.transport !== 'anthropic') { return undefined; }
-        for (const todo of todos) {
-            if (!todo.profile) { continue; }
-            const mismatch = sessionTransportMismatch(this.sessionsFolder(), base.session, lookupProfile(section, todo.profile));
-            if (mismatch) { return `Todo ${todo.id} (profile "${todo.profile}"): ${mismatch}`; }
-        }
-        return undefined;
+        const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
+        // A missing profile is refused; one of the other kind runs in the session's slot of its kind (profkind1).
+        return todoProfilesRefusal(todos, (id) => lookupProfile(section, id));
     }
 
     /**
@@ -3657,7 +3638,7 @@ export class PromptQueueManager {
             const changed = applyRunDefaultsToItem(item, defaults, r, picked, mode);
             if (!changed.length) { result.unchanged++; continue; }
             if (changed.includes('session') || changed.includes('profile')) {
-                // A session its profile cannot continue (utils sessionTransportMismatch): the item stays as it was.
+                // A session spec naming a profile that does not exist, a todo's missing profile: the item stays as it was.
                 const refusal = this.sessionRefusal(item);
                 if (refusal) {
                     Object.assign(item, before);
@@ -5293,11 +5274,10 @@ export class PromptQueueManager {
      * its next stage or iteration. A profile chosen by hand ends an
      * out-of-budget fallback.
      *
-     * Refused when the profile cannot continue the conversation of the item's
-     * session (`sessionMismatch` names the session); `defaultSession: true`
-     * then moves a staged or pending item to the queue's default session.
+     * A profile of the other kind than the session's last conversation is no
+     * refusal: the item runs in the session's slot of its kind (profkind1).
      */
-    setItemProfile(id: string, profileId: string | undefined, opts: { defaultSession?: boolean } = {}): { ok: true } | { ok: false; reason: string; sessionMismatch?: string } {
+    setItemProfile(id: string, profileId: string | undefined): { ok: true } | { ok: false; reason: string } {
         const item = this._items.find(i => i.id === id);
         if (!item) { return { ok: false, reason: 'no such item' }; }
         if (item.status === 'sent' || isChatStatus(item.status)) { return { ok: false, reason: 'the item has finished' }; }
@@ -5306,22 +5286,19 @@ export class PromptQueueManager {
             const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
             if (!lookupProfile(section, profileId)) { return { ok: false, reason: `there is no Anthropic profile "${profileId}"` }; }
         }
-        if (opts.defaultSession && !this.canChangeSession(item.status)) { return { ok: false, reason: 'only a staged or pending item can change its session' }; }
         const next: QueuedPrompt = {
             ...item,
             transport: profileId ? 'anthropic' : undefined,
             anthropicProfileId: profileId || undefined,
             anthropicConfigId: undefined,
             budgetFallback: undefined,
-            ...(opts.defaultSession ? { session: undefined, sessionCreate: undefined } : {}),
         };
         const refusal = this.sessionRefusal(next);
-        if (refusal) { return { ok: false, reason: refusal, ...(next.session ? { sessionMismatch: next.session } : {}) }; }
+        if (refusal) { return { ok: false, reason: refusal }; }
         item.transport = next.transport;
         item.anthropicProfileId = next.anthropicProfileId;
         item.anthropicConfigId = undefined;
         delete item.budgetFallback;
-        if (opts.defaultSession) { item.session = undefined; item.sessionCreate = undefined; }
         this.persist();
         this._onDidChange.fire();
         return { ok: true };
@@ -7587,7 +7564,8 @@ export class PromptQueueManager {
             at: last.dispatchedAt,
         };
         const session = mark.session;
-        const runsInSession = sessionTransportMismatch(this.sessionsFolder(), session, lookupProfile(section, profileId)) ? DEFAULT_RUN_SESSION : session;
+        // The item continues in its session, in the slot of the new profile's kind (profkind1).
+        const runsInSession = session;
         const quest = await_import_ChatVariablesStore()?.quest || undefined;
         const text = outOfBudgetPrompt(mark, {
             quest,
@@ -7910,14 +7888,16 @@ export class PromptQueueManager {
         // A stored bare `default` (an older build's) is `default@default`.
         const session = canonicalSessionName(item.session) ?? runQueueSession(runDefaults.defaultAgentSdkSession, item.run);
         const processRun = item.processRun;
-        // The profile: the stage's, else the item's, else the session's, else the queue default.
-        const sessionProfile = this.sessionProfileOf(session, session === item.session ? item.sessionCreate : undefined);
+        // The profile (profkind1): the stage's, else the item's, else the session's pinned one, else the run's own
+        // default, else the quest default (`anthropic.defaultProfileId`); without any, the workspace default
+        // (`profiles[].isDefault`) is taken where the profile is resolved.
+        const choice = (stageProfile?: string, itemProfile?: string): string | undefined => this.profileChoiceOf(item, session, stageProfile, itemProfile).id;
         if (stage?.transport) {
             return {
                 session,
                 processRun,
                 transport: stage.transport,
-                anthropicProfileId: stage.anthropicProfileId ?? item.anthropicProfileId ?? sessionProfile ?? runDefaults.defaultAnthropicProfileId,
+                anthropicProfileId: choice(stage.anthropicProfileId, item.anthropicProfileId),
                 anthropicConfigId: stage.anthropicConfigId ?? item.anthropicConfigId ?? runDefaults.defaultAnthropicConfigId,
             };
         }
@@ -7926,7 +7906,7 @@ export class PromptQueueManager {
                 session,
                 processRun,
                 transport: item.transport,
-                anthropicProfileId: item.anthropicProfileId ?? sessionProfile ?? runDefaults.defaultAnthropicProfileId,
+                anthropicProfileId: choice(undefined, item.anthropicProfileId),
                 anthropicConfigId: item.anthropicConfigId ?? runDefaults.defaultAnthropicConfigId,
             };
         }
@@ -7934,7 +7914,7 @@ export class PromptQueueManager {
             session,
             processRun,
             transport: runDefaults.defaultTransport,
-            anthropicProfileId: sessionProfile ?? runDefaults.defaultAnthropicProfileId,
+            anthropicProfileId: choice(),
             anthropicConfigId: runDefaults.defaultAnthropicConfigId,
         };
     }
@@ -11600,35 +11580,72 @@ export class PromptQueueManager {
         return TwoTierMemoryService.instance.agentSdkSessionsFolder(WsPaths.getWorkspaceQuestId() || undefined);
     }
 
-    /** The profile session `name` runs with: its file's, else the spec it will be created from. */
+    /** The profile session `name` pins (profkind1): its file's, when pinned deliberately, else the spec it will be created from. */
     private sessionProfileOf(name: string | undefined, create?: Omit<SessionSpec, 'name'>): string | undefined {
         if (!name) { return undefined; }
         try {
-            return readSession(this.sessionsFolder(), name)?.profileId ?? create?.profile;
+            const record = readSession(this.sessionsFolder(), name);
+            return record ? pinnedProfileOf(record) : create?.profile;
         } catch {
             return create?.profile;
         }
     }
 
     /**
+     * The profile a prompt of `item` in `session` runs with, and where it comes from (profkind1): the stage's, the
+     * item's, the session's pinned one, the run's own default, the quest default, the workspace default.
+     */
+    profileChoiceOf(item: Pick<QueuedPrompt, 'run' | 'session' | 'sessionCreate'>, session: string | undefined, stageProfile?: string, itemProfile?: string): { id?: string; source?: ProfileSource } {
+        const runDefaults = this._itemSettings(item as QueuedPrompt);
+        const section = loadSendToChatConfig()?.anthropic as Parameters<typeof configuredDefaultProfiles>[0];
+        return resolveProfileChoice({
+            stage: stageProfile,
+            item: itemProfile,
+            pinnedSession: this.sessionProfileOf(session, session === item.session ? item.sessionCreate : undefined),
+            run: runDefaults.defaultAnthropicProfileId,
+            ...configuredDefaultProfiles(section),
+        });
+    }
+
+    /**
+     * The runs of this window's quest use the quest default again (profkind1, *@T: Switch profile for the quest*): every
+     * run's own default profile and configuration are cleared; `alsoStart` clears them in the start values too (the
+     * settings file's top-level keys, shared by every quest: only when every quest switches). Answers the runs reset.
+     */
+    resetRunProfiles(alsoStart = false): string[] {
+        const reset: string[] = [];
+        for (const [run, settings] of [...this._runSettings]) {
+            if (!settings.defaultAnthropicProfileId && !settings.defaultAnthropicConfigId) { continue; }
+            this.setRunQueueSettings(run, { defaultAnthropicProfileId: undefined, defaultAnthropicConfigId: undefined }, 'Switch profile for the quest');
+            reset.push(run);
+        }
+        if (alsoStart && (this._runStart.defaultAnthropicProfileId || this._runStart.defaultAnthropicConfigId)) {
+            this._runStart = { ...this._runStart, defaultAnthropicProfileId: undefined, defaultAnthropicConfigId: undefined };
+            writeQueueSettings({ ...runQueueSettingsToKeys(this._runStart, DEFAULT_SETTING_FIELDS), [RUNS_BY_QUEST_KEY]: this._changedRunsInFile() });
+            logQueue('Switch profile: the start values name no default profile any more');
+        }
+        if (reset.length) { this.persistSettings(); }
+        return reset;
+    }
+
+    /** The profile the default session of `run` (or `session`) runs with, and where it comes from (profkind1). */
+    runProfileChoice(run: string | undefined, session?: string): { id?: string; source?: ProfileSource } {
+        const r = normalizeRun(run ?? this._windowRun());
+        const name = session ?? runQueueSession(this._settingsOf(r).defaultAgentSdkSession, r);
+        return this.profileChoiceOf({ run: r } as QueuedPrompt, name);
+    }
+
+    /**
      * Why the item cannot run in its session, checked when it is queued or its
-     * session changes: the spec names a profile that does not exist, or a stage
-     * would run with a profile that keeps its conversation elsewhere than the
-     * session's existing one (an Agent SDK session continued by a profile with
-     * our own history, or the reverse). Undefined when it can.
+     * session changes: the spec names a profile that does not exist, or a todo
+     * of its walk does. A profile of the other kind than the session's last
+     * conversation is no reason: it runs in the session's slot of its kind
+     * (profkind1). Undefined when it can.
      */
     private sessionRefusal(item: QueuedPrompt): string | undefined {
-        const section = loadSendToChatConfig()?.anthropic as (ProfileSection & { profiles?: Array<{ id?: string; isDefault?: boolean } | null> }) | undefined;
+        const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
         if (item.sessionCreate?.profile && !lookupProfile(section, item.sessionCreate.profile)) {
             return `Session "${item.session}": there is no Anthropic profile "${item.sessionCreate.profile}".`;
-        }
-        const stages: Array<QueuedPrePrompt | QueuedFollowUpPrompt | undefined> = [undefined, ...(item.prePrompts ?? []), ...(item.followUps ?? [])];
-        for (const stage of stages) {
-            const resolved = this.resolveStageTransport(item, stage);
-            if (resolved.transport !== 'anthropic' || !resolved.session) { continue; }
-            const profileId = pickAnthropicProfile(section?.profiles ?? [], resolved.anthropicProfileId)?.id;
-            const mismatch = sessionTransportMismatch(this.sessionsFolder(), resolved.session, lookupProfile(section, profileId));
-            if (mismatch) { return mismatch; }
         }
         // The todos a walk runs: their profiles must exist and keep their conversation where the session does (vscimpb174).
         return this._todoProfilesRefusal(item);

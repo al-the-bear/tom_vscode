@@ -42,7 +42,10 @@ import * as fs from 'fs';
 import * as vscode from 'vscode';
 import { registerGatedWebviewViewProvider } from './webviewViewGate';
 
-import { deleteSession, listSessions, onSessionsChanged, setContributesToTrailAndMemory } from '../services/agentSdkSessionStore';
+import { deleteSession, listSessions, onSessionsChanged, setContributesToTrailAndMemory, setSessionProfilePin } from '../services/agentSdkSessionStore';
+import { lookupProfile, pinnedProfileOf, type ProfileSection } from '../utils/sessionSpecs';
+import { loadSendToChatConfig } from '../utils/sendToChatConfig';
+import { sessionRun } from '../utils/runSessions';
 import { clearSessionConversation } from '../services/directSessionHistory';
 import { hostHistoryFolder, removeSessionStorage } from '../services/sessionStorage';
 import { sessionTodoCounts } from '../services/sessionTodoFiles';
@@ -134,7 +137,7 @@ class SessionsViewProvider implements vscode.WebviewViewProvider {
         const keeper = keeperView(readKeeperState(folder), PromptQueueManager.instance.items);
         void this.view.webview.postMessage({
             type: 'state', quest,
-            rows: rows.map((r) => ({ ...r, todos: todos[r.name], ...(r.name === KEEPER_SESSION ? { keeper } : {}) })),
+            rows: rows.map((r) => ({ ...r, todos: todos[r.name], effectiveProfile: effectiveProfileOf(r.name), ...(r.name === KEEPER_SESSION ? { keeper } : {}) })),
         });
     }
 
@@ -191,7 +194,31 @@ class SessionsViewProvider implements vscode.WebviewViewProvider {
                     this.send();
                 }
                 break;
+            case 'pin': {
+                // The session's profile pin (profkind1): a pinned profile is the session's own; unpinned it follows the
+                // run's and the quest's default.
+                if (!folder || !msg.name) { break; }
+                const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
+                const current = pinnedProfileOf(listSessions(folder).find((r) => r.name === msg.name));
+                const profiles = ((section?.profiles ?? []) as Array<{ id?: string; name?: string }>).filter((p) => p?.id);
+                const picked = await vscode.window.showQuickPick([
+                    { label: 'Not pinned', description: 'follows the run\'s and the quest\'s default profile', id: '' },
+                    ...profiles.map((p) => ({ label: p.name || p.id!, description: `${p.id}${p.id === current ? ' · pinned now' : ''}`, id: p.id! })),
+                ], { title: `Pin a profile to ${msg.name}`, placeHolder: current ? `Pinned: ${current}` : 'Not pinned now' });
+                if (!picked) { break; }
+                setSessionProfilePin(folder, msg.name, picked.id || undefined, picked.id ? lookupProfile(section, picked.id)?.model : undefined);
+                this.send();
+                break;
+            }
             case 'reset':
+                if (folder && msg.name === KEEPER_SESSION && questKeeper()) {
+                    // The informed session reads itself in again (profkind1: "out of date" never means "uninformed").
+                    const fresh = await questKeeper()!.startFresh();
+                    AnthropicHandler.instance.clearSession(msg.name);
+                    void vscode.window.showInformationMessage(fresh.queued ? `Reset: the quest keeper reads itself in again (${fresh.readInId}).` : `Reset: ${fresh.reason ?? 'the read-in is queued already'}.`);
+                    this.send();
+                    break;
+                }
                 if (folder && msg.name) {
                     // The conversation goes (history and SDK id, the history files kept aside); trails and memory stay.
                     clearSessionConversation(folder, msg.name);
@@ -219,6 +246,11 @@ class SessionsViewProvider implements vscode.WebviewViewProvider {
             }
         }
     }
+}
+
+/** The profile session `name`'s next prompt runs with and where it comes from (profkind1); undefined when unknown. */
+function effectiveProfileOf(name: string): { id?: string; source?: string } | undefined {
+    try { return PromptQueueManager.instance.runProfileChoice(sessionRun(name), name); } catch { return undefined; }
 }
 
 /** Register the SESSIONS view and its add command. */

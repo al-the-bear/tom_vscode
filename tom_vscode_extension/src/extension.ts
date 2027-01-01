@@ -113,6 +113,7 @@ import { dartScriptUnavailableMessage, isDartScriptAvailable } from './handlers/
 import { loadSendToChatConfig } from './utils/sendToChatConfig';
 import { requestVersionCheck } from './utils/todoBlockingCascade';
 import { registerVersionBlockCheck } from './services/versionBlockCheckLive';
+import { registerProfileSwitch } from './services/profileSwitchLive';
 import { aiFormatStartGate, startAiFormatCheck } from './handlers/aiFormatCheck-handler';
 import { registerUsageLedger } from './services/usageLedgerService';
 import { setAgentSdkUsageStoreDir } from './services/agentSdkUsageSnapshots';
@@ -1269,6 +1270,12 @@ export async function activate(context: vscode.ExtensionContext) {
         });
         if (watcher) { context.subscriptions.push(watcher, { dispose: () => { if (timer) { clearTimeout(timer); } } }); }
     }).catch((err) => bridgeLog(`Held items: the todo watcher did not start: ${String(err)}`, 'ERROR'));
+    // One profile for the quest (profkind1): @T: Switch profile for the quest / for all quests of the workspace.
+    try {
+        registerProfileSwitch(context, (message) => bridgeLog(message, 'INFO'));
+    } catch (err) {
+        bridgeLog(`Switch profile: the commands were not registered: ${String(err)}`, 'ERROR');
+    }
     // blocked_until version conditions, checked at start, on a timer and on Check now (verblock1).
     try {
         registerVersionBlockCheck(context, wsWindowId, (message) => bridgeLog(message, 'INFO'));

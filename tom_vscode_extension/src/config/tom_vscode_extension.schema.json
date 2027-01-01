@@ -369,6 +369,12 @@
                     "description": "Named Anthropic configurations selectable in the ANTHROPIC/LLM panel section.",
                     "items": { "$ref": "#/definitions/anthropicConfiguration" }
                 },
+                "defaultProfileId": {
+                    "x-help": "The default profile: the profile every run and session of the quest uses unless the run names its own (set it in the quest's layer, extension_config.<quest>.yaml, for one quest; in the workspace layer for all). A prompt runs with its stage's or item's profile, else its session's pinned one, else its run's own default, else this profile, else the profile marked isDefault. @T: Switch profile for the quest sets it and resets the runs.",
+                    "title": "Default profile (quest default)",
+                    "type": "string",
+                    "description": "The id of the profile the quest's runs and sessions use unless a run names its own; a missing id falls back to the profile marked isDefault."
+                },
                 "profiles": {
                     "x-help": "The Anthropic profiles: each binds a system prompt and tools to a configuration of `anthropic.configurations`. The ANTHROPIC/LLM panel, queue items, sessions and todos name a profile; one is the default.",
                     "title": "Anthropic profiles",

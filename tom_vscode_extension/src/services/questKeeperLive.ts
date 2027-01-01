@@ -11,11 +11,12 @@ import * as path from 'path';
 import { PromptQueueManager } from '../managers/promptQueueManager';
 import { readTodoFile } from '../managers/questTodoManager';
 import { WsPaths } from '../utils/workspacePaths';
-import { createSession, readSession } from './agentSdkSessionStore';
-import { BUILT_IN_SESSIONS, clearSessionConversation, recoverStaleSessionHistory } from './directSessionHistory';
+import { createSession, readSession, unpinAutomaticSessionProfiles } from './agentSdkSessionStore';
+import { clearSessionConversation } from './directSessionHistory';
 import { postAttentionItem } from './attentionStore';
 import { guardKeeperEnqueue } from './questKeeperAttention';
-import { lookupProfile, type ProfileSection } from '../utils/sessionSpecs';
+import { configuredDefaultProfiles, lookupProfile, type ProfileSection } from '../utils/sessionSpecs';
+import { pickAnthropicProfile } from '../utils/anthropicApiKeyCheck';
 import { sessionRun } from '../utils/runSessions';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { hostTrailFile } from './hostTrail';
@@ -131,6 +132,15 @@ export function liveKeeperPort(quest: string, historyFolder: string, root: strin
         },
         // Both kinds of conversation (keeperkind1): the SDK session id and our own history files, kept aside.
         clearKeeperConversation: () => { clearSessionConversation(historyFolder, KEEPER_SESSION); },
+        // The kind of the profile the informed session runs with now and the slot its last turn used (profkind1).
+        keeperKinds: () => {
+            const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
+            const choice = queue().runProfileChoice(KEEPER_RUN, KEEPER_SESSION).id;
+            const id = pickAnthropicProfile((section?.profiles ?? []) as Array<{ id?: string; isDefault?: boolean }>, choice, (section as { defaultProfileId?: string } | undefined)?.defaultProfileId)?.id;
+            const profile = lookupProfile(section, id)?.continuity;
+            const conversation = readSession(historyFolder, KEEPER_SESSION)?.conversation;
+            return { ...(profile ? { profile } : {}), ...(conversation ? { conversation } : {}) };
+        },
         items: () => queue().items.map((i) => ({
             id: i.id, status: i.status, ...(i.run ? { run: i.run } : {}),
             ...(i.keeperKind ? { keeperKind: i.keeperKind } : {}),
@@ -168,24 +178,33 @@ function postKeeperAttention(quest: string, title: string, text: string, log: (l
 }
 
 /**
- * At the start (keeperkind1): the stale own-history files of SDK-kept sessions moved aside — a session with no SDK
- * session id whose profile (its own, else its run's default) keeps an Agent SDK session, and whose history files are
- * older than its last update. Such leftovers made the transport check take the session for a direct-API one, and a
- * keeper compaction could never queue its re-seed. The built-in sessions are left alone. Logged once.
+ * At the start (profkind1): the session profiles an older build wrote by itself are unpinned, once — a record with a
+ * `profileId` and no pin decision yet whose profile equals its base's, the run default of its run, the quest default
+ * or the workspace default. Any other stays pinned (it was chosen). Logged once.
  */
-export function recoverSessionsAtStart(historyFolder: string, log: (line: string) => void): string[] {
+export function unpinSessionsAtStart(historyFolder: string, log: (line: string) => void): { unpinned: string[]; pinned: string[] } {
     try {
-        const section = loadSendToChatConfig()?.anthropic as ProfileSection | undefined;
+        const section = loadSendToChatConfig()?.anthropic as (ProfileSection & { defaultProfileId?: string; profiles?: Array<{ id?: string; isDefault?: boolean } | null> }) | undefined;
+        const defaults = configuredDefaultProfiles(section);
         const queue = PromptQueueManager.instance;
-        const cleaned = recoverStaleSessionHistory(historyFolder, (r) => {
-            if (BUILT_IN_SESSIONS.includes(r.name)) { return undefined; }
-            return lookupProfile(section, r.profileId ?? queue.runQueueSettings(sessionRun(r.name)).defaultAnthropicProfileId);
+        const result = unpinAutomaticSessionProfiles(historyFolder, (r) => {
+            const base = r.basedOn ? readSession(historyFolder, r.basedOn) : undefined;
+            const candidates = [
+                base?.profileId,
+                queue.runQueueSettings(sessionRun(r.name)).defaultAnthropicProfileId,
+                queue.runQueueSettings(undefined).defaultAnthropicProfileId,
+                defaults.questDefault,
+                defaults.workspaceDefault,
+            ];
+            return candidates.includes(r.profileId);
         });
-        if (cleaned.length) { log(`Sessions: stale own-history files of Agent SDK sessions moved aside (into their cleared/ folder): ${cleaned.join(', ')}`); }
-        return cleaned;
+        if (result.unpinned.length || result.pinned.length) {
+            log(`Sessions: profiles written by an older build unpinned (they now follow the run / quest default): ${result.unpinned.join(', ') || 'none'}; chosen ones kept pinned: ${result.pinned.join(', ') || 'none'}`);
+        }
+        return result;
     } catch (err) {
-        log(`Sessions: the stale history files were not checked: ${String(err)}`);
-        return [];
+        log(`Sessions: the session profiles were not checked: ${String(err)}`);
+        return { unpinned: [], pinned: [] };
     }
 }
 
@@ -197,7 +216,7 @@ export function startQuestKeeper(
     quest: string, historyFolder: string, root: string | undefined, log: (line: string) => void,
     repositories: () => ResourceRepository[] = () => [],
 ): { keeper: QuestKeeper; stop: () => void } {
-    recoverSessionsAtStart(historyFolder, log);
+    unpinSessionsAtStart(historyFolder, log);
     const keeper = new QuestKeeper(liveKeeperPort(quest, historyFolder, root, log, repositories));
     const queue = PromptQueueManager.instance;
     const ungate = queue.setSendGate((_item, session) => keeper.waitReason(session));

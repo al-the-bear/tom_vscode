@@ -364,7 +364,8 @@ export interface PromptQueueAccess {
     }): void;
     /**
      * Set an item's session — a name or a spec ('' = the queue default); false when the item cannot
-     * change. Throws when the item's profile cannot continue the session's conversation.
+     * change. Throws when the spec names a profile that does not exist (a profile of the other kind runs in the
+     * session's slot of its kind, profkind1).
      */
     updateItemSession?(id: string, session: QueueSessionInput): boolean;
     /** Set the role a staged or pending item runs as ('' = none of its own); false when the item cannot change. */

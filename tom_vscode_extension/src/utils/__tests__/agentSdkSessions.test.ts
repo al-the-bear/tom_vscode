@@ -110,7 +110,8 @@ describe('Agent SDK sessions', () => {
         assert.equal(describeSession({ name: 'x', mode: 'per-iteration', basedOn: 'prep' }), 'fresh from "prep" for every iteration');
         assert.equal(describeSession({ name: 'x', mode: 'continue', sessionId: 's', profileId: 'opus-5-5-direct', model: 'claude-opus-5-5' }),
             'continues · claude-opus-5-5');
-        assert.equal(describeSession({ name: 'x', mode: 'per-prompt', profileId: 'haiku-5-5-direct' }), 'fresh for every prompt · haiku-5-5-direct');
+        assert.equal(describeSession({ name: 'x', mode: 'per-prompt', profileId: 'haiku-5-5-direct', profilePinned: true }), 'fresh for every prompt · haiku-5-5-direct');
+        assert.equal(describeSession({ name: 'x', mode: 'per-prompt', profileId: 'haiku-5-5-direct' }), 'fresh for every prompt', 'a profile not pinned (profkind1) is not the session\'s');
     });
 
     test('ASS-7: a per-iteration session', () => {

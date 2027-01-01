@@ -9,19 +9,20 @@
  *   SS-5  clearing (resetting) a session forgets its conversation and keeps the file and its definition —
  *         also a plain session that is only a stored id
  *   SS-4  the start of a prompt is planned from the files (a session based on another forks its base)
- *   SS-6  a session's profile and its model: stored at creation, taken from the base when the new
- *         session names none, kept by a reset
+ *   SS-6  (profkind1) a session's profile and its model: a profile given is pinned; a based session without one
+ *         takes none from its base (it follows the run / quest default); a reset keeps the pin
  *   SS-7  a per-iteration session saves each iteration's conversation under its key
  *   SS-8  ensureSession: a missing session is created from a bare name (fresh, continue) or a spec (its
- *         missing base first, plainly; the spec's profile, else the fallback profile, else the base's);
+ *         missing base first, plainly; the spec's profile pinned, the item's fallback profile not written);
  *         an existing one is left alone; an unknown spec profile is refused and nothing is created
  *   SS-11 a run's default session (vscimpb151): `default@<run>` created when missing, based on
  *         `default@default` (made first, fresh, when missing); `default@default` itself fresh; an existing one
  *         left alone
  *   SS-10 deleting a session: refused while another is based on it (naming them), a leaf's file goes, the
  *         direct-API history folder stays; every write and removal notifies the listeners
- *   SS-9  the transport check on files: an SDK conversation refuses a profile with our own history and
- *         the reverse; the shared sessions and sessions without a conversation take any profile
+ *   SS-9  (profkind1) the slots on files: a turn records its slot as the live one with its last turn and profile;
+ *         the other slot and the SDK id stay as they are, so switching back continues them; the pin is set and
+ *         unpinned; the one-time unpinning drops a profile written by itself and keeps a chosen one, once
  *   SS-12 sessions per host: a session's file is `history/<host>/<name>.session.json`; a file directly in
  *         `history/` is no session (neither read nor listed)
  *   SS-13 the trail and memory setting: absent reads as on; a new session is on, or as its base is, unless
@@ -50,9 +51,11 @@ import {
     sessionFilePath,
     sessionsBasedOn,
     setContributesToTrailAndMemory,
+    setSessionProfilePin,
+    unpinAutomaticSessionProfiles,
+    recordSessionConversation,
 } from '../agentSdkSessionStore.js';
 import { hostSlugOf } from '../../utils/hostSlug.js';
-import { sessionTransportMismatch } from '../directSessionHistory.js';
 import type { SessionProfile } from '../../utils/sessionSpecs.js';
 
 const folder = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'sessions-'));
@@ -136,9 +139,10 @@ describe('session files', () => {
         const made = createSession(dir, 'opus', { profile: { id: 'opus-5-5-direct', model: 'claude-opus-5-5' } });
         assert.ok(made.ok);
         assert.deepEqual([readSession(dir, 'opus')?.profileId, readSession(dir, 'opus')?.model], ['opus-5-5-direct', 'claude-opus-5-5']);
+        assert.equal(readSession(dir, 'opus')?.profilePinned, true, 'a profile given is pinned');
         createSession(dir, 'child', { basedOn: 'opus', mode: 'per-prompt' });
-        assert.deepEqual([readSession(dir, 'child')?.profileId, readSession(dir, 'child')?.model], ['opus-5-5-direct', 'claude-opus-5-5'],
-            'a based session without its own profile takes the base\'s');
+        assert.deepEqual([readSession(dir, 'child')?.profileId, readSession(dir, 'child')?.profilePinned, readSession(dir, 'child')?.model], [undefined, undefined, undefined],
+            'a based session takes no profile from its base: it follows the run and the quest default');
         createSession(dir, 'haiku', { basedOn: 'opus', profile: { id: 'haiku-5-5-direct', model: 'claude-haiku-5-5' } });
         assert.equal(readSession(dir, 'haiku')?.profileId, 'haiku-5-5-direct', 'its own profile wins');
         saveSessionId(dir, 'opus', 'S-opus', 'claude-opus-5-5');
@@ -174,8 +178,9 @@ describe('session files', () => {
         assert.deepEqual([readSession(dir, 'prep')?.mode, readSession(dir, 'prep')?.profileId], ['continue', undefined], 'the base plainly');
         assert.deepEqual([readSession(dir, 'walk')?.mode, readSession(dir, 'walk')?.profileId, readSession(dir, 'walk')?.model],
             ['per-iteration', 'opus', 'claude-opus-5-5'], 'the spec\'s profile wins over the item\'s');
+        assert.equal(readSession(dir, 'walk')?.profilePinned, true, 'the spec\'s profile is a deliberate choice: pinned');
         ensureSession(dir, { name: 'item-profile' }, of, 'haiku');
-        assert.equal(readSession(dir, 'item-profile')?.profileId, 'haiku', 'else the item\'s profile');
+        assert.equal(readSession(dir, 'item-profile')?.profileId, undefined, 'the item\'s own profile is not written: the item names it anyway');
         assert.deepEqual(ensureSession(dir, { name: 'walk', mode: 'continue' }, of), { ok: true, created: [] }, 'an existing session stays');
         assert.equal(readSession(dir, 'walk')?.mode, 'per-iteration');
         const refused = ensureSession(dir, { name: 'ghost', basedOn: 'ghost-base', profile: 'nope' }, of);
@@ -194,24 +199,32 @@ describe('session files', () => {
         assert.deepEqual(ensureRunDefaultSession(dir, 'another'), ['default@another'], 'the base exists');
     });
 
-    test('ASSS-9: the transport check on files', () => {
+    test('ASSS-9: the slots, the pin, the one-time unpinning (profkind1)', () => {
         const dir = folder();
-        const direct: SessionProfile = { id: 'd', continuity: 'history' };
-        const sdk: SessionProfile = { id: 's', continuity: 'sdk' };
-        createSession(dir, 'sdk-conv', {});
-        saveSessionId(dir, 'sdk-conv', 'S-1');
-        assert.match(sessionTransportMismatch(dir, 'sdk-conv', direct) ?? '', /cannot continue it/);
-        assert.equal(sessionTransportMismatch(dir, 'sdk-conv', sdk), undefined);
-        createSession(dir, 'ours', {});
-        fs.mkdirSync(path.join(dir, hostSlugOf(), 'sessions', 'ours'), { recursive: true });
-        fs.writeFileSync(path.join(dir, hostSlugOf(), 'sessions', 'ours', 'rawTurns.json'), '{"rounds":[["x"]]}');
-        assert.match(sessionTransportMismatch(dir, 'ours', sdk) ?? '', /cannot continue it/);
-        assert.equal(sessionTransportMismatch(dir, 'ours', direct), undefined);
-        createSession(dir, 'empty', {});
-        assert.equal(sessionTransportMismatch(dir, 'empty', sdk), undefined, 'no conversation yet');
-        saveSessionId(dir, 'default', 'S-q');
-        fs.writeFileSync(path.join(dir, 'rawTurns.json'), '{"rounds":[["q"]]}');
-        assert.equal(sessionTransportMismatch(dir, 'default', direct), undefined, 'the shared sessions hold both');
+        createSession(dir, 'keeper', {});
+        saveSessionId(dir, 'keeper', 'S-1');
+        recordSessionConversation(dir, 'keeper', 'sdk', 'opus-sdk', new Date('2026-10-01T09:00:00Z'));
+        recordSessionConversation(dir, 'keeper', 'history', 'opus-direct', new Date('2027-01-01T10:00:00Z'));
+        const r = readSession(dir, 'keeper')!;
+        assert.equal(r.conversation, 'history', 'the live slot: the last turn\'s');
+        assert.deepEqual(r.slots, { sdk: { lastTurnAt: '2026-10-01T09:00:00.000Z', profileId: 'opus-sdk' }, history: { lastTurnAt: '2027-01-01T10:00:00.000Z', profileId: 'opus-direct' } });
+        assert.equal(r.sessionId, 'S-1', 'the SDK slot is kept as it is');
+        assert.deepEqual(planSessionStartIn(dir, 'keeper'), { resume: 'S-1', fork: false, persist: true }, 'switching back continues the SDK slot unchanged');
+        createSession(dir, 'child', { basedOn: 'keeper' });
+        assert.deepEqual(planSessionStartIn(dir, 'child'), { resume: 'S-1', fork: true, persist: true }, 'a based session forks the base\'s SDK slot, whatever slot it used last');
+        assert.equal(setSessionProfilePin(dir, 'keeper', 'opus-sdk', 'claude-opus-5-5'), true);
+        assert.deepEqual([readSession(dir, 'keeper')?.profileId, readSession(dir, 'keeper')?.profilePinned], ['opus-sdk', true]);
+        setSessionProfilePin(dir, 'keeper', undefined);
+        assert.deepEqual([readSession(dir, 'keeper')?.profileId, readSession(dir, 'keeper')?.profilePinned], [undefined, undefined]);
+        assert.equal(setSessionProfilePin(dir, 'nobody', 'x'), false);
+        // Records of an older build: a profile with no pin decision.
+        fs.writeFileSync(path.join(dir, hostSlugOf(), 'auto.session.json'), JSON.stringify({ name: 'auto', mode: 'continue', profileId: 'run-default' }));
+        fs.writeFileSync(path.join(dir, hostSlugOf(), 'chosen.session.json'), JSON.stringify({ name: 'chosen', mode: 'continue', profileId: 'special' }));
+        const result = unpinAutomaticSessionProfiles(dir, (rec) => rec.profileId === 'run-default');
+        assert.deepEqual(result, { unpinned: ['auto'], pinned: ['chosen'] });
+        assert.deepEqual([readSession(dir, 'auto')?.profileId, readSession(dir, 'auto')?.profilePinned], [undefined, false]);
+        assert.deepEqual([readSession(dir, 'chosen')?.profileId, readSession(dir, 'chosen')?.profilePinned], ['special', true]);
+        assert.deepEqual(unpinAutomaticSessionProfiles(dir, () => true), { unpinned: [], pinned: [] }, 'once');
     });
 
     test('ASSS-10: delete', () => {

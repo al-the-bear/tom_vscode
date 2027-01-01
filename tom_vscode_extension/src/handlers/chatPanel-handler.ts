@@ -66,9 +66,8 @@ import { promptOriginVariables, singleStepPrompt, type PromptOrigin, type Prompt
 import { promptInputBlock } from '../utils/processItem';
 import { resolveVariablesAsync } from '../utils/variableResolver';
 import { liveProcessDefinitions } from '../services/queuedProcessLive';
-import { sessionTransportMismatch } from '../services/directSessionHistory';
-import { resolveEffectiveHistoryMode } from '../services/anthropicPayload';
 import type { SessionRecord } from '../utils/agentSdkSessions';
+import { pinnedProfileOf } from '../utils/sessionSpecs';
 import { sessionLabel } from '../utils/sessionPickerPlan';
 import { ACTIVE_ANTHROPIC_PROFILE_KEY } from '../tools/scripting-tools-bridge';
 import { tryBeginAnthropicSend, endAnthropicSend, setAnthropicSendCancel, setAnthropicSendChatItem, isAnthropicSendInFlight, chatSendRefusal } from './sendToChatState';
@@ -1101,7 +1100,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
             name,
             label,
             tooltip,
-            ...(preselectProfile && record?.profileId ? { profileId: record.profileId } : {}),
+            ...(preselectProfile && pinnedProfileOf(record) ? { profileId: pinnedProfileOf(record) } : {}),
         });
     }
 
@@ -1520,19 +1519,8 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
             cfg = resolved.configuration;
         }
 
-        // A profile that keeps its conversation elsewhere than the session's
-        // existing one (an Agent SDK session vs. our own history) cannot continue it.
-        const mismatch = sessionTransportMismatch(sessionsFolder(WsPaths.getWorkspaceQuestId()), targetSession, {
-            id: profile.id,
-            ...(cfg.model ? { model: cfg.model } : {}),
-            continuity: resolveEffectiveHistoryMode(cfg.historyMode, cfg.transport ?? 'direct') === 'sdk-managed' ? 'sdk' : 'history',
-        });
-        if (mismatch) {
-            this._view?.webview.postMessage({ type: 'anthropicError', message: mismatch });
-            endAnthropicSend(slotKey);
-            this._panelSendSlot = undefined;
-            return;
-        }
+        // A profile of the other kind than the session's last conversation runs in the session's slot of its kind
+        // (profkind1): nothing is refused.
 
         // Tool resolution — profile is the single source of truth.
         // Filtering lives in resolveProfileTools() so the chat panel and the

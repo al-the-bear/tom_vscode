@@ -10,10 +10,9 @@
  *        after it (a variable that had no value removed, `todo` cleared); `restore: false` keeps them
  *   TP-4 a profile this window does not have: queuing refuses it naming the todo (decision 3); a todo given such a
  *        profile after it was queued stops the item in error naming the todo, before it is claimed
- *   TP-5 a profile of another conversation family than the item's other prompts (a walk whose todos would mix an
- *        Agent SDK session and our own history in one session): queuing refuses it naming the todo (decision 2); a
- *        TODO item whose todo names a profile, and todos that all name profiles of one family, are not held to the
- *        item's own
+ *   TP-5 (profkind1) a walk whose todos mix the families (an Agent SDK profile and one with our own history) in one
+ *        session is queued and runs, each todo with its profile in the session's slot of its kind; a TODO item whose
+ *        todo names a profile, and todos that all name profiles of one family, run with them
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -270,13 +269,16 @@ describe('a todo\'s profile and chat variables', () => {
         updateTodo(QUEST, 'tp2_x', { profile: '' } as never);
     });
 
-    test('QTPQ-5: one session holds one conversation family', async () => {
+    test('QTPQ-5: one session, both families (profkind1)', async () => {
         reset();
-        // mix1_x runs with `direct` (our own history), mix2_x with the item's `sdk` (an Agent SDK session): one session.
-        await assert.rejects(run('mix*'), /Todo mix1_x names the profile "direct".*profile "sdk".*cannot mix/);
-        assert.equal(turns.length, 0);
-        // A TODO item whose todo names its profile runs every prompt with it: nothing is mixed.
+        // mix1_x runs with `direct` (our own history), mix2_x with the item's `sdk` (an Agent SDK session): one session,
+        // each in its slot of that kind; nothing is refused.
+        const mixed = await run('mix*');
+        assert.deepEqual(turns.map((t) => [t.todo, t.profile]), [['mix1_x', 'direct'], ['mix2_x', 'sdk']]);
+        assert.equal(live(mixed).status, 'sent');
+        // A TODO item whose todo names its profile runs every prompt with it.
         reset();
+        updateTodo(QUEST, 'mix1_x', { status: 'not-started' } as never);
         const one = await run(todoWalkValue('todo', QUEST, 'mix1_x'), { session: 's-mix-one' });
         assert.deepEqual([turns.map((t) => t.profile), live(one).status, live(one).error], [['direct'], 'sent', undefined]);
         // Every todo names a profile of one family: the item's own (another family) is not used by any prompt.

@@ -17,7 +17,7 @@
  */
 
 import type { SessionMode, SessionRecord } from './agentSdkSessions';
-import { lookupProfile, type ProfileSection } from './sessionSpecs';
+import { lookupProfile, pinnedProfileOf, type ProfileSection } from './sessionSpecs';
 
 export interface LifetimeChoice {
     label: string;
@@ -66,8 +66,10 @@ export interface ListedProfile {
 }
 
 /**
- * The profile step: "No profile", "As the base (<profile>)" when the base has
- * one, then every profile with its model and its `(no API key)` mark.
+ * The profile step (profkind1): "Not pinned" (the session follows the run's and
+ * the quest's default profile), "As the base (<profile>)" when the base pins
+ * one, then every profile with its model and its `(no API key)` mark — a
+ * chosen profile is pinned to the session.
  */
 export function profileChoices(
     profiles: readonly ListedProfile[],
@@ -75,13 +77,14 @@ export function profileChoices(
     base: SessionRecord | undefined,
 ): ProfileChoiceItem[] {
     const items: ProfileChoiceItem[] = [
-        { label: 'No profile', description: 'prompts run with the queue item\'s profile, else the queue\'s (the panel: its own)', choice: { kind: 'none' } },
+        { label: 'Not pinned', description: 'prompts run with the queue item\'s profile, else the run\'s, else the quest default (the panel: its own)', choice: { kind: 'none' } },
     ];
-    if (base?.profileId) {
+    const basePinned = pinnedProfileOf(base);
+    if (basePinned) {
         items.push({
-            label: `As the base (${base.profileId})`,
-            description: base.model ?? lookupProfile(section, base.profileId)?.model ?? '',
-            choice: { kind: 'base' },
+            label: `As the base (${basePinned})`,
+            description: `pinned · ${base?.model ?? lookupProfile(section, basePinned)?.model ?? ''}`,
+            choice: { kind: 'profile', id: basePinned },
         });
     }
     for (const p of profiles) {
@@ -99,16 +102,15 @@ export function profileChoices(
 export interface NewSessionOptions {
     basedOn?: string;
     mode: SessionMode;
-    /** Unset: the base's (createSession inherits it); null: none. */
+    /** The profile pinned to the session; unset or null: none (profkind1: a base's is never taken over). */
     profile?: { id: string; model?: string } | null;
     /** The trail step's answer; unset: the base's setting, without a base true. */
     contributesToTrailAndMemory?: boolean;
 }
 
 /**
- * The options for a new session. "As the base" leaves the profile unset, so
- * createSession takes the base's; "No profile" writes none even when the base
- * has one; a chosen profile is stored with its model.
+ * The options for a new session. "Not pinned" writes no profile; a chosen
+ * profile (or the base's pinned one) is pinned with its model.
  */
 export interface TrailChoiceItem {
     label: string;
@@ -156,7 +158,8 @@ export function newSessionOptions(
 export function sessionLabel(name: string, record: SessionRecord | undefined): { label: string; tooltip: string } {
     const mode = record?.mode ?? 'continue';
     const lifetime = mode === 'per-prompt' ? 'per prompt' : mode === 'per-iteration' ? 'per iteration' : '';
-    const model = record?.model ?? record?.profileId;
+    const pinned = pinnedProfileOf(record);
+    const model = record?.model ?? pinned;
     const label = name
         + (record?.basedOn ? ` based on ${record.basedOn}` : '')
         + (lifetime ? ` (${lifetime})` : '')
@@ -164,7 +167,7 @@ export function sessionLabel(name: string, record: SessionRecord | undefined): {
     const tooltip = `Session ${name}`
         + (record?.basedOn ? `, based on ${record.basedOn}` : '')
         + (mode === 'per-prompt' ? ', started again for every prompt' : mode === 'per-iteration' ? ', started again for every queue iteration' : '')
-        + (record?.profileId ? `, profile ${record.profileId}${record.model ? ` (${record.model})` : ''}` : '');
+        + (pinned ? `, profile ${pinned} pinned${record?.model ? ` (${record.model})` : ''}` : '');
     return { label, tooltip };
 }
 

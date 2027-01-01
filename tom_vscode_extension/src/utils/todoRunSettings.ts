@@ -135,26 +135,18 @@ export interface TodoWithProfile {
 
 /**
  * Why the todos a walk runs cannot run with their profiles (decisions 2 and 3): the first todo naming a profile
- * `lookup` does not know, else the first whose profile keeps its conversation elsewhere than the profile the item's
- * other prompts run with (`base`): one session holds one family — the Agent SDK's sessions, or our own history (the
- * direct API and other providers). The session's existing conversation is checked by the caller
- * (sessionTransportMismatch). Undefined when every todo can run; the message names the todo and the profile.
+ * `lookup` does not know. A todo whose profile keeps its conversation in the other kind than the item's other prompts
+ * runs in the session's slot of that kind (profkind1): nothing is refused for it. Undefined when every todo can run;
+ * the message names the todo and the profile.
  */
 export function todoProfilesRefusal(
     todos: readonly TodoWithProfile[],
     lookup: (profile: string) => TodoProfileInfo | undefined,
-    session: { name?: string; base?: { id?: string; continuity: 'sdk' | 'history' } },
 ): string | undefined {
-    const where = (k: 'sdk' | 'history'): string => (k === 'sdk' ? 'an Agent SDK session' : 'our own history (direct API, or an Agent SDK profile with our history)');
     for (const todo of todos) {
         if (!todo.profile) { continue; }
-        const info = lookup(todo.profile);
-        if (!info) {
+        if (!lookup(todo.profile)) {
             return `Todo ${todo.id} names the profile "${todo.profile}", which this window's configuration does not have. Set the todo's profile to an existing one (or remove it), then queue it again.`;
-        }
-        const base = session.base;
-        if (base && base.continuity !== info.continuity) {
-            return `Todo ${todo.id} names the profile "${todo.profile}", which keeps its conversation in ${where(info.continuity)}, but the item's other prompts${session.name ? ` in session "${session.name}"` : ''} run with profile "${base.id ?? '?'}", which keeps it in ${where(base.continuity)}: one session cannot mix the two. Give the todo a profile of the same family, or queue it on its own.`;
         }
     }
     return undefined;

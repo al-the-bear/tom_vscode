@@ -545,6 +545,8 @@ trail bucket, since the wire endpoint is the local model.
 
 **`anthropic.chatSendTimeoutMinutes`** (default 240; 0: no limit): how long a chat send — the ANTHROPIC/LLM panel's Send, *Send to Anthropic/LLM*, a todo's Send and Guide me, Telegram — may work without a result before it is stopped. Only working time counts: the clock stands while the send waits for the user (a question, an approval, a plan, an MD Browser ask).
 
+**`anthropic.defaultProfileId`** (unset: the profile marked `isDefault`): the default profile, the *quest default* when it is set in the quest's configuration layer (`config:` of `extension_config.<quest>.yaml`), the workspace's when set in the workspace layer. A prompt runs with its stage's or item's profile, else its session's pinned profile, else its run's own default, else this one, else the profile marked `isDefault`; an id naming no profile is ignored. **@T: Switch profile for the quest** (and *… for all quests of the workspace*) writes it into the quest layer and resets the quest's runs to it.
+
 **`anthropic.loginShellEnvironment`** (default true): the processes the extension starts for agents — the Agent SDK's Claude CLI, the shells of `tomAi_runCommand` and `tomAi_runCommandStream` — start with the login shell's PATH and the variables it adds laid over the window's environment, as VS Code's terminals have them (a VS Code started from the Dock has launchd's short PATH). Read once per window; when it fails, the window's environment and a warning in Tom Tool Log. false: the window's environment (user guide, *The agents' environment*).
 
 | Field | Effect |

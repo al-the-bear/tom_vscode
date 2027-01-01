@@ -6,8 +6,8 @@
  *        prompt the next one (counted, and rolled back with the repetition), a follow-up the last; the key
  *        reaches sendMessage and is kept for a resend
  *   QW-2 a missing named session is created in dispatchStage before the send, from the item's spec
- *   QW-3 the profile: stage, item, then the session's, then the queue default
- *   QW-4 a malformed spec or a session the item's profile cannot continue is refused when the item is
+ *   QW-3 (profkind1) the profile: stage, item, the session's pinned one, the run's own, the quest default (resolveProfileChoice)
+ *   QW-4 a malformed spec (or a profile that does not exist) is refused when the item is
  *        queued or its session changes; the spec is written to and read from the entry YAML
  *   QW-5 the handler passes the iteration key to the session plan (Agent SDK) and the history scope
  *        (direct), and saves the SDK id as that iteration's
@@ -66,11 +66,12 @@ describe('queue session wiring', () => {
         // The todo's own profile first (vscimpb174), then the budget fallback on whatever the stage resolved to.
         assert.match(body(queue, 'private resolveStageTransport('), /const asQueued = this\.resolveStageTransportAsQueued\(item, stage\);[\s\S]*const todoProfile = this\._walkTodoProfile\(item, todoId\);[\s\S]*return applyBudgetFallback\(resolved, item\.budgetFallback\);/);
         const resolve = body(queue, 'private resolveStageTransportAsQueued(');
-        assert.match(resolve, /stage\.anthropicProfileId \?\? item\.anthropicProfileId \?\? sessionProfile \?\? runDefaults\.defaultAnthropicProfileId/);
-        assert.match(resolve, /item\.anthropicProfileId \?\? sessionProfile \?\? runDefaults\.defaultAnthropicProfileId/);
-        assert.match(resolve, /anthropicProfileId: sessionProfile \?\? runDefaults\.defaultAnthropicProfileId/);
-        assert.match(body(queue, 'private sessionProfileOf('), /readSession\(this\.sessionsFolder\(\), name\)\?\.profileId \?\? create\?\.profile/,
-            'the session file\'s profile, else the spec it will be created with');
+        assert.match(resolve, /anthropicProfileId: choice\(stage\.anthropicProfileId, item\.anthropicProfileId\)/);
+        assert.match(resolve, /anthropicProfileId: choice\(undefined, item\.anthropicProfileId\)/);
+        assert.match(resolve, /anthropicProfileId: choice\(\)/);
+        assert.match(body(queue, '    profileChoiceOf(item: Pick'), /resolveProfileChoice\(\{[\s\S]*pinnedSession: this\.sessionProfileOf\(session[\s\S]*run: runDefaults\.defaultAnthropicProfileId,[\s\S]*\.\.\.configuredDefaultProfiles\(section\)/);
+        assert.match(body(queue, 'private sessionProfileOf('), /return record \? pinnedProfileOf\(record\) : create\?\.profile;/,
+            'the session file\'s pinned profile, else the spec it will be created with');
     });
 
     test('QW-4: refused when queued; the spec persists', () => {
@@ -79,7 +80,7 @@ describe('queue session wiring', () => {
         assert.ok(enqueue.indexOf('this.sessionRefusal(item)') < enqueue.indexOf('this._items.push(item)'), 'checked before it joins the queue');
         const update = body(queue, 'updateItemSession(');
         assert.ok(update.indexOf('this.sessionRefusal(next)') < update.indexOf('item.session = next.session'), 'checked before it changes');
-        assert.match(body(queue, 'private sessionRefusal('), /sessionTransportMismatch\(this\.sessionsFolder\(\), resolved\.session/);
+        assert.doesNotMatch(queue, /sessionTransportMismatch/, 'a kind change is never refused (profkind1)');
         assert.match(queue, /\.\.\.readItemSession\(main\.session \?\? main\['agent-sdk-session'\]\)/);
         assert.match(queue, /'run-id': item\.runId/);
         assert.match(queue, /'iteration-seq': item\.iterationSeq/);

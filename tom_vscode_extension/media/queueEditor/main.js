@@ -572,10 +572,16 @@ function updateContextSummary() {
 
   // The run's defaults for its items: model (the Anthropic profile), session, template — labelled
   // fields like the first bar's, so the two bars have the same height and structure.
-  const pid = settings.defaultAnthropicProfileId || '';
+  // The profile its items run with and where it comes from (profkind1): the run's own, else the quest default, else the
+  // workspace default (the profile marked as default).
+  const choice = settings.profileChoice || {};
+  const pid = settings.defaultAnthropicProfileId || choice.id || '';
   const profile = (anthropicProfiles || []).find(function(p) { return p && p.id === pid; });
-  field(defaultsEl, 'Model', link('profile', pid ? (profile && profile.name ? profile.name : pid) : '(default profile)',
-    'The Anthropic profile (its model and configuration) run ' + run + '\'s items are sent with unless they name their own — click to choose'), 'profile');
+  const source = settings.defaultAnthropicProfileId ? 'run' : (choice.source || '');
+  const profileLabel = pid ? (profile && profile.name ? profile.name : pid) : '(default profile)';
+  field(defaultsEl, 'Model', link('profile', profileLabel + (source && source !== 'run' ? ' (' + source + ')' : ''),
+    'The Anthropic profile (its model and configuration) run ' + run + '\'s items are sent with unless they name their own'
+    + (source === 'run' ? ' — the run\'s own' : source ? ' — the ' + source : '') + '. Click to choose; "(quest default)" makes the run follow the quest default'), 'profile');
   const sessionName = runQueueSessionName(queueDefaultSessionLabel, run);
   const session = describeQueueSession(sessionName, sessionInfo[sessionName]);
   field(defaultsEl, 'Session', link('session', sessionDisplayName(sessionName) + session.based,

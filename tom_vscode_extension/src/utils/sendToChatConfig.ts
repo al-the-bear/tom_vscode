@@ -331,6 +331,12 @@ export interface SendToChatConfig {
             toolTrailCollapseChars?: number;
             isDefault?: boolean;
         }>;
+        /**
+         * The default profile (profkind1): the quest default in the quest's layer, else the workspace's; a prompt runs
+         * with it unless its stage, item, pinned session or run names one. Unset or unknown: the profile marked
+         * `isDefault`.
+         */
+        defaultProfileId?: string;
         profiles?: Array<{
             id: string;
             name: string;
