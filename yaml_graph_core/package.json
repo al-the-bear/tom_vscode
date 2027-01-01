@@ -10,7 +10,7 @@
         "test:watch": "vitest"
     },
     "dependencies": {
-        "yaml": "^2.6.0",
+        "yaml": "github:al-the-bear/tom_yaml#v2.9.1-tom.1",
         "ajv": "^8.17.0"
     },
     "devDependencies": {
