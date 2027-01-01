@@ -21,7 +21,7 @@
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { isMap, isSeq, parseDocument, YAMLMap, YAMLSeq } from 'yaml';
+import { Document, isMap, isScalar, isSeq, Pair, parseDocument, YAMLMap, YAMLSeq, type Node } from 'yaml';
 
 /** A quest's own record file, in its folder. */
 export const QUEST_RECORD_FILE = 'quest.yaml';
@@ -200,7 +200,9 @@ function productNode(product: QuestProduct): Record<string, unknown> {
 }
 
 /**
- * Add or update one product of a quest's record, keeping the file's comments and order (`yaml` Document).
+ * Add or update one product of a quest's record, keeping the file's comments and order (`yaml` Document): an update
+ * writes only the changed fields into the entry (the comments on its fields stay), and only the `products:` block of
+ * the text is written again, in its own indentation (spliceProducts).
  * `mode`: `add` refuses an id the quest has (`duplicateProduct`); `update` replaces the entry of that id;
  * `upsert` (default) does either. Refused, nothing written: an invalid entry (`invalidProduct`), a record
  * that is missing (`noRecord`) or does not read (`recordUnreadable`), and a file changed since
@@ -237,23 +239,21 @@ export function writeQuestProduct(questsRoot: string, quest: string, product: Qu
         const at = items.findIndex((i) => isMap(i) && (i as YAMLMap).get('id') === product.id);
         if (at >= 0) {
             if (mode === 'add') { return { ok: false, code: 'duplicateProduct', error: `Quest ${quest} has a product "${product.id}" already.` }; }
-            const old = items[at] as YAMLMap;
-            node.commentBefore = old.commentBefore;
-            node.comment = old.comment;
-            items[at] = node;
+            updateEntryInPlace(doc, items[at] as YAMLMap, productNode(product));
         } else {
             if (mode === 'update') { return { ok: false, code: 'invalidProduct', error: `Quest ${quest} has no product "${product.id}" to update.` }; }
             items.push(node);
             created = true;
         }
     }
-    const out = doc.toString({ indentSeq: indentSeqOf(text) });
+    const out = spliceProducts(text, doc, seq as YAMLSeq);
     fs.writeFileSync(file, out, 'utf8');
     return { ok: true, file, created, revision: recordRevision(out) };
 }
 
 /**
- * Remove one product from a quest's record, keeping the file's comments and order; the last one removes `products`.
+ * Remove one product from a quest's record, keeping the file's comments and order; the last one removes `products`
+ * (the comment above it stays, as every line outside the list does).
  * Answers the removed entry. Refused, nothing written: an unknown id (`invalidProduct`), a record that is missing or
  * does not read, a file changed since `expectedRevision` (`recordChanged`).
  */
@@ -274,8 +274,7 @@ export function removeQuestProduct(questsRoot: string, quest: string, id: string
     const removed = at >= 0 ? asProduct((items[at] as YAMLMap).toJSON()) : undefined;
     if (!removed) { return { ok: false, code: 'invalidProduct', error: `Quest ${quest} has no product "${id}".` }; }
     items.splice(at, 1);
-    if (items.length === 0) { doc.delete('products'); }
-    const out = doc.toString({ indentSeq: indentSeqOf(text) });
+    const out = spliceProducts(text, doc, items.length ? (seq as YAMLSeq) : undefined);
     fs.writeFileSync(file, out, 'utf8');
     return { ok: true, file, removed, revision: recordRevision(out) };
 }
@@ -285,9 +284,76 @@ export function questRecordRevision(questsRoot: string, quest: string): string |
     try { return recordRevision(fs.readFileSync(recordFile(questsRoot, quest), 'utf8')); } catch { return undefined; }
 }
 
-/** Whether a YAML text indents its block sequences (`key:\n  - x`) or not (`key:\n- x`). */
+/** Whether a YAML text indents its block sequences (`key:\n  - x`) or not (`key:\n- x`): the style for a new list. */
 function indentSeqOf(text: string): boolean {
     return !/^( *)[^\s#-][^\n]*:\n\1- /m.test(text);
+}
+
+/** Write `want` into the parsed entry `entry`: changed fields set (a scalar keeps its node and comments), gone ones deleted. */
+function updateEntryInPlace(doc: Document, entry: YAMLMap, want: Record<string, unknown>): void {
+    for (const pair of [...entry.items]) {
+        const k = isScalar(pair.key) ? String(pair.key.value) : String(pair.key);
+        if (!(k in want)) { entry.delete(k); }
+    }
+    for (const [k, v] of Object.entries(want)) {
+        const had = entry.get(k, true) as Node | undefined;
+        if (had !== undefined && JSON.stringify((had as { toJSON?: () => unknown }).toJSON?.() ?? had) === JSON.stringify(v)) { continue; }
+        entry.set(k, Array.isArray(v) ? doc.createNode(v) : v);
+    }
+}
+
+/** The offset of the start of the line holding `offset`. */
+const lineStart = (text: string, offset: number): number => text.lastIndexOf('\n', offset - 1) + 1;
+
+/** The offset after the line holding the last character before `offset` (the offset itself when it starts a line). */
+function lineEnd(text: string, offset: number): number {
+    if (offset === 0 || text[offset - 1] === '\n') { return offset; }
+    const nl = text.indexOf('\n', offset);
+    return nl < 0 ? text.length : nl + 1;
+}
+
+/** Render `key: value` as a block of its own, block sequences indented or not. */
+function renderBlock(key: Node | string, value: unknown, indentSeq: boolean): string {
+    const d = new Document();
+    const map = new YAMLMap();
+    map.items.push(new Pair(key, value));
+    d.contents = map;
+    return d.toString({ indentSeq });
+}
+
+/**
+ * The record's text with its `products:` block replaced by `seq` (removed when undefined), every other byte as it
+ * was: the comments above `products` and after its last entry, and every other list in its own indentation.
+ * Why: `Document.toString` takes one sequence style for the whole file, so writing the whole document again
+ * re-indents lists nobody touched. The block keeps its own indentation; a new one takes the file's.
+ */
+function spliceProducts(text: string, doc: Document, seq: YAMLSeq | undefined): string {
+    const pair = (doc.contents as YAMLMap).items.find((p) => isScalar(p.key) && p.key.value === 'products');
+    const keyNode = pair?.key as (Node & { range?: [number, number, number] }) | undefined;
+    const valueNode = pair?.value as (Node & { range?: [number, number, number] }) | undefined;
+    if (!keyNode?.range) {
+        if (!seq) { return text; }
+        const sep = text.length === 0 || text.endsWith('\n') ? '' : '\n';
+        return text + sep + renderBlock('products', seq, indentSeqOf(text));
+    }
+    const start = lineStart(text, keyNode.range[0]);
+    const end = lineEnd(text, valueNode?.range ? valueNode.range[1] : keyNode.range[2]);
+    if (!seq) { return text.slice(0, start) + text.slice(end); }
+    const block = isSeq(valueNode) && !(valueNode as YAMLSeq).flow && valueNode.range;
+    const indentSeq = block
+        ? valueNode.range![0] - lineStart(text, valueNode.range![0]) > keyNode.range[0] - start
+        : indentSeqOf(text);
+    // The comment above `products:` and the one after the list stay in the text; render neither again.
+    const keptBefore = keyNode.commentBefore;
+    const keptAfter = seq.comment;
+    keyNode.commentBefore = undefined;
+    seq.comment = undefined;
+    try {
+        return text.slice(0, start) + renderBlock(keyNode, seq, indentSeq) + text.slice(end);
+    } finally {
+        keyNode.commentBefore = keptBefore;
+        seq.comment = keptAfter;
+    }
 }
 
 /**
@@ -300,15 +366,26 @@ export function writeQuestKey(questsRoot: string, quest: string, key: string): b
     try { text = fs.readFileSync(file, 'utf8'); } catch { return false; }
     const doc = parseDocument(text);
     if (doc.errors.length || !isMap(doc.contents)) { return false; }
+    // Why: only the key's line is written, so no list of the file changes its indentation.
     const map = doc.contents as YAMLMap;
-    if (map.has('key')) {
+    const keyed = (name: string) => map.items.find((p) => isScalar(p.key) && p.key.value === name);
+    const rendered = new Document(key).toString().trimEnd();
+    const existing = keyed('key');
+    const value = existing?.value as (Node & { range?: [number, number, number] }) | undefined;
+    let out: string;
+    if (existing && isScalar(value) && value.range) {
+        out = text.slice(0, value.range[0]) + rendered + text.slice(value.range[1]);
+    } else if (existing) {
         map.set('key', key);
+        out = doc.toString({ indentSeq: indentSeqOf(text) });
     } else {
-        const pair = doc.createPair('key', key);
-        const at = map.items.findIndex((p) => String((p.key as { value?: unknown })?.value ?? p.key) === 'type');
-        map.items.splice(at >= 0 ? at + 1 : map.items.length, 0, pair as (typeof map.items)[number]);
+        const type = keyed('type');
+        const typeEnd = (type?.value as { range?: [number, number, number] } | undefined)?.range?.[1];
+        const at = typeEnd !== undefined ? lineEnd(text, typeEnd) : text.length;
+        const sep = at === text.length && text.length > 0 && !text.endsWith('\n') ? '\n' : '';
+        out = text.slice(0, at) + sep + `key: ${rendered}\n` + text.slice(at);
     }
-    fs.writeFileSync(file, doc.toString({ indentSeq: indentSeqOf(text) }), 'utf8');
+    fs.writeFileSync(file, out, 'utf8');
     return true;
 }
 

@@ -10,6 +10,10 @@
  *   QP-5 the key rule: initials, extended by the last part while taken or too short, a digit past that;
  *        writeQuestKey places it after `type`, keeping comments
  *   QP-6 a new quest's record (the scaffold) has its key, free among the quests there, and no products
+ *   QP-7 (qrecfmt1) an edit keeps the user's text: an update changes only the changed fields, the comments on the
+ *        other fields (and on a changed one) stay; each list keeps its own indentation (a flat `repositories:` does
+ *        not flatten an indented `products:`, nor the other way round), also when the key is written; removing
+ *        the last product keeps the comment above `products`; every line outside the edited one stays as it was
  */
 
 import test, { describe } from 'node:test';
@@ -21,7 +25,7 @@ import * as path from 'path';
 import { createQuestScaffold } from '../questScaffold.js';
 import {
     parseProductRef, productsOfProject, questKeyFor, readQuestKey, readQuestProducts, recordRevision, resolveProductRef,
-    takenQuestKeys, writeQuestKey, writeQuestProduct,
+    removeQuestProduct, takenQuestKeys, writeQuestKey, writeQuestProduct,
 } from '../questProducts.js';
 
 const RECORD = [
@@ -143,6 +147,63 @@ describe('quest products', () => {
         assert.equal(fs.readFileSync(path.join(root, 'gamma', 'quest.yaml'), 'utf8'), '# no products\ntype: folder\nkey: GA\nrepositories: []\n');
         assert.equal(writeQuestKey(root, 'delta', 'DE'), false, 'no record');
     });
+    test('QUESTPRO-7: an edit keeps the user\'s text', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'quest-products-fmt-'));
+        const file = path.join(root, 'q', 'quest.yaml');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const original = [
+            '# The record.',
+            'type: folder',
+            'repositories:',
+            '- inhouse/qa',
+            '- inhouse/qb',
+            '# The products below.',
+            'products:',
+            '  # the first',
+            '  - id: qa_app # inline',
+            '    name: QA App',
+            '    folder: inhouse/qb # specs',
+            '    projects:',
+            '      - qa_core # core',
+            '  - id: qb_app',
+            '    name: QB App',
+            '# after the products',
+            'tail: 1',
+            '',
+        ].join('\n');
+        fs.writeFileSync(file, original);
+
+        // 1. An update writes the changed field into the entry: the field comments stay.
+        assert.equal(writeQuestProduct(root, 'q', { id: 'qa_app', name: 'QA App 2', folder: 'inhouse/qb', projects: ['qa_core'] }, { mode: 'update' }).ok, true);
+        assert.equal(fs.readFileSync(file, 'utf8'), original.replace('    name: QA App\n', '    name: QA App 2\n'), 'only the changed line differs');
+        assert.equal(writeQuestProduct(root, 'q', { id: 'qa_app', name: 'QA App 2', folder: 'inhouse/qc', projects: ['qa_core'] }, { mode: 'upsert' }).ok, true);
+        assert.ok(fs.readFileSync(file, 'utf8').includes('    folder: inhouse/qc # specs\n'), 'a changed field keeps its comment');
+        fs.writeFileSync(file, original);
+
+        // 2. Each list keeps its own indentation: the flat repositories and the indented products.
+        assert.equal(writeQuestProduct(root, 'q', { id: 'qc_app', name: 'QC App' }, { mode: 'add' }).ok, true);
+        assert.equal(fs.readFileSync(file, 'utf8'), original.replace('    name: QB App\n', '    name: QB App\n  - id: qc_app\n    name: QC App\n'), 'the new entry indented like its list; the flat list as it was');
+        const flatProducts = 'type: folder\nrepositories:\n  - inhouse/qa\nproducts:\n- id: qa_app\n  name: QA App\n';
+        fs.writeFileSync(file, flatProducts);
+        assert.equal(writeQuestProduct(root, 'q', { id: 'qb_app', name: 'QB App' }, { mode: 'add' }).ok, true);
+        assert.equal(fs.readFileSync(file, 'utf8'), `${flatProducts}- id: qb_app\n  name: QB App\n`, 'a flat products list stays flat, the indented one indented');
+        fs.writeFileSync(file, original);
+        assert.equal(writeQuestKey(root, 'q', 'QX'), true);
+        assert.equal(fs.readFileSync(file, 'utf8'), original.replace('type: folder\n', 'type: folder\nkey: QX\n'), 'the key: one line added, nothing else');
+        assert.equal(writeQuestKey(root, 'q', 'QY'), true);
+        assert.equal(fs.readFileSync(file, 'utf8'), original.replace('type: folder\n', 'type: folder\nkey: QY\n'), 'a key changed in its line');
+        fs.writeFileSync(file, original);
+
+        // 3. Removing the last product keeps the comment above products.
+        assert.equal(removeQuestProduct(root, 'q', 'qb_app').ok, true);
+        assert.equal(removeQuestProduct(root, 'q', 'qa_app').ok, true);
+        assert.equal(fs.readFileSync(file, 'utf8'), [
+            '# The record.', 'type: folder', 'repositories:', '- inhouse/qa', '- inhouse/qb', '# The products below.',
+            '# after the products', 'tail: 1', '',
+        ].join('\n'), 'products gone; its comment, the other comments and the flat list stay');
+        assert.deepEqual(readQuestProducts(root, 'q'), []);
+    });
+
     test('QUESTPRO-6: the scaffold writes the key', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'quest-scaffold-key-'));
         fs.mkdirSync(path.join(root, 'tom_core'));
