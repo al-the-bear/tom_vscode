@@ -262,6 +262,7 @@ export interface QueuePromptYaml {
     /** The ask tool call the item's turn waits in (services/openAskRecord.ts): tool, input, window-id, started-at. */
     'open-ask'?: Record<string, unknown>;
     'group-selection'?: { checked?: string[]; unchecked?: string[] };
+    'pause-at-todo'?: string;
     /** A repeated item's main-prompt answer per repetition (the todo id or the repetition number). */
     'repetition-answers'?: Array<{ key: string; text: string; at: string; 'background-left'?: boolean }>;
     /** The main answer's turn ended with background work still running (a red answer). */

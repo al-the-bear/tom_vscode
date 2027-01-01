@@ -48,7 +48,7 @@ import { liveTodoResolver } from '../services/todoResolverLive';
 import { addTodoToCandidates, candidateHiddenIds, isCandidatesFile, proposeTodoToProduct, releaseMenuFor } from '../services/todoReleaseMenu';
 import { readQuestProducts } from '../utils/questProducts';
 import { prefixDoNextPlan, withDoNext } from '../utils/todoDoNext';
-import { groupOrderRefusal, movableMembers, moveToTop, removeCompleted, sortMembers, type OrderMember, type OrderResult } from '../utils/groupMemberOrder';
+import { groupOrderRefusal, movableMembers, moveToTop, removeCompleted, removeMember, sortMembers, type OrderMember, type OrderResult } from '../utils/groupMemberOrder';
 import { isTodoOverdue, localDate } from '../utils/todoDue';
 import { blockedUntilVerdicts, groupListInfo, questStatusIndex } from '../utils/todoBlockingCascade';
 import { blockersNotAhead, outsideBlockers, outsideBlockersQuestion, type OutsideBlocker } from '../utils/todoBlockState';
@@ -4189,17 +4189,20 @@ function memberListText(order: readonly string[], members: readonly OrderMember[
 
 /**
  * A group's member action (rmcfollow22, utils/groupMemberOrder.ts): `sort` (Sort by priority, confirmed with the old
- * and the new order), `top` / `topAfterBlocking` (Move to top of `ref`, one click), `removeCompleted` (confirmed).
- * Asks through `host` (the desk's or the phone's page host). Answers what to tell and whether `comprised_of` was written.
+ * and the new order), `top` / `topAfterBlocking` (Move to top of `ref`, one click), `removeCompleted` (confirmed),
+ * `remove` (Remove `ref` from the group, confirmed; qmemorder1). Asks through `host` (the desk's or the phone's page
+ * host). The todo panel and the Prompt Queue's member list (qmemorder1) both call it: `running` names the member the
+ * queue item sends now (the anchor; null: none), else the running GROUP walk's is looked up. Answers what to tell and
+ * whether `comprised_of` was written.
  */
-export async function groupMemberOrderAction(quest: string, req: { action: string; groupId: string; ref?: string }, host: Pick<PageHost, 'confirm'>): Promise<{ ok: boolean; written: boolean; message?: string }> {
+export async function groupMemberOrderAction(quest: string, req: { action: string; groupId: string; ref?: string; running?: string | null }, host: Pick<PageHost, 'confirm'>): Promise<{ ok: boolean; written: boolean; message?: string }> {
     const group = quest && !quest.startsWith('__') ? questTodo.findTodoById(quest, req.groupId) : undefined;
     if (!group || !(group.status === 'group' || Array.isArray(group.comprised_of))) { return { ok: false, written: false, message: `${req.groupId} is no group todo of ${quest}.` }; }
     const refused = groupOrderRefusal((group as { group_kind?: string }).group_kind);
     if (refused) { return { ok: false, written: false, message: `${req.groupId}: ${refused}.` }; }
     const order = { comprisedOf: group.comprised_of ?? [], ...(Array.isArray(group.phases) ? { phases: group.phases as string[][] } : {}) };
     const members = groupOrderMembers(quest, order.comprisedOf);
-    const running = runningGroupMember(quest, req.groupId);
+    const running = req.running === undefined ? runningGroupMember(quest, req.groupId) : (req.running ?? undefined);
     let r: OrderResult;
     let what: string;
     switch (req.action) {
@@ -4222,6 +4225,20 @@ export async function groupMemberOrderAction(quest: string, req: { action: strin
             if (!moved.changed) { return { ok: true, written: false, message: `${req.ref} is at the top already.` }; }
             r = moved;
             what = `${req.ref} moved to the top${req.action === 'topAfterBlocking' ? ', after the blocking members' : ''}${moved.placedAfter ? ` (placed after ${moved.placedAfter}, which it depends on)` : ''}`;
+            break;
+        }
+        case 'remove': {
+            const one = removeMember(order, req.ref ?? '');
+            if ('refused' in one) { return { ok: false, written: false, message: `Remove from group: ${one.refused}.` }; }
+            if (req.ref === running) { return { ok: false, written: false, message: `Remove from group: ${req.ref} is running now.` }; }
+            const ok = await host.confirm({
+                title: `Remove ${req.ref} from ${req.groupId}?`,
+                text: `${req.ref} leaves the group; the todo stays in its file with its status.`,
+                confirmLabel: 'Remove',
+            });
+            if (!ok) { return { ok: true, written: false }; }
+            r = one;
+            what = `removed ${req.ref}`;
             break;
         }
         case 'removeCompleted': {

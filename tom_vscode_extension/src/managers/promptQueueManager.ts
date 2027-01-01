@@ -198,7 +198,7 @@ import { recordTodoAnswer, type TodoAnswerPort } from '../utils/todoLastAnswer';
 import { itemToSendBetween, isLoopItem, orderForBetween, toggleSendBetween, nextQueuePosition, runningLoopAbove, topQueuePosition } from '../utils/queueSendBetween';
 import { ACTIVE_QUEUE_STATUSES, PARKED_QUEUE_STATUSES, canRelocateQueueItem, laneInsertIndex, queueStatusChoices, type LaneItem, type LanePlace, type ManualQueueStatus } from '../utils/queueStatusChange';
 import { orderForYield, yieldTarget, yieldUnavailableReason } from '../utils/queueYield';
-import { groupItemMembers, memberDetailsOf, parseGroupSelection, selectionOf, withMemberChoice, withSelectionFlags, type GroupMemberView, type GroupSelection, type MemberDetails, type MemberDetailsSource } from '../utils/groupItemSelection';
+import { groupItemMembers, memberDetailsOf, parseGroupSelection, selectionOf, walkPausesAt, withMemberChoice, withSelectionFlags, type GroupMemberView, type GroupSelection, type MemberDetails, type MemberDetailsSource } from '../utils/groupItemSelection';
 import { todayLocalDate } from '../utils/todoDates';
 import { groupOpenAcceptedNote, groupOpenHoldText, memberDone, openMemberText, openWalkMembers, userActionGate, type OpenMember, type WalkMemberState } from '../utils/groupOpenMembers';
 import { closeGroupOpenAttention, reportGroupOpen } from '../services/groupOpenAttention';
@@ -883,6 +883,12 @@ export interface QueuedPrompt {
      * members, in order. Persisted as `group-selection`.
      */
     groupSelection?: GroupSelection;
+    /**
+     * The member of its walked group (a GROUP item's, a group process's) the item pauses at (qmemorder1): when the
+     * walk or the loop would start it, or a member after it (a user-action member is passed), the run's auto-send goes
+     * off and the mark is cleared, so turning it on again goes on there. One per item. Persisted as `pause-at-todo`.
+     */
+    pauseAtTodo?: string;
     /**
      * The ask tool call the item's turn waits in (tomAi_askUser,
      * tomAi_askUserPicker, tomAi_askInMdBrowser): recorded while it is open and
@@ -3807,14 +3813,16 @@ export class PromptQueueManager {
      */
     groupMembers(id: string): GroupMemberView[] | undefined {
         const item = this.getById(id);
-        const walk = item ? parseTodoWalk(item.repeatCount) : undefined;
+        // A process item over a group todo (qmemorder1) lists its group's members as a GROUP item does.
+        const group = item && !parseTodoWalk(item.repeatCount) ? this.groupOfItem(item.id) : undefined;
+        const walk = item ? (parseTodoWalk(item.repeatCount) ?? (group ? { kind: 'group' as const, quest: group.quest, id: group.groupId } : undefined)) : undefined;
         if (!item || !walk || walk.kind === 'todo') { return undefined; }
         const questId = this.activeQuestId() ?? (walk.kind === 'group' ? walk.quest : undefined);
         if (!questId) { return undefined; }
         const sent = walkableRepeatIds(item);
         // The member in flight: the one being sent, or the one whose turn handed a lease claim over (leasewait1).
         const handedOver = item.leaseWork?.handOver?.resume ? item.leaseWork.handOver.todo : undefined;
-        const sendingId = item.status === 'sending' && item.todoClaim && !item.todoClaim.released ? item.todoClaim.todoId : handedOver;
+        const sendingId = item.status === 'sending' && item.todoClaim && !item.todoClaim.released ? item.todoClaim.todoId : (handedOver ?? group?.running);
         if (sendingId) { sent.delete(sendingId); }
         // The rows' details (qmeminfo1) from the records the walk's read reads anyway: no second read.
         const details = new Map<string, MemberDetails>();
@@ -3834,7 +3842,87 @@ export class PromptQueueManager {
         return groupItemMembers({
             walk, todos, selection: item.groupSelection, sent, sendingId, details, today: todayLocalDate(),
             itemProfile: item.anthropicProfileId, itemRole: item.role, ...(lease ? { lease } : {}),
+            ...(item.pauseAtTodo ? { pauseAt: item.pauseAtTodo } : {}),
         });
+    }
+
+    /**
+     * The group todo item `id` walks (qmemorder1): a GROUP item's (`group:<quest>/<id>`), or a process item's over a
+     * group todo; with `running`, the member it sends now — the anchor of the member order actions. Undefined for a
+     * `<prefix>*` walk, a single todo or a prompt.
+     */
+    groupOfItem(id: string): { quest: string; groupId: string; running?: string } | undefined {
+        const item = this.getById(id);
+        if (!item) { return undefined; }
+        const walk = parseTodoWalk(item.repeatCount);
+        const sending = item.status === 'sending';
+        if (walk?.kind === 'group') {
+            const running = sending && item.todoClaim && !item.todoClaim.released ? item.todoClaim.todoId : undefined;
+            return { quest: walk.quest, groupId: walk.id, ...(running ? { running } : {}) };
+        }
+        const quest = this.activeQuestId();
+        if (walk || !item.process || !quest) { return undefined; }
+        const [groupQuest, groupId] = processTodoOf(item.process, quest);
+        if (!findProcessTodo(groupQuest, groupId)?.isGroup) { return undefined; }
+        const running = sending ? item.leaseWork?.currentTodo : undefined;
+        return { quest: groupQuest, groupId, ...(running ? { running } : {}) };
+    }
+
+    /**
+     * Pause item `id` at member `todo` of its walked group (qmemorder1): one per item, the last set wins; undefined
+     * (or the member it pauses at already) clears it. Answers the member it pauses at now, or undefined.
+     */
+    setPauseAtTodo(id: string, todo: string | undefined): { ok: boolean; pauseAt?: string } {
+        const item = this.getById(id);
+        if (!item || item.status === 'sent') { return { ok: false }; }
+        item.pauseAtTodo = todo && todo !== item.pauseAtTodo ? todo : undefined;
+        logQueue(item.pauseAtTodo ? `Item ${id}: pauses at ${item.pauseAtTodo}` : `Item ${id}: pauses at no member`);
+        this.persist();
+        this._onDidChange.fire();
+        return { ok: true, ...(item.pauseAtTodo ? { pauseAt: item.pauseAtTodo } : {}) };
+    }
+
+    /**
+     * The walk reached the member it pauses at (qmemorder1): the mark is cleared and the run's auto-send goes off, so
+     * the item holds before `next` and goes on there once it is turned on again. Answers whether it paused.
+     */
+    private _pauseAtTodoReached(item: QueuedPrompt, order: readonly string[], next: string): boolean {
+        if (!walkPausesAt(order, item.pauseAtTodo, next)) { return false; }
+        const at = item.pauseAtTodo!;
+        item.pauseAtTodo = undefined;
+        this._pauseRunOf(item, `walk ${item.id} reached ${at}, where it was told to pause`);
+        this.persist();
+        this._onDidChange.fire();
+        return true;
+    }
+
+    /**
+     * A member's Unblock check (qmemorder1): the walked group's blocked members whose blockers are all done are set
+     * back to not-started (the walk's own check, releaseUnblockedTodos); answers whether `member` was freed, else what
+     * still blocks it.
+     */
+    unblockCheckMember(id: string, member: string): { ok: boolean; freed: boolean; message: string } {
+        const group = this.groupOfItem(id);
+        if (!group) { return { ok: false, freed: false, message: 'The item walks no group todo.' }; }
+        const r = releaseUnblockedTodos(`group:${group.quest}/${group.groupId}`, group.quest, QUEST_TODO_UNBLOCK_PORT);
+        if (r.released.some((x) => x.id === member)) {
+            this._onDidChange.fire();
+            setTimeout(() => { void this.sendNext(); }, 0);
+            return { ok: true, freed: true, message: `${member} is free: ${r.released.find((x) => x.id === member)!.blockers.join(', ')} ${r.released.find((x) => x.id === member)!.blockers.length === 1 ? 'is' : 'are'} done.` };
+        }
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+        const store = require('./questTodoManager') as typeof import('./questTodoManager');
+        const t = store.findTodoById(group.quest, member);
+        if (!t) { return { ok: false, freed: false, message: `${member} is no todo of ${group.quest}.` }; }
+        if (t.status !== 'blocked') { return { ok: true, freed: false, message: `${member} is ${t.status}, not blocked.` }; }
+        const open = (t.blocked_by ?? []).filter((ref) => {
+            const slash = ref.indexOf('/');
+            const other = store.findTodoById(slash > 0 ? ref.slice(0, slash) : group.quest, slash > 0 ? ref.slice(slash + 1) : ref);
+            return !other || !['completed', 'cancelled'].includes(String(other.status));
+        });
+        const until = t.blocked_until ?? [];
+        const why = [open.length ? `waits for ${open.join(', ')}` : '', until.length ? `blocked until ${until.join(', ')}` : '', !open.length && !until.length ? 'names no blocker (blocked_by) to check' : ''].filter(Boolean).join('; ');
+        return { ok: true, freed: false, message: `${member} stays blocked: ${why}.` };
     }
 
     /**
@@ -9125,6 +9213,12 @@ export class PromptQueueManager {
                 return 'paused';
             }
         }
+        // The member it was told to pause at (qmemorder1): the run pauses before the walk starts it (or the one after it).
+        if (plan.mode === 'todo' && item.pauseAtTodo && iterationQuestId) {
+            const pauseWalk = parseTodoWalk(item.repeatCount);
+            const order = pauseWalk && pauseWalk.kind !== 'todo' ? collectWalkTodos(pauseWalk, walkEntries).map((e) => e.id) : [];
+            this._pauseAtTodoReached(item, order, plan.todo.id);
+        }
         // Nothing left to send while members are open (groupopen1): the walk holds instead of finishing — no group
         // end, nothing waiting for it released — until they are done or the user accepts them.
         if (plan.mode === 'exhausted' && iterationQuestId && !item.groupOpenAccepted) {
@@ -10537,6 +10631,13 @@ export class PromptQueueManager {
                     continue;
                 }
                 case 'move': {
+                    // The member it was told to pause at (qmemorder1): the run pauses before the loop starts it.
+                    if (action.member && item.pauseAtTodo && !action.member.pseudoGroup) {
+                        const group = this.groupOfItem(item.id);
+                        // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded lazily: the todo store imports the queue's neighbours
+                        const order = group ? ((require('./questTodoManager') as typeof import('./questTodoManager')).findTodoById(group.quest, group.groupId)?.comprised_of ?? []) : [];
+                        if (this._pauseAtTodoReached(item, order, action.member.member.ref) && this._pauseBeforeNextDispatch(item)) { return 'paused'; }
+                    }
                     // A loop over a group's todos starting a member: the next free member first while it waits for a lease (rmcfollow23).
                     const move = action.member ? await this._leaseLoopMember(item, quest, action) : action;
                     if (!move) { return 'paused'; }
@@ -11835,6 +11936,7 @@ export class PromptQueueManager {
                 ...(typeof main['walk-stage-active'] === 'number' ? { walkStageActive: main['walk-stage-active'] } : {}),
                 ...(typeof main['started-at'] === 'string' && main['started-at'] ? { startedAt: main['started-at'] } : {}),
                 ...(parseGroupSelection(main['group-selection']) ? { groupSelection: parseGroupSelection(main['group-selection']) } : {}),
+                ...(typeof main['pause-at-todo'] === 'string' && main['pause-at-todo'] ? { pauseAtTodo: main['pause-at-todo'] } : {}),
                 ...(parseOpenAskRecord(main['open-ask']) ? { openAsk: parseOpenAskRecord(main['open-ask']) } : {}),
                 ...(Array.isArray(main['walked-todos']) ? { walkedTodos: main['walked-todos'].filter((t): t is string => typeof t === 'string') } : {}),
                 ...(repetitionAnswersFromYaml(main['repetition-answers']) ? { repetitionAnswers: repetitionAnswersFromYaml(main['repetition-answers']) } : {}),
@@ -12043,6 +12145,7 @@ export class PromptQueueManager {
             ...(item.walkedTodos?.length ? { 'walked-todos': [...item.walkedTodos] } : {}),
             ...(item.openAsk ? { 'open-ask': openAskRecordToYaml(item.openAsk) } : {}),
             ...(item.groupSelection ? { 'group-selection': { checked: [...item.groupSelection.checked], unchecked: [...item.groupSelection.unchecked] } } : {}),
+            ...(item.pauseAtTodo ? { 'pause-at-todo': item.pauseAtTodo } : {}),
             ...(item.repetitionAnswers?.length ? { 'repetition-answers': item.repetitionAnswers.map((a) => ({
                 key: a.key, text: a.text, at: a.at,
                 ...(a.backgroundLeft ? { 'background-left': true } : {}),

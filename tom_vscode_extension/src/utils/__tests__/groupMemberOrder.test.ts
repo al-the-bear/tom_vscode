@@ -13,12 +13,13 @@
  *   GMO-8 Move to top: a member waiting for a member further down lands right after it, noted
  *   GMO-9 Remove completed members; the release kinds refused; the movable members
  *   GMO-10 a running GROUP walk picks the member moved to the top next, its selection (checked set) kept
+ *   GMO-11 (qmemorder1) Remove one member: the rest keep their order and phases; no member refused
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { groupOrderRefusal, movableMembers, moveToTop, removeCompleted, sortMembers, type OrderMember } from '../groupMemberOrder.js';
+import { groupOrderRefusal, movableMembers, moveToTop, removeCompleted, removeMember, sortMembers, type OrderMember } from '../groupMemberOrder.js';
 import { pickNextTodoForIteration, type TodoIterationSource } from '../queueStep3Utils.js';
 import { withSelectionFlags } from '../groupItemSelection.js';
 
@@ -134,5 +135,12 @@ describe('group member order', () => {
         assert.deepEqual(moved.comprisedOf, ['a', 'b', 'e', 'c']);
         assert.equal(pickNextTodoForIteration('group:q/g', withSelectionFlags(todos(moved.comprisedOf), selection, new Set(['a'])))?.id, 'e', 'the next pick reads the new order');
         assert.deepEqual(selection, { checked: ['c', 'e'], unchecked: [] }, 'the selection is untouched');
+    });
+
+    test('GMO-11: remove one member', () => {
+        const r = removeMember({ comprisedOf: ['a', 'b', 'c'], phases: [['a', 'b'], ['c']] }, 'b');
+        assert.ok(!('refused' in r));
+        assert.deepEqual([r.comprisedOf, r.phases, r.changed], [['a', 'c'], [['a'], ['c']], true]);
+        assert.deepEqual(removeMember({ comprisedOf: ['a'] }, 'x'), { refused: 'x is no member of the group' });
     });
 });

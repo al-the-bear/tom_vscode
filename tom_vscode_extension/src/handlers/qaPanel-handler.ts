@@ -956,12 +956,14 @@ export function failQaWatchersForTests(): void {
  * Show the Q&A editor: on the Answers tab at stored answer `id` when given;
  * on the Questions tab at the open ask `askId` (its interaction id) when given.
  */
-export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?: boolean; tab?: QaTab } = {}): void {
+export function showAnswers(opts: { id?: string; askId?: string; preserveFocus?: boolean; tab?: QaTab; decision?: string } = {}): void {
     // A new panel starts on the tab and filter the desk kept (rmcfollow12); what the call names wins.
     if (!panel) { desk.restoreView(); }
     if (opts.id) { desk.selectedKey = opts.id; desk.heldUnread = undefined; desk.tab = 'answers'; }
     if (opts.askId) { desk.selectedAskId = opts.askId; desk.tab = 'questions'; }
     if (opts.tab) { desk.tab = opts.tab; }
+    // A decision todo (`<quest>|<todo id>`, qmemorder1): the Decisions tab with it selected.
+    if (opts.decision) { desk.selectedKey = opts.decision; desk.tab = 'decisions'; }
     if (panel) {
         try {
             // Its own editor group (`undefined`), brought to the front of it; with preserveFocus the cursor stays.

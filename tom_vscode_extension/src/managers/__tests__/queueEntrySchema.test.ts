@@ -130,6 +130,7 @@ const ITEM: Required<QueuedPrompt> = {
     startedAt: '2026-12-08T10:00:00.000Z',
     itemKind: 'prefix',
     groupSelection: { checked: ['x2_a'], unchecked: ['x3_a'] },
+    pauseAtTodo: 'x3_a',
     walkedTodos: ['x1_a'],
     openAsk: { tool: 'tomAi_askUser', input: { questions: ['Which one?'], title: 'Pick' }, windowId: 'w1', startedAt: AT },
     repetitionAnswers: [{ key: 'x1_a', text: 'done', at: AT, backgroundLeft: true, continuations: 1, earlier: ['first'] }],

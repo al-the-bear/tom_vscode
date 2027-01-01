@@ -170,6 +170,36 @@ function setGroupSelectAll(id) {
 function resetGroupSelection(id) {
   vscode.postMessage({ type: 'setGroupSelection', id: id, rules: true });
 }
+/* A walked group's member actions (qmemorder1): the order actions, the row's quick actions, Pause here. */
+/* exported groupMemberAction, answerMemberDecisions, toggleGroupMemberMenu -- called from the rows' inline handlers */
+function groupMemberAction(id, action, member) {
+  closeGroupMemberMenus();
+  vscode.postMessage({ type: 'groupMemberAction', id: id, action: action, member: member || '' });
+}
+function answerMemberDecisions(id, member, quest) {
+  closeGroupMemberMenus();
+  vscode.postMessage({ type: 'answerMemberDecisions', id: id, member: member, quest: quest || '' });
+}
+/* A member's ⋯: its actions below its row; any other click closes them. */
+function toggleGroupMemberMenu(btn) {
+  var row = btn.closest('.gm-row');
+  var menu = row ? row.nextElementSibling : null;
+  var wasHidden = !!(menu && menu.classList.contains('gm-menu') && menu.hidden);
+  closeGroupMemberMenus();
+  if (wasHidden) {
+    menu.hidden = false;
+    btn.classList.add('gm-more-open');
+  }
+}
+function closeGroupMemberMenus() {
+  document.querySelectorAll('.gm-menu').forEach(function(m) { m.hidden = true; });
+  document.querySelectorAll('.gm-more-open').forEach(function(b) { b.classList.remove('gm-more-open'); });
+}
+document.addEventListener('click', function(e) {
+  var t = e.target;
+  if (t && t.closest && t.closest('.gm-more')) { return; }
+  closeGroupMemberMenus();
+});
 function openEntryFile(id) {
   vscode.postMessage({ type: 'showEntryFile', id: id });
 }

@@ -18,6 +18,9 @@
  *   TGI-7 (qmeminfo1) the member list's details from the records the walk reads: priority, the earlier members a
  *         member depends on (`after`), the due date with `overdue`, the profile / role only when not the item's; a
  *         walked member's kept answer records when its todo was claimed (`startedAt`), persisted in the entry file
+ *   TGI-8 (qmemorder1) a running GROUP walk sends the member moved to the top in its member list next (the anchor the
+ *         member being sent); a walk told to pause at a member pauses its run before it — at a user-action member,
+ *         which it passes, before the next one — the mark cleared, and goes on there once sending is on again
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- YAML keys */
@@ -105,6 +108,7 @@ import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';
 import { settleQueue } from './_queueWait.js';
+import { queueGroupMemberAction } from '../../handlers/queueEditor-handler.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -143,10 +147,10 @@ const originalSend = handler.sendMessage;
 after(() => { handler.sendMessage = originalSend; });
 
 const turns: Json[] = [];
-let script: (opts: Json, n: number) => string = () => 'done';
+let script: (opts: Json, n: number) => string | Promise<string> = () => 'done';
 handler.sendMessage = async (opts: Json) => {
     turns.push(opts);
-    return { text: script(opts, turns.length), turnsUsed: 1, toolCallCount: 0 };
+    return { text: await script(opts, turns.length), turnsUsed: 1, toolCallCount: 0 };
 };
 const todoOf = (id: string): Json => findTodoById(QUEST, id);
 const setStatus = (id: string, status: string): void => { updateTodo(QUEST, id, { status } as never); };
@@ -350,5 +354,48 @@ describe('TODO and GROUP items', () => {
         const plain = await queue().enqueue({ originalText: 'once', deferSend: true } as never);
         assert.deepEqual([prefix, repeated, plain].map((i) => live(i).itemKind), ['prefix', 'iteration', 'prompt']);
         assert.match(entryText(repeated.id), /item-kind: iteration/);
+    });
+
+    test('TGI-8: the member order and the pause in a running GROUP walk', async () => {
+        reset();
+        const file = path.join(QDIR, `todos.${QUEST}.todo.yaml`);
+        const doc = YAML.parse(fs.readFileSync(file, 'utf8')) as { todos: Json[] };
+        doc.todos.push(
+            { id: 'grp8_x', title: 'reordered while it runs', status: 'group', comprised_of: ['mo1_x', 'mo2_x', 'mo3_x', 'mo4_x'] },
+            { id: 'mo1_x', status: 'not-started' }, { id: 'mo2_x', status: 'not-started' }, { id: 'mo3_x', status: 'not-started' }, { id: 'mo4_x', status: 'not-started' },
+            { id: 'grp9_x', title: 'paused at the user\'s todo', status: 'group', comprised_of: ['pa1_x', 'pu_x', 'pa2_x'] },
+            { id: 'pa1_x', status: 'not-started' }, { id: 'pu_x', status: 'not-started', user_action: true }, { id: 'pa2_x', status: 'not-started' },
+        );
+        fs.writeFileSync(file, YAML.stringify(doc));
+        const host = { confirm: async () => true, input: async () => undefined };
+        let itemId = '';
+        script = async (opts) => {
+            const id = walkedIn(opts);
+            if (id === 'mo1_x') {
+                const r = await queueGroupMemberAction(itemId, 'top', 'mo4_x', host as never);
+                assert.deepEqual([r.ok, r.message], [true, 'grp8_x: mo4_x moved to the top.']);
+                assert.deepEqual(todoOf('grp8_x').comprised_of, ['mo1_x', 'mo4_x', 'mo2_x', 'mo3_x'], 'right after the member being sent');
+            }
+            if (id) { setStatus(id, 'completed'); }
+            return `did ${id}`;
+        };
+        const item = await queue().enqueue({ originalText: 'walk ${repeatTodoId}', repeatCount: todoWalkValue('group', QUEST, 'grp8_x'), transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-items', deferSend: true, initialStatus: 'pending' } as never);
+        itemId = item.id;
+        queue().autoSendEnabled = true;
+        await settleQueue();
+        assert.deepEqual(turns.map(walkedIn), ['mo1_x', 'mo4_x', 'mo2_x', 'mo3_x'], 'the moved member next');
+
+        reset();
+        script = (opts) => { const id = walkedIn(opts); if (id) { setStatus(id, 'completed'); } return `did ${id}`; };
+        const paused = await queue().enqueue({ originalText: 'walk ${repeatTodoId}', repeatCount: todoWalkValue('group', QUEST, 'grp9_x'), transport: 'anthropic', anthropicProfileId: 'sdk', session: 's-items', deferSend: true, initialStatus: 'pending' } as never);
+        assert.deepEqual(queue().setPauseAtTodo(paused.id, 'pu_x'), { ok: true, pauseAt: 'pu_x' });
+        queue().autoSendEnabled = true;
+        await settleQueue();
+        assert.deepEqual(turns.map(walkedIn), ['pa1_x'], 'paused before the member after the user\'s todo');
+        assert.equal(queue().autoSendEnabled, false, 'the run\'s sending is off');
+        assert.equal(live(paused).pauseAtTodo, undefined, 'the mark is cleared');
+        queue().autoSendEnabled = true;
+        await settleQueue();
+        assert.deepEqual(turns.map(walkedIn), ['pa1_x', 'pa2_x'], 'on again: it goes on there');
     });
 });

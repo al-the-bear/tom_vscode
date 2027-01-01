@@ -915,7 +915,10 @@ var GROUP_MEMBER_MARKS = [
   { key: 'unprotected', mark: '\ud83d\udd13', text: 'its claim was made without protection (Proceed anyway): the tooltip names the resources it works on unprotected' },
   // Then, as in the todo panel (qmemicons2): what it holds up, and the user's own.
   { key: 'blocking', mark: '\u26d3\ufe0f', text: 'blocks open todos: the tooltip and the links beside it name them' },
-  { key: 'user', mark: '\ud83d\udc64', text: 'your own todo (user_action): the walk passes it, it is not sent to a model' },
+  { key: 'user', mark: '\ud83d\udc64', text: 'your own todo (user_action): the walk passes it, it is not sent to a model; a click makes the walk pause there, for your review' },
+  // The pause mark and the row's menu (qmemorder1).
+  { key: 'pause', mark: '\u23f8', text: 'the run pauses when the walk reaches this member (its sending goes off): a click undoes it' },
+  { key: 'more', mark: '\u22ef', text: 'the member\'s actions (a GROUP item\'s or group process\'s list): move to the top, answer its decisions, done, unblock check, remove from group, cancel, pause here' },
   { key: 'sending', mark: '\u2192', text: 'being sent now' },
   { key: 'sent', mark: '\u2713', text: 'sent by this item and completed; the tooltip is the first line of its answer and the time it took' },
   { key: 'attention', mark: '\u26a0', text: 'sent by this item, not completed: it needs attention' },
@@ -960,7 +963,7 @@ function groupMemberMark(key) {
  * its item waits at for leases (the resources and who holds them), 🔓 the member working unprotected after Proceed
  * anyway. Only a member still to come is blocked or decision-needed here; a sent or sending one shows none of these.
  */
-function memberStateMarks(m, item) {
+function memberStateMarks(m, item, safeId) {
   var state = '';
   var links = '';
   var tips = [];
@@ -1003,7 +1006,10 @@ function memberStateMarks(m, item) {
   }
   if (m.userAction) {
     var userTip = memberUserActionText(m);
-    state += '<span class="gm-state gm-user" title="' + escapeHtml(userTip) + '">' + groupMemberMark('user').mark + '</span>';
+    // A click on 👤 makes the walk pause at it (qmemorder1): the iteration stops there for the user's review.
+    var pausable = safeId && m.marker === 'todo';
+    state += '<span class="gm-state gm-user' + (pausable ? ' gm-clickable' : '') + '" title="' + escapeHtml(userTip + (pausable ? (m.pause ? ' — the walk pauses here (click: not any more)' : ' — click: the walk pauses here, for your review') : '')) + '"'
+      + (pausable ? ' onclick="groupMemberAction(\'' + safeId + '\', \'pause\', \'' + escapeHtml(escapeJsSingleQuoted(m.id)) + '\')"' : '') + '>' + groupMemberMark('user').mark + '</span>';
     tips.push(userTip.charAt(0).toLowerCase() + userTip.slice(1));
   }
   return { state: state, links: links, tips: tips };
@@ -1016,6 +1022,31 @@ function memberStateMarks(m, item) {
 function memberUserActionText(m) {
   if (m.marker === 'todo' && m.chosen && m.checked) { return 'Your own todo (user_action), checked by hand: the walk sends it to a model'; }
   return 'Your own todo (user_action): the walk passes it, it is not sent to a model';
+}
+
+/**
+ * The actions under a member's row (qmemorder1), shown by its ⋯ and gone at the next click anywhere: ⤒ Move to top,
+ * ⤒⛓️ after the blocking members (the todo panel's), Answer decisions (decision-needed), Done (the user's own),
+ * Unblock check (blocked), Remove from group, Cancel member, Pause here.
+ */
+function groupMemberMenu(item, safeId, m, memberJs) {
+  var status = String(m.status || '').toLowerCase();
+  var act = function(action, label, tip) {
+    return '<button type="button" class="gm-act gm-act-' + action + '" onclick="groupMemberAction(\'' + safeId + '\', \'' + action + '\', \'' + memberJs + '\')" title="' + escapeHtml(tip) + '">' + label + '</button>';
+  };
+  var buttons = [
+    act('top', '\u2912 Move to top', 'Right after the member being sent (or the start of the group)'),
+    act('topAfterBlocking', '\u2912\u26d3\ufe0f Move to top after the blocking members', 'Past the open members that block another todo as well'),
+  ];
+  if (status === 'decision-needed') {
+    buttons.push('<button type="button" class="gm-act gm-act-decisions" onclick="answerMemberDecisions(\'' + safeId + '\', \'' + memberJs + '\', \'' + escapeHtml(escapeJsSingleQuoted(queueWalkQuest(item))) + '\')" title="Its decisions in the Q&amp;A editor (on the phone its Q&amp;A page)">\u2753 Answer decisions</button>');
+  }
+  if (m.userAction) { buttons.push(act('done', '\u2714 Done', 'Your own todo: mark it completed (asks first); the walk goes on past it')); }
+  if (status === 'blocked') { buttons.push(act('unblock', '\u26d4 Unblock check', 'Read its blockers again: free it when they are all done, else say what still blocks it')); }
+  buttons.push(act('remove', 'Remove from group', 'It leaves the group; the todo stays in its file (asks first)'));
+  buttons.push(act('cancel', 'Cancel member', 'Set it cancelled, with a reason for its notes (asks for it)'));
+  buttons.push(act('pause', m.pause ? '\u23f8 Don\'t pause here' : '\u23f8 Pause here', m.pause ? 'The walk no longer pauses at it' : 'The run pauses when the walk reaches it (one member per item)'));
+  return '<div class="gm-menu" data-member="' + escapeHtml(m.id) + '" hidden>' + buttons.join('') + '</div>';
 }
 
 /** A member row's detail marks (qmeminfo1): priority dot, "after X", due date, own profile or role. */
@@ -1062,6 +1093,9 @@ function renderGroupMembers(item, safeId, expanded) {
   }
   var editable = item.status === 'staged' || item.status === 'pending' || item.status === 'sending'
     || (item.status === 'error' && typeof item.error === 'string' && item.error.indexOf('Nothing to iterate over') === 0);
+  // The group order and quick actions (qmemorder1): the host offers them for a GROUP item's or group process's group.
+  var actions = !!item.groupActions && item.status !== 'sent';
+  var processList = !!(item.process && typeof item.process === 'object');
   var rows = members.map(function(m) {
     var mark;
     if (m.marker === 'sending') {
@@ -1074,6 +1108,9 @@ function renderGroupMembers(item, safeId, expanded) {
       mark = '<span class="gm-mark gm-sent' + (attention ? ' gm-attention' : '') + '" title="' + escapeHtml(sentTip) + '">'
         + (attention ? '\u26a0' : '\u2713') + '</span>'
         + (answer && answer.took ? '<span class="gm-took" title="' + escapeHtml('The walk took ' + answer.took + ' for it') + '">' + escapeHtml(answer.took) + '</span>' : '');
+    } else if (processList) {
+      // A group process's loop decides which member it starts next (qmemorder1): no checkbox.
+      mark = '<span class="gm-mark gm-loop" title="The process\'s loop starts it when it reaches it">\u00b7</span>';
     } else {
       var held = m.status === 'blocked' || m.status === 'decision-needed';
       var why = m.chosen ? (m.checked ? 'Checked by hand' : 'Unchecked by hand')
@@ -1085,24 +1122,36 @@ function renderGroupMembers(item, safeId, expanded) {
     }
     // One line (the phone too): what does not fit is cut, and the row's tooltip says it all.
     var details = memberDetailMarks(m);
-    var states = memberStateMarks(m, item);
+    var states = memberStateMarks(m, item, safeId);
+    var memberJs = escapeHtml(escapeJsSingleQuoted(m.id));
+    var open = m.marker === 'todo' && ['completed', 'cancelled'].indexOf(String(m.status || '').toLowerCase()) < 0;
+    // ⏸ behind the id: the run pauses when the walk reaches it; a click undoes it (qmemorder1).
+    var pauseMark = m.pause ? ' <button type="button" class="gm-pause-mark" onclick="groupMemberAction(\'' + safeId + '\', \'pause\', \'' + memberJs + '\')" title="' + escapeHtml(groupMemberMark('pause').text) + '">' + groupMemberMark('pause').mark + '</button>' : '';
+    var more = actions && open ? ' <button type="button" class="gm-more" onclick="toggleGroupMemberMenu(this)" title="' + escapeHtml(groupMemberMark('more').text) + '">' + groupMemberMark('more').mark + '</button>' : '';
     var rowTip = [m.id, m.status, m.title].filter(Boolean).concat(states.tips, details.tips).join(' \u00b7 ');
     return '<div class="gm-row gm-' + escapeHtml(m.marker) + (m.chosen ? ' gm-chosen' : '') + '" data-member="' + escapeHtml(m.id) + '" title="' + escapeHtml(rowTip) + '">'
       + mark
       + '<span class="gm-states">' + states.state + '</span>'
       + ' <span class="gm-id">' + queueTodoLink(m.id, queueWalkQuest(item)) + '</span>'
+      + pauseMark
       + states.links
       + details.html
       + ' <span class="gm-status">' + escapeHtml(m.status || '') + '</span>'
       + ' <span class="gm-title">' + escapeHtml(m.title || '') + '</span>'
-      + '</div>';
-  }).join('');
-  var bar = editable
-    ? '<div class="gm-bar">'
-      + '<button type="button" class="gm-all" onclick="setGroupSelectAll(\'' + safeId + '\')" title="Check every member still to come">Select all</button>'
-      + '<button type="button" class="gm-rules" onclick="resetGroupSelection(\'' + safeId + '\')" title="Back to what the walk\'s rules send: every open member — a blocked or decision-needed one too, the walk waits there — not the user\'s own">Reset to rules</button>'
+      + more
       + '</div>'
+      + (more ? groupMemberMenu(item, safeId, m, memberJs) : '');
+  }).join('');
+  // The todo panel's order actions on a GROUP item's or group process's list (qmemorder1); a prefix walk's order is its numbers.
+  var orderButtons = actions
+    ? '<button type="button" class="gm-sort" onclick="groupMemberAction(\'' + safeId + '\', \'sort\', \'\')" title="Blocking members first, then by priority, never before a member they wait for; the member being sent and the done ones keep their places (asks first)">Sort by priority</button>'
+      + '<button type="button" class="gm-remove-completed" onclick="groupMemberAction(\'' + safeId + '\', \'removeCompleted\', \'\')" title="The completed members leave the group; their todos stay in their files (asks first)">Remove completed</button>'
     : '';
+  var selectButtons = editable && !processList
+    ? '<button type="button" class="gm-all" onclick="setGroupSelectAll(\'' + safeId + '\')" title="Check every member still to come">Select all</button>'
+      + '<button type="button" class="gm-rules" onclick="resetGroupSelection(\'' + safeId + '\')" title="Back to what the walk\'s rules send: every open member — a blocked or decision-needed one too, the walk waits there — not the user\'s own">Reset to rules</button>'
+    : '';
+  var bar = selectButtons || orderButtons ? '<div class="gm-bar">' + selectButtons + orderButtons + '</div>' : '';
   // A `<prefix>*` walk lists its todos the same way (lowest number first).
   return '<div class="group-members"><div class="gm-head"><span class="gm-head-label">' + listHead + '</span> <span class="gm-legend" title="' + escapeHtml(groupMemberLegend()) + '">\u24d8</span></div>' + rows + bar + '</div>';
 }

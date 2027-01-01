@@ -159,10 +159,11 @@ describe('what holds a member', () => {
         ]);
         const mark = byRule.querySelector('.gm-states .gm-user');
         assert.equal(mark.textContent, '👤');
-        assert.equal(mark.title, 'Your own todo (user_action): the walk passes it, it is not sent to a model');
-        assert.equal(byRule.querySelector('.gm-box').title, mark.title, 'the checkbox says the same');
-        assert.equal(byHand.querySelector('.gm-user').title, 'Your own todo (user_action), checked by hand: the walk sends it to a model');
-        assert.equal(byHand.querySelector('.gm-box').title, byHand.querySelector('.gm-user').title);
+        assert.equal(mark.title, 'Your own todo (user_action): the walk passes it, it is not sent to a model — click: the walk pauses here, for your review');
+        assert.ok(mark.title.startsWith(byRule.querySelector('.gm-box').title), 'the checkbox says the same');
+        assert.equal(byRule.querySelector('.gm-box').title, 'Your own todo (user_action): the walk passes it, it is not sent to a model');
+        assert.equal(byHand.querySelector('.gm-box').title, 'Your own todo (user_action), checked by hand: the walk sends it to a model');
+        assert.ok(byHand.querySelector('.gm-user').title.startsWith(byHand.querySelector('.gm-box').title));
         assert.equal(rows(w, [todo('n')])[0].querySelector('.gm-user'), null);
     });
 
@@ -170,7 +171,7 @@ describe('what holds a member', () => {
         const w = page(t);
         w.document.body.classList.add('qe-remote');
         const [row] = rows(w, [todo('a', { status: 'blocked', blockedBy: ['x1'], leaseWait, blocking: ['b1'], userAction: true })], { status: 'todo-blocked' });
-        const marks = [...row.querySelectorAll('.gm-states .gm-state')].map((x: Win) => x.className.replace('gm-state ', ''));
+        const marks = [...row.querySelectorAll('.gm-states .gm-state')].map((x: Win) => x.className.replace('gm-state ', '').replace(' gm-clickable', ''));
         assert.deepEqual(marks, ['gm-blocked', 'gm-lease', 'gm-blocking', 'gm-user']);
         const order = [...row.children].map((c: Win) => c.className.split(' ')[0]);
         assert.deepEqual(order.slice(0, 5), ['gm-box', 'gm-states', 'gm-id', 'gm-blockers', 'gm-blocks']);
@@ -178,7 +179,7 @@ describe('what holds a member', () => {
         const legend = w.document.querySelector('.gm-head .gm-legend').title;
         assert.ok(legend.includes('⛓️  blocks open todos'));
         assert.ok(legend.includes('👤  your own todo (user_action)'));
-        const keys = w.eval('GROUP_MEMBER_MARKS.slice(0, 6).map(function(m) { return m.key; }).join()') as string;
-        assert.equal(keys, 'blocked,decision,lease,unprotected,blocking,user');
+        const keys = w.eval('GROUP_MEMBER_MARKS.slice(0, 8).map(function(m) { return m.key; }).join()') as string;
+        assert.equal(keys, 'blocked,decision,lease,unprotected,blocking,user,pause,more');
     });
 });

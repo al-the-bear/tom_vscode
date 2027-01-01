@@ -48,6 +48,9 @@
  *           blocked) for the resource, its holder shown, the member and its group marked waiting in the member list and
  *           the todo panel; the lease freed, the stage is sent again with the note "claimed now"; a second hand-over
  *           passed with Proceed anyway is sent again with the resource not protected, and the walk ends
+ *   QLEA-20 (qmemorder1) a group process item lists its group's members (the member it runs marked as being sent, the
+ *           anchor of the order actions); told to pause at a member, its run pauses before the loop starts it, the mark
+ *           cleared; sending on again, the loop starts it
  */
 
 import test, { after, describe } from 'node:test';
@@ -864,6 +867,35 @@ describe('leases in the queue: per member (rmcfollow21)', () => {
         assert.match(second, /not protected \(the user chose Proceed anyway while another run holds them\): git:\/\/github\.com\/o\/app#busy\/v2/);
         const done = YAML.parse(fs.readFileSync(path.join(QDIR, `todos.${QUEST}.todo.yaml`), 'utf8')) as { todos: Array<{ id: string; status: string }> };
         assert.deepEqual(done.todos.filter((t) => t.id !== 'hw').map((t) => [t.id, t.status]), [['v1', 'completed'], ['v2', 'completed']]);
+        queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLEA-20: a group process pauses at a member', async () => {
+        fresh();
+        queue().setRunQueueSettings('r1', { leases: 'on' });
+        writeTodos([{ id: 'zg', title: 'ZG', status: 'group', comprised_of: ['z1', 'z2'] }, { id: 'z1', status: 'not-started' }, { id: 'z2', status: 'not-started' }]);
+        let item: QueuedPrompt | undefined;
+        let listed: Array<[string, string]> = [];
+        let group: unknown;
+        script = (text) => {
+            if (text.startsWith('Any for z1')) {
+                listed = (queue().groupMembers(item!.id) ?? []).map((m) => [m.id, m.marker]);
+                group = queue().groupOfItem(item!.id);
+                queue().setPauseAtTodo(item!.id, 'z2');
+            }
+            return agent(text);
+        };
+        item = await enqueue({ originalText: 'Group', repeatCount: 'group:q1/zg', processChoice: 'explicit', workType: 'group_any' });
+        await runLane();
+        assert.deepEqual(listed, [['z1', 'sending'], ['z2', 'todo']], 'the process item lists its group');
+        assert.deepEqual(group, { quest: 'q1', groupId: 'zg', running: 'z1' });
+        assert.deepEqual(turns.filter((t) => t.startsWith('Any for')), ['Any for z1.'], 'paused before z2');
+        assert.equal(queue().runQueueSettings('r1').autoSend, false, 'the run\'s sending is off');
+        assert.equal(live(item).pauseAtTodo, undefined, 'the mark is cleared');
+        queue().setRunAutoSend('r1', true, 'test');
+        await waitForQueue(() => turns.some((t) => t.startsWith('Any for z2')), { what: 'z2 started' });
+        await settleQueue();
+        queue().setRunAutoSend('r1', false, 'test');
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
     });
 });
