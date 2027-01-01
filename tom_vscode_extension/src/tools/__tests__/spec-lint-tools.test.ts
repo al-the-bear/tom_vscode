@@ -50,6 +50,8 @@ const PLACEHOLDER = path.join(PLACEHOLDER_ROOT, 'placeholder.sbp.tomspecs.yaml')
 const BINARY = path.join(EXT, 'bin', getCurrentPlatform(), binaryFileName('tomspecs'));
 const ws = fs.realpathSync(path.resolve(EXT, '..', '..', '..'));
 const scratch = path.join(ws, 'ztmp');
+/** A path as the tools answer it: workspace-relative, from the extension's own folder (a worktree `tom_ai/vscode@<name>/` too). */
+const wsRel = (p: string): string => path.relative(ws, fs.realpathSync(p)).split(path.sep).join('/');
 after(() => { for (const e of fs.existsSync(scratch) ? fs.readdirSync(scratch) : []) { if (e.startsWith('tom-spec-lint-')) { fs.rmSync(path.join(scratch, e), { recursive: true, force: true }); } } });
 
 const editorText = new Map<string, string>();
@@ -74,7 +76,7 @@ describe('tomAi_specLint (mdblint1)', () => {
         assert.equal(answer.ok, true, JSON.stringify(answer));
         assert.deepEqual([answer.clean, answer.findingCount, answer.config], [false, 1, '.markdownlint-cli2.yaml']);
         const [lint, clean] = answer.documents;
-        assert.equal(lint.file, 'tom_ai/vscode/tom_vscode_extension/src/tools/__tests__/fixtures/spec-lint/lint.sbp.tomspecs.yaml');
+        assert.equal(lint.file, wsRel(LINT));
         assert.deepEqual([lint.values, lint.findingCount], [1, 1]);
         assert.deepEqual(lint.findings, [{ path: 'SBP/introductionAndScope/content', field: null, line: 3, column: 1, rule: 'MD045/no-alt-text', description: 'Images should have alternate text (alt text)' }]);
         assert.deepEqual([clean.values, clean.findingCount, clean.findings, clean.readFromEditor], [1, 0, [], undefined]);
@@ -149,7 +151,7 @@ describe('tomAi_specLint (mdblint1)', () => {
         assert.equal(answer.ok, true, JSON.stringify(answer));
         assert.deepEqual([answer.clean, answer.findingCount, answer.config], [false, 1, '.markdownlint-cli2.yaml']);
         const [lint, clean] = answer.documents;
-        assert.equal(lint.file, 'tom_ai/vscode/tom_vscode_extension/src/tools/__tests__/fixtures/spec-lint/lint.sbp.tomspecs.yaml');
+        assert.equal(lint.file, wsRel(LINT));
         assert.deepEqual([lint.values, lint.findingCount, lint.findings[0].rule], [1, 1, 'MD045/no-alt-text']);
         assert.deepEqual([clean.values, clean.findingCount, clean.findings], [1, 0, []]);
     });
@@ -159,7 +161,7 @@ describe('tomAi_specLint (mdblint1)', () => {
         const answer: Json = JSON.parse(await specLintImpl(deps(), { files: [PLACEHOLDER] }));
         assert.equal(answer.ok, true, JSON.stringify(answer));
         assert.deepEqual([answer.clean, answer.findingCount, answer.placeholderCount, answer.strict, answer.passed], [true, 0, 2, undefined, undefined]);
-        assert.equal(answer.specRoot, 'tom_ai/vscode/tom_vscode_extension/src/tools/__tests__/fixtures/spec-lint/placeholders', 'the folder holding checks/');
+        assert.equal(answer.specRoot, wsRel(PLACEHOLDER_ROOT), 'the folder holding checks/');
         assert.deepEqual(answer.documents[0].placeholders, [
             { path: content, field: null, line: 1, marker: 'TBD' },
             { path: content, field: null, line: 3, marker: 'PENDING' },
