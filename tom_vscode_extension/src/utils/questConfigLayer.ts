@@ -18,16 +18,20 @@
  *     ({@link QUEST_LAYER_WORKSPACE_ONLY}, compactionTarget.ts): a quest
  *     cannot choose them.
  *
- * Every write takes the file's lock, re-reads it there and writes atomically
- * (lockedConfigWrite.ts), so the subsystems sharing a file never lose each
- * other's sections.
+ * The files are read and written through `tom_aiom_ts_api` (its record functions, checked with the generated
+ * `QuestExtensionConfig` / `QuestHostExtensionConfig`): every write takes the file's lock (the API's, through
+ * lockedConfigWrite.ts), re-reads it there, applies only the caller's change as a document edit (the file's other
+ * sections, comments and key order stay) and writes atomically with read-back, so the subsystems sharing a file
+ * never lose each other's sections.
  */
 
 import * as path from 'path';
-import { parseDocument, stringify as stringifyYaml } from 'yaml';
+import { editRecordFile, readRecordFile, type RecordClass, type RecordRead } from 'tom_aiom_ts_api';
+import { QuestExtensionConfig, QuestHostExtensionConfig } from 'tom_aiom_ts';
 
 import { deepMerge, isPlainObject } from './configLayers';
-import { readConfigFileOnce, updateConfigFileLocked, type ConfigFileFormat, type LockedWriteOptions } from './lockedConfigWrite';
+import { acquireConfigLock, CONFIG_PARSE_RETRY_MS, type LockedWriteOptions } from './lockedConfigWrite';
+import { realPathOf } from './pathCompare';
 import { hostExtensionConfigFile, sharedExtensionConfigFile } from './questConfigFiles';
 import { sanitizeQuestSegment } from './questPaths';
 
@@ -65,19 +69,6 @@ export function questFolderOf(aiRoot: string | undefined, workspaceFolder: strin
     const safe = sanitizeQuestSegment(quest);
     return aiRoot ? path.join(aiRoot, 'quests', safe) : path.join(workspaceFolder, '_ai', 'quests', safe);
 }
-
-/** How the quest files are read and written: YAML. */
-export const QUEST_FILE_FORMAT: ConfigFileFormat = {
-    parse: (raw) => {
-        try {
-            const doc = parseDocument(raw);
-            if (doc.errors.length) { return undefined; }
-            const parsed = doc.toJSON();
-            return isPlainObject(parsed) ? parsed : undefined;
-        } catch { return undefined; }
-    },
-    stringify: (content) => stringifyYaml(content),
-};
 
 /** `doc` with what may not be set in the quest layer left out of its overlay `overlay`. */
 function withoutWorkspaceOnly(overlay: Doc): Doc {
@@ -122,25 +113,66 @@ export function migrateLegacyCompaction(doc: Doc): Doc | undefined {
     return out;
 }
 
-/** A quest file read: its content (`{}` when there is none), or `unreadable` when it does not parse. */
-export function readQuestFile(filePath: string): { exists: boolean; content: Doc; unreadable?: boolean } {
-    try {
-        const read = readConfigFileOnce(filePath, QUEST_FILE_FORMAT);
-        if (!read.exists) { return { exists: false, content: {} }; }
-        return read.content ? { exists: true, content: read.content } : { exists: true, content: {}, unreadable: true };
-    } catch {
-        return { exists: true, content: {}, unreadable: true };
-    }
+/** The generated class of a quest file: the host's (`extension_config.<host>.<quest>.yaml`) or the quest's. */
+function classOf(filePath: string): RecordClass<unknown> {
+    return /^extension_config\.[^.]+\.[^.]+\.yaml$/.test(path.basename(filePath)) ? QuestHostExtensionConfig : QuestExtensionConfig;
+}
+
+function sleep(ms: number): void {
+    if (ms > 0) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 }
 
 /**
- * Change the quest file `filePath` under its lock: `apply` gets what it holds
- * now (its older compaction section migrated first) and answers the new
- * content, written atomically. Throws — nothing written — when the file does
- * not parse or the lock is not had.
+ * A quest file read through the API; a text that does not parse is read once more after `retryMs` (a hand edit may
+ * be in progress). The content is the file's JSON form whether the generated class accepts it or not.
+ */
+function readQuestFileOnce(filePath: string, retryMs = CONFIG_PARSE_RETRY_MS): RecordRead<unknown> {
+    let read = readRecordFile(filePath, classOf(filePath));
+    if (read.text !== null && read.json === null && read.text.trim()) {
+        sleep(retryMs);
+        read = readRecordFile(filePath, classOf(filePath));
+    }
+    return read;
+}
+
+/** The content of a read quest file: `{}` for an empty one, undefined when it does not read as a mapping. */
+function contentOf(read: RecordRead<unknown>): Doc | undefined {
+    if (read.text !== null && !read.text.trim()) { return {}; }
+    return isPlainObject(read.json) ? read.json as Doc : undefined;
+}
+
+/** A quest file read: its content (`{}` when there is none), or `unreadable` when it does not parse. */
+export function readQuestFile(filePath: string): { exists: boolean; content: Doc; unreadable?: boolean } {
+    const read = readQuestFileOnce(filePath);
+    if (read.text === null) { return { exists: false, content: {} }; }
+    const content = contentOf(read);
+    return content ? { exists: true, content } : { exists: true, content: {}, unreadable: true };
+}
+
+/**
+ * Change the quest file `filePath` under its lock: `apply` gets what it holds now (its older compaction section
+ * migrated first) and answers the new content, written through the API as a document edit of the whole file (only
+ * what changed is rewritten), checked with its generated class, atomically. Throws — nothing written — when the file
+ * does not parse, the lock is not had, or the API refuses the change.
  */
 export function updateQuestFile(filePath: string, apply: (current: Doc) => Doc, opts: LockedWriteOptions = {}): Doc {
-    return updateConfigFileLocked(filePath, (current) => apply(migrateLegacyCompaction(current) ?? current), QUEST_FILE_FORMAT, opts).content;
+    const realPath = realPathOf(filePath);
+    const release = acquireConfigLock(realPath, opts);
+    try {
+        const read = readQuestFileOnce(realPath, opts.parseRetryMs);
+        const current = read.text === null ? {} : contentOf(read);
+        if (!current) { throw new Error('the file does not parse; fix it first, then save again'); }
+        const next = apply(migrateLegacyCompaction(current) ?? current);
+        if (read.text !== null && JSON.stringify(next) === JSON.stringify(current)) { return current; }
+        const written = editRecordFile(realPath, classOf(realPath), [{ op: 'set', path: [], value: next }], {
+            create: true,
+            ...(read.revision !== null ? { expectedRevision: read.revision } : {}),
+        });
+        if (!written.ok) { throw new Error(written.error ?? `${realPath} was not written`); }
+        return next;
+    } finally {
+        release();
+    }
 }
 
 /** Migrate the quest file's older compaction section in place, when it has one (first access). True when it was moved. */

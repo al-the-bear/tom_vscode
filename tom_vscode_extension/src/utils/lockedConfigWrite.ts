@@ -1,9 +1,10 @@
 /**
  * Writing a configuration file every window shares (`tom_vscode_extension.json`
- * at the root, BP-18) so that no save loses another's and no reader sees a
- * partial file.
+ * at the root, BP-18; the quest configuration files through questConfigLayer.ts)
+ * so that no save loses another's and no reader sees a partial file.
  *
- * A save:
+ * The lock is `tom_aiom_ts_api`'s (`fileLock`: the protocol agentkit and the
+ * runtime use on the same files). A save:
  * 1. resolves the file with `fs.realpathSync` — a workspace folder's
  *    `.tom/tom_vscode_extension.json` may be a symbolic link onto the root's,
  *    and renaming onto the link would replace the link with a file;
@@ -13,8 +14,8 @@
  * 3. re-reads the file under the lock and applies only the caller's change
  *    to what it holds now (a save of another window or a hand edit of another
  *    key in between is kept);
- * 4. writes it atomically (`writeFileAtomic`: a temporary file, then rename)
- *    and removes its lock.
+ * 4. writes it atomically (`writeFileAtomic`: a temporary file, then rename,
+ *    the permission bits kept) and removes its lock.
  *
  * Synchronous: the lock is held for the few milliseconds of a read and a
  * write. vscode-free.
@@ -23,11 +24,12 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { acquireFileLock, FILE_LOCK_STALE_MS, FileLockHeldError, lockFileOf } from 'tom_aiom_ts_api';
 import { writeFileAtomic } from './atomicWrite';
 import { realPathOf } from './pathCompare';
 
-/** A lock older than this is a crashed writer's: taken over. */
-export const CONFIG_LOCK_STALE_MS = 5000;
+/** A lock older than this is a crashed writer's: taken over (the API's stale time). */
+export const CONFIG_LOCK_STALE_MS = FILE_LOCK_STALE_MS;
 
 /** How long a reader waits before it reads a file that did not parse once more. */
 export const CONFIG_PARSE_RETRY_MS = 50;
@@ -56,59 +58,31 @@ export interface LockedWriteResult {
     written: boolean;
 }
 
-let tokens = 0;
-
 function sleep(ms: number): void {
     if (ms > 0) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 }
 
 /** The lock file of the configuration file at the real path `realFile`. */
 export function configLockPath(realFile: string): string {
-    return `${realFile}.lock`;
-}
-
-interface LockRecord { pid: number; host: string; at: string; token: string }
-
-function readLock(lockFile: string): LockRecord | undefined {
-    try { return JSON.parse(fs.readFileSync(lockFile, 'utf8')) as LockRecord; } catch { return undefined; }
+    return lockFileOf(realFile);
 }
 
 /**
- * Take the lock of `realFile`; answers the function that releases it (only
- * while it is still this caller's). Throws when a fresh lock is not released
- * within `maxWaitMs`.
+ * Take the lock of `realFile` (the API's `acquireFileLock`, this machine's host name in the lock); answers the
+ * function that releases it (only while it is still this caller's). Throws when a fresh lock is not released within
+ * `maxWaitMs`.
  */
 export function acquireConfigLock(realFile: string, opts: LockedWriteOptions = {}): () => void {
-    const staleMs = opts.staleMs ?? CONFIG_LOCK_STALE_MS;
-    const maxWaitMs = opts.maxWaitMs ?? staleMs * 2 + 1000;
-    const lockFile = configLockPath(realFile);
-    const token = `${process.pid}-${Date.now()}-${++tokens}`;
-    const record: LockRecord = { pid: process.pid, host: os.hostname(), at: new Date().toISOString(), token };
-    const started = Date.now();
-    for (let attempt = 0; ; attempt++) {
-        try {
-            const fd = fs.openSync(lockFile, 'wx');
-            try { fs.writeSync(fd, JSON.stringify(record)); } finally { fs.closeSync(fd); }
-            return () => {
-                if (readLock(lockFile)?.token === token) {
-                    try { fs.unlinkSync(lockFile); } catch { /* already gone */ }
-                }
-            };
-        } catch (err) {
-            if ((err as NodeJS.ErrnoException).code !== 'EEXIST') { throw err; }
-        }
-        let age: number;
-        try { age = Date.now() - fs.statSync(lockFile).mtimeMs; } catch { continue; /* released meanwhile */ }
-        if (age > staleMs) {
-            // A crashed writer's lock: taken over (removed, then created again above).
-            try { fs.unlinkSync(lockFile); } catch { /* another writer took it over first */ }
-            continue;
-        }
-        if (Date.now() - started > maxWaitMs) {
-            const holder = readLock(lockFile);
-            throw new Error(`the lock ${lockFile} is held${holder ? ` by pid ${holder.pid} on ${holder.host} since ${holder.at}` : ''}`);
-        }
-        sleep(Math.min(5 + attempt * 2, 25));
+    try {
+        return acquireFileLock(realFile, {
+            host: os.hostname(),
+            ...(opts.staleMs !== undefined ? { staleMs: opts.staleMs } : {}),
+            ...(opts.maxWaitMs !== undefined ? { maxWaitMs: opts.maxWaitMs } : {}),
+        });
+    } catch (e) {
+        // The API's refusal as a plain error, its message naming the holder.
+        if (e instanceof FileLockHeldError) { throw new Error(e.message); }
+        throw e;
     }
 }
 

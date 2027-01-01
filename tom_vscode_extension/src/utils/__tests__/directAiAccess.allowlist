@@ -49,8 +49,6 @@ src/extension.ts | questConfig | → tom_aiom_ts_api quest configuration
 src/handlers/telegram-config.ts | questConfig | → tom_aiom_ts_api quest configuration
 src/services/aspectChoiceRename.ts | questConfig | → tom_aiom_ts_api quest configuration
 src/tools/releaseWideLive.ts | questConfig | → tom_aiom_ts_api quest configuration
-src/utils/lockedConfigWrite.ts | questConfig | → tom_aiom_ts_api quest configuration
-src/utils/questConfigLayer.ts | questConfig | → tom_aiom_ts_api quest configuration
 src/utils/questScaffold.ts | questConfig | → tom_aiom_ts_api quest configuration
 src/utils/tomAiConfiguration.ts | questConfig | → tom_aiom_ts_api quest configuration
 src/utils/workspaceRegistry.ts | questConfig | → tom_aiom_ts_api quest configuration
