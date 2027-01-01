@@ -9194,6 +9194,9 @@ export class PromptQueueManager {
         if (!item.process) {
             const unit = this._branchUnitOf(item);
             if (unit) { await this._prepareBranches(item, unit); }
+            // A GROUP walk whose next member is blocked holds no group lease (grplease1): it holds there without claiming
+            // — the blocker's own walk may need the same resources — and claims them once the member is free.
+            if (unit?.kind === 'group' && this._holdWalkBlockedBeforeLeases(item)) { return 'paused'; }
             // Its leases (06_cex5): a queued todo's or group's, before its work is sent; a prompt claims nothing.
             if (unit && unit.kind !== 'prompt' && !(await this._leasesAtStart(item, unit.kind, unit.quest, unit.id!))) { return 'paused'; }
         }
@@ -10447,6 +10450,25 @@ export class PromptQueueManager {
         this.persist();
         this._onDidChange.fire();
         void this.sendNext();
+    }
+
+    /**
+     * Before a GROUP walk claims its group's leases (grplease1): when the member it would send next is blocked by a
+     * todo that is not done, it is held there (todo-blocked, as the main stage holds it) without claiming anything —
+     * what it held before was given back at its hold. The blockers that are done are released first, as the main
+     * stage does. Answers whether it was held.
+     */
+    private _holdWalkBlockedBeforeLeases(item: QueuedPrompt): boolean {
+        const walk = parseTodoWalk(item.repeatCount);
+        const quest = this.activeQuestId();
+        if (walk?.kind !== 'group' || !quest) { return false; }
+        releaseUnblockedTodos(item.repeatCount, quest, QUEST_TODO_UNBLOCK_PORT);
+        const plan = planMainStageDispatch(item.repeatCount, item.repeatIndex || 0, 1, walkEntriesOf(item, quest));
+        if (plan.mode !== 'todo-blocked') { return false; }
+        const t = plan.todos[0];
+        logQueue(`Walk ${item.id}: its next member ${t.id} is blocked — held without claiming the group's leases`);
+        this._holdTodoBlocked(item, `todo ${t.id} ${t.blockedReason ?? 'is blocked'}`, t.id);
+        return true;
     }
 
     /** Give back every lease `item` holds. */

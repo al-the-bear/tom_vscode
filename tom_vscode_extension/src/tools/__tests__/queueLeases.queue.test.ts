@@ -51,6 +51,9 @@
  *   QLEA-20 (qmemorder1) a group process item lists its group's members (the member it runs marked as being sent, the
  *           anchor of the order actions); told to pause at a member, its run pauses before the loop starts it, the mark
  *           cleared; sending on again, the loop starts it
+ *   QLEA-21 (grplease1) two lanes, group B (its member blocked by group A) and group A naming the same resource: B,
+ *           reached first, holds at its blocked member without claiming the group's lease and without sending the
+ *           member; A claims it and runs; A completed, B claims it and runs — no lease wait on either side
  */
 
 import test, { after, describe } from 'node:test';
@@ -897,5 +900,33 @@ describe('leases in the queue: per member (rmcfollow21)', () => {
         await settleQueue();
         queue().setRunAutoSend('r1', false, 'test');
         queue().setRunQueueSettings('r1', { leases: 'inherit' as never });
+    });
+
+    test('QLEA-21: a walk whose next member is blocked takes no group lease', async () => {
+        fresh();
+        for (const run of ['r1', 'r2']) { queue().setRunQueueSettings(run, { leases: 'on' }); }
+        writeTodos([
+            { id: 'ga', title: 'GA', status: 'group', comprised_of: ['a1'] }, { id: 'a1', status: 'not-started' },
+            { id: 'gb', title: 'GB', status: 'group', comprised_of: ['b1'] }, { id: 'b1', status: 'blocked', blocked_by: ['ga'] },
+        ]);
+        need('ga', [`${R}#shared/`]);
+        need('gb', [`${R}#shared/`]);
+        const b = await enqueue({ run: 'r2', originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/gb', processChoice: 'none', workType: 'none' });
+        await runLane('r2');
+        assert.equal(live(b).status, 'todo-blocked', 'B holds at its blocked member');
+        assert.equal(calls.some((c) => c.startsWith('claim group gb')), false, `B claimed nothing while blocked: ${calls.join(' | ')}`);
+        assert.deepEqual(turns.filter((t) => /^Do b1/.test(t)), [], 'the blocked member is not sent');
+        const a = await enqueue({ run: 'r1', originalText: 'Do ${repeatTodoId}', repeatCount: 'group:q1/ga', processChoice: 'none', workType: 'none' });
+        await runLane('r1');
+        assert.ok(turns.some((t) => /^Do a1/.test(t)), `A ran: ${turns.join(' | ')}`);
+        assert.equal(live(a).leaseWork?.wait, undefined, 'A did not wait for a lease');
+        await waitForQueue(() => live(a).status === 'sent', { what: 'A done' });
+        queue().recheckHeldItems();
+        await runLane('r2');
+        await waitForQueue(() => turns.some((t) => /^Do b1/.test(t)), { what: 'B sends b1' });
+        assert.ok(calls.some((c) => c === `claim group gb ${R}#shared/`), `B claimed it once free: ${calls.join(' | ')}`);
+        assert.ok(turns.findIndex((t) => /^Do a1/.test(t)) < turns.findIndex((t) => /^Do b1/.test(t)), 'A before B');
+        assert.deepEqual(retryAttempts, [], 'no lease wait on either side');
+        for (const run of ['r1', 'r2']) { queue().setRunQueueSettings(run, { leases: 'inherit' as never }); }
     });
 });
