@@ -92,8 +92,13 @@ export interface QuestSendAccess {
     currentQuest(): string | undefined;
     /** This window's process run. */
     currentRun(): string;
-    /** Whether `quest` has the process run `run` (`default` always). */
+    /**
+     * Whether `quest` has the process run `run` (`default` always): also a lane its live window reports, or one
+     * created through its inbox and not taken yet (utils/targetLanes.ts, lanevis1).
+     */
     runExists(quest: string, run: string): boolean;
+    /** The text of a TODO / GROUP item of `quest` sent without one: its walk prompt (the TODO item's form for `todo`). */
+    defaultTodoItemText?(quest: string, kind: 'todo' | 'group'): string;
     /** `_ai/quests/<quest>/` exists. */
     questExists(quest: string): boolean;
     profileExists(id: string): boolean;
@@ -158,13 +163,18 @@ export async function sendItemToQuestImpl(access: QuestSendAccess, input: SendIt
             }
             input = { ...input, text: `(process item: ${process.id} on ${process.todo})` };
         }
-        if (!input.text || !String(input.text).trim()) { return err('`text` is required (or `control` for a control item).'); }
         if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(quest) || !access.questExists(quest)) {
             return err(`There is no quest "${quest}" (_ai/quests/${quest}/).`, { code: 'unknownQuest' });
         }
         if (access.currentQuest() === quest) {
             return err(`"${quest}" is this window's own quest: use tomAi_addQueueItem.`, { code: 'ownQuest' });
         }
+        // A TODO / GROUP item without `text` takes the target quest's walk prompt, as tomAi_addQueueItem does (lanevis1).
+        const unitKind = input.group?.trim() ? 'group' as const : input.todo?.trim() ? 'todo' as const : undefined;
+        if ((!input.text || !String(input.text).trim()) && unitKind && access.defaultTodoItemText) {
+            input = { ...input, text: access.defaultTodoItemText(quest, unitKind) };
+        }
+        if (!input.text || !String(input.text).trim()) { return err('`text` is required (or `control` for a control item, `todo` / `group` for a TODO / GROUP item).'); }
         if (input.anthropicProfileId && !access.profileExists(input.anthropicProfileId)) {
             return err(`There is no Anthropic profile "${input.anthropicProfileId}" in this workspace.`, { code: 'unknownProfile' });
         }
@@ -348,7 +358,7 @@ export function postInboxItem(access: Pick<QuestSendAccess, 'liveWindows' | 'del
 }
 
 export const SEND_ITEM_TO_QUEST_DESCRIPTION =
-    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn?, name?, ...}`: on a base, or fresh with a name; no name: temporary) override them. `run` queues it in that process run of the target (its lane; sessions `<session>@<run>`; a run the target lacks is refused, `unknownRun`, a standard run never). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item over the target quest\'s todo or group. `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `position`: end, top or next. `pauseAfter` pauses the target queue. `control`: a control item. `process: {id, todo}` with a `run`: a process item there. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
+    'Put a prompt into the queue of ANOTHER quest\'s window on this machine (your own quest: tomAi_addQueueItem). The target queues it with ITS OWN defaults unless `anthropicProfileId`, `session` (an existing session of the target) or `newSession` (`{basedOn?, name?, ...}`: on a base, or fresh with a name; no name: temporary) override them. `run`: a lane of the target (sessions `<session>@<run>`; one it lacks is refused, `unknownRun`; a lane just created there counts). `repeatCount` / `todoIdPattern` make it a todo walk there, `todo` / `group` a TODO / GROUP item there (`text` defaults to its walk prompt). `doneNotificationPrompt` is queued after the item when it is done or fails for good (`${itemOutcome}`, `${itemAnswer}` — what the item answered —, `${itemTitle}`, `${itemTodos}`, `${senderQuest}`, `${senderRun}`): in the target quest, or with `doneNotificationQuest` in another (this one, to hear back directly), in `doneNotificationRun`. `position`: end, top or next. `pauseAfter` pauses the target queue. `control`: a control item. `process: {id, todo}` with a `run`: a process item there. Look the quest, sessions and profiles up first with tomAi_getQuestWindowStatus. Answers `{delivered, targetRunning}`.';
 
 export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput> = {
     name: 'tomAi_sendItemToQuest',
@@ -361,7 +371,7 @@ export const SEND_ITEM_TO_QUEST_TOOL: SharedToolDefinition<SendItemToQuestInput>
         required: ['quest'],
         properties: {
             quest: { type: 'string', description: 'The target quest id (a folder under _ai/quests/).' },
-            text: { type: 'string', description: 'The prompt; required unless `control` is given (not with it).' },
+            text: { type: 'string', description: 'The prompt; required unless `control` is given (not with it); with `todo` / `group` it defaults to the target quest\'s walk prompt.' },
             template: { type: 'string', description: 'A message template of the target queue.' },
             anthropicProfileId: { type: 'string', description: 'Anthropic profile the item runs with (transport anthropic).' },
             doneNotificationPrompt: { type: 'string', description: 'Queued when the item is done or fails for good: in the target queue, or in `doneNotificationQuest`. `${itemOutcome}`, `${itemAnswer}` (the item\'s answer), `${itemTitle}`, `${itemTodos}`.' },

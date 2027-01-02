@@ -332,6 +332,22 @@ export function withdrawWindowRequest(handle: RequestHandle): boolean {
     try { fs.unlinkSync(handle.file); return true; } catch { return false; }
 }
 
+/**
+ * The requests addressed to quest `quest` that no window took yet (its window is not open, or has not taken them):
+ * a lane created through the inbox is named here until its window starts (lanevis1).
+ */
+export function pendingQuestRequests(quest: string): WindowRequest[] {
+    const dir = questRequestsDir(quest);
+    if (!dir) { return []; }
+    let names: string[] = [];
+    try { names = fs.readdirSync(dir).filter((x) => x.endsWith('.json')); } catch { return []; }
+    const out: WindowRequest[] = [];
+    for (const name of names) {
+        try { out.push(JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as WindowRequest); } catch { /* taken meanwhile */ }
+    }
+    return out;
+}
+
 /** The requests waiting for window `windowId` (and for its quest) longer than `limitMs`: the views show them. */
 export function untakenRequestCount(windowId: string, quest: string | undefined, nowMs = Date.now(), limitMs = REQUEST_TAKE_LIMIT_MS): number {
     let n = 0;

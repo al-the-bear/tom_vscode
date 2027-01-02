@@ -517,7 +517,10 @@ export class ProcessStateStore {
         }
         // A new lane has its default session at once: default@<run>, based on default@default (vscimpb151).
         try { ProcessStateStore.runCreatedHook?.(this.quest, run); } catch { /* the lane stands; the session is made when first needed */ }
-        return select ? this.selectRun(run) : { ok: true, state };
+        if (select) { return this.selectRun(run); }
+        // Not selected, it is a change all the same: RUNS and the window state name the new lane (lanevis1).
+        this.fire();
+        return { ok: true, state };
     }
 
     /** Called after a run is created (extension.ts: creates the run's default session). */

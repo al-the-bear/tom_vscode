@@ -132,11 +132,16 @@ export function collectWindowActivity(context: vscode.ExtensionContext): WindowA
 /** How soon after a change the state file is rewritten (a burst of queue changes writes once). */
 const CHANGE_DEBOUNCE_MS = 1_000;
 
-let writeNow: (() => void) | undefined;
+let writeNow: (() => void | Promise<void>) | undefined;
 
 /** The heartbeat's write (extension.ts), run again when something it reports changes. */
-export function setWindowActivityBeat(beat: () => void): void {
+export function setWindowActivityBeat(beat: () => void | Promise<void>): void {
     writeNow = beat;
+}
+
+/** Write the window state now, not after the debounce: a lane another window created here is seen at once (lanevis1). */
+export async function writeWindowActivityNow(): Promise<void> {
+    await writeNow?.();
 }
 
 /**
@@ -148,7 +153,7 @@ export function watchWindowActivity(context: vscode.ExtensionContext): void {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const soon = (): void => {
         if (timer) { clearTimeout(timer); }
-        timer = setTimeout(() => { timer = undefined; writeNow?.(); }, CHANGE_DEBOUNCE_MS);
+        timer = setTimeout(() => { timer = undefined; void writeNow?.(); }, CHANGE_DEBOUNCE_MS);
     };
     context.subscriptions.push({ dispose: () => { if (timer) { clearTimeout(timer); } } });
     const subscribe = (event: vscode.Event<unknown> | undefined): void => {

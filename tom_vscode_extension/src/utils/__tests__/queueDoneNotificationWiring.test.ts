@@ -100,7 +100,8 @@ describe('queue done-notification wiring', () => {
     test('DW-5: heartbeat', () => {
         const ext = source('src', 'extension.ts');
         assert.match(ext, /setInterval\(\(\) => \{ void beat\(\); \}, HEARTBEAT_INTERVAL_MS\)/);
-        const beat = ext.slice(ext.indexOf('const beat = async'), ext.indexOf('void beat();'));
+        // The write itself (beatOnce); `beat` serialises the writes (lanevis1).
+        const beat = ext.slice(ext.indexOf('const beatOnce = async'), ext.indexOf('void beat();'));
         assert.match(beat, /pid: process\.pid/);
         assert.match(beat, /getCliServerStatus\(\)/);
         assert.match(beat, /mcpServer: getMcpServerStatus\(\)/);

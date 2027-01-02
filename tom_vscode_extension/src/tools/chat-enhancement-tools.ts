@@ -1011,7 +1011,24 @@ export const liveQuestSendAccess: QuestSendAccess = {
     runExists: (quest, run) => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { questRunExists } = require('../managers/promptQueueManager') as typeof import('../managers/promptQueueManager');
-        return questRunExists(quest, run);
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { pendingQuestRequests } = require('../services/windowRequests') as typeof import('../services/windowRequests');
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { targetLaneKnown } = require('../utils/targetLanes') as typeof import('../utils/targetLanes');
+        // A lane the target's window just created, or its inbox holds, counts too (lanevis1).
+        return targetLaneKnown({
+            storesName: questRunExists,
+            sessionNames: (q) => { try { return liveQuestSendAccess.listSessions(q).map((r) => r.name); } catch { return []; } },
+            windowStates: () => toolPort('windowStates')() as never,
+            pendingRequests: (q) => pendingQuestRequests(q) as never,
+            now: () => Date.now(),
+        }, quest, run);
+    },
+    defaultTodoItemText: (quest, kind) => {
+        // The target quest's walk prompt (its group prompts), as tomAi_addQueueItem's default for its own quest.
+        const dirs = groupPromptDirs(quest);
+        const walkPrompt = effectiveGroupDefault(dirs ? readGroupPrompts(dirs) : []).text;
+        return kind === 'todo' ? todoItemPromptText(walkPrompt) : walkPrompt;
     },
     questExists: (quest) => {
         const folder = WsPaths.ai('quests', quest);

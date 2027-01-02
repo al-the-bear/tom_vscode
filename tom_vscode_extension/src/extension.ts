@@ -117,7 +117,7 @@ import { registerProfileSwitch } from './services/profileSwitchLive';
 import { aiFormatStartGate, startAiFormatCheck } from './handlers/aiFormatCheck-handler';
 import { registerUsageLedger } from './services/usageLedgerService';
 import { setAgentSdkUsageStoreDir } from './services/agentSdkUsageSnapshots';
-import { collectWindowActivity, setWindowActivityBeat, watchWindowActivity } from './handlers/windowActivity-handler';
+import { collectWindowActivity, setWindowActivityBeat, watchWindowActivity, writeWindowActivityNow } from './handlers/windowActivity-handler';
 import { registerRunsOverviewView } from './handlers/runsOverview-handler';
 import { mcpLog, disposeMcpLogChannel } from './utils/mcpServerLog';
 import { refreshStatusPage } from './handlers/statusPage-handler';
@@ -782,28 +782,31 @@ export async function activate(context: vscode.ExtensionContext) {
     // servers, so other windows (RUNS, tomAi_sendItemToQuest) can
     // tell a running window from a gone one.
     {
-        let beating = false;
-        const beat = async (): Promise<void> => {
-            if (beating) { return; }
-            beating = true;
-            try {
-                const cli = await getCliServerStatus();
-                writeWindowHeartbeat(wsWindowId, getWorkspaceName(), WsPaths.getWorkspaceQuestId(), {
-                    pid: process.pid,
-                    cliServer: { running: !!cli.running, ...(cli.port ? { port: cli.port } : {}) },
-                    mcpServer: getMcpServerStatus(),
-                    build: checkBuildStatus(),
-                    dartBinaries: summarizeDartBinaries(currentDartBinariesStatus()),
-                    ...windowWorkspaceField(),
-                    // The VS Code variant (Stable, Insiders, …): the remote control tells another variant's windows apart.
-                    ...(vscodeVariantOf(vscode.env.uriScheme) ? { variant: vscodeVariantOf(vscode.env.uriScheme) } : {}),
-                }, collectWindowActivity(context));
-            } finally {
-                beating = false;
-            }
+        // One write at a time, and at most one more waiting: a write asked for while one runs (a lane another window
+        // created here, lanevis1) is made after it, with what is there then; its caller can await it.
+        let chain: Promise<void> = Promise.resolve();
+        let queued = false;
+        const beat = (): Promise<void> => {
+            if (queued) { return chain; }
+            queued = true;
+            chain = chain.then(async () => { queued = false; await beatOnce(); }).catch(() => { /* the next beat writes */ });
+            return chain;
+        };
+        const beatOnce = async (): Promise<void> => {
+            const cli = await getCliServerStatus();
+            writeWindowHeartbeat(wsWindowId, getWorkspaceName(), WsPaths.getWorkspaceQuestId(), {
+                pid: process.pid,
+                cliServer: { running: !!cli.running, ...(cli.port ? { port: cli.port } : {}) },
+                mcpServer: getMcpServerStatus(),
+                build: checkBuildStatus(),
+                dartBinaries: summarizeDartBinaries(currentDartBinariesStatus()),
+                ...windowWorkspaceField(),
+                // The VS Code variant (Stable, Insiders, …): the remote control tells another variant's windows apart.
+                ...(vscodeVariantOf(vscode.env.uriScheme) ? { variant: vscodeVariantOf(vscode.env.uriScheme) } : {}),
+            }, collectWindowActivity(context));
         };
         void beat();
-        setWindowActivityBeat(() => { void beat(); });
+        setWindowActivityBeat(beat);
         const heartbeatTimer = setInterval(() => { void beat(); }, HEARTBEAT_INTERVAL_MS);
         context.subscriptions.push({ dispose: () => clearInterval(heartbeatTimer) });
     }
@@ -1377,7 +1380,10 @@ export async function activate(context: vscode.ExtensionContext) {
             // Another window's agent creates a lane of this quest (05_cex2), now or from the quest's inbox at start.
             createLane: async (input) => {
                 const { createLaneHere } = await import('./tools/laneCreationLive.js');
-                return createLaneHere(input);
+                const outcome = await createLaneHere(input);
+                // The sender may queue into the lane at once: this window's state names it before the reply (lanevis1).
+                if (outcome.ok) { try { await writeWindowActivityNow(); } catch { /* the next beat writes it */ } }
+                return outcome;
             },
             // A remote-control device revoked in another window: its live channels close here when this window serves (02_rmc2).
             remoteRevoke: (deviceId) => {
