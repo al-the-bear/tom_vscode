@@ -388,3 +388,57 @@ export function guidelineLevelGroups(levels: readonly GuidelineLevel[]): { id: s
     }
     return out;
 }
+
+/**
+ * The marker of a rule heading's project-local reference (aog4): `## [local:<project path>/_agent_guidelines/<file> § n]`,
+ * the project path relative to the workspace folder. It says where the guideline is, so it is read without a search.
+ */
+export const LOCAL_REFERENCE_PREFIX = 'local:';
+
+/** A `local:` reference read: the project and the file inside its guidelines folder, or why it is no reference. */
+export type LocalGuidelineReference =
+    | { ok: true; projectPath: string; relPath: string }
+    | { ok: false; error: string };
+
+/** Whether a rule heading's file reference (without its `§` part) is a `local:` one. */
+export function isLocalGuidelineReference(name: string): boolean {
+    return (name ?? '').trim().startsWith(LOCAL_REFERENCE_PREFIX);
+}
+
+/**
+ * A `local:` reference (without its `§` part) split into the project path and the file inside the project's guidelines
+ * folder (`.md` added when missing); undefined for a reference without the marker. The path must be relative to the
+ * workspace folder, without `..`, and name a guidelines folder (either name) with a file after it.
+ */
+export function parseLocalGuidelineReference(name: string): LocalGuidelineReference | undefined {
+    if (!isLocalGuidelineReference(name)) { return undefined; }
+    const rest = name.trim().slice(LOCAL_REFERENCE_PREFIX.length).trim().replace(/\\/g, '/').replace(/^\.\//, '');
+    const form = `write local:<project path>/${GUIDELINE_FOLDER}/<file>, the project path relative to the workspace folder`;
+    if (!rest) { return { ok: false, error: `it names no file: ${form}` }; }
+    if (rest.startsWith('/') || /^[A-Za-z]:\//.test(rest) || rest.split('/').some((seg) => seg === '..')) {
+        return { ok: false, error: `the path must stay inside the workspace folder: ${form}` };
+    }
+    const seg = lastGuidelineSegment(rest.replace(/\/+$/, ''));
+    if (!seg || !seg.before || !seg.after) { return { ok: false, error: `it names no project guidelines folder: ${form}` }; }
+    return { ok: true, projectPath: seg.before, relPath: seg.after.endsWith('.md') ? seg.after : `${seg.after}.md` };
+}
+
+/**
+ * Where a `local:` reference's file is: the file in each of the project's guidelines folders, in the order they are
+ * read (`_agent_guidelines/`, then `_copilot_guidelines/`), whatever folder name the reference writes; the first that
+ * exists is answered. `lookedFor` lists every path tried, relative to the workspace folder.
+ */
+export function resolveLocalGuideline(wsRoot: string, ref: { projectPath: string; relPath: string }): { file?: GuidelineFile; lookedFor: string[] } {
+    const projectAbs = path.join(wsRoot, ...ref.projectPath.split('/'));
+    const lookedFor: string[] = [];
+    for (const name of GUIDELINE_FOLDER_NAMES) {
+        const dir = path.join(projectAbs, name);
+        const abs = path.join(dir, ...ref.relPath.split('/'));
+        lookedFor.push(path.relative(wsRoot, abs).split(path.sep).join('/'));
+        try {
+            const st = fs.statSync(abs);
+            if (st.isFile()) { return { file: { path: ref.relPath, level: 'project', dir, abs, size: st.size }, lookedFor }; }
+        } catch { /* not there */ }
+    }
+    return { lookedFor };
+}

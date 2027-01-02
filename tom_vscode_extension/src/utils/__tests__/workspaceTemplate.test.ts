@@ -37,7 +37,8 @@
  *        /tom_setup_workspace, which itself runs and reports the setup incomplete
  *   WT-14 today's Setup unpacks the two parts as one standalone folder: root and workspace together, the workspace's
  *        CLAUDE.md / AGENTS.md winning, no tom_root.yaml, the token written as `.` so the import resolves
- *   WT-17 every rule heading's bracket (`## [file.md § n]`) in the packed Markdown names a file inside the template
+ *   WT-17 every rule heading's bracket (`## [file.md § n]`) in the packed Markdown names a file inside the template; a
+ *         `local:` bracket (a project's guideline) is reported with the markers to put it in
  *        (vscimpb204): a workspace-part file in the workspace guidelines, the root's guidelines or the root's
  *        documents, a root-part file in the root's only; a name with a `/` as a path; fenced code not read; one that
  *        names nothing refuses the build
@@ -423,6 +424,9 @@ describe('the workspace template in two parts', () => {
         const missing = tpl.checkRuleBrackets([...base, e('workspace/_agent_guidelines/extra.md', '# X\n\n## [gone.md § 2] Somewhere\n')]);
         assert.equal(missing.length, 1);
         assert.match(missing[0], /^workspace\/_agent_guidelines\/extra\.md:3: the rule heading's \[gone\.md § 2\] names no file inside the template/);
+        const local = tpl.checkRuleBrackets([...base, e('workspace/AGENTS.md', '## [local:tom_ai/d4rt/tom_d4rt/_agent_guidelines/bridging.md § 2] A project rule\n')]);
+        assert.equal(local.length, 1, 'a local: bracket never resolves in the template (aog4)');
+        assert.match(local[0], /^workspace\/AGENTS\.md:1: the rule heading's \[local:tom_ai\/d4rt\/tom_d4rt\/_agent_guidelines\/bridging\.md § 2\] names a project's local guideline, which the template does not carry: put it inside <!-- workspace-specific --> markers$/);
         const rootUp = tpl.checkRuleBrackets([...base, e('root/_agent_guidelines/up.md', '## [project_structure.md] the workspace\'s\n')]);
         assert.equal(rootUp.length, 1, 'a root-part file does not resolve in the workspace part');
         // The build refuses a template with one.

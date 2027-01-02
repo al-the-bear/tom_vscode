@@ -684,8 +684,9 @@ const RULE_HEADING = /^#{1,6}\s+\[([^\]]+)\]/;
  * names its detail file (and a section after `§`), looked up as tomAi_readGlobalGuideline does — in the workspace
  * folder's guidelines, then the root's, then the root's own documents; a name with a `/` as a path relative to a
  * guidelines folder or the root. A workspace-part file resolves in both parts, a root-part file in the root part
- * only (a root without workspace folders must stand on its own). Fenced code is not read. Empty when every bracket
- * resolves.
+ * only (a root without workspace folders must stand on its own). A `local:` bracket names a guideline of a project
+ * (`[local:<project path>/_agent_guidelines/<file>]`, aog4), which the template carries none of: it belongs inside
+ * `<!-- workspace-specific -->` markers. Fenced code is not read. Empty when every bracket resolves.
  * @param {Array<{ path: string, data: Buffer }>} entries zip paths with their part
  */
 function checkRuleBrackets(entries) {
@@ -721,6 +722,10 @@ function checkRuleBrackets(entries) {
             const m = RULE_HEADING.exec(line);
             if (!m) { return; }
             const target = m[1].split('§')[0].trim();
+            if (target.startsWith('local:')) {
+                findings.push(`${e.path}:${i + 1}: the rule heading's [${m[1].trim()}] names a project's local guideline, which the template does not carry: put it inside <!-- workspace-specific --> markers`);
+                return;
+            }
             if (!/\.md$/i.test(target)) { return; }
             const ok = part === 'workspace' ? has('workspace', target) || has('root', target) : has('root', target);
             if (!ok) { findings.push(`${e.path}:${i + 1}: the rule heading's [${m[1].trim()}] names no file inside the template (${part === 'workspace' ? 'the workspace guidelines, the root guidelines or the root\'s documents' : 'the root guidelines or the root\'s documents'})`); }

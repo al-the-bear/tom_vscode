@@ -49,6 +49,9 @@ import {
     listRootDocuments,
     markdownHeadings,
     splitSectionRef,
+    isLocalGuidelineReference,
+    parseLocalGuidelineReference,
+    resolveLocalGuideline,
     listLevelFiles,
     listProjectFiles,
     projectGuidelineDirs,
@@ -186,6 +189,8 @@ export async function readGlobalGuidelineImpl(root: string | undefined | Guideli
     // A rule heading's reference: `name.md § 5`. A bare name is looked up on
     // every level in the convention's order; the others of that name are named.
     const ref = splitSectionRef(input.fileName);
+    // A project-local reference (`local:<project path>/_agent_guidelines/<file>`) names its file: read it directly.
+    if (isLocalGuidelineReference(ref.name)) { return readLocalReference(scope, input.fileName, ref.name, ref.section); }
     const bare = normaliseBare(ref.name);
     if (bare) {
         const named = filesNamed(scope.levels, rootDocuments, bare);
@@ -239,6 +244,26 @@ export function rootDocumentAt(root: string | undefined, name: string): Guidelin
         const st = fs.statSync(abs);
         return st.isFile() ? { path: rel, level: 'rootDocument', dir: root, abs, size: st.size } : undefined;
     } catch { return undefined; }
+}
+
+/**
+ * A `local:` reference read (aog4): the file at the project path in the project's guidelines folder (either name),
+ * its `§` section when given. Not found: the paths looked for; no search by the file's name, since the reference says
+ * where the file is.
+ */
+function readLocalReference(scope: GuidelineScope, asked: string, name: string, section: string | undefined): string {
+    const ref = parseLocalGuidelineReference(name);
+    if (!ref) { return `Not a local reference: '${asked}'.`; }
+    if (!ref.ok) { return `Local guideline reference '${asked}' is not readable: ${ref.error}.`; }
+    if (!scope.wsRoot) { return `Local guideline reference '${asked}': no workspace folder to resolve it in.`; }
+    const found = resolveLocalGuideline(scope.wsRoot, ref);
+    if (!found.file) {
+        return `Local guideline not found: '${asked}'. Looked for (relative to the workspace folder):\n` +
+            found.lookedFor.map((p) => `  - ${p}`).join('\n') +
+            `\n\nThe project path is relative to the workspace folder, the file to the project's guidelines folder; ` +
+            `list the project's guidelines with tomAi_listProjectGuidelines {projectPath: "${ref.projectPath}"}.`;
+    }
+    return readWithSection(scope, found.file, section, []);
 }
 
 /** A bare file name (no folder, not absolute), `.md` added; '' for anything else. */
@@ -297,6 +322,8 @@ export const READ_GLOBAL_GUIDELINE_TOOL: SharedToolDefinition<ReadGlobalGuidelin
         `A path (\`dart/coding_guidelines.md\`, \`${GUIDELINE_FOLDER}/…\`) is read relative to the guidelines folders ` +
         `(the workspace folder's file of the same path wins), else as a document of the root (\`sysadm/machines.md\`); one that does not exist is looked up by its file name, and the user is told. ` +
         `A project path ("tom_ai/.../${GUIDELINE_FOLDER}/local_llm.md") is read with tomAi_readProjectGuideline. ` +
+        `A **local reference** \`## [local:<project path>/${GUIDELINE_FOLDER}/<file> § n] …\` (the project path relative to the workspace folder) ` +
+        `is read directly from that project's guidelines folder (either name), with its section; a missing file answers the paths looked for. ` +
         `Omit fileName for the file list and the levels' indexes. Details: doc/llm_tools.md § 4.10.`,
     tags: ['guidelines', 'tom-ai-chat'],
     readOnly: true,
@@ -309,7 +336,8 @@ export const READ_GLOBAL_GUIDELINE_TOOL: SharedToolDefinition<ReadGlobalGuidelin
                     'A rule heading\'s reference (bare name, optionally `§ <n>` / `§ <title>`), bare filename, subfolder/filename, rooted form, or project-style path. Examples: ' +
                     '"repo_skills_userguide.md § 5", ' +
                     '"coding_guidelines.md", "dart/coding_guidelines.md", "_agent_guidelines/coding_guidelines.md", ' +
-                    '"tom_ai/vscode/tom_vscode_extension/_copilot_guidelines/local_llm.md". Omit to list all global files.',
+                    '"tom_ai/vscode/tom_vscode_extension/_copilot_guidelines/local_llm.md", ' +
+                    '"local:tom_ai/d4rt/tom_d4rt/_agent_guidelines/bridging.md § 2" (a local reference). Omit to list all global files.',
             },
         },
     },
@@ -436,7 +464,7 @@ export const SEARCH_GLOBAL_GUIDELINES_TOOL: SharedToolDefinition<SearchGlobalGui
 // Project guidelines — read / list / search
 // ---------------------------------------------------------------------------
 
-interface ReadProjectGuidelineInput { projectPath: string; fileName?: string }
+interface ReadProjectGuidelineInput { projectPath?: string; fileName?: string }
 
 /** A project's guideline folders (both names), from a workspace-relative or absolute project path. */
 function projectDirs(scope: GuidelineScope, projectPath: string): string[] {
@@ -446,8 +474,11 @@ function projectDirs(scope: GuidelineScope, projectPath: string): string[] {
 
 export async function readProjectGuidelineImpl(root: string | undefined | GuidelineScope, input: ReadProjectGuidelineInput): Promise<string> {
     const scope = scopeOf(root);
+    // A project-local reference names its project itself: `projectPath` is not needed (and not used) then.
+    const asked = splitSectionRef(input.fileName ?? '');
+    if (input.fileName && isLocalGuidelineReference(asked.name)) { return readLocalReference(scope, input.fileName, asked.name, asked.section); }
     if (!input.projectPath) {
-        return 'projectPath is required (workspace-relative or absolute). Example: "tom_ai/vscode/tom_vscode_extension".';
+        return 'projectPath is required (workspace-relative or absolute), unless fileName is a local: reference. Example: "tom_ai/vscode/tom_vscode_extension".';
     }
     const dirs = projectDirs(scope, input.projectPath);
     if (dirs.length === 0) {
@@ -468,7 +499,7 @@ export async function readProjectGuidelineImpl(root: string | undefined | Guidel
     // Accept either a bare filename or a glued workspace path —
     // re-classify so callers can pass the same shape they got from
     // findFiles without thinking about which tool to use.
-    const classification = classifyGuidelinePath(input.fileName, scope.wsRoot);
+    const classification = classifyGuidelinePath(asked.name, scope.wsRoot);
     const resolved = resolveInFiles(files, classification.relPath);
     if (!resolved) {
         const filesPreview = files.map((f) => f.path).slice(0, 30).join('\n  - ');
@@ -476,7 +507,7 @@ export async function readProjectGuidelineImpl(root: string | undefined | Guidel
             `Available files (first 30):\n  - ${filesPreview}`;
     }
     if (resolved.byName) { scope.onFoundByName?.(input.fileName, relForDisplay(scope, resolved.file.abs)); }
-    return readFileSafe(resolved.file.abs) ?? `Read error: ${resolved.file.abs}`;
+    return readWithSection(scope, resolved.file, asked.section, []);
 }
 
 async function executeReadProjectGuideline(input: ReadProjectGuidelineInput): Promise<string> {
@@ -493,22 +524,23 @@ export const READ_PROJECT_GUIDELINE_TOOL: SharedToolDefinition<ReadProjectGuidel
         `  - {"projectPath": "tom_ai/basics/tom_build_base", "fileName": "implementation_guidelines.md"}\n` +
         `  - {"projectPath": "tom_ai/vscode/tom_vscode_extension"} → returns the file list + index.md\n\n` +
         `\`projectPath\` is the FOLDER CONTAINING the guidelines folder — not the guidelines folder itself. ` +
+        `\`fileName\` takes a \`§ <n>\` / \`§ <title>\` section, and a local reference (\`local:<project path>/${GUIDELINE_FOLDER}/<file> § n\`, ` +
+        `a rule heading's bracket) names its project itself: \`projectPath\` is not needed then. ` +
         `Use \`tomAi_listProjects\` (if available) or \`tomAi_findFiles\` to discover valid projectPath values.`,
     tags: ['guidelines', 'project', 'tom-ai-chat'],
     readOnly: true,
     inputSchema: {
         type: 'object',
-        required: ['projectPath'],
         properties: {
             projectPath: {
                 type: 'string',
                 description:
-                    'Workspace-relative folder path containing a `_agent_guidelines/` or `_copilot_guidelines/` subfolder. Example: "tom_ai/vscode/tom_vscode_extension".',
+                    'Workspace-relative folder path containing a `_agent_guidelines/` or `_copilot_guidelines/` subfolder. Example: "tom_ai/vscode/tom_vscode_extension". Required unless `fileName` is a local reference.',
             },
             fileName: {
                 type: 'string',
                 description:
-                    'Optional. Bare filename ("local_llm.md"), subfolder/filename, or the full glued path the model saw from a previous tool call (the tool re-extracts the file portion). Omit to get the file list + index.md.',
+                    'Optional. Bare filename ("local_llm.md"), subfolder/filename, or the full glued path the model saw from a previous tool call (the tool re-extracts the file portion), each optionally with `§ <n>` / `§ <title>`; or a local reference ("local:tom_ai/d4rt/tom_d4rt/_agent_guidelines/bridging.md § 2"). Omit to get the file list + index.md.',
             },
         },
     },
