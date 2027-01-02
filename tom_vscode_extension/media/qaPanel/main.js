@@ -35,9 +35,10 @@
 // waiting note for a `wait` item, its answer once clicked; an action posts attentionAction {id, action}, Dismiss
 // attentionDismiss {id}, Archive archiveAttention {id}.
 // The NA Archive and TODO Archive tabs (relevt2) list the Needs attention items and suggested todos moved there with
-// Archive (the host asks the reminder): no reminder first, then the next reminder first; Restore posts restoreArchived
-// {tab, key}, Change reminder changeReminder {tab, key}, Dismiss as on their own tab. A suggestion's Archive posts
-// archiveSuggested {key}.
+// Archive (the host asks the reminder): no reminder first, then the next reminder first. Each is drawn as on its own
+// tab (qaarcfull1: the same card, every action posting as there), with its reminder and when it was archived, and
+// under it the archive bar: Restore posts restoreArchived {tab, key}, Change reminder changeReminder {tab, key},
+// Dismiss as on its own tab. A suggestion's Archive posts archiveSuggested {key}.
 // On the remote (state.remote; the idea remote_control, part-qa) the page is one column under 600 px — the list, then
 // the entry with Back —, copies within the tap (the state's copy texts; a copy action's data-copy) instead of asking the
 // host, and leaves the desk-only "other window" link out; a Needs attention run started here shows its state, the end
@@ -523,37 +524,50 @@
             pageSuggested.innerHTML = '<div class="empty">' + (state.search ? 'No suggested todo matches the search' : 'No todo is suggested') + ' for ' + esc((state.quests || []).join(', ') || 'this filter') + '.</div>';
             return;
         }
-        pageSuggested.innerHTML = '<div class="dec-head">' + rows.length + ' suggested todo' + (rows.length === 1 ? '' : 's') + ' waiting for your review</div>' + rows.map(function (r) {
-            var o = r.origin || {};
-            var origin = o.quest ? (o.todo ? todoLink(o.todo, o.quest, o.quest + '/' + o.todo) : esc(o.quest) + (o.run ? ' (run ' + esc(o.run) + ')' : '')) : '<span class="muted">unknown</span>';
-            var open = !!unfolded[r.key];
-            return '<section class="dec-todo sug-todo" data-key="' + esc(r.key) + '">'
-                + '<div class="sug-head">'
-                + '<span class="codicon codicon-lightbulb"></span>'
-                + '<b class="dec-todo-title">' + esc(r.title || r.id) + '</b>'
-                + '<span class="sug-quest" title="The quest it is suggested for">' + esc(r.quest) + '</span>'
-                + (r.source === 'answer' ? '<span class="badge" title="From an answer: ' + esc(r.answerTitle || '') + '">from an answer</span>' : '')
-                + '</div>'
-                + '<div class="sug-meta">'
-                + '<span>id <span class="id">' + esc(r.id) + '</span></span>'
-                + '<span>from ' + origin + '</span>'
-                + (r.at ? '<span>' + esc(time(r.at)) + '</span>' : '')
-                + '</div>'
-                + (r.reason ? '<div class="sug-reason"><span class="muted">Why:</span> ' + esc(r.reason) + '</div>' : '')
-                // A stored suggestion Add todo cannot create as it is (sugcheck1): the reason, and Add todo opens it to edit.
-                + (r.addProblem ? '<div class="sug-problem" title="Add todo checks the record as tomAi_createQuestTodo does"><span class="codicon codicon-warning"></span> Cannot be added as it is: ' + esc(r.addProblem) + '</div>' : '')
-                + (r.descriptionHtml ? '<div class="sug-desc answer' + (open ? '' : ' folded') + '">' + r.descriptionHtml + '</div>'
-                    + '<button class="link" data-sug-fold="' + esc(r.key) + '">' + (open ? 'Fold' : 'Show all') + '</button>' : '')
-                + '<div class="dec-bar">'
-                + (r.addProblem
-                    ? '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Opens the record for editing (the file it is stored in) with the reason; fixed, Add todo files it">Add todo (edit first)</button>'
-                    : '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Pick its id and where it goes (as it is, an id group, a group todo, a new group todo, a new prefix), then file it">Add todo</button>'
-                        + '<button class="btn secondary" data-sug-add="' + esc(r.key) + '" data-sug-queue="1" title="' + ADD_AND_QUEUE_TIP + '">Add and queue</button>')
-                + (r.source === 'suggestion' ? '<button class="btn secondary" data-sug-archive="' + esc(r.key) + '" title="Move it to the TODO Archive; you pick when it comes back (or never)">Archive</button>' : '')
-                + (r.source === 'suggestion' ? '<button class="btn secondary" data-sug-dismiss="' + esc(r.key) + '" title="Decline it (asks an optional reason); it moves to the quest\'s todos-suggested-deleted file">Dismiss</button>' : '')
-                + (o.todo ? '<button class="btn secondary" data-sug-origin="' + esc(r.key) + '" data-quest="' + esc(o.quest) + '" data-todo="' + esc(o.todo) + '" title="The todo it was suggested from, in the TODO panel">Open origin</button>' : '')
-                + '</div>' + renderEntryActions('suggested', r.key, r.actions) + '</section>';
-        }).join('');
+        pageSuggested.innerHTML = '<div class="dec-head">' + rows.length + ' suggested todo' + (rows.length === 1 ? '' : 's') + ' waiting for your review</div>'
+            + rows.map(function (r) { return suggestedCard(r, 'live'); }).join('');
+    }
+
+    /**
+     * A suggested todo's card (qaarcfull1), on the Suggested todos tab (`live`) and in the TODO Archive (`archived`):
+     * the same title, quest, id, origin, reason, description and buttons — Add todo, Add and queue, Open origin and its
+     * entry actions. Archived, it carries the archive marks (when it comes back, when it was archived) and its Archive
+     * and Dismiss give way to the archive bar below (Restore, Change reminder, Dismiss).
+     */
+    function suggestedCard(r, mode) {
+        var archived = mode === 'archived';
+        var o = r.origin || {};
+        var origin = o.quest ? (o.todo ? todoLink(o.todo, o.quest, o.quest + '/' + o.todo) : esc(o.quest) + (o.run ? ' (run ' + esc(o.run) + ')' : '')) : '<span class="muted">unknown</span>';
+        var open = !!unfolded[r.key];
+        return '<section class="dec-todo sug-todo' + (archived ? ' arc-item' : '') + '" data-key="' + esc(r.key) + '">'
+            + '<div class="sug-head">'
+            + '<span class="codicon codicon-lightbulb"></span>'
+            + '<b class="dec-todo-title">' + esc(r.title || r.id) + '</b>'
+            + '<span class="sug-quest" title="The quest it is suggested for">' + esc(r.quest) + '</span>'
+            + (r.source === 'answer' ? '<span class="badge" title="From an answer: ' + esc(r.answerTitle || '') + '">from an answer</span>' : '')
+            + (archived ? reminderBadge(r) : '')
+            + '</div>'
+            + '<div class="sug-meta">'
+            + '<span>id <span class="id">' + esc(r.id) + '</span></span>'
+            + '<span>from ' + origin + '</span>'
+            + (r.at ? '<span>' + esc(time(r.at)) + '</span>' : '')
+            + (archived ? archivedAt(r) : '')
+            + '</div>'
+            + (r.reason ? '<div class="sug-reason"><span class="muted">Why:</span> ' + esc(r.reason) + '</div>' : '')
+            // A stored suggestion Add todo cannot create as it is (sugcheck1): the reason, and Add todo opens it to edit.
+            + (r.addProblem ? '<div class="sug-problem" title="Add todo checks the record as tomAi_createQuestTodo does"><span class="codicon codicon-warning"></span> Cannot be added as it is: ' + esc(r.addProblem) + '</div>' : '')
+            + (r.descriptionHtml ? '<div class="sug-desc answer' + (open ? '' : ' folded') + '">' + r.descriptionHtml + '</div>'
+                + '<button class="link" data-sug-fold="' + esc(r.key) + '">' + (open ? 'Fold' : 'Show all') + '</button>' : '')
+            + '<div class="dec-bar">'
+            + (r.addProblem
+                ? '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Opens the record for editing (the file it is stored in) with the reason; fixed, Add todo files it">Add todo (edit first)</button>'
+                : '<button class="btn" data-sug-add="' + esc(r.key) + '" title="Pick its id and where it goes (as it is, an id group, a group todo, a new group todo, a new prefix), then file it">Add todo</button>'
+                    + '<button class="btn secondary" data-sug-add="' + esc(r.key) + '" data-sug-queue="1" title="' + ADD_AND_QUEUE_TIP + '">Add and queue</button>')
+            + (r.source === 'suggestion' && !archived ? '<button class="btn secondary" data-sug-archive="' + esc(r.key) + '" title="Move it to the TODO Archive; you pick when it comes back (or never)">Archive</button>' : '')
+            + (r.source === 'suggestion' && !archived ? '<button class="btn secondary" data-sug-dismiss="' + esc(r.key) + '" title="Decline it (asks an optional reason); it moves to the quest\'s todos-suggested-deleted file">Dismiss</button>' : '')
+            + (o.todo ? '<button class="btn secondary" data-sug-origin="' + esc(r.key) + '" data-quest="' + esc(o.quest) + '" data-todo="' + esc(o.todo) + '" title="The todo it was suggested from, in the TODO panel">Open origin</button>' : '')
+            + '</div>' + renderEntryActions('suggested', r.key, r.actions)
+            + (archived ? archiveBar(r.key, 'todoArchive') : '') + '</section>';
     }
 
     /** The tooltip of every Add and queue button (rmcfollow8). */
@@ -630,38 +644,50 @@
             pageAttention.innerHTML = aloneHtml + '<div class="empty">' + (state.search ? 'No item matches the search.' : 'Nothing needs your attention on this machine.') + '</div>';
             return;
         }
-        pageAttention.innerHTML = aloneHtml + '<div class="dec-head">' + rows.length + ' item' + (rows.length === 1 ? '' : 's') + ' need' + (rows.length === 1 ? 's' : '') + ' your attention (every quest and script of this machine)</div>' + rows.map(function (r) {
-            var s = r.source || {};
-            var from = [esc(s.script || 'a script'), s.quest ? 'quest ' + esc(s.quest) + (s.run ? ' (run ' + esc(s.run) + ')' : '') : '', 'on ' + esc(s.host || 'unknown host')]
-                .filter(function (x) { return x; }).join(', ');
-            var waiting = r.mode === 'wait' && !r.answered;
-            return '<section class="dec-todo att-item' + (r.isNew ? ' new' : '') + (waiting ? ' waiting' : '') + '" data-id="' + esc(r.id) + '">'
-                + '<div class="sug-head">'
-                + '<span class="codicon codicon-warning"></span>'
-                + '<b class="dec-todo-title">' + esc(r.title) + '</b>'
-                + (r.isNew ? '<span class="badge">new</span>' : '')
-                + '</div>'
-                + '<div class="sug-meta att-source">'
-                + '<span>from ' + from + '</span>'
-                + (s.cwd ? '<span>in <span class="id">' + esc(s.cwd) + '</span></span>' : '')
-                + '<span title="' + esc(r.created) + '">since ' + esc(time(r.created)) + '</span>'
-                + '</div>'
-                + (waiting ? '<div class="att-waiting"><span class="codicon codicon-loading"></span> ' + (s.script === 'tomAi_needsAttention' ? 'An agent' : 'A script') + ' is waiting for your answer.</div>' : '')
-                + (r.answered ? '<div class="att-answered">Answered: <b>' + esc(r.answered.label) + '</b> at ' + esc(time(r.answered.at)) + (r.mode === 'wait' ? ' — the script that waits for it closes the item' : '') + '</div>' : '')
-                + (r.todos && r.todos.length ? '<div class="att-todos">Taken up: ' + r.todos.map(function (t) { return todoLink(t, s.quest || ''); }).join(', ') + '</div>' : '')
-                + (r.textHtml ? '<div class="answer att-text">' + r.textHtml + '</div>' : '')
-                + '<div class="dec-bar">'
-                + (r.actions || []).map(function (a, i) {
-                    var attrs = ' data-att-action="' + esc(a.id) + '" data-att-item="' + esc(r.id) + '" data-kind="' + esc(a.kind) + '"';
-                    return '<button class="btn' + (i === 0 ? '' : ' secondary') + '"' + attrs
-                        + (a.copy ? ' data-copy="' + esc(a.copy) + '"' : '')
-                        + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>'
-                        + (addsTodo(a.kind) ? '<button class="btn secondary"' + attrs + ' data-att-queue="1" title="' + ADD_AND_QUEUE_TIP + '"><span class="codicon codicon-list-ordered"></span> ' + esc(andQueueLabel(a)) + '</button>' : '');
-                }).join('')
-                + '<button class="btn secondary" data-att-archive="' + esc(r.id) + '" title="Move it to the NA Archive; you pick when it comes back (or never)">Archive</button>'
-                + '<button class="btn secondary" data-att-dismiss="' + esc(r.id) + '" title="Take it off the tab; a waiting script is told it was dismissed">Dismiss</button>'
-                + '</div>' + runHtml(runs[r.id], false) + '</section>';
-        }).join('');
+        pageAttention.innerHTML = aloneHtml + '<div class="dec-head">' + rows.length + ' item' + (rows.length === 1 ? '' : 's') + ' need' + (rows.length === 1 ? 's' : '') + ' your attention (every quest and script of this machine)</div>'
+            + rows.map(function (r) { return attentionCard(r, 'live'); }).join('');
+    }
+
+    /**
+     * A Needs attention item's card (qaarcfull1), on the Needs attention tab (`live`) and in the NA Archive
+     * (`archived`): the same title, source, waiting note, answer, taken-up todos, text, action buttons and run. Archived,
+     * it carries the archive marks and its Archive and Dismiss give way to the archive bar below.
+     */
+    function attentionCard(r, mode) {
+        var archived = mode === 'archived';
+        var s = r.source || {};
+        var from = [esc(s.script || 'a script'), s.quest ? 'quest ' + esc(s.quest) + (s.run ? ' (run ' + esc(s.run) + ')' : '') : '', 'on ' + esc(s.host || 'unknown host')]
+            .filter(function (x) { return x; }).join(', ');
+        var waiting = r.mode === 'wait' && !r.answered;
+        return '<section class="dec-todo att-item' + (r.isNew && !archived ? ' new' : '') + (waiting ? ' waiting' : '') + (archived ? ' arc-item' : '') + '" data-id="' + esc(r.id) + '"' + (archived ? ' data-key="' + esc(r.id) + '"' : '') + '>'
+            + '<div class="sug-head">'
+            + '<span class="codicon codicon-warning"></span>'
+            + '<b class="dec-todo-title">' + esc(r.title) + '</b>'
+            + (r.isNew && !archived ? '<span class="badge">new</span>' : '')
+            + (archived ? reminderBadge(r) : '')
+            + '</div>'
+            + '<div class="sug-meta att-source">'
+            + '<span>from ' + from + '</span>'
+            + (s.cwd ? '<span>in <span class="id">' + esc(s.cwd) + '</span></span>' : '')
+            + '<span title="' + esc(r.created) + '">since ' + esc(time(r.created)) + '</span>'
+            + (archived ? archivedAt(r) : '')
+            + '</div>'
+            + (waiting ? '<div class="att-waiting"><span class="codicon codicon-loading"></span> ' + (s.script === 'tomAi_needsAttention' ? 'An agent' : 'A script') + ' is waiting for your answer.</div>' : '')
+            + (r.answered ? '<div class="att-answered">Answered: <b>' + esc(r.answered.label) + '</b> at ' + esc(time(r.answered.at)) + (r.mode === 'wait' ? ' — the script that waits for it closes the item' : '') + '</div>' : '')
+            + (r.todos && r.todos.length ? '<div class="att-todos">Taken up: ' + r.todos.map(function (t) { return todoLink(t, s.quest || ''); }).join(', ') + '</div>' : '')
+            + (r.textHtml ? '<div class="answer att-text">' + r.textHtml + '</div>' : '')
+            + '<div class="dec-bar">'
+            + (r.actions || []).map(function (a, i) {
+                var attrs = ' data-att-action="' + esc(a.id) + '" data-att-item="' + esc(r.id) + '" data-kind="' + esc(a.kind) + '"';
+                return '<button class="btn' + (i === 0 ? '' : ' secondary') + '"' + attrs
+                    + (a.copy ? ' data-copy="' + esc(a.copy) + '"' : '')
+                    + (a.detail ? ' title="' + esc(a.detail) + '"' : '') + '><span class="codicon codicon-' + (ATT_ICON[a.kind] || 'circle-filled') + '"></span> ' + esc(a.label) + '</button>'
+                    + (addsTodo(a.kind) ? '<button class="btn secondary"' + attrs + ' data-att-queue="1" title="' + ADD_AND_QUEUE_TIP + '"><span class="codicon codicon-list-ordered"></span> ' + esc(andQueueLabel(a)) + '</button>' : '');
+            }).join('')
+            + (archived ? '' : '<button class="btn secondary" data-att-archive="' + esc(r.id) + '" title="Move it to the NA Archive; you pick when it comes back (or never)">Archive</button>'
+                + '<button class="btn secondary" data-att-dismiss="' + esc(r.id) + '" title="Take it off the tab; a waiting script is told it was dismissed">Dismiss</button>')
+            + '</div>' + runHtml(runs[r.id], false)
+            + (archived ? archiveBar(r.id, 'naArchive') : '') + '</section>';
     }
 
     /** When an archived entry comes back, in words: `back <time>`, or `no reminder`. */
@@ -669,10 +695,34 @@
         return mark && mark.remindAt ? 'back ' + time(mark.remindAt) : 'no reminder';
     }
 
+    /** An archived entry's reminder badge: `back <time>` or `no reminder`. */
+    function reminderBadge(r) {
+        var mark = r.archived || {};
+        return '<span class="badge arc-reminder' + (mark.remindAt ? '' : ' none') + '" title="' + esc(mark.remindAt || '') + '">' + esc(reminderText(mark)) + '</span>';
+    }
+
+    /** When an entry was archived, for its meta line. */
+    function archivedAt(r) {
+        var mark = r.archived || {};
+        return '<span class="arc-at" title="' + esc(mark.at || '') + '">archived ' + esc(time(mark.at)) + '</span>';
+    }
+
+    /** The archive bar under an archived card: Restore, Change reminder, Dismiss (as on its own tab). */
+    function archiveBar(key, tabId) {
+        var na = tabId === 'naArchive';
+        return '<div class="dec-bar arc-bar">'
+            + '<button class="btn" data-arc-restore="' + esc(key) + '" data-arc-tab="' + tabId + '" title="Back to ' + (na ? 'Needs attention' : 'Suggested todos') + ' now">Restore</button>'
+            + '<button class="btn secondary" data-arc-remind="' + esc(key) + '" data-arc-tab="' + tabId + '" title="Pick another reminder (or none)">Change reminder</button>'
+            + (na
+                ? '<button class="btn secondary" data-att-dismiss="' + esc(key) + '" title="Close it; a waiting script is told it was dismissed">Dismiss</button>'
+                : '<button class="btn secondary" data-sug-dismiss="' + esc(key) + '" title="Decline it (asks an optional reason); it moves to the quest\'s todos-suggested-deleted file">Dismiss</button>')
+            + '</div>';
+    }
+
     /**
      * The NA Archive and TODO Archive tabs (relevt2): the entries as the host orders them (no reminder first, then the
-     * next reminder first), each with its title, where it is from, when it was archived and when it comes back, its
-     * text folded, and Restore, Change reminder and Dismiss.
+     * next reminder first), each drawn as on its own tab with every option it has there (qaarcfull1), the reminder and
+     * when it was archived, and the archive bar below: Restore, Change reminder, Dismiss.
      */
     function renderArchive() {
         var na = state.tab === 'naArchive';
@@ -681,36 +731,8 @@
             pageArchive.innerHTML = '<div class="empty">' + (state.search ? 'Nothing archived matches the search.' : na ? 'No Needs attention item is archived.' : 'No suggested todo is archived for ' + esc((state.quests || []).join(', ') || 'this filter') + '.') + '</div>';
             return;
         }
-        var tabId = na ? 'naArchive' : 'todoArchive';
-        pageArchive.innerHTML = '<div class="dec-head">' + rows.length + (na ? ' archived Needs attention item' : ' archived suggested todo') + (rows.length === 1 ? '' : 's') + ' — no reminder first, then the next reminder first</div>' + rows.map(function (r) {
-            var key = na ? r.id : r.key;
-            var mark = r.archived || {};
-            var s = r.source || {};
-            var from = na
-                ? 'from ' + [esc(s.script || 'a script'), s.quest ? 'quest ' + esc(s.quest) : '', 'on ' + esc(s.host || 'unknown host')].filter(function (x) { return x; }).join(', ')
-                : 'for ' + esc(r.quest) + ' · id <span class="id">' + esc(r.id) + '</span>';
-            var body = na ? r.textHtml : r.descriptionHtml;
-            var open = !!unfolded['arc|' + key];
-            return '<section class="dec-todo arc-item" data-key="' + esc(key) + '">'
-                + '<div class="sug-head">'
-                + '<span class="codicon codicon-archive"></span>'
-                + '<b class="dec-todo-title">' + esc(r.title || r.id) + '</b>'
-                + '<span class="badge arc-reminder' + (mark.remindAt ? '' : ' none') + '" title="' + esc(mark.remindAt || '') + '">' + esc(reminderText(mark)) + '</span>'
-                + '</div>'
-                + '<div class="sug-meta">'
-                + '<span>' + from + '</span>'
-                + '<span title="' + esc(mark.at || '') + '">archived ' + esc(time(mark.at)) + '</span>'
-                + '</div>'
-                + (body ? '<div class="answer arc-text' + (open ? '' : ' folded') + '">' + body + '</div>'
-                    + '<button class="link" data-arc-fold="' + esc(key) + '">' + (open ? 'Fold' : 'Show all') + '</button>' : '')
-                + '<div class="dec-bar">'
-                + '<button class="btn" data-arc-restore="' + esc(key) + '" data-arc-tab="' + tabId + '" title="Back to ' + (na ? 'Needs attention' : 'Suggested todos') + ' now">Restore</button>'
-                + '<button class="btn secondary" data-arc-remind="' + esc(key) + '" data-arc-tab="' + tabId + '" title="Pick another reminder (or none)">Change reminder</button>'
-                + (na
-                    ? '<button class="btn secondary" data-att-dismiss="' + esc(key) + '" title="Close it; a waiting script is told it was dismissed">Dismiss</button>'
-                    : '<button class="btn secondary" data-sug-dismiss="' + esc(key) + '" title="Decline it (asks an optional reason); it moves to the quest\'s todos-suggested-deleted file">Dismiss</button>')
-                + '</div></section>';
-        }).join('');
+        pageArchive.innerHTML = '<div class="dec-head">' + rows.length + (na ? ' archived Needs attention item' : ' archived suggested todo') + (rows.length === 1 ? '' : 's') + ' — no reminder first, then the next reminder first</div>'
+            + rows.map(function (r) { return na ? attentionCard(r, 'archived') : suggestedCard(r, 'archived'); }).join('');
     }
 
     /** The Decisions page's last markup: a refresh that would write the same leaves the page alone. */
@@ -990,41 +1012,49 @@
         }
     });
 
-    pageSuggested.addEventListener('click', function (ev) {
+    /** The page's cards again after a fold: the tab that shows them. */
+    function renderCards() {
+        if (state.tab === 'suggested') { renderSuggested(); } else if (state.tab === 'naArchive' || state.tab === 'todoArchive') { renderArchive(); }
+    }
+
+    /** A click on a suggested todo's card (its tab, or the TODO Archive); answers whether it was one of its buttons. */
+    function suggestedClick(ev) {
         var add = ev.target.closest('button[data-sug-add]');
-        if (add) { vscode.postMessage(withQueue({ type: 'addSuggested', key: add.getAttribute('data-sug-add') }, add, 'data-sug-queue')); return; }
+        if (add) { vscode.postMessage(withQueue({ type: 'addSuggested', key: add.getAttribute('data-sug-add') }, add, 'data-sug-queue')); return true; }
         var dismiss = ev.target.closest('button[data-sug-dismiss]');
-        if (dismiss) { vscode.postMessage({ type: 'dismissSuggested', key: dismiss.getAttribute('data-sug-dismiss') }); return; }
+        if (dismiss) { vscode.postMessage({ type: 'dismissSuggested', key: dismiss.getAttribute('data-sug-dismiss') }); return true; }
         var archive = ev.target.closest('button[data-sug-archive]');
-        if (archive) { vscode.postMessage({ type: 'archiveSuggested', key: archive.getAttribute('data-sug-archive') }); return; }
+        if (archive) { vscode.postMessage({ type: 'archiveSuggested', key: archive.getAttribute('data-sug-archive') }); return true; }
         var origin = ev.target.closest('button[data-sug-origin]');
-        if (origin) { vscode.postMessage({ type: 'revealTodo', quest: origin.getAttribute('data-quest'), id: origin.getAttribute('data-todo') }); return; }
+        if (origin) { vscode.postMessage({ type: 'revealTodo', quest: origin.getAttribute('data-quest'), id: origin.getAttribute('data-todo') }); return true; }
         var fold = ev.target.closest('button[data-sug-fold]');
-        if (fold) { var k = fold.getAttribute('data-sug-fold'); unfolded[k] = !unfolded[k]; renderSuggested(); }
-    });
+        if (fold) { var k = fold.getAttribute('data-sug-fold'); unfolded[k] = !unfolded[k]; renderCards(); return true; }
+        return false;
+    }
 
-    pageAttention.addEventListener('click', function (ev) {
+    /** A click on a Needs attention item's card (its tab, or the NA Archive); answers whether it was one of its buttons. */
+    function attentionClick(ev) {
         var act = ev.target.closest('button[data-att-action]');
-        if (act) { vscode.postMessage(withQueue({ type: 'attentionAction', id: act.getAttribute('data-att-item'), action: act.getAttribute('data-att-action') }, act, 'data-att-queue')); return; }
+        if (act) { vscode.postMessage(withQueue({ type: 'attentionAction', id: act.getAttribute('data-att-item'), action: act.getAttribute('data-att-action') }, act, 'data-att-queue')); return true; }
         var dismiss = ev.target.closest('button[data-att-dismiss]');
-        if (dismiss) { vscode.postMessage({ type: 'attentionDismiss', id: dismiss.getAttribute('data-att-dismiss') }); return; }
+        if (dismiss) { vscode.postMessage({ type: 'attentionDismiss', id: dismiss.getAttribute('data-att-dismiss') }); return true; }
         var archive = ev.target.closest('button[data-att-archive]');
-        if (archive) { vscode.postMessage({ type: 'archiveAttention', id: archive.getAttribute('data-att-archive') }); return; }
+        if (archive) { vscode.postMessage({ type: 'archiveAttention', id: archive.getAttribute('data-att-archive') }); return true; }
         var stop = ev.target.closest('button[data-att-stop]');
-        if (stop) { stop.disabled = true; vscode.postMessage({ type: 'attentionStop', id: stop.getAttribute('data-att-stop') }); }
-    });
+        if (stop) { stop.disabled = true; vscode.postMessage({ type: 'attentionStop', id: stop.getAttribute('data-att-stop') }); return true; }
+        return false;
+    }
 
+    pageSuggested.addEventListener('click', suggestedClick);
+    pageAttention.addEventListener('click', attentionClick);
+
+    // An archived card's own buttons post as on its tab; the archive bar adds Restore and Change reminder.
     pageArchive.addEventListener('click', function (ev) {
         var restore = ev.target.closest('button[data-arc-restore]');
         if (restore) { vscode.postMessage({ type: 'restoreArchived', tab: restore.getAttribute('data-arc-tab'), key: restore.getAttribute('data-arc-restore') }); return; }
         var remind = ev.target.closest('button[data-arc-remind]');
         if (remind) { vscode.postMessage({ type: 'changeReminder', tab: remind.getAttribute('data-arc-tab'), key: remind.getAttribute('data-arc-remind') }); return; }
-        var attDismiss = ev.target.closest('button[data-att-dismiss]');
-        if (attDismiss) { vscode.postMessage({ type: 'attentionDismiss', id: attDismiss.getAttribute('data-att-dismiss') }); return; }
-        var sugDismiss = ev.target.closest('button[data-sug-dismiss]');
-        if (sugDismiss) { vscode.postMessage({ type: 'dismissSuggested', key: sugDismiss.getAttribute('data-sug-dismiss') }); return; }
-        var fold = ev.target.closest('button[data-arc-fold]');
-        if (fold) { var k = 'arc|' + fold.getAttribute('data-arc-fold'); unfolded[k] = !unfolded[k]; renderArchive(); }
+        if (state.tab === 'naArchive') { attentionClick(ev); } else { suggestedClick(ev); }
     });
 
     window.addEventListener('message', function (ev) {
@@ -1042,7 +1072,7 @@
         // A Needs attention run started from the remote: its state and the end of its output.
         if (msg.type === 'attentionRun' && msg.id) {
             runs[msg.id] = msg;
-            if (state && state.tab === 'attention') { renderAttention(); }
+            if (state && state.tab === 'attention') { renderAttention(); } else if (state && state.tab === 'naArchive') { renderArchive(); }
         }
         // Answer done or Skip was refused: the todo is back on the list.
         if (msg.type === 'decisionBack' && msg.key) { delete gone[msg.key]; if (state) { render(); } }

@@ -62,7 +62,10 @@
  *   the next reminder first, with Restore and Change reminder
  *   (`restoreArchived` / `changeReminder` {tab, key}). At the reminder the
  *   entry is back on its tab (services/qaArchiveReminders.ts, every window,
- *   whether the editor is open or not) and USER NOTIFICATIONS says so.
+ *   whether the editor is open or not) and USER NOTIFICATIONS says so. An
+ *   archived entry's rows are the live tabs' own (qaarcfull1), so each keeps
+ *   every action, handled by the same messages; one that ends the entry takes
+ *   its archive mark with it (the stores drop it on close, add and dismiss).
  *
  * Each tab counts its new entries from this machine's read marker
  * (services/qaPageData.ts); showing a tab marks its entries read. The page

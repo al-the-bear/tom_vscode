@@ -6,9 +6,13 @@
  *   QARD-2 Archive buttons: on a Needs attention item (archiveAttention {id}) and on a stored suggestion
  *          (archiveSuggested {key}); an answer's suggested todo has none
  *   QARD-3 an archive entry, in the host's order: title (escaped), "back <time>" or "no reminder", where it is from, when
- *          archived, its text folded (Show all); Restore (restoreArchived {tab, key}), Change reminder (changeReminder
- *          {tab, key}) and Dismiss (as on its own tab)
+ *          archived; the archive bar: Restore (restoreArchived {tab, key}), Change reminder (changeReminder {tab, key})
+ *          and Dismiss (as on its own tab)
  *   QARD-4 an empty archive says so
+ *   QARD-5 (qaarcfull1) an archived entry drawn as on its own tab: a Needs attention item's action buttons (with Add
+ *          and queue), taken-up todos and text, each posting as there (attentionAction {id, action}); a suggestion's
+ *          Add todo, Add and queue, Open origin, reason, description fold and entry actions; no Archive, and Dismiss
+ *          only once, in the archive bar, which comes after the entry's own buttons
  */
 
 import test, { describe } from 'node:test';
@@ -86,9 +90,8 @@ describe('the archives', () => {
         assert.equal(items[0].querySelector('.arc-reminder').textContent, 'no reminder');
         assert.match(items[1].querySelector('.arc-reminder').textContent, /^back 2027-01-03 \d\d:\d\d$/);
         assert.match(items[1].querySelector('.sug-meta').textContent, /from a script, quest q9, on bigbeast/);
-        assert.ok(items[0].querySelector('.arc-text').classList.contains('folded'));
-        items[0].querySelector('button[data-arc-fold]').click();
-        assert.ok(!doc.querySelector('#page-archive .arc-text').classList.contains('folded'), 'Show all');
+        assert.match(items[0].querySelector('.sug-meta').textContent, /archived \d{4}-\d\d-\d\d \d\d:\d\d/);
+        assert.equal(items[0].querySelector('.att-text').innerHTML, '<p>The lock.</p>', 'its text, as on its tab');
         doc.querySelector('button[data-arc-restore="att-1"]').click();
         assert.deepEqual(posted.pop(), { type: 'restoreArchived', tab: 'naArchive', key: 'att-1' });
         doc.querySelector('button[data-arc-remind="att-2"]').click();
@@ -96,7 +99,8 @@ describe('the archives', () => {
         doc.querySelector('#page-archive button[data-att-dismiss="att-2"]').click();
         assert.deepEqual(posted.pop(), { type: 'attentionDismiss', id: 'att-2' });
         send({ ...BASE, tab: 'todoArchive' });
-        assert.match(doc.querySelector('#page-archive .sug-meta').textContent, /for q1 · id sug1/);
+        assert.match(doc.querySelector('#page-archive .sug-meta').textContent, /id sug1/);
+        assert.match(doc.querySelector('#page-archive .sug-quest').textContent, /q1/);
         doc.querySelector('button[data-arc-restore="s|q1|sug1"]').click();
         assert.deepEqual(posted.pop(), { type: 'restoreArchived', tab: 'todoArchive', key: 's|q1|sug1' });
         doc.querySelector('#page-archive button[data-sug-dismiss="s|q1|sug1"]').click();
@@ -109,5 +113,45 @@ describe('the archives', () => {
         assert.match(doc.getElementById('page-archive').textContent, /No Needs attention item is archived/);
         send({ ...BASE, tab: 'todoArchive', todoArchive: [], search: 'x' });
         assert.match(doc.getElementById('page-archive').textContent, /Nothing archived matches the search/);
+    });
+
+    test('QARD-5: an archived entry keeps its own options', (t) => {
+        const { doc, posted, send } = page(t);
+        const na = [{
+            ...NA[0], todos: ['t7'], source: { host: 'mbp', quest: 'q1', script: 'tom_ci' },
+            actions: [{ id: 'ok', label: 'OK', kind: 'answer' }, { id: 'add', label: 'Add todo', kind: 'suggestTodo' }, { id: 'cp', label: 'Copy', kind: 'copy', copy: 'echo 1' }],
+        }];
+        send({ ...BASE, naArchive: na });
+        const card = doc.querySelector('#page-archive section.arc-item');
+        const buttons = Array.prototype.map.call(card.querySelectorAll('button'), (b: Json) => b.textContent.trim());
+        assert.deepEqual(buttons, ['OK', 'Add todo', 'Add todo and queue', 'Copy', 'Restore', 'Change reminder', 'Dismiss'], 'the entry\'s own buttons, then the archive bar');
+        assert.equal(card.querySelector('button[data-att-archive]'), null, 'no Archive');
+        assert.equal(card.querySelectorAll('button[data-att-dismiss]').length, 1, 'Dismiss once, in the archive bar');
+        assert.ok(card.querySelector('.arc-bar button[data-att-dismiss]'));
+        assert.match(card.querySelector('.att-todos').textContent, /Taken up: t7/);
+        card.querySelector('button[data-att-action="ok"]').click();
+        assert.deepEqual(posted.pop(), { type: 'attentionAction', id: 'att-1', action: 'ok' });
+        card.querySelector('button[data-att-action="add"][data-att-queue]').click();
+        assert.deepEqual(posted.pop(), { type: 'attentionAction', id: 'att-1', action: 'add', andQueue: true });
+
+        const sug = [{ ...SUG[0], reason: 'Because.', origin: { quest: 'q1', todo: 'o1' }, actions: [{ id: 'cp', label: 'Copy it', kind: 'copy', copy: 'echo s' }] }];
+        send({ ...BASE, tab: 'todoArchive', todoArchive: sug });
+        const s2 = doc.querySelector('#page-archive section.arc-item');
+        const sbuttons = Array.prototype.map.call(s2.querySelectorAll('button'), (b: Json) => b.textContent.trim());
+        assert.deepEqual(sbuttons, ['Show all', 'Add todo', 'Add and queue', 'Open origin', 'Copy it', 'Restore', 'Change reminder', 'Dismiss']);
+        assert.match(s2.querySelector('.sug-reason').textContent, /Because\./);
+        assert.equal(s2.querySelector('button[data-sug-archive]'), null);
+        assert.equal(s2.querySelectorAll('button[data-sug-dismiss]').length, 1);
+        s2.querySelector('button[data-sug-add]').click();
+        assert.deepEqual(posted.pop(), { type: 'addSuggested', key: 's|q1|sug1' });
+        s2.querySelector('button[data-sug-queue]').click();
+        assert.deepEqual(posted.pop(), { type: 'addSuggested', key: 's|q1|sug1', andQueue: true });
+        s2.querySelector('button[data-sug-origin]').click();
+        assert.deepEqual(posted.pop(), { type: 'revealTodo', quest: 'q1', id: 'o1' });
+        s2.querySelector('button[data-entry-action="cp"]').click();
+        assert.equal(posted.pop()?.type, 'entryAction', 'its entry action posts as on its tab');
+        assert.ok(doc.querySelector('#page-archive .sug-desc').classList.contains('folded'));
+        doc.querySelector('#page-archive button[data-sug-fold]').click();
+        assert.ok(!doc.querySelector('#page-archive .sug-desc').classList.contains('folded'), 'Show all, in the archive');
     });
 });

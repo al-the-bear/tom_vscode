@@ -18,7 +18,8 @@
  *
  * **The NA Archive** (relevt2, utils/qaArchive.ts): an open `notify` item with `archived: {at, remindAt?}` is off the
  * Needs attention tab and in the NA Archive; at `remindAt` ({@link releaseDueAttentionReminders}) the mark goes, the
- * item gets `reminded: <time>` and is new again on the tab.
+ * item gets `reminded: <time>` and is new again on the tab. Closed from the archive (answered, dismissed), the mark
+ * goes with it.
  */
 
 import * as fs from 'fs';
@@ -217,7 +218,9 @@ export function closeAttentionItem(id: string, now = new Date()): boolean {
     const file = path.join(attentionItemsDir(), `${id}.json`);
     const parsed = parseAttentionItem(readJson(file));
     if ('error' in parsed) { return false; }
-    writeJson(path.join(attentionClosedDir(), `${id}.json`), { ...parsed.item, closed: true, updated: now.toISOString() });
+    // Closed, it leaves the NA Archive too: its mark and reminder go with it (qaarcfull1).
+    const { archived: _archived, ...item } = parsed.item;
+    writeJson(path.join(attentionClosedDir(), `${id}.json`), { ...item, closed: true, updated: now.toISOString() });
     try { fs.unlinkSync(file); } catch { /* another reader moved it */ }
     return true;
 }

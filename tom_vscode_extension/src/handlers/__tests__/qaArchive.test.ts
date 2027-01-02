@@ -15,6 +15,17 @@
  *   QARH-4 Archive of a suggested todo: it leaves Suggested todos for the TODO Archive (its mark a note line of the
  *          store); Add todo would not carry the line; at its reminder it is back; an answer's suggested todo is refused
  *   QARH-5 an archived item stays past the store's 30 days; a remote page's archive picks in the page
+ *
+ * An archived entry keeps its own options (qaarcfull1):
+ *
+ *   QARH-6 the archived rows carry every field of the live ones (a Needs attention item: actions, taken-up todos,
+ *          source, answer; a suggestion: reason, origin, actions), plus the archive mark
+ *   QARH-7 an archived Needs attention item's actions, by the live tab's messages: its answer is recorded (the answer
+ *          file a script reads) and closes it — out of the archive, no mark on the closed item, no reminder fires for
+ *          it; the editor's Send to quest master leaves it open and archived; Dismiss closes it without its mark
+ *   QARH-8 an archived suggestion: an entry action that does not end it (Copy) keeps it archived; added or dismissed,
+ *          its archive line goes with it and no reminder brings it back
+ *   (A waiting `mode: wait` item is never archived — QARH-1 — so no waiting call is answered from the archive.)
  */
 
 import { describe, test, after } from 'node:test';
@@ -62,13 +73,15 @@ stub.window.showQuickPick = async (items: Json): Promise<Json> => {
 import { setExtensionPath } from '../handler_shared.js';
 import { configureAnswersStore } from '../../services/userAnswersStore.js';
 import { configureNotificationLog } from '../../services/notificationLog.js';
-import { archiveEntry, initQaPanel, showAnswers } from '../qaPanel-handler.js';
+import { archiveEntry, initQaPanel, runQaEntryAction, showAnswers, suggestedArchiveRows, suggestedRows } from '../qaPanel-handler.js';
+import { attentionArchiveRows, attentionRows, setAttentionActionTarget } from '../qaAttention.js';
+import type { EntryActionPorts } from '../entryActionRunner.js';
 import * as store from '../../services/attentionStore.js';
-import { fileSuggestedTodo, listSuggestedTodos, addRecordOf } from '../../managers/suggestedTodoStore.js';
+import { archiveSuggestedTodo, dismissSuggestedTodo, fileSuggestedTodo, listSuggestedTodos, addRecordOf, markSuggestionAdded } from '../../managers/suggestedTodoStore.js';
 import { nextCheckDelay, releaseDueQaReminders, MAX_CHECK_MS, MIN_CHECK_MS } from '../../services/qaArchiveReminders.js';
 import type { NotificationDraft } from '../../services/notificationLog.js';
 import type { PageHost } from '../../utils/pageHost.js';
-import { REMINDER_CHOICES } from '../../utils/qaArchive.js';
+import { archiveMark, REMINDER_CHOICES } from '../../utils/qaArchive.js';
 import { registerLiveHostPorts } from '../hostPortsLive.js';
 registerLiveHostPorts();
 
@@ -216,5 +229,107 @@ describe('the NA Archive and the TODO Archive', () => {
         assert.equal(offered.length, 0, 'no VS Code quick pick');
         const m = item('r1').archived;
         assert.ok(Math.abs(Date.parse(m.remindAt) - Date.parse(m.at) - 3 * 86_400_000) < 2 * 3_600_000);
+    });
+
+    /** Stubbed entry-action ports: what an action asked for, recorded. */
+    function stubPorts(done: string[]): EntryActionPorts {
+        return {
+            runInTerminal: (a) => { done.push(`run ${a.command}`); },
+            copy: async (text) => { done.push(`copy ${text}`); },
+            where: async (quest, run) => ({ quest, run } as never),
+            queuePrompt: async (quest, _choice, text) => { done.push(`prompt ${quest}: ${text.split('\n')[0]}`); return { ok: true, where: `${quest}/quest-master` }; },
+            queueTodo: async () => ({ ok: true, where: 'x' }),
+            askInstruction: async () => 'Look at it.',
+            who: () => ({ window: 'w-test', host: 'mbp' }),
+            windowQuest: () => QUEST,
+        };
+    }
+    const inTwoDays = (): Date => new Date(Date.now() + 2 * 86_400_000);
+    const mark = (): ReturnType<typeof archiveMark> => archiveMark(REMINDER_CHOICES.find((c) => c.label === 'Tomorrow 06:00')!, new Date());
+    const closed = (id: string): Json => JSON.parse(fs.readFileSync(path.join(store.attentionClosedDir(), `${id}.json`), 'utf8'));
+    const noReminders = (): Json => releaseDueQaReminders({ quests: () => [QUEST], now: inTwoDays, changed: () => undefined, emit: () => undefined });
+
+    test('QARH-6: the archived rows carry every live field', () => {
+        const actions = [{ id: 'ok', label: 'OK', kind: 'answer' }, { id: 'c', label: 'Copy it', kind: 'copy', command: 'echo 1' }];
+        scriptItem('f1', new Date().toISOString(), { source: { host: 'mbp', quest: QUEST, run: 'r2', script: 'tom_ci', cwd: '/x' }, actions, todos: ['t9'] });
+        const live = attentionRows().find((r) => r.id === 'f1')!;
+        assert.ok(live && live.actions.length >= 2 && live.todos?.length === 1);
+        assert.ok(store.archiveAttentionItem('f1', mark()));
+        const arc = attentionArchiveRows().find((r) => r.id === 'f1')! as unknown as Json;
+        assert.deepEqual(Object.keys(arc).filter((k) => k !== 'archived').sort(), Object.keys(live).sort(), 'the same fields, plus its mark');
+        for (const k of ['actions', 'todos', 'source', 'textHtml', 'title', 'mode']) { assert.deepEqual(arc[k], (live as Json)[k], k); }
+        assert.ok(arc.archived?.at);
+        const filed = fileSuggestedTodo(QUEST, { id: 'sug6_aaaa-rows', title: 'Rows', description: 'R.\n\nDONE WHEN r.', status: 'not-started', priority: 'low' }, { quest: QUEST, run: 'default', todo: 'origin1' }, 'a reason', new Date(), [{ id: 'cp', label: 'Copy', kind: 'copy', command: 'echo r' }] as never);
+        assert.ok(filed.ok);
+        const liveS = suggestedRows([QUEST]).find((r) => r.id === 'sug6_aaaa-rows')!;
+        assert.ok(archiveSuggestedTodo(QUEST, 'sug6_aaaa-rows', mark()).ok);
+        const arcS = suggestedArchiveRows([QUEST]).find((r) => r.id === 'sug6_aaaa-rows')!;
+        assert.deepEqual(Object.keys(arcS).filter((k) => k !== 'archived').sort(), Object.keys(liveS).sort());
+        for (const k of ['reason', 'origin', 'actions', 'descriptionHtml', 'source']) { assert.deepEqual(arcS[k], liveS[k], k); }
+    });
+
+    test('QARH-7: an archived Needs attention item\'s actions', async () => {
+        const done: string[] = [];
+        setAttentionActionTarget(stubPorts(done));
+        try {
+            scriptItem('g1', new Date().toISOString(), { source: { host: 'mbp', quest: QUEST }, actions: [{ id: 'ok', label: 'OK', kind: 'answer' }] });
+            scriptItem('g2', new Date().toISOString(), { source: { host: 'mbp', quest: QUEST }, actions: [] });
+            scriptItem('g3', new Date().toISOString(), { source: { host: 'mbp', quest: QUEST }, actions: [] });
+            for (const id of ['g1', 'g2', 'g3']) { assert.ok(store.archiveAttentionItem(id, mark())); }
+            await send({ type: 'tab', tab: 'naArchive' });
+            assert.ok(ids(lastState().naArchive).includes('g1'));
+            // Its answer, by the live tab's message: recorded for the script, the item closed and out of the archive.
+            await send({ type: 'attentionAction', id: 'g1', action: 'ok' });
+            assert.equal(JSON.parse(fs.readFileSync(path.join(store.attentionAnswersDir(), 'g1.json'), 'utf8')).action, 'ok', 'the answer a script reads');
+            assert.ok(!fs.existsSync(path.join(store.attentionItemsDir(), 'g1.json')), 'closed');
+            assert.equal(closed('g1').archived, undefined, 'its mark went with it');
+            assert.ok(!ids(lastState().naArchive).includes('g1'), 'out of the archive');
+            // The editor's Send to quest master does not end it: still open, still archived.
+            const master = attentionArchiveRows().find((r) => r.id === 'g2')!.actions.find((a) => a.kind === 'sendToQuestMaster')!;
+            await send({ type: 'attentionAction', id: 'g2', action: master.id });
+            assert.ok(done.some((d) => d.startsWith(`prompt ${QUEST}:`)), `sent: ${done.join(' | ')}`);
+            assert.ok(item('g2').archived, 'still archived');
+            assert.ok(ids(lastState().naArchive).includes('g2'));
+            // Dismiss from the archive: closed without its mark.
+            await send({ type: 'attentionDismiss', id: 'g3' });
+            assert.equal(closed('g3').archived, undefined);
+            const r = noReminders();
+            assert.ok(!r.attention.includes('g1') && !r.attention.includes('g3'), 'no reminder for the ended ones');
+            assert.ok(r.attention.includes('g2'), 'the open one still comes back');
+        } finally {
+            setAttentionActionTarget(undefined);
+        }
+    });
+
+    test('QARH-8: an archived suggestion', async () => {
+        const done: string[] = [];
+        setAttentionActionTarget(stubPorts(done));
+        try {
+            const file = (name: string): string => path.join(WS, '_ai', 'quests', QUEST, `${name}.${QUEST}.todo.yaml`);
+            for (const id of ['sug8_aaaa-copy', 'sug8_aaab-add', 'sug8_aaac-dismiss']) {
+                assert.ok(fileSuggestedTodo(QUEST, { id, title: id, description: 'S.\n\nDONE WHEN s.', status: 'not-started', priority: 'low' }, { quest: QUEST, run: 'default' }, undefined, new Date(), [{ id: 'cp', label: 'Copy', kind: 'copy', command: 'echo s' }] as never).ok);
+                assert.ok(archiveSuggestedTodo(QUEST, id, mark()).ok);
+            }
+            const copied = await runQaEntryAction('suggested', `s|${QUEST}|sug8_aaaa-copy`, 'cp');
+            assert.equal(copied.ok, true, copied.message);
+            assert.deepEqual(done, ['copy echo s']);
+            assert.ok(suggestedArchiveRows([QUEST]).some((r) => r.id === 'sug8_aaaa-copy'), 'Copy keeps it archived');
+            assert.ok(markSuggestionAdded(QUEST, 'sug8_aaab-add', 'q1_added').ok);
+            assert.ok(dismissSuggestedTodo(QUEST, 'sug8_aaac-dismiss', 'no').ok);
+            const added = fs.readFileSync(file('todos-suggested-archived'), 'utf8');
+            const dismissed = fs.readFileSync(file('todos-suggested-deleted'), 'utf8');
+            const block = (text: string, id: string): string => {
+                const from = text.indexOf(`id: ${id}`);
+                const to = text.indexOf('- id:', from + 1);
+                return text.slice(from, to < 0 ? undefined : to);
+            };
+            assert.doesNotMatch(block(added, 'sug8_aaab-add'), /qa-archive/, 'added: its archive line went');
+            assert.doesNotMatch(block(dismissed, 'sug8_aaac-dismiss'), /qa-archive/, 'dismissed: its archive line went');
+            const r = noReminders();
+            assert.ok(!r.suggestions.includes(`${QUEST}/sug8_aaab-add`) && !r.suggestions.includes(`${QUEST}/sug8_aaac-dismiss`));
+            assert.ok(r.suggestions.includes(`${QUEST}/sug8_aaaa-copy`), 'the one still archived comes back');
+        } finally {
+            setAttentionActionTarget(undefined);
+        }
     });
 });

@@ -16,7 +16,7 @@
  *
  * - **Archived** ({@link archiveSuggestedTodo}): an open suggestion in the TODO Archive stays in its file with the
  *   archive line; at its reminder ({@link releaseDueSuggestionReminders}) the line goes and it is on the Suggested
- *   todos tab again.
+ *   todos tab again. Added or dismissed from the archive, the line goes with it: no reminder brings it back.
  */
 
 import * as fs from 'fs';
@@ -171,7 +171,8 @@ export function dismissSuggestedTodo(quest: string, id: string, reason?: string,
     const item = fs.existsSync(file) ? questTodo.findTodoByIdInFile(file, id) : undefined;
     if (!item) { return { ok: false, error: `Quest ${quest} has no open suggestion ${id}.` }; }
     const date = localDateOf(now);
-    questTodo.updateTodoInFile(file, id, { notes: withNote(item.notes, `[dismissed ${date}] ${(reason ?? '').trim().replace(/\s*\n\s*/g, ' ')}`.trimEnd()) });
+    // Dismissed, it leaves the TODO Archive too: its archive line (mark and reminder) goes (qaarcfull1).
+    questTodo.updateTodoInFile(file, id, { notes: withNote(withoutArchiveLine(item.notes), `[dismissed ${date}] ${(reason ?? '').trim().replace(/\s*\n\s*/g, ' ')}`.trimEnd()) });
     const r = deleteTodos(file, [id], { anyStatus: true });
     if (r.error || !r.moved.includes(id)) { return { ok: false, error: r.error ?? r.skipped.find((s) => s.id === id)?.reason ?? `Suggestion ${id} was not dismissed.` }; }
     return { ok: true };
@@ -216,7 +217,8 @@ export function markSuggestionAdded(quest: string, id: string, addedAs: string, 
     const file = suggestionFilePath(quest);
     const item = fs.existsSync(file) ? questTodo.findTodoByIdInFile(file, id) : undefined;
     if (!item) { return { ok: false, error: `Quest ${quest} has no open suggestion ${id}.` }; }
-    questTodo.updateTodoInFile(file, id, { notes: withNote(item.notes, `[added as ${addedAs} ${localDateOf(now)}]`) });
+    // Added, it leaves the TODO Archive too: its archive line goes (qaarcfull1).
+    questTodo.updateTodoInFile(file, id, { notes: withNote(withoutArchiveLine(item.notes), `[added as ${addedAs} ${localDateOf(now)}]`) });
     const r = archiveTodos(file, [id], { anyStatus: true });
     if (r.error || !r.moved.includes(id)) { return { ok: false, error: r.error ?? r.skipped.find((s) => s.id === id)?.reason ?? `Suggestion ${id} was not marked added.` }; }
     return { ok: true };
