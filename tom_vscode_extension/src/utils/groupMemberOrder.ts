@@ -11,7 +11,8 @@
  * - **Move to top** ({@link moveToTop}): right after the anchor, so the walk runs it next; with `afterBlocking`, after
  *   the unbroken run of open blocking members that follows the anchor. A member waiting for a member that would come
  *   after it goes right after the last such member instead (`placedAfter`); it stays in its phase.
- * - **Remove completed members** ({@link removeCompleted}): the completed members leave the group (their todos stay).
+ * - **Remove completed members** ({@link removeCompleted}): the completed and the archived members leave the group
+ *   (their todos stay); a member whose todo is not found stays.
  *
  * **What never moves:** the anchor — the member a GROUP item runs now, else the last member in progress, else the last
  * completed one, else the start of the group — and everything before it; after it, the completed, cancelled and
@@ -37,6 +38,10 @@ export interface OrderMember {
     // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
     blocked_by?: string[];
     dependencies?: string[];
+    /** Its todo was found nowhere: it reads as completed for the order, but Remove completed keeps it. */
+    unresolved?: boolean;
+    /** Its todo is archived: Remove completed takes it out whatever its status. */
+    archived?: boolean;
 }
 
 /** The group's order. */
@@ -239,10 +244,16 @@ export function removeMember(group: OrderGroup, ref: string): OrderResult | { re
     return result(group, group.comprisedOf.filter((r) => r !== ref), []);
 }
 
-/** Remove completed members (their todos stay in their files). */
+/**
+ * Remove completed members (their todos stay in their files): a member whose todo is completed, or archived. A member
+ * whose todo is not found — or not given — stays: an unread member is never taken for a completed one.
+ */
 export function removeCompleted(group: OrderGroup, members: readonly OrderMember[]): OrderResult & { removed: string[] } {
-    const map = byRef(group, members);
-    const removed = group.comprisedOf.filter((r) => norm(map.get(r)!.status) === 'completed' && members.some((m) => m.ref === r));
+    const given = new Map(members.map((m) => [m.ref, m]));
+    const removed = group.comprisedOf.filter((r) => {
+        const m = given.get(r);
+        return !!m && !m.unresolved && (m.archived || norm(m.status) === 'completed');
+    });
     const order = group.comprisedOf.filter((r) => !removed.includes(r));
     return { ...result(group, order, []), changed: removed.length > 0, removed };
 }

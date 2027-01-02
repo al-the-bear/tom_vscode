@@ -11,11 +11,13 @@
  *   GMO-7 Move to top: right after the anchor; with afterBlocking past the open blocking members; with no anchor the
  *         start of the group; refused for a closed, in-progress or running member
  *   GMO-8 Move to top: a member waiting for a member further down lands right after it, noted
- *   GMO-9 Remove completed members; the release kinds refused; the movable members
+ *   GMO-9 Remove completed members (archived ones too; an unresolved or unknown member stays); the release kinds
+ *         refused; the movable members
  *   GMO-10 a running GROUP walk picks the member moved to the top next, its selection (checked set) kept
  *   GMO-11 (qmemorder1) Remove one member: the rest keep their order and phases; no member refused
  */
 
+/* eslint-disable @typescript-eslint/naming-convention -- `blocked_by` is the todo schema's YAML key */
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -115,6 +117,10 @@ describe('group member order', () => {
         const r = removeCompleted({ comprisedOf: ['a', 'b', 'c', 'd'], phases: [['a', 'b'], ['c', 'd']] }, ms);
         assert.deepEqual([r.comprisedOf, r.phases, r.removed, r.changed], [['b', 'c'], [['b'], ['c']], ['a', 'd'], true]);
         assert.equal(removeCompleted({ comprisedOf: ['b'] }, [m('b')]).changed, false);
+        // An unresolved member (its todo found nowhere) and a member not given stay; an archived one leaves (vexremcomp).
+        const mixed = [m('gone', { status: 'completed', unresolved: true }), m('ar', { status: 'in-progress', archived: true }), m('ü1'), m('cß', { status: 'completed' })];
+        const r3 = removeCompleted({ comprisedOf: ['gone', 'ar', 'ü1', 'unknown', 'cß'] }, mixed);
+        assert.deepEqual([r3.comprisedOf, r3.removed], [['gone', 'ü1', 'unknown'], ['ar', 'cß']]);
         assert.match(groupOrderRefusal('release_phase') ?? '', /release phase/);
         assert.equal(groupOrderRefusal(undefined), undefined);
         assert.deepEqual(movableMembers(order(ms), ms, 'b'), [], 'only b is open, and it runs');

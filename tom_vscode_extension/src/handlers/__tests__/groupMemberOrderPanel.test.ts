@@ -17,6 +17,10 @@
  *          after the blocking members: past the open blockers at the top
  *   GMOP-6 Remove completed: asks, Cancel writes nothing, confirmed the completed members leave; a release phase group
  *          refused; the message through handleQuestTodoMessage notes the result on the page and refreshes the list
+ *   GMOP-7 Remove completed on a group reached through a reference entry (a group of another quest walked here, as the
+ *          Prompt Queue's member list calls it): its members are read in the record's quest; only the completed and
+ *          the archived members leave, the open, in-progress, blocked and unresolved ones keep their order, ids with
+ *          ß and ü included; the record's `comprised_of` is written, the pointer stays a pointer
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- field names are the todo schema's YAML keys (snake_case) */
@@ -26,6 +30,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
+import * as YAML from 'yaml';
 
 import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 
@@ -214,5 +219,37 @@ describe('todo panel: a group\'s member order', () => {
         assert.deepEqual([r.ok, r.written], [false, false]);
         assert.match(r.message!, /release phase/);
         assert.deepEqual(order('r1_phase'), ['p1_x', 'z1_none']);
+    });
+
+    test('GMOP-7: Remove completed on a referenced group with archived, completed, open and non-ASCII members', async () => {
+        const rec = path.join(WS, '_ai', 'quests', 'rec', 'todos.rec.todo.yaml');
+        const archived = path.join(WS, '_ai', 'quests', 'rec', 'todos-archived.rec.todo.yaml');
+        for (const [id, status] of [['cß1_done', 'completed'], ['ü1_open', 'not-started'], ['ip1_work', 'in-progress'], ['bl1_wait', 'blocked'], ['nß2_next', 'not-started']]) {
+            questTodo.createTodoInFile(rec, { id, title: `T ${id}`, description: `do ${id}`, status } as never);
+        }
+        questTodo.createTodoInFile(archived, { id: 'ar1_old', title: 'Archived', description: 'd', status: 'completed' } as never);
+        const MEMBERS = ['cß1_done', 'ü1_open', 'ar1_old', 'ip1_work', 'bl1_wait', 'gone1_x', 'nß2_next'];
+        questTodo.createTodoInFile(rec, { id: 'dep1_alßi-dep-1-group', title: 'Dep group', description: 'g', status: 'group', comprised_of: [...MEMBERS] } as never);
+        // The reference entry in this quest (what a partner placement writes): id and ref only.
+        const doc = YAML.parseDocument(fs.readFileSync(main, 'utf8'));
+        (doc.get('todos') as YAML.YAMLSeq).add(doc.createNode({ id: 'dep1_alßi-dep-1-group', ref: 'rec/dep1_alßi-dep-1-group' }));
+        fs.writeFileSync(main, doc.toString());
+        assert.equal(questTodo.findTodoById(QUEST, 'dep1_alßi-dep-1-group')?.recordQuest, 'rec', 'the pointer resolves');
+        const recOrder = (): string[] => questTodo.findTodoByIdInFile(rec, 'dep1_alßi-dep-1-group')?.comprised_of ?? [];
+
+        const { session, confirms } = fakeSession({ value: true });
+        const r = await groupMemberOrderAction(QUEST, { action: 'removeCompleted', groupId: 'dep1_alßi-dep-1-group', running: null }, session.host);
+        assert.deepEqual([r.ok, r.written], [true, true], r.message);
+        assert.match(confirms[0].title, /Remove 2 completed members from dep1_alßi-dep-1-group/);
+        assert.deepEqual(recOrder(), ['ü1_open', 'ip1_work', 'bl1_wait', 'gone1_x', 'nß2_next'], 'only the completed and archived members leave; the rest keep their order');
+        assert.ok(questTodo.findTodoByIdInFile(rec, 'cß1_done'), 'the todo stays');
+        const pointer = (YAML.parse(fs.readFileSync(main, 'utf8')).todos as Json[]).find((t) => t.id === 'dep1_alßi-dep-1-group');
+        assert.deepEqual(pointer, { id: 'dep1_alßi-dep-1-group', ref: 'rec/dep1_alßi-dep-1-group' }, 'the pointer stays a pointer');
+
+        // Again, nothing completed is left: nothing asked, nothing written.
+        const again = await groupMemberOrderAction(QUEST, { action: 'removeCompleted', groupId: 'dep1_alßi-dep-1-group', running: null }, session.host);
+        assert.deepEqual([again.written, confirms.length], [false, 1]);
+        assert.match(again.message!, /has no completed member/);
+        assert.deepEqual(recOrder(), ['ü1_open', 'ip1_work', 'bl1_wait', 'gone1_x', 'nß2_next']);
     });
 });

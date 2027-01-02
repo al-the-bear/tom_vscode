@@ -4193,15 +4193,16 @@ export function groupOrderMembers(quest: string, refs: readonly string[]): Order
         const { q, id } = split(ref, quest);
         let t: questTodo.QuestTodoItem | undefined;
         try { t = questTodo.findTodoById(q, id); } catch { t = undefined; }
-        if (!t) { return { ref, status: 'completed' }; }
+        if (!t) { return { ref, status: 'completed', unresolved: true }; }
         const blocking = (t.blocking ?? []).some((b) => {
             const target = split(b, q);
             let other: questTodo.QuestTodoItem | undefined;
             try { other = questTodo.findTodoById(target.q, target.id); } catch { other = undefined; }
             return !other || isOpen(other.status);
         });
+        const archived = /(^|[\\/])[^\\/.]+-archived\./.test(String(t._sourceFile ?? ''));
         return {
-            ref, status: t.status, ...(t.priority ? { priority: t.priority } : {}), ...(t.title ? { title: t.title } : {}), ...(blocking ? { blocking } : {}),
+            ref, status: t.status, ...(archived ? { archived } : {}), ...(t.priority ? { priority: t.priority } : {}), ...(t.title ? { title: t.title } : {}), ...(blocking ? { blocking } : {}),
             ...(t.blocked_by?.length ? { blocked_by: t.blocked_by } : {}), ...(t.dependencies?.length ? { dependencies: t.dependencies } : {}),
         };
     });
@@ -4226,13 +4227,15 @@ export async function groupMemberOrderAction(quest: string, req: { action: strin
     const refused = groupOrderRefusal((group as { group_kind?: string }).group_kind);
     if (refused) { return { ok: false, written: false, message: `${req.groupId}: ${refused}.` }; }
     const order = { comprisedOf: group.comprised_of ?? [], ...(Array.isArray(group.phases) ? { phases: group.phases as string[][] } : {}) };
-    const members = groupOrderMembers(quest, order.comprisedOf);
+    // A reference entry answers its record: the record's plain member ids are todos of the record's quest.
+    const memberQuest = group.recordQuest ?? quest;
+    const members = groupOrderMembers(memberQuest, order.comprisedOf);
     const running = req.running === undefined ? runningGroupMember(quest, req.groupId) : (req.running ?? undefined);
     let r: OrderResult;
     let what: string;
     switch (req.action) {
         case 'sort': {
-            r = sortMembers(order, members, { quest, ...(running ? { running } : {}) });
+            r = sortMembers(order, members, { quest: memberQuest, ...(running ? { running } : {}) });
             if (!r.changed) { return { ok: true, written: false, message: `${req.groupId}: the members are in priority order already.${r.notes.length ? ` ${r.notes.join('; ')}.` : ''}` }; }
             const ok = await host.confirm({
                 title: `Sort the members of ${req.groupId} by priority?`,
@@ -4245,7 +4248,7 @@ export async function groupMemberOrderAction(quest: string, req: { action: strin
         }
         case 'top':
         case 'topAfterBlocking': {
-            const moved = moveToTop(order, members, req.ref ?? '', { quest, ...(running ? { running } : {}), afterBlocking: req.action === 'topAfterBlocking' });
+            const moved = moveToTop(order, members, req.ref ?? '', { quest: memberQuest, ...(running ? { running } : {}), afterBlocking: req.action === 'topAfterBlocking' });
             if ('refused' in moved) { return { ok: false, written: false, message: `Move to top: ${moved.refused}.` }; }
             if (!moved.changed) { return { ok: true, written: false, message: `${req.ref} is at the top already.` }; }
             r = moved;
