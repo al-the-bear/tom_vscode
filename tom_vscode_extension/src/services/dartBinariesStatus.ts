@@ -351,11 +351,24 @@ export function runBinaryFileStreaming(binary: string, args: string[], label: st
         const err: Buffer[] = [];
         let pending = '';
         let stopped: Error | undefined;
+        let settled = false;
+        let abandon: ReturnType<typeof setTimeout> | undefined;
         const stop = (why: Error): void => {
             if (stopped) { return; }
             stopped = why;
             child.kill('SIGTERM');
             setTimeout(() => { if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); } }, KILL_GRACE_MS).unref();
+            // Why: 'close' waits for stdout and stderr to close. A child the binary left behind holds them open after
+            // the binary itself is gone, and the run then waited as long as that child lived (testflake1). After the
+            // kill and a second grace the pipes are given up and the run ends.
+            abandon = setTimeout(() => {
+                if (settled) { return; }
+                settled = true;
+                options.signal?.removeEventListener('abort', onAbort);
+                child.stdout?.destroy();
+                child.stderr?.destroy();
+                reject(why);
+            }, 2 * KILL_GRACE_MS);
         };
         const timer = setTimeout(() => stop(new BinaryRunTimedOut(label, options.timeoutMs)), options.timeoutMs);
         const onAbort = (): void => stop(new BinaryRunCancelled(label));
@@ -369,9 +382,19 @@ export function runBinaryFileStreaming(binary: string, args: string[], label: st
             pending = lines.pop() ?? '';
             for (const l of lines) { options.onStderrLine(l); }
         });
-        child.on('error', (e) => { clearTimeout(timer); options.signal?.removeEventListener('abort', onAbort); reject(new Error(`${label} did not run to completion: ${e.message}`)); });
+        child.on('error', (e) => {
+            clearTimeout(timer);
+            if (abandon) { clearTimeout(abandon); }
+            options.signal?.removeEventListener('abort', onAbort);
+            if (settled) { return; }
+            settled = true;
+            reject(new Error(`${label} did not run to completion: ${e.message}`));
+        });
         child.on('close', (code, sig) => {
             clearTimeout(timer);
+            if (abandon) { clearTimeout(abandon); }
+            if (settled) { return; }
+            settled = true;
             options.signal?.removeEventListener('abort', onAbort);
             if (pending && options.onStderrLine) { options.onStderrLine(pending); }
             if (stopped) { reject(stopped); return; }

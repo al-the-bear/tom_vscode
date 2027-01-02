@@ -31,6 +31,11 @@
  * tests: process start-up and module loading). Added here, in one place, so a
  * new `test:*` stage is timed without extra code.
  *
+ * Every `node --test` stage passes `--test-timeout=600000`: with file arguments node:test applies it to each test
+ * file as a whole, so a file whose process does not end (a handle left pending after its last test, a run that
+ * never answers) fails with "test timed out" after 10 minutes instead of holding its stage without end; its name
+ * is in the output. The slowest file took 163 s under heavy load, 20-40 s otherwise (out/test-timings.json).
+ *
  * Exit code: 0 when every stage passed, 1 otherwise (also when the lock is held).
  */
 'use strict';

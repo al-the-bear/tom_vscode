@@ -26,6 +26,9 @@
  *   RS-11 (testtiming11) test:tools and test:handlers run four files at a time and leave out the `*.serial.test.js`
  *         files, which test:tools-serial and test:handlers-serial (right after them) run one at a time: every compiled
  *         test file of the two folders is in exactly one of the two stages
+ *   RS-12 (testflake1) every `node --test` stage has `--test-timeout=600000`, a limit per file: a file whose process
+ *         never ends after its last test fails with "test timed out", named, within its limit, instead of holding the
+ *         stage without end
  *
  * Runs in test:tools-serial, one file at a time (testtiming11): RS-10 bounds real time (a file must end long before its window's 20 s timer), which files running beside it would stretch.
  */
@@ -242,6 +245,30 @@ describe('run-test-stages', () => {
             for (const file of globSync(`out/${dir}/__tests__/*.test.js`, { cwd: EXT_ROOT })) {
                 assert.equal(Number(inMain.has(file)) + Number(inSerial.has(file)), 1, `${file} runs in exactly one stage`);
             }
+        }
+    });
+
+    test('RS-12: a file whose process never ends fails within its limit', () => {
+        const stages = runner.stagesOf(PKG.scripts).filter((n: string) => /^node --test /.test(PKG.scripts[n] ?? ''));
+        assert.ok(stages.length >= 7, stages.join(', '));
+        for (const name of stages) { assert.match(PKG.scripts[name], / --test-timeout=600000 /, `${name} has the per-file limit`); }
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rs12-'));
+        try {
+            const file = path.join(dir, 'never-ends.test.js');
+            fs.writeFileSync(file, [
+                "const { test } = require('node:test');",
+                "test('passes, then leaves a handle that keeps the process alive', () => { setInterval(() => {}, 1000); });",
+            ].join('\n'));
+            const env: NodeJS.ProcessEnv = { ...process.env };
+            delete env.NODE_TEST_CONTEXT;
+            const started = Date.now();
+            const r = spawnSync(process.execPath, ['--test', '--test-timeout=1500', file], { encoding: 'utf8', env, timeout: 60_000 });
+            assert.notEqual(r.status, 0, 'the stage fails');
+            assert.match(r.stdout, /test timed out after 1500ms/);
+            assert.match(r.stdout, /never-ends\.test\.js/, 'the file is named');
+            assert.ok(Date.now() - started < 20_000, `ended at its limit (${Date.now() - started} ms)`);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
         }
     });
 });

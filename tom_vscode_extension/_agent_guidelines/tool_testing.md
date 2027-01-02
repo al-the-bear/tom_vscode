@@ -337,6 +337,15 @@ on their way to the runner, and runs then reported fewer tests than they ran
 still clears it in its `dispose` and unrefs timers that serve nothing after
 start; the preload does not stand in for that.
 
+Each stage also passes `--test-timeout=600000`. With file arguments node:test
+applies it to every test file as a whole: a file whose process does not end
+(a handle left pending after its last test, a binary run that never answers)
+fails with *test timed out after 600000ms*, named in the output, instead of
+holding its stage without end (RS-12). The slowest file took 163 s under a
+heavy load and 20–40 s otherwise (`out/test-timings.json`). A binary run ends at its own timeout too, also when the binary left a
+child holding its output pipes (`runBinaryFile`, `runBinaryFileStreaming`,
+`binaryRunTimeout.test.ts`).
+
 Four stages run four files at a time (`--test-concurrency=4`): `test:utils`,
 `test:services`, `test:tools` and `test:handlers`. Their files keep to their
 own sandboxes (`fs.mkdtempSync`; the stub gives each one a Tom root of its own),
