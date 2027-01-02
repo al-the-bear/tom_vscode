@@ -8547,9 +8547,10 @@ export class PromptQueueManager {
      * The user writes `text` into the running prompt of the sending item `id`, from the speech bubble of its
      * header: another user message of the running Agent SDK conversation (services/agentSdkLiveInputs.ts), which
      * the agent answers in the same turn. Kept on the item (`wait-messages`, `into: running`) with its answer.
-     * Answers the session and the answer to come (the caller shows it as a chat send of source `update`).
+     * Answers the session, the item's run and the answer to come (the caller shows it as a chat send of source
+     * `update`, in that run's tab).
      */
-    messageRunningItem(id: string, text: string): { ok: true; session: string; answer: Promise<string> } | { ok: false; reason: string } {
+    messageRunningItem(id: string, text: string): { ok: true; session: string; run: string; answer: Promise<string> } | { ok: false; reason: string } {
         const item = this._runningTurnItem(id);
         if (!item) { return { ok: false, reason: 'The item is not running.' }; }
         const problem = waitMessageProblem(text);
@@ -8581,7 +8582,7 @@ export class PromptQueueManager {
         } catch { /* the journal is best effort */ }
         this.persist();
         this._onDidChange.fire();
-        return { ok: true, session, answer: pushed.answer };
+        return { ok: true, session, run, answer: pushed.answer };
     }
 
     /** Whether a message can be written to item `id` now: its turn waits in tomAi_waitFor or for its background work. */

@@ -8,6 +8,9 @@
  *   RM-2 running with a live query: the text goes into it as another user message (trimmed); the item keeps it
  *        (`into: running`), with the answer once the query answers it; the Q&A journal records it
  *   RM-3 the queue file keeps `into: running` (round trip)
+ *   RM-4 the speech bubble's message box in the queue editor (queuechatrun1): the message into a running item of run
+ *        `r2` is shown as a chat send of source `update` in run `r2` — `r2`'s tab shows it, `default`'s does not;
+ *        messageRunningItem answers the item's run
  */
 
 import { describe, test, after } from 'node:test';
@@ -56,6 +59,9 @@ import { registerLiveQuery } from '../../services/agentSdkLiveInputs.js';
 import { waitMessagesFromYaml, waitMessagesToYaml } from '../../utils/itemWaitMessages.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
+import { createQueueEditorRemoteSession } from '../../handlers/queueEditor-handler.js';
+import { itemRun } from '../../utils/queueLanes.js';
+import type { PageHost } from '../../utils/pageHost.js';
 import { qaJournalText } from './_qaJournal.js';
 import { settleQueue } from './_queueWait.js';
 
@@ -166,5 +172,45 @@ describe('queue item: a message into its running prompt', () => {
         const yaml = waitMessagesToYaml([{ at: '2026-11-19T12:00:00.000Z', into: 'running', text: 'x', answer: 'y' }]);
         assert.deepEqual(yaml, [{ at: '2026-11-19T12:00:00.000Z', into: 'running', text: 'x', answer: 'y' }]);
         assert.deepEqual(waitMessagesFromYaml(yaml), [{ at: '2026-11-19T12:00:00.000Z', into: 'running', text: 'x', answer: 'y' }]);
+    });
+
+    test('QRMQ-4: the speech bubble\'s message is shown in the item\'s run', async () => {
+        liveQuery = true;
+        pushed = [];
+        const item = await queue().enqueue({ originalText: 'work in r2', transport: 'anthropic', anthropicProfileId: 'sdk', deferSend: true, run: 'r2' } as never);
+        void queue().sendNow(item.id);
+        await settleQueue({ quietMs: 100 });
+        assert.equal(itemRun(live(item.id)), 'r2');
+        assert.equal(live(item.id).status, 'sending');
+        const direct = queue().messageRunningItem(item.id, 'first') as Json;
+        assert.equal(direct.run, 'r2', 'the manager answers the item\'s run');
+        answerPush('ok');
+        await direct.answer;
+        // The queue editor's speech bubble (the remote page runs the same handler as the desk).
+        const notes: string[] = [];
+        const host: PageHost = {
+            origin: { kind: 'remote', deviceId: 'd1', deviceName: 'test' },
+            post: () => true, notify: (_l, text) => { notes.push(text); },
+            pick: async () => undefined, input: async () => undefined, confirm: async () => false,
+        };
+        const page = createQueueEditorRemoteSession(host, 'test');
+        try {
+            await page.onMessage({ type: 'messageRunningItem', id: item.id, text: 'Keep waiting for the leases.' });
+            await settleQueue({ quietMs: 100 });
+            assert.deepEqual(notes, [], 'sent');
+            const chat = queue().items.find((i) => i.originalText === 'Keep waiting for the leases.');
+            assert.ok(chat, 'shown as a chat send');
+            assert.equal((chat as Json).chatSource, 'update');
+            assert.equal(chat.run, 'r2');
+            assert.equal(itemRun(chat), 'r2', 'the r2 tab shows it');
+            assert.notEqual(itemRun(chat), 'default', 'default\'s does not');
+            answerPush('waiting');
+            await settleQueue({ quietMs: 100 });
+            assert.equal(queue().getById(chat.id)?.status, 'chat-sent');
+        } finally {
+            page.dispose();
+            endTurn();
+            await settleQueue({ quietMs: 100 });
+        }
     });
 });

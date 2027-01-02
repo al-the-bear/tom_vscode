@@ -576,7 +576,8 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
             return true;
         case 'messageRunningItem': {
             // The speech bubble's message box: into the item's running Agent SDK prompt (a waiting turn takes it as the
-            // wait panel's Message does). Shown as a chat send of source `update` that ends with its answer.
+            // wait panel's Message does, no chat send). Shown as a chat send of source `update` that ends with its answer,
+            // in the item's run: the run's tab shows it, not `default`'s.
             const id = String(msg.id ?? '');
             const text = String(msg.text ?? '');
             if (qm.canMessageWaitingItem(id)) {
@@ -587,7 +588,7 @@ export async function handleControlMessage(session: QueueEditorSession, msg: any
                 if (!r.ok) {
                     say('info', `The message was not sent: ${r.reason}`);
                 } else {
-                    void trackChatSend({ text: text.trim(), session: r.session, source: 'update' }, () => r.answer.then((answer) => ({ text: answer }))).catch(() => undefined);
+                    void trackChatSend({ text: text.trim(), session: r.session, source: 'update', run: r.run }, () => r.answer.then((answer) => ({ text: answer }))).catch(() => undefined);
                 }
             }
             refresh();

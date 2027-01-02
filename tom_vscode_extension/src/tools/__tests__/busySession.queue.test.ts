@@ -23,6 +23,9 @@
  *        a chat send runs in (its slot taken, sendToChatState: here every other session's); choosing it pushes the text into the running query, answers
  *        `update`, and lists it as a chat send (source update) that ends `chat-sent` with the update's own
  *        answer — the running send's item stays `chat`; a prompt that ended meanwhile refuses it
+ *   BS-7 the update's run (queuechatrun1): the run picked in the chat panel (`r2`) goes onto its chat item, so the
+ *        run's tab shows it and `default`'s does not; with none picked, the run of the prompt running in the
+ *        session (`r3`)
  */
 
 import test, { after, describe } from 'node:test';
@@ -57,6 +60,7 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { chatTimeoutError, CHAT_REMOVED_ERROR, isChatSendActive, trackChatSend } from '../../handlers/chatQueueTracking.js';
 import { beginUserWait } from '../../services/userWaits.js';
 import { resolveBusySession, __setBusySessionPickForTests } from '../../handlers/busySessionChoice.js';
+import { itemRun } from '../../utils/queueLanes.js';
 import { registerLiveQuery } from '../../services/agentSdkLiveInputs.js';
 import { tryBeginAnthropicSend, endAnthropicSend } from '../../handlers/sendToChatState.js';
 import { settleQueue, wait } from './_queueWait.js';
@@ -94,10 +98,10 @@ const queue = (): PromptQueueManager => PromptQueueManager.instance;
 function clear(): void { for (const i of [...queue().items]) { queue().remove(i.id); } }
 
 /** A chat send running in `session` until `finish` is called. */
-function runningChat(session: string, opts?: { cancel?: () => void; timeoutMs?: number }): { done: Promise<unknown>; finish(): void; id(): string | undefined } {
+function runningChat(session: string, opts?: { cancel?: () => void; timeoutMs?: number; run?: string }): { done: Promise<unknown>; finish(): void; id(): string | undefined } {
     let finish!: () => void;
     const answer = new Promise<{ text: string }>((r) => { finish = () => r({ text: 'the answer' }); });
-    const done = trackChatSend({ text: 'chat prompt', session, source: 'panel' }, () => answer, opts);
+    const done = trackChatSend({ text: 'chat prompt', session, source: 'panel', ...(opts?.run ? { run: opts.run } : {}) }, () => answer, opts);
     done.catch(() => undefined);
     return { done, finish, id: () => queue().items.find((i) => i.status === 'chat' && i.originalText === 'chat prompt')?.id };
 }
@@ -308,6 +312,41 @@ describe('busy sessions', () => {
             closed = true;
             const late = await resolveBusySession({ session: 'walk', send: { text: 'too late' }, interactive: true, questId: QUEST });
             assert.notEqual(late.kind, 'update', 'an ended prompt offers no update');
+        } finally {
+            unregister();
+            __setBusySessionPickForTests(async () => undefined);
+            chat.finish();
+            await chat.done;
+        }
+        clear();
+    });
+
+    test('BSQ-7: the update is shown in its run', async () => {
+        clear();
+        queue().autoSendEnabled = false;
+        const chat = runningChat('walk', { run: 'r3' });
+        await settleQueue({ quietMs: 100 });
+        const unregister = registerLiveQuery('walk', { closed: false, push: () => ({ uuid: 'u', answer: Promise.resolve('ok') }) } as never);
+        __setBusySessionPickForTests(async (choices) => choices.find((c) => c.kind === 'update'));
+        const update = async (text: string, run?: string) => {
+            assert.ok(tryBeginAnthropicSend('chat') && tryBeginAnthropicSend('default'));
+            try {
+                const r = await resolveBusySession({ session: 'walk', send: { text, ...(run ? { run } : {}) }, interactive: true, questId: QUEST });
+                assert.deepEqual(r, { kind: 'update', session: 'walk' });
+            } finally { endAnthropicSend('chat'); endAnthropicSend('default'); }
+            await settleQueue({ quietMs: 100 });
+            const item = queue().items.find((i) => i.originalText === text);
+            assert.ok(item, `${text}: listed`);
+            assert.equal((item as { chatSource?: string }).chatSource, 'update');
+            return item;
+        };
+        try {
+            const picked = await update('into r2', 'r2');
+            assert.equal(picked.run, 'r2', 'the chat panel\'s run');
+            assert.equal(itemRun(picked), 'r2', 'the r2 tab shows it');
+            assert.notEqual(itemRun(picked), 'default', 'default\'s does not');
+            const held = await update('into the holder\'s run');
+            assert.equal(itemRun(held), 'r3', 'no run picked: the running prompt\'s run');
         } finally {
             unregister();
             __setBusySessionPickForTests(async () => undefined);

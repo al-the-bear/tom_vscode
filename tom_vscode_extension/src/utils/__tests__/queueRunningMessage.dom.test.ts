@@ -11,7 +11,7 @@
  *        tooltip says why
  *   RB-3 the messages written stay listed under the header with their answers, also after the item ended
  *   RB-4 the host: `messageRunningItem` goes to the waiting turn when it waits, else into the running prompt and
- *        is shown as a chat send of source `update`; the state carries `canMessageRunning` /
+ *        is shown as a chat send of source `update` in the item's run; the state carries `canMessageRunning` /
  *        `runningMessageUnavailable` and the messages of an item that has ended
  */
 
@@ -123,7 +123,7 @@ describe('Prompt Queue editor — the speech bubble writes into the running prom
 
     test('QRM-4: the host', () => {
         const host = readFileSync(join(EXT, 'src', 'handlers', 'queueEditor-handler.ts'), 'utf-8');
-        assert.match(host, /case 'messageRunningItem': \{[\s\S]{0,700}if \(qm\.canMessageWaitingItem\(id\)\) \{[\s\S]{0,200}qm\.messageWaitingItem\(id, text\)[\s\S]{0,200}qm\.messageRunningItem\(id, text\)[\s\S]{0,400}trackChatSend\(\{ text: text\.trim\(\), session: r\.session, source: 'update' \}/);
+        assert.match(host, /case 'messageRunningItem': \{[\s\S]{0,700}if \(qm\.canMessageWaitingItem\(id\)\) \{[\s\S]{0,200}qm\.messageWaitingItem\(id, text\)[\s\S]{0,200}qm\.messageRunningItem\(id, text\)[\s\S]{0,400}trackChatSend\(\{ text: text\.trim\(\), session: r\.session, source: 'update', run: r\.run \}/, 'shown in the item\'s run (queuechatrun1)');
         assert.match(host, /\.\.\.\(item\.waitMessages\?\.length \? \{ waitMessagesView: waitMessageViews\(item\.waitMessages\) \} : \{\}\)/);
         assert.match(host, /\.\.\.runningMessageOf\(item\)/);
         assert.match(host, /qm\.canMessageRunningItem\(item\.id\) \|\| qm\.canMessageWaitingItem\(item\.id\)/);

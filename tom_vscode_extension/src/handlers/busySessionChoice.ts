@@ -17,6 +17,7 @@
 import * as vscode from 'vscode';
 import { PromptQueueManager } from '../managers/promptQueueManager';
 import { busySessionChoices, type BusyChoice, type SessionHolder } from '../utils/sessionBusy';
+import { itemRun } from '../utils/queueLanes';
 import { listSessions } from '../services/agentSdkSessionStore';
 import { sessionsFolder } from './sessionPicker';
 import { WsPaths } from '../utils/workspacePaths';
@@ -93,7 +94,11 @@ export async function resolveBusySession(params: {
     const choice = await pick(busySessionChoices(params.session, holder, free, canUpdateRunningPrompt(params.session)), `Session ${params.session} is busy: ${holderText(params.session, holder)}`);
     if (!choice) { return { kind: 'cancelled', message: `Not sent: session ${params.session} is busy.` }; }
     if (choice.kind === 'session') { return { kind: 'send', session: choice.session! }; }
-    if (choice.kind === 'update') { return sendAsUpdate(params.session, params.send); }
+    if (choice.kind === 'update') {
+        // The run the update is shown in: the chat panel's pick, else the run of the prompt running in the session.
+        const holderItem = queue.getById(holder.id);
+        return sendAsUpdate(params.session, params.send, holderItem ? itemRun(holderItem) : undefined);
+    }
     const opts = {
         originalText: params.send.text,
         transport: 'anthropic' as const,
@@ -112,15 +117,17 @@ export async function resolveBusySession(params: {
 /**
  * Send `send` into the prompt running in `session` as an update. Shown in the
  * queue as a chat send (source `update`) that ends with the update's own
- * answer, or with why it got none (the running prompt ended first).
+ * answer, or with why it got none (the running prompt ended first); in the
+ * run the chat panel picked, else `holderRun` (the running prompt's run), else
+ * `default`.
  */
-function sendAsUpdate(session: string, send: ChatSendForQueue): BusySessionOutcome {
+function sendAsUpdate(session: string, send: ChatSendForQueue, holderRun?: string): BusySessionOutcome {
     const pushed = sendUpdateToRunningPrompt(session, send.text);
     if (!pushed) {
         return { kind: 'cancelled', message: `Not sent: the prompt in session ${session} has just ended. Send it again.` };
     }
     void trackChatSend(
-        { text: send.text, ...(send.profileId ? { profileId: send.profileId } : {}), session, source: 'update' },
+        { text: send.text, ...(send.profileId ? { profileId: send.profileId } : {}), session, source: 'update', ...((send.run || holderRun) ? { run: send.run || holderRun } : {}) },
         () => pushed.answer.then((text) => ({ text })),
     ).catch(() => undefined);
     return { kind: 'update', session };
