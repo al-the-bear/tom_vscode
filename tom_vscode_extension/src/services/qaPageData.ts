@@ -142,14 +142,18 @@ export function readDecisionTodos(quests: readonly string[]): QaDecisionTodo[] {
     return openDecisionTodos(readAllDecisionTodos(quests), readQaDismissals().skipped, new Set(held));
 }
 
-/** Every todo with decisions in the quests' live todo files, the waiting ones first. */
+/**
+ * Every todo with decisions in the quests' live todo files, the waiting ones first: every `*.todo.yaml` of the quest
+ * folder — its own file, topic files, the session todo files — but the `-archived` / `-deleted` siblings and the
+ * suggestion stores, the one scope of the todo panel and tomAi_listQuestTodos (`listTodoFiles`, qadecall1). Each todo
+ * keeps the file it is in (`_sourceFile`); a reference entry holds no decisions of its own: its record's quest lists it.
+ */
 function readAllDecisionTodos(quests: readonly string[]): QaDecisionTodo[] {
     const out: QaDecisionTodo[] = [];
     for (const quest of quests) {
         const folder = WsPaths.ai('quests', quest);
         if (!folder) { continue; }
-        for (const file of listTodoFiles(quest, { showNormalFiles: true, showArchiveFiles: false })) {
-            if (!file.startsWith('todos')) { continue; }
+        for (const file of listTodoFiles(quest, { showNormalFiles: true, showArchiveFiles: false, showDeletedFiles: false, showSuggestedFiles: false })) {
             try {
                 out.push(...decisionTodosOf(quest, readTodoFile(path.join(folder, file)).map((t) => ({ ...t, _sourceFile: file }))));
             } catch { /* an unreadable file shows nothing */ }
