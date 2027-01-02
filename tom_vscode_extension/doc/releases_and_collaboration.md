@@ -583,11 +583,13 @@ Start a design process on a todo (*Start process…*) and Proceed through it: yo
 | @TOM PRODUCT | PRODUCT, PRODUCT TODOS, CANDIDATES, INCOMING REQUESTS, INCOMING ISSUES, ACCEPTED ISSUES |
 | @TOM RELEASE | RELEASES, RELEASE, CHANGE SET, DEPENDENCIES, RELEASE TODOS, ISSUE VERIFICATION |
 | @TOM COLLAB | AGENT COLLABORATION, RESOURCE LEASES, BRANCHES, BRANCH LOG |
+| @TOM DEPLOY | DEPLOY AND PUBLISH |
 
 The editor pages:
 
 | Page | What it shows |
 | --- | --- |
+| **DEPLOY AND PUBLISH** (@TOM DEPLOY, `@T: Deploy and Publish`) | The window quest's products as Tom Deploy's `deploykit :status --json` reports them: per product its project and common setup with their states and reasons, its targets grouped packaging / deployment / publishing (state, stale, reasons, what each depends on, the last run) and its environments; filters by product, environment and target kind, kept per quest. It reads the status again when a file under `_ai/quests/<quest>/deploy/` changes and on Refresh. While no `deploykit` with `:status` is found (looked for like the other tools of the binaries layer), it shows Tom Deploy's example answer, marked as a fixture, with the reason. It presents what deploykit answers and decides nothing. |
 | **RELEASES** (@TOM RELEASE) | Every product's releases, released, in work and planned, with their light, kind, line, position and risk; *Start release…*, *Check dependencies*, the folder and the pages below. |
 | **RELEASE EXPLORER** (`@T: Release Explorer`) | One page per release: its change items with their trace, dependencies and synchronization points with their checks, the release todos with *Queue*, *Pause*, *Resume*, *Abort*, defects with their red-green evidence, owed take-ins and replays, the change reports, the release's line. |
 | **RELEASE TODOS** (`@T: Release Todos`) | The release's todos as an editable tree (chapter 10). |

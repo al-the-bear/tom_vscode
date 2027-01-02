@@ -159,6 +159,7 @@ import { registerQuestManagementView } from './handlers/questManagement-handler'
 import { registerProductManagementView } from './handlers/productManagement-handler';
 import { registerWorkspacesView } from './handlers/workspacesView-handler';
 import { registerDefaultResourcesView } from './handlers/defaultResources-handler';
+import { registerDeployPublishView } from './handlers/deployPublish-handler';
 import { registerGroupPromptEditor } from './handlers/groupPromptEditor-handler';
 import { AnthropicHandler } from './handlers/anthropic-handler';
 import { TwoTierMemoryService } from './services/memory-service';
@@ -615,6 +616,8 @@ export async function activate(context: vscode.ExtensionContext) {
     registerWorkspacesView(context);
     // @TOM QUEST › DEFAULT RESOURCES (02_cex7): the quest's default resources.
     registerDefaultResourcesView(context);
+    // @TOM DEPLOY › DEPLOY AND PUBLISH (tom_deploy dpvsx2): the quest's products as deploykit :status reports them.
+    registerDeployPublishView(context);
     timeStep('questManagement', stepStart);
 
     // @TOM INFO › NOTIFICATIONS: queue and todo events of every window on this machine
@@ -1807,6 +1810,14 @@ function registerCommands(context: vscode.ExtensionContext) {
         }
     );
 
+    // Focus @TOM DEPLOY: Tom Deploy's DEPLOY AND PUBLISH (tom_deploy dpvsx2)
+    const focusTomDeploySidebarCmd = vscode.commands.registerCommand(
+        'tomAi.tomDeploySidebar.focus',
+        async () => {
+            await vscode.commands.executeCommand('workbench.view.extension.tomAi-deploy-sidebar');
+        }
+    );
+
     // Focus @TOM TODO: the todo panel on its own, across quests (vscimpb138)
     const focusTomTodoSidebarCmd = vscode.commands.registerCommand(
         'tomAi.tomTodoSidebar.focus',
@@ -1899,6 +1910,7 @@ function registerCommands(context: vscode.ExtensionContext) {
         focusTomManagementSidebarCmd,
         focusTomQuestSidebarCmd,
         focusTomTodoSidebarCmd,
+        focusTomDeploySidebarCmd,
         openInMdViewerCmd,
         openExtensionSettingsCmd
     );

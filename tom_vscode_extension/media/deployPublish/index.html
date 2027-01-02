@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!--
+  @TOM DEPLOY › DEPLOY AND PUBLISH (src/handlers/deployPublish-handler.ts). No
+  inline handlers: main.js attaches every listener, so the loader's nonce-only
+  CSP applies. Codicons are loaded by main.js from window.__INIT__.
+-->
+<link rel="stylesheet" href="{{baseUri}}/style.css">
+</head>
+<body>
+<div id="head" class="head">
+  <span id="quest" class="quest"></span>
+  <button data-action="refresh" title="Read the status again (deploykit :status)"><span class="codicon codicon-refresh"></span></button>
+</div>
+<div id="filters" class="filters" hidden>
+  <label title="Only this product">Product <select id="filterProduct" data-filter="product"></select></label>
+  <label title="Only the targets about this environment (their actions may go there, or their last run did) and its deployments">Environment <select id="filterEnvironment" data-filter="environment"></select></label>
+  <label title="Only the targets of this kind">Kind <select id="filterKind" data-filter="kind"></select></label>
+</div>
+<div id="source" class="source" hidden></div>
+<div id="message" class="message" hidden></div>
+<div id="problems" class="problems" hidden></div>
+<div id="list"><div class="muted">Loading…</div></div>
+<script src="{{baseUri}}/main.js"></script>
+</body>
+</html>

@@ -1,11 +1,12 @@
 /**
  * The activity-bar containers (package.json contributes.viewsContainers / views; release_cycles 01b_rcy2, 10_rcy6).
  *
- *   SB-1 nine containers, in this order, each with its icon on disk: @TOM (the quest: PROCESS, QUEST TODOS, SESSIONS,
+ *   SB-1 eleven containers, in this order, each with its icon on disk: @TOM (the quest: PROCESS, QUEST TODOS, SESSIONS,
  *        SESSION TODOS, RUNS), @TOM WS (the workspace: VS CODE NOTES, WORKSPACE NOTES, WORKSPACE TODOS, QUEST NOTES),
  *        @TOM VSC (RESOURCES, PREREQUISITES, TOOL USE), @TOM INFO (USER NOTIFICATIONS, NOTIFICATIONS), @TOM MANAGEMENT
- *        (QUEST MANAGEMENT, PRODUCT MANAGEMENT), @TOM QUEST (DEFAULT RESOURCES), @TOM TODO (TODO, QUEST TODOS, PRODUCT TODOS), @TOM PRODUCT (PRODUCT
- *        TODOS) and @TOM RELEASE (declared, no views yet);
+ *        (QUEST MANAGEMENT, PRODUCT MANAGEMENT), @TOM QUEST (DEFAULT RESOURCES), @TOM TODO (TODO, QUEST TODOS, PRODUCT TODOS), @TOM PRODUCT (PRODUCT,
+ *        PRODUCT TODOS, CANDIDATES, INCOMING REQUESTS and the issue views), @TOM RELEASE (RELEASES and the release's views),
+ *        @TOM COLLAB (AGENT COLLABORATION, RESOURCE LEASES, BRANCHES, BRANCH LOG) and @TOM DEPLOY (DEPLOY AND PUBLISH);
  *        nothing in the Explorer
  *   SB-2 the moved views keep their ids; the removed views (@TOM's QUEST NOTES, TODO LOG, WINDOW STATUS) and their
  *        handlers and assets are gone, and nothing names them; nothing opens a view through the @TOM container
@@ -33,12 +34,12 @@ function files(dir: string, ext: RegExp): string[] {
 }
 
 describe('activity-bar containers', () => {
-    test('SICO-1: the ten containers and their views', () => {
+    test('SICO-1: the eleven containers and their views', () => {
         const containers = pkg.contributes.viewsContainers.activitybar as Array<{ id: string; title: string; icon: string }>;
         assert.deepEqual(containers.map((c) => [c.id, c.title]), [
             ['tomAi-sidebar', '@TOM'], ['tomAi-ws-sidebar', '@TOM WS'], ['tomAi-vsc-sidebar', '@TOM VSC'], ['tomAi-info-sidebar', '@TOM INFO'],
             ['tomAi-management-sidebar', '@TOM MANAGEMENT'], ['tomAi-quest-sidebar', '@TOM QUEST'], ['tomAi-todo-sidebar', '@TOM TODO'], ['tomAi-product-sidebar', '@TOM PRODUCT'],
-            ['tomAi-release-sidebar', '@TOM RELEASE'], ['tomAi-collab-sidebar', '@TOM COLLAB'],
+            ['tomAi-release-sidebar', '@TOM RELEASE'], ['tomAi-collab-sidebar', '@TOM COLLAB'], ['tomAi-deploy-sidebar', '@TOM DEPLOY'],
         ]);
         for (const c of containers) { assert.ok(existsSync(join(ROOT, c.icon)), `${c.icon} exists`); }
         const views = (id: string): string[][] => ((pkg.contributes.views[id] ?? []) as Array<{ id: string; name: string }>).map((v) => [v.id, v.name]);
@@ -67,6 +68,8 @@ describe('activity-bar containers', () => {
         // @TOM COLLAB: AGENT COLLABORATION first, then RESOURCE LEASES, BRANCHES, BRANCH LOG; RELEASES is @TOM RELEASE's, never here.
         assert.deepEqual(views('tomAi-collab-sidebar'), [['tomAi.agentCollaboration', 'AGENT COLLABORATION'], ['tomAi.resourceLeases', 'RESOURCE LEASES'], ['tomAi.branches', 'BRANCHES'], ['tomAi.branchLog', 'BRANCH LOG']]);
         assert.ok(!views('tomAi-collab-sidebar').some(([id]) => id === 'tomAi.releases'));
+        // @TOM DEPLOY (tom_deploy dpvsx2): Tom Deploy's DEPLOY AND PUBLISH.
+        assert.deepEqual(views('tomAi-deploy-sidebar'), [['tomAi.deployPublish', 'DEPLOY AND PUBLISH']]);
         assert.equal(pkg.contributes.views.explorer, undefined, 'nothing in the Explorer');
         // Every view is a webview but RELEASES (10_rcy3) and WORKSPACE REPOS (10_cex5), native trees.
         const nativeTrees = ['tomAi.releases', 'tomAi.workspaceRepos'];
@@ -105,7 +108,7 @@ describe('activity-bar containers', () => {
         const ext = readFileSync(join(ROOT, 'src', 'extension.ts'), 'utf-8');
         for (const [cmd, container] of [['tomAi.tomSidebar.focus', 'tomAi-sidebar'], ['tomAi.tomWsSidebar.focus', 'tomAi-ws-sidebar'], ['tomAi.tomVscSidebar.focus', 'tomAi-vsc-sidebar'],
             ['tomAi.tomInfoSidebar.focus', 'tomAi-info-sidebar'], ['tomAi.tomManagementSidebar.focus', 'tomAi-management-sidebar'], ['tomAi.tomQuestSidebar.focus', 'tomAi-quest-sidebar'],
-            ['tomAi.tomTodoSidebar.focus', 'tomAi-todo-sidebar']]) {
+            ['tomAi.tomTodoSidebar.focus', 'tomAi-todo-sidebar'], ['tomAi.tomDeploySidebar.focus', 'tomAi-deploy-sidebar']]) {
             assert.ok(declared.includes(cmd), `${cmd} declared`);
             assert.match(ext, new RegExp(`'${cmd.replace(/\./g, '\\.')}',\\s*async \\(\\) => \\{\\s*await vscode\\.commands\\.executeCommand\\('workbench\\.view\\.extension\\.${container}'\\)`));
         }

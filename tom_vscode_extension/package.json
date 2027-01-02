@@ -100,6 +100,11 @@
           "id": "tomAi-collab-sidebar",
           "title": "@TOM COLLAB",
           "icon": "resources/tom-collab-sidebar.svg"
+        },
+        {
+          "id": "tomAi-deploy-sidebar",
+          "title": "@TOM DEPLOY",
+          "icon": "resources/tom-deploy-sidebar.svg"
         }
       ],
       "panel": [
@@ -497,6 +502,16 @@
       {
         "command": "tomAi.tomQuestSidebar.focus",
         "title": "@T: Focus @TOM QUEST Sidebar (the quest's default resources)",
+        "category": "@Tom"
+      },
+      {
+        "command": "tomAi.tomDeploySidebar.focus",
+        "title": "@T: Focus @TOM DEPLOY Sidebar (Tom Deploy's DEPLOY AND PUBLISH)",
+        "category": "@Tom"
+      },
+      {
+        "command": "tomAi.showDeployPublish",
+        "title": "@T: Deploy and Publish",
         "category": "@Tom"
       },
       {
@@ -1074,6 +1089,14 @@
           "id": "tomAi.branchLog",
           "name": "BRANCH LOG",
           "icon": "$(history)"
+        }
+      ],
+      "tomAi-deploy-sidebar": [
+        {
+          "type": "webview",
+          "id": "tomAi.deployPublish",
+          "name": "DEPLOY AND PUBLISH",
+          "icon": "$(rocket)"
         }
       ]
     },

@@ -112,13 +112,31 @@ export function resolveBuildTool(
     platform: string = getCurrentPlatform(),
     extensionRoot?: string,
 ): BuildToolState {
+    return { name, ...resolveTool(name, workspaceRoot, config, env, platform, extensionRoot) };
+}
+
+/** Where a tool was found ({@link resolveTool}): the same answer as a build tool's, without its name. */
+export type ToolLookup = Omit<BuildToolState, 'name'>;
+
+/**
+ * The lookup of {@link resolveBuildTool} for any tool of the binaries layer, also one the VSIX does not bundle
+ * (`deploykit`: steps 1 to 5; step 6 finds nothing for it).
+ */
+export function resolveTool(
+    name: string,
+    workspaceRoot: string,
+    config: BuildToolsConfig = {},
+    env: NodeJS.ProcessEnv = process.env,
+    platform: string = getCurrentPlatform(),
+    extensionRoot?: string,
+): ToolLookup {
     const searched: string[] = [];
     const file = buildToolFileName(name, platform);
     const tryFile = (candidate: string, note?: string): string | undefined => {
         searched.push(note ? `${candidate} (${note})` : candidate);
         return isFile(candidate) ? candidate : undefined;
     };
-    const found = (source: BuildToolSource, p: string): BuildToolState => ({ name, source, path: p, searched });
+    const found = (source: BuildToolSource, p: string): ToolLookup => ({ source, path: p, searched });
 
     // 1. bridge.executables.<name>
     if (config.executables?.[name]) {
@@ -175,7 +193,7 @@ export function resolveBuildTool(
         const bundled = tryFile(path.join(extensionRoot, 'bin', platform, file), 'bundled with the extension');
         if (bundled) { return found('bundled', bundled); }
     }
-    return { name, source: 'missing', searched };
+    return { source: 'missing', searched };
 }
 
 /** Every build tool, resolved for this window. */
