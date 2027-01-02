@@ -239,9 +239,10 @@ export async function listWorkspaceQuestTodosImpl(deps: WorkspaceTodosSource, in
 }
 
 export const LIST_WORKSPACE_QUEST_TODOS_DESCRIPTION =
-    'List every `*.todo.yaml` todo across **the entire workspace** (all quests). ' +
-    'Each item carries its `questId` (derived from the file path) so you can ' +
-    'tell where it came from. Response is `{ok, count, totalAvailable, ' +
+    'List the todos of **every quest** under the window\'s `_ai/quests/` (all of them, not only the workspace\'s ' +
+    'quest list): each quest\'s live `*.todo.yaml` files, as `tomAi_listQuestTodos` reads one quest (archived, ' +
+    'deleted and suggested files left out); nothing else of the tree (no `ztmp/`, fixtures or worktrees). ' +
+    'Each item carries its `questId` (the quest folder) and its `sourceFile` (relative to the quest folder). Response is `{ok, count, totalAvailable, ' +
     'truncated, byQuest, items}` where `byQuest` is a `{questId: count}` map ' +
     'that lets you pick which quest to drill into (use `tomAi_listQuestTodos` ' +
     'or `tomAi_getCombinedTodos` for the deep view of one quest). Sorted by ' +

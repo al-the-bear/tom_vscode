@@ -465,20 +465,12 @@ const liveCombinedTodosSource: CombinedTodosSource = {
 
 const liveWorkspaceTodosSource: WorkspaceTodosSource = {
     listAll(): WorkspaceQuestTodo[] {
-        return questTodo.readWorkspaceTodos().map((t) => {
-            // Derive questId from the relative path the manager stamps onto
-            // `_sourceFile` for workspace items — same convention used by the
-            // legacy impl. Fall back to empty when the manager has nothing.
-            const src = t._sourceFile ?? '';
-            // workspace items prefix `_sourceFile` with `<questId>/`
-            const slash = src.indexOf('/');
-            const questId = slash > 0 ? src.slice(0, slash) : '';
-            return {
-                id: t.id, title: t.title, description: t.description,
-                status: t.status, priority: t.priority, tags: t.tags,
-                sourceFile: t._sourceFile, questId,
-            };
-        });
+        // Every quest under `_ai/quests/`: the quest folder as questId, the file relative to it (qr15).
+        return questTodo.readWorkspaceQuestTodos().map(({ questId, sourceFile, todo: t }) => ({
+            id: t.id, title: t.title, description: t.description,
+            status: t.status, priority: t.priority, tags: t.tags,
+            sourceFile, questId,
+        }));
     },
 };
 

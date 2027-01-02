@@ -29,7 +29,7 @@ import { TODO_ORCHESTRATION_FIELDS, toTodoDate, todayLocalDate, withTodoDates, t
 import { ISO_DURATION } from '../utils/todoFormSave';
 import { coarseProjectType, listedProjects } from '../services/workspaceProjects';
 import { forceBlockStyle, notifyTodosRetired, questOfTodoFile as questFolderNameOf, archiveTodos as archiveTodosInFile, deleteTodos as deleteTodosInFile, type TodoMoveResult as TodoFileMoveResult } from '../utils/todoArchive';
-import { ALL_TODO_FILES, deletedTodoFileName, isArchivedOrDeletedTodoFile, isSuggestedTodoFile, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
+import { ALL_TODO_FILES, deletedTodoFileName, isArchivedOrDeletedTodoFile, matchesTodoFileScope, type TodoFileScope } from '../utils/todoArchiveNames';
 import { filedStatus, normaliseTodoDecisions, releasedStatus, statusForNewOpenDecision, type TodoDecision } from '../utils/todoDecisions';
 import { loadTodoYaml, todoYamlText } from '../utils/todoYamlDocument';
 import { formatRepeatMoment, parseRepeatMoment, repeatRuleError, type TodoRepeat } from '../utils/todoRepeat';
@@ -1606,9 +1606,7 @@ export function readAllQuestsTodos(): QuestTodoItem[] {
     const questsDir = WsPaths.ai('quests') || path.join(aiRoot, 'quests');
     if (!fs.existsSync(questsDir)) return [];
     const all: QuestTodoItem[] = [];
-    const questDirs = fs.readdirSync(questsDir, { withFileTypes: true })
-        .filter(d => d.isDirectory()).map(d => d.name).sort();
-    for (const qid of questDirs) {
+    for (const qid of listQuestIds()) {
         try {
             const todos = readAllTodos(qid);
             for (const t of todos) {
@@ -1628,60 +1626,96 @@ export function listQuestIds(): string[] {
     if (!aiRoot) return [];
     const questsDir = WsPaths.ai('quests') || path.join(aiRoot, 'quests');
     if (!fs.existsSync(questsDir)) return [];
-    return fs.readdirSync(questsDir, { withFileTypes: true })
-        .filter(d => d.isDirectory()).map(d => d.name).sort();
+    // A quest folder may be a symlink: statSync follows it, a Dirent does not.
+    return fs.readdirSync(questsDir)
+        .filter((name) => !name.startsWith('.') && isDirectoryFollowingLinks(path.join(questsDir, name)))
+        .sort();
+}
+
+function isDirectoryFollowingLinks(p: string): boolean {
+    try { return fs.statSync(p).isDirectory(); } catch { return false; }
+}
+
+/** The workspace's todo file: the root's `workspace.todo.yaml` (tomAi_transferTodos' `toWorkspace`). */
+const WORKSPACE_TODO_FILE = 'workspace.todo.yaml';
+
+/**
+ * A todo file's path relative to the workspace root, the shape {@link workspaceTodoFilePath} and
+ * {@link questTodoFilePath} read back: a quest file through the workspace folder's `_ai` when that is the same
+ * folder as the window's `_ai` root (a symlink onto the root's clone), so it reads `_ai/quests/<quest>/<file>`.
+ */
+function workspaceRelative(wsRoot: string, abs: string): string {
+    const aiRoot = WsPaths.aiRoot;
+    if (aiRoot && abs.startsWith(aiRoot + path.sep)) {
+        try {
+            if (fs.realpathSync(path.join(wsRoot, '_ai')) === fs.realpathSync(aiRoot)) {
+                return path.join('_ai', path.relative(aiRoot, abs)).split(path.sep).join('/');
+            }
+        } catch { /* no _ai in the workspace folder: the plain relative path */ }
+    }
+    return path.relative(wsRoot, abs).split(path.sep).join('/');
 }
 
 /**
- * Find all *.todo.yaml files across the entire workspace.
- * Returns items with _sourceFile set to workspace-relative path.
+ * The workspace's todo files (qr15): the live `*.todo.yaml` of every quest under the window's `_ai/quests/` (the
+ * `_ai` symlink followed; archived, deleted and suggested siblings left out, as a quest's own listing does), then the
+ * root's `workspace.todo.yaml` when there is one. Nothing else of the tree is read: no `ztmp/` sandbox, test fixture,
+ * worktree or `node_modules`, which the walk over the whole tree this replaces picked up (and it missed the quests
+ * behind the `_ai` symlink).
  */
-export function readWorkspaceTodos(): QuestTodoItem[] {
+function workspaceTodoFileEntries(): Array<{ questId?: string; abs: string; rel: string }> {
     const wsRoot = workspaceFolder();
     if (!wsRoot) return [];
-    const all: QuestTodoItem[] = [];
-    function walk(dir: string): void {
-        let entries: fs.Dirent[];
-        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-        for (const e of entries) {
-            if (e.name.startsWith('.') || e.name === 'node_modules') continue;
-            const fp = path.join(dir, e.name);
-            if (e.isDirectory()) { walk(fp); }
-            else if (e.name.endsWith('.todo.yaml') && !isSuggestedTodoFile(e.name)) {
-                try {
-                    const items = readTodoFile(fp);
-                    const rel = path.relative(wsRoot, fp);
-                    for (const t of items) { t._sourceFile = rel; }
-                    all.push(...items);
-                } catch { /* skip */ }
-            }
+    const out: Array<{ questId?: string; abs: string; rel: string }> = [];
+    for (const questId of listQuestIds()) {
+        const folder = questFolder(questId);
+        for (const f of listTodoFiles(questId)) {
+            const abs = path.join(folder, f);
+            out.push({ questId, abs, rel: workspaceRelative(wsRoot, abs) });
         }
     }
-    walk(wsRoot);
+    const workspaceFile = path.join(wsRoot, WORKSPACE_TODO_FILE);
+    if (fs.existsSync(workspaceFile)) { out.push({ abs: workspaceFile, rel: WORKSPACE_TODO_FILE }); }
+    return out;
+}
+
+/**
+ * Every todo of the workspace ({@link listWorkspaceTodoFiles}: every quest's live files and `workspace.todo.yaml`),
+ * each with `_sourceFile` its file relative to the workspace root.
+ */
+export function readWorkspaceTodos(): QuestTodoItem[] {
+    const all: QuestTodoItem[] = [];
+    for (const e of workspaceTodoFileEntries()) {
+        try {
+            const items = readTodoFile(e.abs);
+            for (const t of items) { t._sourceFile = e.rel; }
+            all.push(...items);
+        } catch { /* an unreadable file is skipped, as a quest's listing does */ }
+    }
     return all;
 }
 
 /**
- * List all *.todo.yaml files across the workspace as relative paths.
+ * The todos of every quest under `_ai/quests/` (not `workspace.todo.yaml`), each with its quest (the folder's name) and
+ * its file relative to the quest folder: what tomAi_listWorkspaceQuestTodos lists.
+ */
+export function readWorkspaceQuestTodos(): Array<{ questId: string; sourceFile: string; todo: QuestTodoItem }> {
+    const all: Array<{ questId: string; sourceFile: string; todo: QuestTodoItem }> = [];
+    for (const e of workspaceTodoFileEntries()) {
+        if (!e.questId) { continue; }
+        try {
+            for (const todo of readTodoFile(e.abs)) { all.push({ questId: e.questId, sourceFile: path.basename(e.abs), todo }); }
+        } catch { /* skipped */ }
+    }
+    return all;
+}
+
+/**
+ * The workspace's todo files relative to the workspace root, sorted: every quest's live files
+ * (`_ai/quests/<quest>/<file>`) and `workspace.todo.yaml`.
  */
 export function listWorkspaceTodoFiles(): string[] {
-    const wsRoot = workspaceFolder();
-    if (!wsRoot) return [];
-    const files: string[] = [];
-    function walk(dir: string): void {
-        let entries: fs.Dirent[];
-        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-        for (const e of entries) {
-            if (e.name.startsWith('.') || e.name === 'node_modules') continue;
-            const fp = path.join(dir, e.name);
-            if (e.isDirectory()) { walk(fp); }
-            else if (e.name.endsWith('.todo.yaml') && !isSuggestedTodoFile(e.name)) {
-                files.push(path.relative(wsRoot, fp));
-            }
-        }
-    }
-    walk(wsRoot);
-    return files.sort();
+    return workspaceTodoFileEntries().map((e) => e.rel).sort();
 }
 
 /**

@@ -295,7 +295,7 @@ Guidelines are not read from `_copilot_tomai/` or `_copilot_local/`.
 | `tomAi_deleteQuestTodo` | HARD-delete a quest todo (not recoverable — prefer `tomAi_deleteQuestTodos`). | ⚪ | ⚪ | ⚪ | ⚪ |
 | `tomAi_archiveQuestTodos` | Move completed todos to the `-archived` sibling file (`todoIds` or `allCompleted`); one without `completed_date` is archived with its `updated` date, else today's. | ✅ | ✅ | ⚪ | ✅ |
 | `tomAi_deleteQuestTodos` | Move non-completed todos to the `-deleted` sibling file (recoverable; `todoIds` or `allCancelled`). | ✅ | ✅ | ⚪ | ✅ |
-| `tomAi_listWorkspaceQuestTodos` | All `*.todo.yaml` across the workspace. | ✅ | ✅ | ✅ | ✅ |
+| `tomAi_listWorkspaceQuestTodos` | The todos of every quest under `_ai/quests/`: each quest's live `*.todo.yaml` files (no archived, deleted or suggested ones), `questId` the quest folder, `sourceFile` relative to it; nothing else of the tree. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_getCombinedTodos` | Aggregate quest + session in one call. | ✅ | ✅ | ✅ | ✅ |
 | `tomAi_listQuests` | The window's workspace quests (`_ai/workspaces/<workspace>.yaml`, every quest without a list) or, with `all: true` / `scope: "all"`, every quest folder under `_ai/quests/`; each `{id, key, shortDescription, repositories, products}` (`key`, `repositories` and `products` from the quest's `quest.yaml`; plus `overviewFile`, `todoFileCount` with `includeOverview`), the answer naming `workspace`, `workspaceFile`, `workspaceSource` (list / recorded / all), `listApplied`, `unknownQuests`, `allCount`. | ✅ | ✅ | ✅ | ✅ |
 
