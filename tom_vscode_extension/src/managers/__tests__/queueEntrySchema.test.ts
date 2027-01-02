@@ -78,6 +78,7 @@ const ITEM: Required<QueuedPrompt> = {
     controlWait: 'waiting',
     controlUntil: '2026-12-03T03:00:00.000Z',
     controlOpenedAt: '2026-12-02T10:00:00.000Z',
+    controlReachedAt: '2026-12-02T11:00:00.000Z',
     controlRequests: [{ id: 'mx1-1-0', file: '/g/windows/requests/_quest/q2/mx1-1-0.json', to: 'quest q2', sentAt: 1764939600000, reply: { ok: true, window: 'w-b', quest: 'q2', at: '2026-12-05T13:00:00Z' } }],
     controlReport: [{ to: 'quest q3', state: 'unknown' }, { to: 'w-c', state: 'confirmed', window: 'w-c', at: '2026-12-05T13:00:00Z' }],
     restartResume: true,

@@ -185,7 +185,8 @@ import { configureWindowRequests, onRequestNotTaken, publishInteractions, startW
 import { configureWorkspaceSilence } from './services/workspaceSilence';
 import { configureReloadRound } from './services/reloadRound';
 import { registerReloadRound } from './handlers/reloadRound-handler';
-import { configureQueueBarriers } from './services/queueBarriers';
+import { configureQueueBarriers, setBarrierRemovalLog } from './services/queueBarriers';
+import { logQueue } from './utils/queueLogger';
 import { queueControlRequestHandlers, registerQueueControl } from './handlers/queueControlHost';
 import { configureAnswersStore } from './services/userAnswersStore';
 import { configureQaTrail } from './services/qaJournal';
@@ -1311,6 +1312,8 @@ export async function activate(context: vscode.ExtensionContext) {
         configureWorkspaceSilence(path.join(context.globalStorageUri.fsPath, 'windows'));
         // The barriers of the queue's control items (vscimpb188), beside it.
         configureQueueBarriers(path.join(context.globalStorageUri.fsPath, 'windows'));
+        // Every removal of a barrier file is traced in Tom Prompt Queue, with its reason (barrierheal1).
+        setBarrierRemovalLog(logQueue);
         registerQueueControl(context, `${vscode.env.sessionId.substring(0, 8)}_${vscode.env.machineId.substring(0, 8)}`);
         // The reload round (reloadready1) lives beside the requests too: the round, each window's part, the banner.
         configureReloadRound(path.join(context.globalStorageUri.fsPath, 'windows'));

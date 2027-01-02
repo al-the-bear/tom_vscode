@@ -728,6 +728,11 @@ export interface QueuedPrompt {
     /** A `wait-user` item: when its checkpoint opened (ISO); kept over a reload, so it is not reported twice. */
     controlOpenedAt?: string;
     /**
+     * A `barrier` item: when its lane reached the barrier (ISO); kept over a reload and an interrupt, so its file
+     * says the same time and the rendezvous it counts (`barrierVerdict`'s `since`) stays the same.
+     */
+    controlReachedAt?: string;
+    /**
      * The requests to other windows a control item waits on (vscimpb214), kept over a reload of this window: run again,
      * the item waits for those it sent already instead of sending them again (a Proceed would run twice).
      */
@@ -5766,6 +5771,8 @@ export class PromptQueueManager {
                 if (this._shouldAdvanceQueueAfter(liveItem)) { void this.sendNext(); }
                 return;
             }
+            // A barrier item removed (or failed by hand) left its barrier: its file goes; held, it keeps it (barrierheal1).
+            if (!liveItem) { this._leaveBarrier(item, 'removed'); } else if (liveItem.status === 'error') { this._leaveBarrier(liveItem, 'error'); }
             logQueue(`Control item ${item.id} (${control.kind}): abandoned — its status was changed by hand or it was removed`);
             return;
         }
@@ -5779,6 +5786,9 @@ export class PromptQueueManager {
             liveItem.status = 'error';
             liveItem.error = outcome.error;
             logQueue(`Control item ${item.id} (${control.kind}): ${outcome.error}`);
+            // A failed barrier item left its barrier; run again, it reaches it afresh.
+            this._leaveBarrier(liveItem, 'error');
+            liveItem.controlReachedAt = undefined;
         }
         liveItem.controlWait = undefined;
         liveItem.controlRequests = undefined;
@@ -6232,57 +6242,95 @@ export class PromptQueueManager {
     }
 
     /**
-     * `barrier`: this lane has reached it (its file says so); it waits until
-     * every lane holding a barrier item of that name, in any open window, has
-     * reached it (and `count` lanes, when given), then goes on — its file then
-     * says it went on, so a slower lane of the same rendezvous still counts it.
+     * `barrier`: this lane has reached it (its file says so, with the time kept on the item); it waits until
+     * every lane holding a barrier item of that name, in any open window, has reached it (and `count` lanes, when
+     * given), then goes on — its file then says it went on, so a slower lane of the same rendezvous still counts it.
+     * Every poll first syncs this window's barrier files (barrierheal1): a file deleted meanwhile — its own or one of
+     * a lane still to come — is written again within one poll. The file stays when the wait is left for an
+     * interrupt or a hold; it goes when the item leaves the barrier (`_carryOutControlItem`, `_syncBarrierFiles`).
      */
     private async _passBarrier(item: QueuedPrompt, control: QueueControl, token: number): Promise<string> {
         const name = control.name ?? '';
         const own = this._controlHost?.ownWindowId() ?? 'this-window';
-        const me: BarrierParticipant = {
-            windowId: own, quest: this.activeQuestId() || 'default', run: itemRun(item), itemId: item.id, reached: true, reachedAt: new Date().toISOString(),
-        };
-        writeBarrierParticipant(name, me);
-        try {
-            const result = await this._controlWaitLoop(item, token, () => {
-                const alive = new Set([own, ...(this._controlHost?.windows() ?? []).map((w) => w.windowId)]);
-                const v = barrierVerdict(readBarrierParticipants(name, alive), me, control.count, alive);
-                if (!v.release) { return { wait: barrierText(name, v) }; }
-                writeBarrierParticipant(name, { ...me, releasedAt: new Date().toISOString() });
-                return { done: `passed barrier ${name} (${v.reached} lane(s))` };
-            });
-            return result;
-        } catch (e) {
-            removeBarrierParticipant(name, own, item.id);
-            throw e;
+        if (!item.controlReachedAt) {
+            item.controlReachedAt = new Date().toISOString();
+            this.persist();
         }
+        const me = this._barrierParticipant(item, own, true);
+        writeBarrierParticipant(name, me);
+        return this._controlWaitLoop(item, token, () => {
+            this._syncBarrierFiles();
+            // Its own file, also without a control host: gone or no longer saying reached, it is written again.
+            const mine = readBarrierParticipant(name, own, item.id);
+            if (!mine || !mine.reached || mine.releasedAt) {
+                logQueue(`Barrier ${name}: file of ${item.id} ${mine ? 'no longer said reached' : 'was gone'} — written again`);
+                writeBarrierParticipant(name, me);
+            }
+            const alive = new Set([own, ...(this._controlHost?.windows() ?? []).map((w) => w.windowId)]);
+            const v = barrierVerdict(readBarrierParticipants(name, alive), me, control.count, alive);
+            if (!v.release) { return { wait: barrierText(name, v) }; }
+            writeBarrierParticipant(name, { ...me, releasedAt: new Date().toISOString() });
+            return { done: `passed barrier ${name} (${v.reached} lane(s))` };
+        });
+    }
+
+    /** The file of barrier item `item` of window `own`: reached (with its time) or still to come. */
+    private _barrierParticipant(item: QueuedPrompt, own: string, reached: boolean): BarrierParticipant {
+        return {
+            windowId: own, quest: this.activeQuestId() || 'default', run: itemRun(item), itemId: item.id, reached,
+            ...(reached && item.controlReachedAt ? { reachedAt: item.controlReachedAt } : {}),
+        };
+    }
+
+    /** Whether barrier item `i` is still at (or on its way to) its barrier: its file is kept. */
+    private static _holdsBarrier(i: QueuedPrompt): boolean {
+        return i.control?.kind === 'barrier' && !!i.control.name && i.status !== 'sent' && i.status !== 'error';
+    }
+
+    /** A barrier item left its barrier (failed, or removed): its file goes, unless it went on already. */
+    private _leaveBarrier(item: QueuedPrompt, reason: 'error' | 'removed'): void {
+        const name = item.control?.kind === 'barrier' ? item.control.name : undefined;
+        if (!name) { return; }
+        const own = this._controlHost?.ownWindowId() ?? 'this-window';
+        if (readBarrierParticipant(name, own, item.id)?.releasedAt) { return; }
+        removeBarrierParticipant(name, own, item.id, reason);
     }
 
     /**
-     * The barrier files of this window's barrier items: one per item still to
-     * reach its barrier (pending, or sending before it reached it), so the
-     * lanes already there wait for it; the files of items no longer here (or
-     * no longer moving) go — those that went on stay until they are old.
+     * The barrier files of this window's barrier items, written as the items stand (barrierheal1): `reached`
+     * (with its time) for an item waiting at its barrier (`sending`, `controlReachedAt` set), not reached for one
+     * still to come or held (pending, staged, ...), so the lanes there wait for it; a missing or wrong file is
+     * written again. The files of items no longer here, sent by hand or failed go — those that went on stay until
+     * they are old. Runs on every persist and on every poll of a waiting barrier item.
      */
     private _syncBarrierFiles(): void {
         if (!this._controlHost) { return; }
         const own = this._controlHost.ownWindowId();
         const held = new Map<string, QueuedPrompt>();
         for (const i of this._items) {
-            if (i.control?.kind === 'barrier' && i.control.name && (i.status === 'pending' || i.status === 'sending')) { held.set(i.id, i); }
+            if (PromptQueueManager._holdsBarrier(i)) { held.set(i.id, i); }
         }
         const files = held.size || this._hadBarrierFiles ? barrierFilesOf(own) : [];
         this._hadBarrierFiles = held.size > 0;
         for (const f of files) {
             if (held.has(f.itemId)) { continue; }
             const p = readBarrierParticipant(f.name, own, f.itemId);
-            if (p && !p.releasedAt) { removeBarrierParticipant(f.name, own, f.itemId); }
+            if (p && !p.releasedAt) { removeBarrierParticipant(f.name, own, f.itemId, 'sync'); }
         }
         for (const i of held.values()) {
             const name = i.control!.name!;
-            if (readBarrierParticipant(name, own, i.id)) { continue; }
-            writeBarrierParticipant(name, { windowId: own, quest: this.activeQuestId() || 'default', run: itemRun(i), itemId: i.id, reached: false });
+            const reached = i.status === 'sending' && !!i.controlReachedAt;
+            const want = this._barrierParticipant(i, own, reached);
+            const have = readBarrierParticipant(name, own, i.id);
+            // A file saying it went on is never rewritten: a slower lane of that rendezvous still counts it.
+            if (have?.releasedAt) { continue; }
+            if (have && have.reached === want.reached && have.reachedAt === want.reachedAt) { continue; }
+            if (have) {
+                logQueue(`Barrier ${name}: file of ${i.id} written again (${have.reached ? 'reached' : 'not reached'} → ${reached ? 'reached' : 'not reached'})`);
+            } else if (reached) {
+                logQueue(`Barrier ${name}: file of ${i.id} was gone — written again (reached)`);
+            }
+            writeBarrierParticipant(name, want);
         }
     }
     private _hadBarrierFiles = false;
@@ -12354,6 +12402,7 @@ export class PromptQueueManager {
                 ...readStoredControl(main.control, main['process-move']),
                 ...(typeof main['control-until'] === 'string' && main['control-until'] ? { controlUntil: main['control-until'] } : {}),
                 ...(typeof main['control-opened-at'] === 'string' && main['control-opened-at'] ? { controlOpenedAt: main['control-opened-at'] } : {}),
+                ...(typeof main['control-reached-at'] === 'string' && main['control-reached-at'] ? { controlReachedAt: main['control-reached-at'] } : {}),
                 ...(controlRequestsFromYaml(main['control-requests']) ? { controlRequests: controlRequestsFromYaml(main['control-requests']) } : {}),
                 ...(controlReportFromYaml(main['control-report']) ? { controlReport: controlReportFromYaml(main['control-report']) } : {}),
                 ...(main['process-item'] === true ? { processItem: true } : {}),
@@ -12555,6 +12604,7 @@ export class PromptQueueManager {
             ...(storedControl(item) ? { control: storedControl(item) } : {}),
             ...(item.controlUntil ? { 'control-until': item.controlUntil } : {}),
             ...(item.controlOpenedAt ? { 'control-opened-at': item.controlOpenedAt } : {}),
+            ...(item.controlReachedAt ? { 'control-reached-at': item.controlReachedAt } : {}),
             ...(item.controlRequests?.length ? { 'control-requests': item.controlRequests.map((r) => ({ id: r.id, file: r.file, to: r.to, 'sent-at': r.sentAt, ...(r.reply ? { reply: { ...r.reply } } : {}) })) } : {}),
             ...(item.controlReport?.length ? { 'control-report': item.controlReport.map((e) => ({ ...e })) } : {}),
             ...(item.processItem ? { 'process-item': true } : {}),

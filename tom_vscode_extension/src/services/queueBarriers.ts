@@ -17,6 +17,12 @@
  * A file of a window that closed is left out by the readers (they know the
  * open windows) and removed once it is old.
  *
+ * The holding window keeps its files true (barrierheal1): a lane waiting at
+ * a barrier writes its file again on every poll when it is gone or no longer
+ * says reached, so a deleted file heals within one poll; a file goes only when
+ * its item leaves the barrier (removed, failed), never on an interrupt or a
+ * hold it resumes from. Every removal is logged with its reason.
+ *
  * vscode-free (fs).
  */
 
@@ -32,6 +38,20 @@ export const BARRIER_RELEASED_KEEP_MS = 10 * 60_000;
 export const BARRIER_STALE_MS = 2 * 60_000;
 
 let rootDir: string | undefined;
+
+/** Why a participant file was removed: the queue's sync, the item failed or was removed, a gone window, an old release. */
+export type BarrierRemovalReason = 'sync' | 'error' | 'removed' | 'stale' | 'released-old';
+
+let removalLog: ((message: string) => void) | undefined;
+
+/** Where the removals are logged (the queue's `Tom Prompt Queue` channel); set by the queue. */
+export function setBarrierRemovalLog(log: ((message: string) => void) | undefined): void {
+    removalLog = log;
+}
+
+function logRemoval(name: string, file: string, reason: BarrierRemovalReason): void {
+    removalLog?.(`Barrier ${name}: file ${path.basename(file)} removed (${reason})`);
+}
 
 /** The folder (the window requests' folder of the global storage); set at activation. */
 export function configureQueueBarriers(dir: string | undefined): void {
@@ -64,10 +84,12 @@ export function readBarrierParticipant(name: string, windowId: string, itemId: s
     try { return JSON.parse(fs.readFileSync(file, 'utf8')) as BarrierParticipant; } catch { return undefined; }
 }
 
-/** Remove the file of item `itemId` of window `windowId` at barrier `name`. */
-export function removeBarrierParticipant(name: string, windowId: string, itemId: string): void {
+/** Remove the file of item `itemId` of window `windowId` at barrier `name`, logged with `reason`. */
+export function removeBarrierParticipant(name: string, windowId: string, itemId: string, reason: BarrierRemovalReason): void {
     const file = participantFile(name, windowId, itemId);
-    if (file) { try { fs.unlinkSync(file); } catch { /* not there */ } }
+    if (!file) { return; }
+    try { fs.unlinkSync(file); } catch { return; /* not there */ }
+    logRemoval(name, file, reason);
 }
 
 /**
@@ -93,7 +115,10 @@ export function readBarrierParticipants(name: string, open?: ReadonlySet<string>
         const releasedOld = p.releasedAt && now - Date.parse(p.releasedAt) > BARRIER_RELEASED_KEEP_MS;
         const gone = open && !open.has(p.windowId) && now - mtime > BARRIER_STALE_MS;
         if (releasedOld || gone) {
-            try { fs.unlinkSync(file); } catch { /* another reader removed it */ }
+            try {
+                fs.unlinkSync(file);
+                logRemoval(name, file, releasedOld ? 'released-old' : 'stale');
+            } catch { /* another reader removed it */ }
             continue;
         }
         out.push(p);

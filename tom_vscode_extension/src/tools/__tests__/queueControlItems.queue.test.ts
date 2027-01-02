@@ -33,6 +33,12 @@
  *   CQ-9  barrier: two lanes of this window wait for each other (`BARRIER phase2 1/2`) and go on together; with
  *         `count: 3` they wait for a third lane, another window's (its file), and a lane of a window that is gone
  *         is left out; the files say reached, then went on
+ *   CQ-9b barrierheal1 — a lane keeps its file: three lanes wait (count 4), all three files are deleted, and the
+ *         next poll of each writes its file again (reached, with the time kept on the item) — still 3/4, and a fourth
+ *         lane releases all three; the sync alone writes `reached` for a waiting item; stopped while waiting and run
+ *         again, the file stays (not reached while stopped) and keeps its time; an item queued as after a reload
+ *         (`controlReachedAt` set) writes that time, and the entry file keeps `control-reached-at`; removing an item
+ *         removes its file, every removal logged with its reason
  *   CQ-10 wait-time: waits until its time (`WAITING UNTIL …`), fixed when the lane reached it and kept on the item;
  *         RUNS says `waiting for event`; a status changed by hand abandons the wait (the status stays, the time
  *         is dropped)
@@ -123,7 +129,8 @@ import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { SoftInterruptRegistry } from '../../services/softInterrupt.js';
 import { configureWorkspaceSilence, readWorkspaceSilence, type WorkspaceSilence } from '../../services/workspaceSilence.js';
-import { configureQueueBarriers, readBarrierParticipants, writeBarrierParticipant } from '../../services/queueBarriers.js';
+import { configureQueueBarriers, readBarrierParticipant, readBarrierParticipants, setBarrierRemovalLog, writeBarrierParticipant } from '../../services/queueBarriers.js';
+import { getQueueFolder } from '../../storage/queueFileStorage.js';
 import { runActivityEntries } from '../../utils/runActivity.js';
 import { controlText, readStoredControl, validateQueueControl } from '../../utils/queueControlItems.js';
 import { controlTargetPicks, liveQueueControlHost, pickAndQueueControlItem, requestTargetOf, runSilenceCommand, SILENCE_HOLDS, silenceFailures, type SilenceCommandPorts } from '../../handlers/queueControlHost.js';
@@ -588,6 +595,75 @@ describe('the further control kinds (vscimpb188)', () => {
         await done(c1);
         await done(c2);
         assert.equal(byId(c1.id).answerText, 'passed barrier sync3 (3 lane(s))');
+    });
+
+    test('QCIQ-9b: a waiting lane keeps its file (barrierheal1)', async () => {
+        clear();
+        others = [{ windowId: 'w-b', quest: 'q2', runs: [{ run: 'main' }] }];
+        const removals: string[] = [];
+        setBarrierRemovalLog((m) => removals.push(m));
+        const file = (id: string): string => path.join(SANDBOX, 'windows', 'barriers', 'heal4', `w-own~${id}.json`);
+        try {
+            // Three lanes wait for a fourth; all three files are deleted (the ai_runtime case): each poll writes its own back.
+            const lanes = [await control('r1', { kind: 'barrier', name: 'heal4', count: 4 }), await control('r2', { kind: 'barrier', name: 'heal4', count: 4 }), await control('r3', { kind: 'barrier', name: 'heal4', count: 4 })];
+            for (const l of lanes) { await waitText(l.id, /^BARRIER heal4 3\/4$/); }
+            const reachedAt = lanes.map((l) => byId(l.id).controlReachedAt);
+            assert.ok(reachedAt.every((t) => typeof t === 'string'), 'the time it reached is kept on the item');
+            for (const l of lanes) { fs.unlinkSync(file(l.id)); }
+            queue().wakeControlWaits();
+            await until('every file written again', () => lanes.every((l) => readBarrierParticipant('heal4', 'w-own', l.id)?.reached === true));
+            assert.deepEqual(lanes.map((l) => readBarrierParticipant('heal4', 'w-own', l.id)?.reachedAt), reachedAt, 'with the same time');
+            queue().wakeControlWaits();
+            for (const l of lanes) { await waitText(l.id, /^BARRIER heal4 3\/4$/); }
+            // The sync alone writes the truth for a waiting item.
+            fs.unlinkSync(file(lanes[0].id));
+            (queue() as unknown as { _syncBarrierFiles(): void })._syncBarrierFiles();
+            assert.deepEqual([readBarrierParticipant('heal4', 'w-own', lanes[0].id)?.reached, readBarrierParticipant('heal4', 'w-own', lanes[0].id)?.reachedAt], [true, reachedAt[0]]);
+            writeBarrierParticipant('heal4', { windowId: 'w-b', quest: 'q2', run: 'main', itemId: 'remote4', reached: true, reachedAt: new Date().toISOString() });
+            queue().wakeControlWaits();
+            for (const l of lanes) { await done(l); }
+            assert.deepEqual(lanes.map((l) => byId(l.id).answerText), Array(3).fill('passed barrier heal4 (4 lane(s))'));
+            assert.ok(lanes.every((l) => !!readBarrierParticipant('heal4', 'w-own', l.id)?.releasedAt), 'each went on');
+
+            // Stopped while waiting, then run again: the file stays, and keeps its time.
+            clear();
+            const s1 = await control('r1', { kind: 'barrier', name: 'heal2', count: 2 });
+            await waitText(s1.id, /^BARRIER heal2 1\/2$/);
+            const at = byId(s1.id).controlReachedAt;
+            assert.deepEqual(queue().changeItemStatus(s1.id, 'staged'), { ok: true });
+            await settleQueue({ quietMs: 100 });
+            assert.equal(byId(s1.id).controlReachedAt, at, 'kept while stopped');
+            assert.deepEqual(readBarrierParticipant('heal2', 'w-own', s1.id)?.reached, false, 'the file stays, not reached while stopped');
+            assert.deepEqual(queue().changeItemStatus(s1.id, 'pending'), { ok: true });
+            await waitText(s1.id, /^BARRIER heal2 1\/2$/);
+            assert.deepEqual([readBarrierParticipant('heal2', 'w-own', s1.id)?.reached, readBarrierParticipant('heal2', 'w-own', s1.id)?.reachedAt], [true, at], 'reached again, the same time');
+            const s2 = await control('r2', { kind: 'barrier', name: 'heal2', count: 2 });
+            await done(s1);
+            await done(s2);
+
+            // As after a reload: the item carries the time it reached; its file says it, and its entry file keeps it.
+            clear();
+            const earlier = new Date(Date.now() - 60_000).toISOString();
+            const checked = validateQueueControl({ kind: 'barrier', name: 'heal3', count: 2 });
+            assert.ok(checked.ok);
+            const carried = await queue().enqueue({ originalText: controlText(checked.control), control: checked.control, run: 'r1', initialStatus: 'staged', deferSend: true });
+            byId(carried.id).controlReachedAt = earlier;
+            queue().setRunQueueSettings('r1', { autoSend: true, autoPause: false });
+            assert.deepEqual(queue().changeItemStatus(carried.id, 'pending'), { ok: true });
+            await waitText(carried.id, /^BARRIER heal3 1\/2$/);
+            assert.equal(readBarrierParticipant('heal3', 'w-own', carried.id)?.reachedAt, earlier);
+            const entry = fs.readdirSync(getQueueFolder()!).filter((f) => f.endsWith('.entry.queue.yaml')).map((f) => fs.readFileSync(path.join(getQueueFolder()!, f), 'utf8')).find((t) => t.includes(carried.id));
+            assert.match(String(entry), new RegExp(`control-reached-at: ['"]?${earlier.replace(/[.]/g, '\\.')}`), 'written to its entry file');
+
+            // Removed: its file goes, logged with the reason.
+            removals.length = 0;
+            queue().remove(carried.id);
+            await settleQueue({ quietMs: 100 });
+            assert.equal(readBarrierParticipant('heal3', 'w-own', carried.id), undefined, 'removed with its item');
+            assert.ok(removals.some((m) => m.includes(`w-own~${carried.id}.json removed (`)), `logged: ${removals.join(' | ')}`);
+        } finally {
+            setBarrierRemovalLog(undefined);
+        }
     });
 
     test('QCIQ-10: wait-time', async () => {

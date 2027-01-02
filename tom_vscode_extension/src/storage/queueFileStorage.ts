@@ -190,6 +190,8 @@ export interface QueuePromptYaml {
     'control-until'?: string;
     /** A `wait-user` control item: when its checkpoint opened (ISO). */
     'control-opened-at'?: string;
+    /** A `barrier` control item: when its lane reached the barrier (ISO), kept over a reload and an interrupt. */
+    'control-reached-at'?: string;
     /** A control item's requests to other windows it waits on, kept over a reload (vscimpb214). */
     'control-requests'?: Array<{ id: string; file: string; to: string; 'sent-at': number; reply?: { ok: boolean; window: string; quest?: string; at: string } }>;
     'control-report'?: Array<{ to: string; state: string; window?: string; at?: string }>;
