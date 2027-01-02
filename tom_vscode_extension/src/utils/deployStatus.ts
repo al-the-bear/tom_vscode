@@ -387,6 +387,7 @@ export interface DeployPlanStep { target: string; action: string; why: string; d
 
 export interface DeployPlan {
     product: string;
+    /** '' for a product's plan (`target: null` in the answer). */
     target: string;
     action: string;
     environment?: string;
@@ -417,7 +418,8 @@ export function parseDeployPlan(input: unknown): { plan?: DeployPlan; error?: { 
     const environment = r.text(json, 'environment', '', { optional: true });
     const release = r.text(json, 'release', '', { optional: true });
     const plan: DeployPlan = {
-        product: r.text(json, 'product', '') ?? '', target: r.text(json, 'target', '') ?? '', action: r.text(json, 'action', '') ?? '',
+        // A product's plan (release-pipeline) has `target: null` (model.md § 11.4): read as '' — no target.
+        product: r.text(json, 'product', '') ?? '', target: r.text(json, 'target', '', { optional: true }) ?? '', action: r.text(json, 'action', '') ?? '',
         ...(environment ? { environment } : {}), ...(release ? { release } : {}),
         allowed: json.allowed, reasons: readReasons(r, json, ''),
         steps: r.list(json, 'steps', '').map((s, i) => {

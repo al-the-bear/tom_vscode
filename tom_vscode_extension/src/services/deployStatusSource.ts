@@ -126,6 +126,32 @@ export async function readDeployPlan(o: { request: DeployPlanRequest; tool: Tool
     return { plan: parsed.plan };
 }
 
+/** The arguments of the prepare call (model.md § 11.5). */
+export function deployPrepareArgs(quest: string, product: string): string[] {
+    return [':setup', '--prepare', '--json', '--quest', quest, '--product', product];
+}
+
+/**
+ * Prepare a product (`deploykit :setup --prepare --json`, model.md § 11.5): the start of its project setup, or why
+ * there is none.
+ */
+export async function readDeployPrepare(o: { quest: string; product: string; tool: ToolLookup; runner: DeploykitRunner; cwd: string }): Promise<{ start?: { quest: string; todo: string; process: string; run: string }; error?: string }> {
+    if (o.tool.source === 'missing' || !o.tool.path) { return { error: 'deploykit was not found' }; }
+    let run: { exitCode: number; stdout: string; stderr: string };
+    try {
+        run = await o.runner(o.tool.path, deployPrepareArgs(o.quest, o.product), o.cwd);
+    } catch (e) {
+        return { error: `deploykit :setup --prepare did not run: ${(e as Error).message}` };
+    }
+    let answer: { error?: { code?: string; message?: string }; start?: { quest?: unknown; todo?: unknown; process?: unknown; run?: unknown } };
+    try { answer = JSON.parse(run.stdout.trim()); } catch { return { error: `deploykit :setup --prepare answered no JSON (exit ${run.exitCode}: ${firstLine(run.stderr) || firstLine(run.stdout) || 'nothing'})` }; }
+    if (answer.error) { return { error: `${answer.error.code ?? 'failed'}: ${answer.error.message ?? ''}` }; }
+    const st = answer.start;
+    const text = (v: unknown): v is string => typeof v === 'string' && v !== '';
+    if (!st || !text(st.quest) || !text(st.todo) || !text(st.process) || !text(st.run)) { return { error: 'deploykit :setup --prepare answered no start (quest, todo, process, run)' }; }
+    return { start: { quest: st.quest, todo: st.todo, process: st.process, run: st.run } };
+}
+
 /** An open or failed process item of a run todo: what the view shows as a target's or setup's progress. */
 export interface DeployProgressRow { itemId: string; todo: string; process: string; run: string; status: string; prompts: number; hold?: string }
 

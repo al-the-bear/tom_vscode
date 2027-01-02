@@ -14,13 +14,18 @@
  *   DPA-5 nothing starts: an action the answer does not list (also a target or product it does not have), a plan that
  *         is not allowed (its reasons shown), no plan (the error), a confirmation declined, a pick dismissed, a start in
  *         another quest, a queue refusal (its error)
+ *   DPA-6 the hidden lane: made sure of before every queued item, right before the queue; a lane that cannot be
+ *         created starts nothing (its error); an open action needs no lane
+ *   DPA-7 Set up a product: the product asked, prepared (deploykit :setup --prepare), its project setup started in its
+ *         lane with deploy-action setup-project; dismissed, a product already listed, a prepare error and a start in
+ *         another quest start nothing
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- the chat variables' names (deploy-action, deploy-environment, ...) */
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { runDeployAction, type DeployActionPorts } from '../deployActions.js';
+import { prepareProductAction, runDeployAction, type DeployActionPorts, type DeployPrepareDeps } from '../deployActions.js';
 import { parseDeployStatus, type DeployActionRef, type DeployPlan, type DeployStatus } from '../../utils/deployStatus.js';
 import { deployStatusFixture } from '../../utils/deployStatusFixture.js';
 import type { DeployPlanRequest } from '../deployStatusSource.js';
@@ -45,7 +50,7 @@ const ALLOWED = (request: DeployPlanRequest): DeployPlan => ({
 });
 
 /** Ports that record every call and answer from a script. */
-function ports(o: { picks?: Array<string | undefined>; confirm?: boolean; plan?: (r: DeployPlanRequest) => { plan?: DeployPlan; error?: string }; queue?: { ok: boolean; id?: string; error?: string } } = {}) {
+function ports(o: { picks?: Array<string | undefined>; confirm?: boolean; plan?: (r: DeployPlanRequest) => { plan?: DeployPlan; error?: string }; queue?: { ok: boolean; id?: string; error?: string }; lane?: { ok: boolean; error?: string } } = {}) {
     const calls: Json[] = [];
     const picks = [...(o.picks ?? [])];
     const p: DeployActionPorts = {
@@ -53,6 +58,7 @@ function ports(o: { picks?: Array<string | undefined>; confirm?: boolean; plan?:
         plan: async (request) => { calls.push({ plan: request }); return (o.plan ?? ((r) => ({ plan: ALLOWED(r) })))(request); },
         confirm: async (title, detail) => { calls.push({ confirm: title, detail }); return o.confirm ?? true; },
         openFile: async (file) => { calls.push({ open: file }); },
+        ensureLane: async (run) => { calls.push({ lane: run }); return o.lane ?? { ok: true }; },
         queue: async (item) => { calls.push({ queue: item }); return o.queue ?? { ok: true, id: `item-${calls.length}` }; },
     };
     return { p, calls, queued: () => calls.filter((c) => c.queue).map((c) => c.queue), kinds: () => calls.map((c) => Object.keys(c)[0]) };
@@ -74,7 +80,7 @@ describe('the DEPLOY AND PUBLISH actions', () => {
             const r = ports();
             const result = await runDeployAction({ quest: QUEST, status: status(), ref }, r.p);
             assert.deepEqual(r.queued(), [expected], `${ref.scope} ${ref.target ?? ''} ${ref.action}`);
-            assert.deepEqual(r.kinds(), ['queue'], 'no pick, no plan: confirmPlan is not set');
+            assert.deepEqual(r.kinds(), ['lane', 'queue'], 'no pick, no plan: confirmPlan is not set');
             assert.match(result.message!, new RegExp(`started \\(${expected.process} on ${expected.todo} in deploy-advanced_sample\\)`));
             assert.match(result.itemId!, /^item-/);
         }
@@ -84,7 +90,7 @@ describe('the DEPLOY AND PUBLISH actions', () => {
         // run-development: one environment, taken as it is; no release.
         const dev = ports();
         const devResult = await runDeployAction({ quest: QUEST, status: status(), ref: target('compose', 'run-development') }, dev.p);
-        assert.deepEqual(dev.kinds(), ['plan', 'confirm', 'queue']);
+        assert.deepEqual(dev.kinds(), ['plan', 'confirm', 'lane', 'queue']);
         assert.deepEqual(dev.calls[0].plan, { quest: QUEST, product: 'advanced_sample', target: 'compose', action: 'run-development', environment: 'dev-mbp' });
         assert.match(dev.calls[1].confirm, /Run \(development\) — advanced_sample › compose \(into dev-mbp\): start it\?/);
         assert.equal(dev.calls[1].detail, '1. app-image — run-development (stale): not built yet\n2. compose — run-development: backup, readiness-switch\n\n• A backup of app-db is taken first.');
@@ -93,14 +99,14 @@ describe('the DEPLOY AND PUBLISH actions', () => {
         // run-release: the environment and the release are picked.
         const rel = ports({ picks: ['production', '1.3.2'] });
         await runDeployAction({ quest: QUEST, status: status(), ref: target('compose', 'run-release') }, rel.p);
-        assert.deepEqual(rel.kinds(), ['pick', 'pick', 'plan', 'confirm', 'queue']);
+        assert.deepEqual(rel.kinds(), ['pick', 'pick', 'plan', 'confirm', 'lane', 'queue']);
         assert.deepEqual([rel.calls[0].items, rel.calls[1].items], [['integration', 'production'], ['1.4.0', '1.3.2']]);
         assert.deepEqual(rel.calls[2].plan, { quest: QUEST, product: 'advanced_sample', target: 'compose', action: 'run-release', environment: 'production', release: '1.3.2' });
         assert.deepEqual(rel.queued()[0].variables, { 'deploy-action': 'run-release', 'deploy-environment': 'production', 'deploy-release': '1.3.2' });
         // rollback: one environment.
         const back = ports();
         await runDeployAction({ quest: QUEST, status: status(), ref: target('compose', 'rollback') }, back.p);
-        assert.deepEqual(back.kinds(), ['plan', 'confirm', 'queue']);
+        assert.deepEqual(back.kinds(), ['plan', 'confirm', 'lane', 'queue']);
         assert.deepEqual(back.queued()[0].variables, { 'deploy-action': 'rollback', 'deploy-environment': 'integration' });
     });
 
@@ -110,7 +116,7 @@ describe('the DEPLOY AND PUBLISH actions', () => {
         assert.deepEqual(create.queued(), [{ quest: QUEST, todo: 'advanced_sample_setup', process: 'deploy_release', run: 'deploy-advanced_sample', variables: { 'deploy-action': 'create-release' } }]);
         const pipeline = ports({ picks: ['integration'] });
         await runDeployAction({ quest: QUEST, status: status(), ref: product('product', 'release-pipeline') }, pipeline.p);
-        assert.deepEqual(pipeline.kinds(), ['pick', 'plan', 'confirm', 'queue'], 'two environments: picked; one release: taken');
+        assert.deepEqual(pipeline.kinds(), ['pick', 'plan', 'confirm', 'lane', 'queue'], 'two environments: picked; one release: taken');
         assert.deepEqual(pipeline.calls[1].plan, { quest: QUEST, product: 'advanced_sample', target: '', action: 'release-pipeline', environment: 'integration', release: '1.4.0' });
         assert.deepEqual(pipeline.queued()[0].variables, { 'deploy-release-mode': 'pipeline', 'deploy-action': 'release-pipeline', 'deploy-environment': 'integration', 'deploy-release': '1.4.0' });
     });
@@ -156,5 +162,46 @@ describe('the DEPLOY AND PUBLISH actions', () => {
         const r = ports({ queue: { ok: false, error: 'the lane "default" runs no process' } });
         const refusedByQueue = await runDeployAction({ quest: QUEST, status: status(), ref: product('project', 'setup-project') }, r.p);
         assert.match(refusedByQueue.error!, /Re-run project setup — advanced_sample › project setup was not started: the lane "default" runs no process/);
+    });
+
+    test('DPA-6: the hidden lane', async () => {
+        const r = ports();
+        await runDeployAction({ quest: QUEST, status: status(), ref: product('project', 'setup-project') }, r.p);
+        assert.deepEqual(r.kinds(), ['lane', 'queue'], 'the lane is made sure of right before the queue');
+        assert.equal(r.calls[0].lane, 'deploy-advanced_sample');
+        const run = ports({ picks: ['production', '1.3.2'] });
+        await runDeployAction({ quest: QUEST, status: status(), ref: target('compose', 'run-release') }, run.p);
+        assert.deepEqual(run.kinds().slice(-2), ['lane', 'queue'], 'after the picks, the plan and the confirmation');
+        const failing = ports({ lane: { ok: false, error: 'the run name is taken' } });
+        const result = await runDeployAction({ quest: QUEST, status: status(), ref: product('project', 'setup-project') }, failing.p);
+        assert.match(result.error!, /was not started: the lane deploy-advanced_sample could not be created: the run name is taken/);
+        assert.deepEqual(failing.queued(), [], 'nothing queued');
+        const open = ports();
+        await runDeployAction({ quest: QUEST, status: status(), ref: target('compose', 'open-configuration') }, open.p);
+        assert.deepEqual(open.kinds(), ['open'], 'an open action needs no lane');
+    });
+
+    test('DPA-7: Set up a product', async () => {
+        const start = { quest: QUEST, todo: 'shop_setup', process: 'deploy_project_setup', run: 'deploy-shop' };
+        const prepareCalls: Json[] = [];
+        const prep = (o: { product?: string; answer?: { start?: typeof start; error?: string } } = {}): DeployPrepareDeps => ({
+            askProduct: async () => o.product,
+            prepare: async (quest, p) => { prepareCalls.push([quest, p]); return o.answer ?? { start }; },
+        });
+        const r = ports();
+        const result = await prepareProductAction({ quest: QUEST, status: status() }, prep({ product: ' shop ' }), r.p);
+        assert.deepEqual(prepareCalls, [[QUEST, 'shop']]);
+        assert.deepEqual(r.kinds(), ['lane', 'queue']);
+        assert.deepEqual(r.queued(), [{ ...start, variables: { 'deploy-action': 'setup-project' } }]);
+        assert.match(result.message!, /Set up a product — shop: started \(deploy_project_setup on shop_setup in deploy-shop\)/);
+        // Nothing starts: dismissed, listed already, a prepare error, another quest.
+        prepareCalls.length = 0;
+        const none = ports();
+        assert.deepEqual(await prepareProductAction({ quest: QUEST, status: status() }, prep({}), none.p), {});
+        assert.match((await prepareProductAction({ quest: QUEST, status: status() }, prep({ product: 'advanced_sample' }), none.p)).error!, /advanced_sample is set up already/);
+        assert.deepEqual(prepareCalls, [], 'a listed product is not prepared again');
+        assert.match((await prepareProductAction({ quest: QUEST, status: undefined }, prep({ product: 'shop', answer: { error: 'productExists: shop is in products.yaml' } }), none.p)).error!, /Set up a product — shop: productExists/);
+        assert.match((await prepareProductAction({ quest: QUEST, status: undefined }, prep({ product: 'shop', answer: { start: { ...start, quest: 'q2' } } }), none.p)).error!, /starts in the quest q2/);
+        assert.deepEqual(none.calls, [], 'nothing queued, no lane made');
     });
 });

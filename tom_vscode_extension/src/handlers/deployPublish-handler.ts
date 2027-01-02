@@ -32,11 +32,11 @@ import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { WsPaths } from '../utils/workspacePaths';
 import type { DeployActionRef, DeployActionScope, DeployFilters } from '../utils/deployStatus';
-import { runDeployAction, type DeployActionPorts, type DeployActionResult } from '../services/deployActions';
+import { prepareProductAction, runDeployAction, type DeployActionPorts, type DeployActionResult, type DeployPrepareDeps } from '../services/deployActions';
 import { resolveTool } from '../services/buildTools';
 import { currentDartBinariesConfig, runBinaryFile } from '../services/dartBinariesStatus';
 import {
-    DEPLOY_STATUS_TIMEOUT_MS, deployProgressRows, deployPublishState, readDeployPlan, readDeployStatus, statusTodos,
+    DEPLOY_STATUS_TIMEOUT_MS, deployProgressRows, deployPublishState, readDeployPlan, readDeployPrepare, readDeployStatus, statusTodos,
     type DeployPlanRequest, type DeployPublishState, type DeployQueueItem, type DeployStatusRead,
 } from '../services/deployStatusSource';
 
@@ -56,10 +56,22 @@ export interface DeployPublishDeps {
     readPlan: DeployActionPorts['plan'];
     /** The dialogs, the file opening and the queue the actions use. */
     actions: Omit<DeployActionPorts, 'plan'>;
+    /** *Set up a product*: the product asked, `deploykit :setup --prepare`. */
+    prepare: DeployPrepareDeps;
     /** The queue's items (the progress) and its changes. */
     queueItems(): readonly DeployQueueItem[];
     onQueueChange(listener: () => void): vscode.Disposable;
 }
+
+/** deploykit as this window finds it, and where it runs. */
+function liveDeploykit(): { tool: ReturnType<typeof resolveTool>; cwd: string } {
+    const config = currentDartBinariesConfig();
+    const root = config.workspaceRoot ?? WsPaths.wsRoot ?? '';
+    return { tool: resolveTool('deploykit', root, config), cwd: WsPaths.wsRoot ?? root };
+}
+
+/** The product ids deploykit takes: lower case, digits and `_`, starting with a letter. */
+const PRODUCT_ID = /^[a-z][a-z0-9_]*$/;
 
 /** The live window: the quest of the workspace, deploykit found like the other tools of the binaries layer. */
 export const liveDeployPublishDeps: DeployPublishDeps = {
@@ -89,6 +101,18 @@ export const liveDeployPublishDeps: DeployPublishDeps = {
             const abs = WsPaths.resolveWorkspaceRelative(file) ?? file;
             await vscode.window.showTextDocument(vscode.Uri.file(abs), { preview: false });
         },
+        // The hidden lane `deploy-<product>` (model.md § 11.5): created as tomAi_createProcessRun does, hidden, not
+        // selected, with auto-send on so a started action runs.
+        ensureLane: async (run) => {
+            /* eslint-disable @typescript-eslint/no-require-imports -- loaded on use */
+            const store = (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
+            if (store?.lanes().includes(run)) { return { ok: true }; }
+            const { liveLaneCreationPorts } = require('../tools/laneCreationLive.js') as typeof import('../tools/laneCreationLive');
+            const { createLane } = require('../services/laneCreation.js') as typeof import('../services/laneCreation');
+            /* eslint-enable @typescript-eslint/no-require-imports */
+            const r = await createLane(liveLaneCreationPorts('user'), { run, hidden: true, select: false, settings: { autoSend: true } }, { by: 'user' }) as { ok?: boolean; error?: string };
+            return r.ok ? { ok: true } : { ok: false, error: r.error ?? 'refused' };
+        },
         // As tomAi_addQueueItem queues it, with its checks (processItemRefusal: the lane, the process, the todo).
         queue: async (item) => {
             /* eslint-disable @typescript-eslint/no-require-imports -- loaded on use: the tools load the queue */
@@ -101,15 +125,25 @@ export const liveDeployPublishDeps: DeployPublishDeps = {
             return { ok: answer.ok === true, ...(answer.id ? { id: answer.id } : {}), ...(answer.error ? { error: answer.error } : {}) };
         },
     },
+    prepare: {
+        askProduct: async () => vscode.window.showInputBox({
+            title: 'Set up a product', prompt: 'The product id (as the quest names it; lower case, digits, "_")', ignoreFocusOut: true,
+            validateInput: (v) => (PRODUCT_ID.test(v.trim()) ? null : 'A product id: lower case letters, digits and "_", starting with a letter.'),
+        }),
+        prepare: (quest, product) => {
+            const { tool, cwd } = liveDeploykit();
+            return readDeployPrepare({ quest, product, tool, cwd, runner: (binary, args, dir) => runBinaryFile(binary, args, 'deploykit :setup --prepare', { cwd: dir, timeoutMs: DEPLOY_STATUS_TIMEOUT_MS }) });
+        },
+    },
     queueItems: () => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { PromptQueueManager } = require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager');
-        try { return PromptQueueManager.instance.items as unknown as readonly DeployQueueItem[]; } catch { return []; }
+        const queue = (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager;
+        try { return queue.instance.items as unknown as readonly DeployQueueItem[]; } catch { return []; }
     },
     onQueueChange: (listener) => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { PromptQueueManager } = require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager');
-        try { return PromptQueueManager.instance.onDidChange(listener); } catch { return { dispose: () => undefined }; }
+        const queue = (require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager')).PromptQueueManager;
+        try { return queue.instance.onDidChange(listener); } catch { return { dispose: () => undefined }; }
     },
 };
 
@@ -266,6 +300,17 @@ export class DeployPublishViewProvider implements vscode.WebviewViewProvider {
         return result;
     }
 
+    /** *Set up a product*: prepared by deploykit, its project setup started; the status read again. */
+    async prepareProduct(): Promise<DeployActionResult> {
+        const quest = this.quest();
+        if (!quest) { return { error: 'This window has no quest.' }; }
+        const status = this.last && this.last.quest === quest ? this.last.read.status : undefined;
+        const result = await prepareProductAction({ quest, status }, this.deps.prepare, { ...this.deps.actions, plan: (r) => this.deps.readPlan(r) });
+        if (result.message || result.error) { this.notice = result; }
+        if (result.message) { await this.refresh(); } else { this.post(); }
+        return result;
+    }
+
     private async onMessage(msg: { type?: string; product?: unknown; environment?: unknown; kind?: unknown; scope?: unknown; target?: unknown; action?: unknown }): Promise<void> {
         try {
             switch (msg.type) {
@@ -281,6 +326,9 @@ export class DeployPublishViewProvider implements vscode.WebviewViewProvider {
                     await this.act(ref);
                     return;
                 }
+                case 'prepare':
+                    await this.prepareProduct();
+                    return;
                 case 'filter': {
                     const quest = this.quest();
                     if (!quest) { return; }

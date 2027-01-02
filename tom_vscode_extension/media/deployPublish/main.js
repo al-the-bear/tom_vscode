@@ -6,8 +6,8 @@
 // products [DeployProductView: product, title, configuration, setup {project, common}, groups [{area, targets}],
 // hiddenTargets, environments, releases], progress [{itemId, todo, process, run, status, prompts, hold}], message,
 // actionError) after each read and queue change, and {type: 'loading'} while one runs. The page sends: ready, refresh,
-// filter {product, environment, kind}, action {product, scope product|project|common|target, target, action} — one
-// button per action the answer lists, nothing else. It shows what deploykit answered and decides nothing.
+// filter {product, environment, kind}, prepare (Set up a product), action {product, scope product|project|common|target,
+// target, action} — one button per action the answer lists, nothing else. It shows what deploykit answered and decides nothing.
 /* global acquireVsCodeApi */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -179,7 +179,7 @@
         } else if (state.error && !state.products.length) {
             listEl.innerHTML = '';
         } else if (!state.productCount) {
-            listEl.innerHTML = '<div class="muted no-products">' + esc(state.quest) + ' has no product set up for deployment yet.</div>';
+            listEl.innerHTML = '<div class="muted no-products">' + esc(state.quest) + ' has no product set up for deployment yet. Set up a product… starts one.</div>';
         } else {
             listEl.innerHTML = state.products.map(renderProduct).join('');
         }

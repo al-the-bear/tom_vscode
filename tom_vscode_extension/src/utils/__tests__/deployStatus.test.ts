@@ -186,6 +186,9 @@ describe('the deploykit status answer', () => {
         const refused = parseDeployPlan({ ...plan, allowed: false, steps: [], confirmations: [], reasons: [{ code: 'releaseMissing', message: 'No release 9.9.9.' }] });
         assert.deepEqual([refused.plan?.allowed, refused.plan?.reasons], [false, [{ code: 'releaseMissing', message: 'No release 9.9.9.' }]]);
         assert.deepEqual(parseDeployPlan({ formatVersion: 1, error: { code: 'unknownTarget', message: 'No target x.' } }).error, { code: 'unknownTarget', message: 'No target x.' });
+        // A product's plan (model.md § 11.4: release-pipeline, no --target) answers target null.
+        const productPlan = parseDeployPlan({ ...plan, target: null, action: 'release-pipeline' });
+        assert.deepEqual([productPlan.problems, productPlan.plan?.target], [[], '']);
         assert.deepEqual(parseDeployPlan({ formatVersion: 1, product: 'p' }).problems, ['allowed: required (true or false)']);
         assert.match(parseDeployPlan({ formatVersion: 3, allowed: true }).problems[0], /newer than this view reads/);
         // model.md's own example reads the same.

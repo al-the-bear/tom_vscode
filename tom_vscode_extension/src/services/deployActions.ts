@@ -9,7 +9,11 @@
  *    with `confirmPlan` the plan (`deploykit :plan --json`) is shown and the start waits for the user's confirmation
  *    — a plan that is not allowed shows its reasons and starts nothing; then the process item is queued on the run
  *    todo in its hidden lane (`tomAi_addQueueItem` with `process: {id, todo, variables}` and `run`), the chat
- *    variables `deploy-action`, `deploy-environment`, `deploy-release` added.
+ *    variables `deploy-action`, `deploy-environment`, `deploy-release` added. The hidden lane is created first when
+ *    the quest has none of that name (model.md § 11.5: the lane belongs to the extension, deploykit only names it).
+ * 4. *Set up a product* ({@link prepareProductAction}, model.md § 11.2 / § 11.5): a product the answer does not have
+ *    yet is prepared (`deploykit :setup --prepare`: its group and setup todo filed), then its project setup starts
+ *    like any action.
  *
  * vscode-free: the pickers, the confirmation, the plan call, the file opening and the queue are ports.
  */
@@ -30,6 +34,8 @@ export interface DeployActionPorts {
     confirm(title: string, detail: string): Promise<boolean>;
     /** Open a workspace-relative file. */
     openFile(file: string): Promise<void>;
+    /** Make sure the hidden lane `run` exists (created hidden when the quest has none of that name). */
+    ensureLane(run: string): Promise<{ ok: boolean; error?: string }>;
     /** Queue the process item: `tomAi_addQueueItem`'s answer. */
     queue(item: { quest: string; todo: string; process: string; run: string; variables: Record<string, string> }): Promise<{ ok: boolean; id?: string; error?: string }>;
 }
@@ -81,10 +87,41 @@ export async function runDeployAction(o: { quest: string; status: DeployStatus |
         const into = [environment.value && `into ${environment.value}`, release.value && `release ${release.value}`].filter(Boolean).join(', ');
         if (!(await ports.confirm(`${what}${into ? ` (${into})` : ''}: start it?`, deployPlanText(planned.plan)))) { return {}; }
     }
-    const queued = await ports.queue({
-        quest: start.quest, todo: start.todo, process: start.process, run: start.run,
-        variables: deployActionVariables(action, { ...(environment.value ? { environment: environment.value } : {}), ...(release.value ? { release: release.value } : {}) }),
-    });
+    return startProcessItem(ports, what, start, deployActionVariables(action, { ...(environment.value ? { environment: environment.value } : {}), ...(release.value ? { release: release.value } : {}) }));
+}
+
+/** The lane made sure of, then the process item queued on the run todo. */
+async function startProcessItem(ports: DeployActionPorts, what: string, start: NonNullable<DeployAction['start']>, variables: Record<string, string>): Promise<DeployActionResult> {
+    const lane = await ports.ensureLane(start.run);
+    if (!lane.ok) { return { error: `${what} was not started: the lane ${start.run} could not be created: ${lane.error ?? 'refused'}` }; }
+    const queued = await ports.queue({ quest: start.quest, todo: start.todo, process: start.process, run: start.run, variables });
     if (!queued.ok) { return { error: `${what} was not started: ${queued.error ?? 'the queue refused it'}` }; }
     return { message: `${what}: started (${start.process} on ${start.todo} in ${start.run}).`, ...(queued.id ? { itemId: queued.id } : {}) };
+}
+
+/** What preparing a product needs beyond the action ports: the product asked, deploykit's `:setup --prepare`. */
+export interface DeployPrepareDeps {
+    /** The product to set up (undefined: dismissed). */
+    askProduct(): Promise<string | undefined>;
+    /** `deploykit :setup --prepare --json --quest <q> --product <p>`: the start of setup-project, or why not. */
+    prepare(quest: string, product: string): Promise<{ start?: NonNullable<DeployAction['start']>; error?: string }>;
+}
+
+/**
+ * *Set up a product* (model.md § 11.2): a product the answer does not list is prepared (`:setup --prepare` files its
+ * group and setup todo and answers the start of setup-project), then the project setup starts on it in its hidden
+ * lane. A product the answer lists already is refused — its own Re-run project setup is the way.
+ */
+export async function prepareProductAction(o: { quest: string; status: DeployStatus | undefined }, prepare: DeployPrepareDeps, ports: DeployActionPorts): Promise<DeployActionResult> {
+    const product = (await prepare.askProduct())?.trim();
+    if (!product) { return {}; }
+    if (o.status?.products.some((p) => p.product === product)) {
+        return { error: `${product} is set up already: its project setup is the action Re-run project setup.` };
+    }
+    const what = `Set up a product — ${product}`;
+    const prepared = await prepare.prepare(o.quest, product);
+    if (prepared.error || !prepared.start) { return { error: `${what}: ${prepared.error ?? 'deploykit answered no start'}` }; }
+    if (prepared.start.quest !== o.quest) { return { error: `${what}: it starts in the quest ${prepared.start.quest}, this window's quest is ${o.quest}.` }; }
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the chat variable's name
+    return startProcessItem(ports, what, prepared.start, { ...(prepared.start.variables ?? {}), 'deploy-action': 'setup-project' });
 }

@@ -19,9 +19,12 @@
  *         beside the target whose run todo they run on (a failed one marked); the provider runs a pressed action
  *         through services/deployActions.ts (queued on its run todo; an unlisted one refused, nothing queued), shows
  *         the outcome, and reads the status again when a process item of a run todo ends (not when it only moves);
- *         a page message naming no action is refused
+ *         a page message naming no action is refused; every start makes sure of its hidden lane; `prepare` (Set up a
+ *         product) starts the new product's project setup and reads the status again
  *   DPV-7 the plan call: `deploykit :plan --json` with the quest, product, target (none for a product's action),
  *         action, environment and release, read from a real process run; its error; no deploykit: no plan
+ *   DPV-8 the prepare call: `deploykit :setup --prepare --json --quest --product`, its start read from a real process
+ *         run; its error, an answer without a start, no JSON, no deploykit; the header's Set up a product button
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- the chat variables' names (deploy-action, deploy-environment, ...) */
@@ -38,7 +41,7 @@ const stubbed = installVscodeStub({ workspaceFolders: [EXT] });
 
 import { DeployPublishViewProvider, actionRefFromMessage, deployFiltersKey, filtersFromMessage, type DeployPublishDeps } from '../deployPublish-handler.js';
 import {
-    deployPlanArgs, deployProgressRows, deployPublishState, deployStatusArgs, readDeployPlan, readDeployStatus, statusTodos,
+    deployPlanArgs, deployPrepareArgs, deployProgressRows, deployPublishState, deployStatusArgs, readDeployPlan, readDeployPrepare, readDeployStatus, statusTodos,
     type DeployPublishState, type DeployQueueItem, type DeployStatusRead,
 } from '../../services/deployStatusSource.js';
 import { runBinaryFile } from '../../services/dartBinariesStatus.js';
@@ -250,6 +253,7 @@ describe('DEPLOY AND PUBLISH', () => {
         // The provider: an action pressed, queued on its run todo; an unlisted one refused; the status read again when an item ends.
         const reads: string[] = [];
         const queued: Json[] = [];
+        const lanes: string[] = [];
         let items: DeployQueueItem[] = [];
         let changed: (() => void) | undefined;
         const deps: DeployPublishDeps = {
@@ -259,8 +263,10 @@ describe('DEPLOY AND PUBLISH', () => {
             readPlan: async (r) => ({ plan: { product: r.product, target: r.target, action: r.action, allowed: true, reasons: [], steps: [], confirmations: [] } }),
             actions: {
                 pick: async (_t, list) => list[0], confirm: async () => true, openFile: async () => undefined,
+                ensureLane: async (run) => { lanes.push(run); return { ok: true }; },
                 queue: async (item) => { queued.push(item); items = [...items, { id: `n${queued.length}`, status: 'pending', run: item.run, process: { id: item.process, todo: item.todo } }]; return { ok: true, id: `n${queued.length}` }; },
             },
+            prepare: { askProduct: async () => 'shop', prepare: async (quest, p) => ({ start: { quest, todo: `${p}_setup`, process: 'deploy_project_setup', run: `deploy-${p}` } }) },
             queueItems: () => items,
             onQueueChange: (listener) => { changed = listener; return { dispose: () => { changed = undefined; } }; },
         };
@@ -274,22 +280,30 @@ describe('DEPLOY AND PUBLISH', () => {
         assert.deepEqual(queued, [{ quest: 'q1', todo: 'advanced_sample_compose', process: 'deploy_run_compose-deployment', run: 'deploy-advanced_sample', variables: { 'deploy-action': 'run-release', 'deploy-environment': 'integration', 'deploy-release': '1.4.0' } }]);
         const after = view.states().at(-1)!;
         assert.match(after.message!, /Run \(release\) — advanced_sample › compose: started/);
+        assert.deepEqual(lanes, ['deploy-advanced_sample'], 'its hidden lane made sure of');
         assert.deepEqual(after.progress.map((r) => [r.itemId, r.status]), [['n1', 'pending']], 'the new item is the target\'s progress');
         await view.send({ type: 'action', product: 'advanced_sample', scope: 'target', target: 'play', action: 'run-release' });
         assert.equal(queued.length, 1, 'an action the answer does not list starts nothing');
         assert.match(view.states().at(-1)!.actionError!, /deploykit does not offer "run-release" for advanced_sample › play/);
         await view.send({ type: 'action', product: 'advanced_sample' });
         assert.match(view.states().at(-1)!.actionError!, /named no action/);
+        // Set up a product: prepared, its project setup queued, the status read again.
+        await view.send({ type: 'prepare' });
+        assert.deepEqual(queued.at(-1), { quest: 'q1', todo: 'shop_setup', process: 'deploy_project_setup', run: 'deploy-shop', variables: { 'deploy-action': 'setup-project' } });
+        assert.deepEqual(lanes.at(-1), 'deploy-shop');
+        assert.match(view.states().at(-1)!.message!, /Set up a product — shop: started/);
+        assert.equal(reads.length, 2, 'the status is read again after a product is set up');
+        items = items.filter((i) => i.run !== 'deploy-shop');
         // The item moves (pending → sending): posted again, not read again; it ends (sent): read again.
         items = items.map((i) => ({ ...i, status: 'sending' }));
         changed!();
         await new Promise((r) => setTimeout(r, 20));
-        assert.equal(reads.length, 1, 'a move reads nothing again');
+        assert.equal(reads.length, 2, 'a move reads nothing again');
         assert.equal(view.states().at(-1)!.progress[0].status, 'sending');
         items = items.map((i) => ({ ...i, status: 'sent' }));
         changed!();
         await new Promise((r) => setTimeout(r, 20));
-        assert.equal(reads.length, 2, 'an item that ended reads the status again');
+        assert.equal(reads.length, 3, 'an item that ended reads the status again');
         assert.deepEqual(view.states().at(-1)!.progress, []);
     });
 
@@ -310,6 +324,24 @@ describe('DEPLOY AND PUBLISH', () => {
         assert.match((await readDeployPlan({ request, tool: missing, runner: realRunner, cwd: SANDBOX })).error!, /deploykit was not found: the plan of this action cannot be shown, so it is not started/);
     });
 
+    test('DPV-8: the prepare call', async (t) => {
+        if (process.platform === 'win32') { t.skip('the stand-in deploykit is a shell script'); return; }
+        assert.deepEqual(deployPrepareArgs('q1', 'shop'), [':setup', '--prepare', '--json', '--quest', 'q1', '--product', 'shop']);
+        const start = { quest: 'q1', todo: 'shop_setup', process: 'deploy_project_setup', run: 'deploy-shop' };
+        const ok = standIn('prepare-ok', JSON.stringify({ formatVersion: 1, start, lane: { run: 'deploy-shop', hidden: true }, filed: ['shop_deploy', 'shop_setup'] }));
+        assert.deepEqual(await readDeployPrepare({ quest: 'q1', product: 'shop', tool: found(ok), runner: realRunner, cwd: SANDBOX }), { start });
+        assert.deepEqual(fs.readFileSync(path.join(SANDBOX, 'prepare-ok', 'args.txt'), 'utf8').trim().split('\n'), deployPrepareArgs('q1', 'shop'));
+        const failing = standIn('prepare-failing', JSON.stringify({ formatVersion: 1, error: { code: 'productExists', message: 'shop is set up already.' } }), 1);
+        assert.equal((await readDeployPrepare({ quest: 'q1', product: 'shop', tool: found(failing), runner: realRunner, cwd: SANDBOX })).error, 'productExists: shop is set up already.');
+        const noStart = standIn('prepare-nostart', JSON.stringify({ formatVersion: 1, filed: [] }));
+        assert.match((await readDeployPrepare({ quest: 'q1', product: 'shop', tool: found(noStart), runner: realRunner, cwd: SANDBOX })).error!, /answered no start/);
+        const old = standIn('prepare-old', 'Usage: deploykit <command>', 64);
+        assert.match((await readDeployPrepare({ quest: 'q1', product: 'shop', tool: found(old), runner: realRunner, cwd: SANDBOX })).error!, /answered no JSON \(exit 64: Usage: deploykit <command>\)/);
+        assert.equal((await readDeployPrepare({ quest: 'q1', product: 'shop', tool: missing, runner: realRunner, cwd: SANDBOX })).error, 'deploykit was not found');
+        const html = fs.readFileSync(path.join(EXT, 'media', 'deployPublish', 'index.html'), 'utf8');
+        assert.match(html, /<button data-action="prepare"[^>]*>.*Set up a product…<\/button>/);
+    });
+
     test('DPV-5: the manifest', () => {
         const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
         const container = pkg.contributes.viewsContainers.activitybar.find((c: Json) => c.id === 'tomAi-deploy-sidebar');
@@ -326,10 +358,11 @@ describe('DEPLOY AND PUBLISH', () => {
 });
 
 /** The action, plan and queue members of the deps, doing nothing (a view that is only looked at). */
-function quietDeps(): Pick<DeployPublishDeps, 'readPlan' | 'actions' | 'queueItems' | 'onQueueChange'> {
+function quietDeps(): Pick<DeployPublishDeps, 'readPlan' | 'actions' | 'prepare' | 'queueItems' | 'onQueueChange'> {
     return {
         readPlan: async () => ({ error: 'no plan in this test' }),
-        actions: { pick: async () => undefined, confirm: async () => false, openFile: async () => undefined, queue: async () => ({ ok: false, error: 'no queue in this test' }) },
+        actions: { pick: async () => undefined, confirm: async () => false, openFile: async () => undefined, ensureLane: async () => ({ ok: false, error: 'no lanes in this test' }), queue: async () => ({ ok: false, error: 'no queue in this test' }) },
+        prepare: { askProduct: async () => undefined, prepare: async () => ({ error: 'no deploykit in this test' }) },
         queueItems: () => [],
         onQueueChange: () => ({ dispose: () => undefined }),
     };
