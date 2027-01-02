@@ -956,4 +956,37 @@ describe('TomSpecs annotation tools', () => {
         assert.equal(wrong.code, 'wrongKind');
         assert.match(wrong.error, /a section that holds text of its own/);
     });
+
+    test('SA-28: a one-word value replaced keeps the old value (markedold1)', async () => {
+        const agent: SpecToolDeps = { ...deps, agentAuthor: () => 'agent_spec_author' };
+        const file = `m${++counter}.tomspecs.yaml`;
+        fs.writeFileSync(path.join(ws, file), meridianScope());
+        const FR1 = 'SBP/introductionAndScope/requirements/functionalRequirements/FRE-REQU-LST-1';
+        for (const [old, neu] of [['Proposed', 'Approved'], ['draft', 'final release']] as const) {
+            assert.equal((await run(specSetFormFieldImpl, { file, path: `${FR1}/FRED`, field: 'description', value: old })).ok, true);
+            const r = JSON.parse(await specSetFormFieldImpl(agent, { file, path: `${FR1}/FRED`, field: 'description', value: neu, marked: true }));
+            assert.equal(r.ok, true, JSON.stringify(r));
+            assert.match(r.value, new RegExp(`^\\{~~ ${old} ~> ${neu} ~~\\}\\{@agent_spec_author [^}]*\\}$`), `${old} -> ${neu}: a substitution keeping the old value (${r.value})`);
+            assert.equal(applyInlineMarksText(r.value, { accept: false }), old, 'rejected: the old value');
+            assert.equal(applyInlineMarksText(r.value, { accept: true }), neu, 'accepted: the new value');
+        }
+    });
+
+    test('SA-29: a document its YAML reader cannot read is refused, never written (markedold1)', async () => {
+        const agent: SpecToolDeps = { ...deps, agentAuthor: () => 'agent_spec_author' };
+        const file = `m${++counter}.tomspecs.yaml`;
+        fs.writeFileSync(path.join(ws, file), meridianScope());
+        const FR1 = 'SBP/introductionAndScope/requirements/functionalRequirements/FRE-REQU-LST-1';
+        assert.equal((await run(specSetFormFieldImpl, { file, path: `${FR1}/FRED`, field: 'description', value: 'first line\nsecond line' })).ok, true);
+        // A script writes a mark with a line break into the block scalar and leaves the next line unindented.
+        const text = read(file);
+        const at = text.indexOf('second line');
+        assert.ok(at > 0);
+        const broken = `${text.slice(0, at)}second line{++;\nDQ-219 (a) — confirmed++}{@agent_spec_author 2027-01-02T01:20+01:00}${text.slice(at + 'second line'.length)}`;
+        fs.writeFileSync(path.join(ws, file), broken);
+        const r = JSON.parse(await specSetFormFieldImpl(agent, { file, path: `${FR1}/FREP`, field: 'priority', value: 'could', marked: true }));
+        assert.equal(r.ok, false, JSON.stringify(r));
+        assert.match(String(r.error ?? ''), /line \d+ cannot be read/, JSON.stringify(r));
+        assert.equal(read(file), broken, 'nothing written: the rest of the document is not dropped');
+    });
 });
