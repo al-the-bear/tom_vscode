@@ -222,6 +222,31 @@ export function prependMemoryEntries(body: string, fresh: readonly MemoryEntry[]
     return `${out.join('\n')}\n`;
 }
 
+/** A fence line: up to three spaces, then three or more backticks or tildes. */
+const FENCE_LINE = /^\s{0,3}(`{3,}|~{3,})/;
+
+/**
+ * Which of `lines` are fenced code, the fence lines included: a fence opens with ``` or ~~~ and closes with a line of
+ * the same character at least as long (CommonMark); an unclosed fence runs to the end.
+ */
+export function fencedLineMask(lines: readonly string[]): boolean[] {
+    const mask: boolean[] = [];
+    let open: string | undefined;
+    for (const line of lines) {
+        const f = FENCE_LINE.exec(line);
+        if (open !== undefined) {
+            mask.push(true);
+            if (f && f[1][0] === open[0] && f[1].length >= open.length && line.trim() === f[1]) { open = undefined; }
+        } else if (f) {
+            mask.push(true);
+            open = f[1];
+        } else {
+            mask.push(false);
+        }
+    }
+    return mask;
+}
+
 /** Internal-use helper for tests: the host stamp this process writes with. */
 export function currentMemoryHost(): string { return HOST_NAME; }
 
@@ -350,6 +375,9 @@ export class TwoTierMemoryService {
      * Replace the content block under a named markdown heading. If the
      * heading is absent, the block is appended at the end under a new
      * heading. Only the innermost matching heading level is considered.
+     * A `#` line inside fenced code is no heading (memfence1): neither the
+     * heading found nor the section's end, so a code block stays whole
+     * with its section, as the memory panel reads it.
      */
     replaceSection(scope: MemoryScope, file: string, heading: string, newContent: string, questId?: string): void {
         const existing = this.read(scope, file, questId);
@@ -359,10 +387,12 @@ export class TwoTierMemoryService {
             return;
         }
         const lines = existing.split(/\r?\n/);
+        const fenced = fencedLineMask(lines);
         const headingRegex = new RegExp(`^(#{1,6})\\s+${this.escapeRegex(normalizedHeading)}\\s*$`, 'i');
         let startIdx = -1;
         let level = 0;
         for (let i = 0; i < lines.length; i++) {
+            if (fenced[i]) { continue; }
             const match = lines[i].match(headingRegex);
             if (match) {
                 startIdx = i;
@@ -381,7 +411,7 @@ export class TwoTierMemoryService {
         let endIdx = lines.length;
         const sameOrHigher = new RegExp(`^#{1,${level}}\\s+`);
         for (let i = startIdx + 1; i < lines.length; i++) {
-            if (sameOrHigher.test(lines[i])) {
+            if (!fenced[i] && sameOrHigher.test(lines[i])) {
                 endIdx = i;
                 break;
             }

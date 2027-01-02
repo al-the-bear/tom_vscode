@@ -274,4 +274,22 @@ describe('quest memory in the quest folder', () => {
         svc.prepend('quest', 'plain.md', 'First.', QUEST);
         assert.match(fs.readFileSync(path.join(memoryDir(), 'plain.md'), 'utf-8'), new RegExp(`^- \\S+ \\[${hostSlugOf()}\\] First\\.\\n$`));
     });
+
+    test('QUMESE-10: a `##` line in fenced code is no heading (memfence1)', () => {
+        const file = path.join(memoryDir(), 'notes.md');
+        const fence = '```';
+        put(file, [
+            '## Intro', '', 'A sample:', '', `${fence}markdown`, '## Setup', 'not the heading', fence, '',
+            '## Setup', '', 'old text', '', `${fence}sh`, '## a shell comment', 'npm test', fence, '', '~~~~', '## Later', '~~~', 'still fenced', '~~~~', '',
+            '## Later', '', 'kept',
+        ].join('\n') + '\n');
+        svc.replaceSection('quest', 'notes.md', 'Setup', 'new text', QUEST);
+        assert.equal(fs.readFileSync(file, 'utf-8'), [
+            '## Intro', '', 'A sample:', '', `${fence}markdown`, '## Setup', 'not the heading', fence, '',
+            '## Setup', '', 'new text', '',
+            '## Later', '', 'kept',
+        ].join('\n') + '\n', 'the real heading replaced with its fenced blocks; the fenced one before it, and the section after, kept');
+        svc.replaceSection('quest', 'notes.md', 'Later', 'also new', QUEST);
+        assert.match(fs.readFileSync(file, 'utf-8'), /## Later\n\nalso new\n$/);
+    });
 });
