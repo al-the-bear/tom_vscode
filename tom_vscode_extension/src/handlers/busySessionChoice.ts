@@ -23,6 +23,7 @@ import { sessionsFolder } from './sessionPicker';
 import { WsPaths } from '../utils/workspacePaths';
 import { canUpdateRunningPrompt, sendUpdateToRunningPrompt } from '../services/agentSdkLiveInputs';
 import { trackChatSend } from './chatQueueTracking';
+import { offerStartPausedRun } from './pausedRunOffer';
 import { freeChatSessions } from './sendToChatState';
 
 export type BusySessionOutcome =
@@ -110,7 +111,9 @@ export async function resolveBusySession(params: {
         ...(params.send.role ? { role: params.send.role } : {}),
         ...(params.send.guidelines && Object.keys(params.send.guidelines).length ? { guidelines: { ...params.send.guidelines } } : {}),
     };
-    if (choice.kind === 'next') { await queue.enqueueNext(opts); } else { await queue.enqueueAfterCurrent(opts); }
+    const queued = choice.kind === 'next' ? await queue.enqueueNext(opts) : await queue.enqueueAfterCurrent(opts);
+    // A paused run: asked whether to start it (pausedrun1).
+    void offerStartPausedRun(queued.run || params.send.run || 'default', queued.id);
     return { kind: 'queued', how: choice.kind, session: params.session };
 }
 

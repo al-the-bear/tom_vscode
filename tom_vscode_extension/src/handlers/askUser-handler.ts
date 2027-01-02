@@ -14,6 +14,7 @@ import { bridgeLog } from './handler_shared';
 import { debugLog } from '../utils/debugLogger';
 import { userInteractions } from '../services/userInteractions';
 import { initUserInteractionPanel, SHOW_PENDING_QUESTION_COMMAND, showUserInteractions } from './userInteractionPanel';
+import { offerStartPausedRun } from './pausedRunOffer';
 import { AskUserRegistry, PendingAsk, AskAnswerSource } from '../services/askUserRegistry';
 import { appendQuestionAsked, appendQuestionLogEntry } from '../services/qaJournal';
 import { readChatQuestionsConfig } from '../services/chatQuestionsConfig';
@@ -74,7 +75,9 @@ export async function liveQueuePrompt(pending: PendingAsk, prompt: AskPrompt, ta
         return r.ok ? { ok: true, where: r.where } : r;
     }
     const session = askingSession(pending);
-    await PromptQueueManager.instance.enqueue({ originalText: prompt.text, run: pending.run, ...(session ? { session } : {}) });
+    const item = await PromptQueueManager.instance.enqueue({ originalText: prompt.text, run: pending.run, ...(session ? { session } : {}) });
+    // A paused run: asked whether to start it (pausedrun1).
+    void offerStartPausedRun(pending.run || 'default', item.id);
     return { ok: true };
 }
 

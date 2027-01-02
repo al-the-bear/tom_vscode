@@ -227,7 +227,7 @@ export function liveEntryActionPorts(windowId: () => string, port?: PickerPort):
         },
         queuePrompt: (quest, choice, text) => {
             const { queuePromptInQuest } = require('./queueTargetPicker') as typeof import('./queueTargetPicker');
-            return queuePromptInQuest(quest, choice, text);
+            return queuePromptInQuest(quest, choice, text, port);
         },
         queueTodo: async (quest, id, run, position) => {
             const panel = require('./questTodoPanel-handler') as typeof import('./questTodoPanel-handler');

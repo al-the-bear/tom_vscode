@@ -101,6 +101,7 @@ import { versionCheckSummary } from '../services/versionBlockCheckLive';
 import { logQueue } from '../utils/queueLogger';
 import { questDefaultProfileState } from '../services/profileSwitch';
 import type { VersionCheckResult } from '../utils/todoBlockingCascade';
+import { offerStartPausedRun } from './pausedRunOffer';
 
 /** The process state of the todo process a queue item belongs to (02b_rcy3): its todo, position text and light. */
 interface ItemProcessState { todoId: string; process: string; owner: string; text: string; light: string; detail: string }
@@ -1630,7 +1631,7 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
                 // The warnings on manual queuing (02_cex2): Queue anyway / Cancel.
                 const addRun = typeof msg.run === 'string' && msg.run ? addFormRun(msg.run) : qm.windowRun;
                 if (!(await confirmManualQueue({ run: addRun, origin: 'manual' }))) { break; }
-                await qm.enqueue({
+                const added = await qm.enqueue({
                     originalText: msg.text || '',
                     template: msg.template,
                     repeatCount: normalizeRepeatCountInput(msg.repeatCount),
@@ -1644,6 +1645,8 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
                     ...(typeof msg.run === 'string' && msg.run ? { run: addFormRun(msg.run) } : {}),
                 });
                 console.log('[QueueEditor] addPrompt enqueued successfully');
+                // A paused run: asked whether to start it (pausedrun1).
+                void offerStartPausedRun(addRun, added.id);
                 _panel?.webview.postMessage({ type: 'addSuccess' });
                 sendState(); // Explicit state push after add
             } catch (e: any) {

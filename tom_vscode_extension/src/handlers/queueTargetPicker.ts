@@ -30,6 +30,7 @@ import { WsPaths } from '../utils/workspacePaths';
 import { isAnthropicSendInFlight } from './sendToChatState.js';
 import type { PickerPort } from '../utils/pageHost';
 import { VSCODE_PICKER_PORT } from './webviewPageHost';
+import { offerStartPausedRun } from './pausedRunOffer';
 
 /** How a pick of the flow is shown: a QuickPick with the active item preselected. A test may stand in. */
 export type QueueTargetPick = <T>(items: TodoPickItem<T>[], title: string, placeholder: string) => Promise<T | undefined>;
@@ -312,15 +313,18 @@ export async function pickPromptTarget(defaults: PromptTargetDefaults, title: st
     return { quest: q.quest, ...choice, ...place(position) };
 }
 
-/** How a prompt is queued in a quest; a test may stand in. */
-export type PromptQueuer = (quest: string, choice: RunSessionChoice, text: string) => Promise<{ ok: true; where: string; itemId?: string } | { ok: false; error: string }>;
+/**
+ * How a prompt is queued in a quest; a test may stand in. `port`: the page the queuing came from (the phone), which
+ * asks whether to start a paused run; VS Code's notification otherwise.
+ */
+export type PromptQueuer = (quest: string, choice: RunSessionChoice, text: string, port?: PickerPort) => Promise<{ ok: true; where: string; itemId?: string } | { ok: false; error: string }>;
 
 /**
  * Queue `text` in run and session `choice` of quest `quest`: this window's queue for the window's own quest (its item
  * named), the other quest's inbox otherwise (tomAi_sendItemToQuest's delivery: its window's queue, or waiting there
  * until one opens; a new session is made there when it is sent). Answers where it went, or why not.
  */
-const liveQueuePromptInQuest: PromptQueuer = async (quest, choice, text) => {
+const liveQueuePromptInQuest: PromptQueuer = async (quest, choice, text, port) => {
     const own = WsPaths.getWorkspaceQuestId();
     const { run } = choice;
     if (!quest || quest === own) {
@@ -328,6 +332,8 @@ const liveQueuePromptInQuest: PromptQueuer = async (quest, choice, text) => {
         const manager = queue.PromptQueueManager.instance;
         const opts = { originalText: text, run, ...(choice.session ? { session: choice.session } : {}) };
         const item = choice.position === 'next' ? await manager.enqueueNext(opts) : choice.position === 'top' ? await manager.enqueueTop(opts) : await manager.enqueue(opts);
+        // A paused run of this window: asked whether to start it (pausedrun1). Another quest's run is its window's.
+        void offerStartPausedRun(run || 'default', item.id, port);
         return { ok: true, where: `queue item ${item.id} in ${runSessionText(choice)} of this window`, itemId: item.id };
     }
     const { sendItemToQuestImpl } = require('../tools/send-to-quest-tools.js') as typeof import('../tools/send-to-quest-tools');
@@ -345,8 +351,8 @@ const liveQueuePromptInQuest: PromptQueuer = async (quest, choice, text) => {
 let queuer: PromptQueuer = liveQueuePromptInQuest;
 
 /** Queue `text` in run and session `choice` of quest `quest` (see liveQueuePromptInQuest). */
-export function queuePromptInQuest(quest: string, choice: RunSessionChoice, text: string): ReturnType<PromptQueuer> {
-    return queuer(quest, choice, text);
+export function queuePromptInQuest(quest: string, choice: RunSessionChoice, text: string, port?: PickerPort): ReturnType<PromptQueuer> {
+    return queuer(quest, choice, text, port);
 }
 
 /** Test seam: how a prompt is queued in a quest; undefined restores the live queueing. */

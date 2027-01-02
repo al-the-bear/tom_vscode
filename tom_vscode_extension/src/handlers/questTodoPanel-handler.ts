@@ -680,7 +680,7 @@ interface TodoQueueEntry {
  * the target quest's inbox (its window queues them with run, session and position, as TODO / GROUP / plain
  * items). A todo already queued here is offered to be queued again.
  */
-async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQueueEntry[], again = false, confirm?: ManualQueueConfirmer): Promise<{ added: number; error?: string; held?: string }> {
+async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQueueEntry[], again = false, confirm?: ManualQueueConfirmer): Promise<{ added: number; error?: string; held?: string; lastItemId?: string }> {
     // The warnings on manual queuing (02_cex2): Queue anyway / Cancel once for the whole batch; a group of a running
     // release phase todo among the entries is warned about too (10_cex3).
     if (entries.length && !(await confirmManualQueue({ quest: target.quest, run: target.run || 'default', origin: 'manual', todos: entries.map((e) => e.todoId).filter(Boolean) }, confirm))) {
@@ -727,6 +727,7 @@ async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQue
     }
     let added = 0;
     let held: string | undefined;
+    let lastItemId: string | undefined;
     const refused: TodoQueueEntry[] = [];
     const notices: string[] = [];
     for (const e of entries) {
@@ -755,6 +756,7 @@ async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQue
                 : target.position === 'top' ? await queue.enqueueTop({ ...opts, deferSend: true })
                     : await queue.enqueue({ ...opts, deferSend: true });
             added++;
+            lastItemId = item.id;
             if (item.status === 'error') { held = item.error ?? 'it has nothing to walk over'; }
         } catch (err) {
             if (freshSession) { _discardFreshSession(freshSession); }
@@ -769,7 +771,7 @@ async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQue
             if (r.added) { _note('info', `Queued ${r.added === 1 ? `todo ${refused[0].todoId}` : `${r.added} todos`} again — ${queueTargetSentence(target)}.`); }
         });
     }
-    return { added, ...(held ? { held } : {}) };
+    return { added, ...(held ? { held } : {}), ...(lastItemId ? { lastItemId } : {}) };
 }
 
 /** The process step's picker and check (02b_rcy4); tests answer them with {@link __setProcessPickForTests}. */
@@ -843,6 +845,8 @@ async function queueTodoEntriesOutcome(instance: string, todoQuest: string | und
         const via = target.quest !== _windowQuest() ? ' (through its window\'s inbox)' : '';
         const freshNote = _todoFresh() && !target.newSession ? ', in a fresh one-prompt session based on it' : '';
         _note('info', `Queued ${what} — ${queueTargetSentence(target)}${freshNote}${via}.`);
+        // A paused run of this window: asked whether to start it (pausedrun1), on the page's picker from the phone.
+        if (result.lastItemId && target.quest === _windowQuest()) { void offerStartPausedRun(target.run || 'default', result.lastItemId, port); }
     }
     if (result.error) { return result.error.startsWith('Not queued: cancelled') ? { cancelled: true } : { error: result.error, target }; }
     return { queued: target, ...(result.held ? { held: result.held } : {}) };
@@ -1066,6 +1070,7 @@ import { todayLocalDate } from '../utils/todoDates';
 import { appendTodoNote, guideMeClosingAsk, interpretGuideMeReply } from '../utils/guideMeClosing';
 import { GROUP_STATUS } from '../utils/todoGroups';
 import { askGroupPlace, askNewGroupTodo, createGroupTodoWith, groupPlacePorts, joinGroupTodo, pickGroupTodo, pickIdGroup, placeInIdGroup, writeGroupOrder } from './todoPlacement';
+import { offerStartPausedRun } from './pausedRunOffer';
 export { getQuestTodoCss, getQuestTodoHtmlFragment };
 
 

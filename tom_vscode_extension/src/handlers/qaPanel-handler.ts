@@ -1325,7 +1325,7 @@ export interface AnswerPromptTarget {
      */
     where(quest: string, run: string, title: string, session?: string, port?: PickerPort): Promise<PromptTarget | undefined>;
     /** Queue `text` into `choice` (run and session) of quest `quest`; where it went (with the queue item when it is this window's), or why not. */
-    queue(quest: string, choice: RunSessionChoice, text: string): Promise<{ ok: true; where: string; itemId?: string } | { ok: false; error: string }>;
+    queue(quest: string, choice: RunSessionChoice, text: string, port?: PickerPort): Promise<{ ok: true; where: string; itemId?: string } | { ok: false; error: string }>;
     /** The template's body in the store, undefined when it is not there (the built-in one applies). */
     template(id: string): string | undefined;
     /** The status of this window's queue item `id`, undefined when it is gone (qasend1: the repeat check). */
@@ -1378,7 +1378,7 @@ export function sentLine(choice: RunSessionChoice, at: Date, itemId: string | un
 /** Asked with pickPromptTarget; this window's queue for its own quest, the other quest's inbox otherwise. */
 export const liveAnswerPromptTarget: AnswerPromptTarget = {
     where: (quest, run, title, session, port) => pickPromptTarget({ quest: quest || WsPaths.getWorkspaceQuestId(), run, ...(session ? { session } : {}) }, title, port ? { port } : {}),
-    queue: (quest, choice, text) => queuePromptInQuest(quest, choice, text),
+    queue: (quest, choice, text, port) => queuePromptInQuest(quest, choice, text, port),
     template: (id) => resolveTemplateString(id),
     itemStatus: (id) => PromptQueueManager.instance.getById(id)?.status,
     confirm: async (message, port) => (port
@@ -1446,7 +1446,7 @@ export async function queueAnswerPrompt(
     if (!(await repeatAllowed(source.id, text, port))) { return { ok: false, error: 'cancelled', cancelled: true }; }
     const choice = await answerPromptTarget.where(source.quest, source.run, kind === 'send' ? 'Send prompt' : 'Give me more details', undefined, port);
     if (!choice) { return { ok: false, error: 'cancelled', cancelled: true }; }
-    const queued = await answerPromptTarget.queue(choice.quest ?? source.quest, choice, text);
+    const queued = await answerPromptTarget.queue(choice.quest ?? source.quest, choice, text, port);
     if (!queued.ok) { return queued; }
     rememberQueued(source.id, text, queued.itemId);
     return { ok: true, where: queued.where, text, line: sentLine(choice, new Date(), queued.itemId, queued.where), ...(queued.itemId ? { itemId: queued.itemId } : {}) };
@@ -1465,7 +1465,7 @@ export async function sendSuggestedPrompt(id: string, index: number, host?: Page
     if (!(await repeatAllowed(id, prompt.text, port))) { return { ok: false, error: 'cancelled', cancelled: true }; }
     const choice = await answerPromptTarget.where(answer.quest, answer.run || 'default', `Send the suggested prompt "${prompt.label}"`, undefined, port);
     if (!choice) { return { ok: false, error: 'cancelled', cancelled: true }; }
-    const queued = await answerPromptTarget.queue(choice.quest ?? answer.quest, choice, prompt.text);
+    const queued = await answerPromptTarget.queue(choice.quest ?? answer.quest, choice, prompt.text, port);
     if (!queued.ok) { return queued; }
     rememberQueued(id, prompt.text, queued.itemId);
     return { ok: true, where: queued.where, line: sentLine(choice, new Date(), queued.itemId, queued.where), ...(queued.itemId ? { itemId: queued.itemId } : {}) };

@@ -91,6 +91,7 @@ import type { LiveTrailTokenCounts } from '../services/live-trail';
 import { assistProgress } from '../services/assistProgress';
 import { registerAskCancel } from '../services/askOwners';
 import { extensionToolsForWebview, openExtensionTool } from '../utils/extensionToolsCatalog';
+import { offerStartPausedRun } from './pausedRunOffer';
 
 /** The VS Code setting that shows the chat panel's Promote memory button. */
 export const PROMOTE_MEMORY_BUTTON_SETTING = 'tomAi.memory.promoteMemoryButton';
@@ -1859,7 +1860,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
         const chat = queue?.chatPromptProcess(run);
         if (!queue || !chat || !text.trim()) { return false; }
         try {
-            await queue.enqueueNext({
+            const queued = await queue.enqueueNext({
                 originalText: text,
                 deferSend: false,
                 initialStatus: 'pending',
@@ -1875,6 +1876,8 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
             });
             this._view?.webview.postMessage({ type: 'anthropicNotSent', message: `Sent through the chat-prompt process ${chat.process} (${chat.source}): queued next in run ${run}; its answers come from the process.` });
             vscode.window.setStatusBarMessage(`$(list-ordered) Chat prompt queued next in run ${run} — process ${chat.process}`, 5000);
+            // A paused run: asked whether to start it (pausedrun1).
+            void offerStartPausedRun(run, queued.id);
         } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             this._view?.webview.postMessage({ type: 'anthropicNotSent', message: `Not sent: ${msg}` });
@@ -1918,7 +1921,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                 if (!(await confirmManualQueue({ run, origin: 'manual' }))) { return; }
                 const runDefaultTemplate = queue.runQueueSettings(DEFAULT_RUN).defaultMessageTemplateId || undefined;
                 const top = !next && transportOpts?.top === true;
-                await (next ? queue.enqueueNext.bind(queue) : top ? queue.enqueueTop.bind(queue) : queue.enqueue.bind(queue))({
+                const queued = await (next ? queue.enqueueNext.bind(queue) : top ? queue.enqueueTop.bind(queue) : queue.enqueue.bind(queue))({
                     originalText: text,
                     template: panelTarget ? (template || undefined) : runDefaultTemplate,
                     // Preserve non-numeric strings (chat variables, `prefix*`
@@ -1965,6 +1968,8 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
                         ? `Queued on top ${transportOpts?.staged ? 'staged' : 'pending'} (${where}; ${count} items)`
                         : `Added to prompt queue ${transportOpts?.staged ? 'staged' : 'pending'} (${where}; ${count} items)`);
                 this._view?.webview.postMessage({ type: 'queueAdded', count, ...(origin?.section ? { section: origin.section } : {}), ...(origin?.slot ? { slot: origin.slot } : {}) });
+                // A paused run: asked whether to start it (pausedrun1); a staged item waits for its Send anyway.
+                if (queued.status !== 'staged') { void offerStartPausedRun(run, queued.id); }
             } else {
                 vscode.window.showWarningMessage('Prompt queue not available');
             }
