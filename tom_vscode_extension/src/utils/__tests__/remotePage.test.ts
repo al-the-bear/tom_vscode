@@ -6,6 +6,11 @@
  *         remote one (only the server's origin, the live channel to the same host); the server's URIs; `__INIT__`
  *   RPG-2 the fragment shell defines the global `vscode` and holds the fragment; a shell without the marker refused
  *   RPG-3 the loader: `cspMeta` replaces the standard CSP only when given; a page's own CSP is kept without it
+ *   RPG-4 (rmcfollow14) the phone's viewport: a page without a viewport `<meta>` (the Runs start page, Notifications,
+ *         every fragment-less sidebar page) gets `width=device-width, initial-scale=1`, so the phone lays it out at its
+ *         own width and the phone rules (`max-width: 600px`) apply; a page with its own keeps exactly one
+ *   RPG-5 (rmcfollow14) the phone stylesheet under 600 px sets `--vscode-font-size` to 16px, the size every page's
+ *         `body` reads, and the Runs and Notifications pages carry their one-column, touch-sized phone rules
  */
 
 import test, { describe } from 'node:test';
@@ -70,5 +75,38 @@ describe('composing a remote page', () => {
         assert.ok(own.includes('content="own"') && !own.includes('<meta x>'), 'a page\'s own CSP is kept');
         assert.equal(stripCspMeta('<head><meta http-equiv="Content-Security-Policy" content="a"><title>t</title></head>'), '<head><title>t</title></head>');
         assert.deepEqual(remoteCspDirectives('n', 'evil host"').filter((d) => d.startsWith('connect-src')), ["connect-src 'self'"], 'an odd host is left out');
+    });
+
+    test('RPG-4: the phone\'s viewport on every remote page', () => {
+        const viewports = (html: string): string[] => html.match(/<meta\b[^>]*name="viewport"[^>]*>/g) ?? [];
+        for (const panelId of ['runsOverview', 'userNotifications']) {
+            const raw = fs.readFileSync(path.join(EXT_ROOT, 'media', panelId, 'index.html'), 'utf8');
+            assert.deepEqual(viewports(raw), [], `${panelId}: the webview page has none of its own`);
+            const html = composeRemotePage(raw, { ...OPTS, panelId });
+            const found = viewports(html);
+            assert.equal(found.length, 1, panelId);
+            assert.match(found[0], /content="width=device-width, initial-scale=1, viewport-fit=cover"/);
+            assert.ok(html.indexOf(found[0]) < html.indexOf('href="/remote/phone.css"'), 'first in <head>');
+        }
+        const own = composeRemotePage('<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width"><title>t</title></head><body></body></html>', OPTS);
+        assert.deepEqual(viewports(own), ['<meta name="viewport" content="width=device-width">'], 'a page\'s own viewport is kept, no second one');
+        const shell = fs.readFileSync(path.join(EXT_ROOT, 'media', 'remote', 'fragmentShell.html'), 'utf8');
+        assert.equal(viewports(composeFragmentPage(shell, '<p>x</p>', OPTS)).length, 1, 'the fragment shell\'s own');
+    });
+
+    test('RPG-5: the phone sizes', () => {
+        const css = (...p: string[]): string => fs.readFileSync(path.join(EXT_ROOT, 'media', ...p), 'utf8');
+        const phone = (text: string): string => { const i = text.indexOf('@media (max-width: 600px)'); assert.ok(i >= 0); return text.slice(i); };
+        assert.match(phone(css('remote', 'phone.css')), /:root\s*\{[^}]*--vscode-font-size:\s*16px/, 'the size the pages\' body reads');
+        for (const page of ['runsOverview', 'userNotifications']) {
+            assert.match(css(page, 'style.css'), /body\s*\{[^}]*font-size:\s*var\(--vscode-font-size\)/, `${page} reads the variable`);
+        }
+        const runs = phone(css('runsOverview', 'style.css'));
+        assert.match(runs, /body\.remote \.run \{[^}]*padding: 8px/);
+        assert.match(runs, /body\.remote \.window-head \{[^}]*min-height: 44px/);
+        assert.match(runs, /body\.remote \.run-line \.subject \{[^}]*white-space: normal/, 'a run\'s subject wraps instead of being cut');
+        const notes = phone(css('userNotifications', 'style.css'));
+        assert.match(notes, /body\.remote \.row-line \.title \{[^}]*white-space: normal/);
+        assert.match(notes, /body\.remote \.row-action[^{]*\{[^}]*min-height: 44px/);
     });
 });

@@ -80,6 +80,7 @@ button.chip:hover, button.chip:focus-visible { background: var(--vscode-toolbar-
     body.remote .run { padding: 8px 0 8px 8px; }
     body.remote .run-line { flex-wrap: wrap; }
     body.remote .run-sub { white-space: normal; }
+    body.remote .run-line .subject { white-space: normal; flex-basis: 100%; }
     body.remote button.chip, body.remote .resume-run, body.remote .lift-silence { min-height: 36px; padding: 0 10px; }
     body.remote .quest-row { flex-wrap: wrap; padding: 8px 0 8px 8px; }
 }

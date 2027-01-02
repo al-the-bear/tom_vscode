@@ -9,6 +9,11 @@ body {
 }
 
 @media (max-width: 600px) {
+    /* The size every page's own `body` reads (`font-size: var(--vscode-font-size)`, loaded after this sheet). */
+    :root {
+        --vscode-font-size: 16px;
+    }
+
     body {
         font-size: 16px;
     }

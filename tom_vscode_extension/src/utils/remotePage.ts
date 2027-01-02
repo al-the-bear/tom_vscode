@@ -7,7 +7,10 @@
  *   the `--vscode-*` variables the pages read), the phone stylesheet `/remote/phone.css` and the header bar's
  *   `/remote/nav.css`;
  * - the boot data `window.__TOM_REMOTE__` (the page, the header bar's model, the messages that reload the page's state);
- * - the remote host script `/remote/host.js` (the message API the page acquires) and the header bar `/remote/nav.js`.
+ * - the remote host script `/remote/host.js` (the message API the page acquires) and the header bar `/remote/nav.js`;
+ * - the phone's viewport `<meta>` ({@link REMOTE_VIEWPORT_META}) when the page has none: a webview needs none, but
+ *   without it a phone lays the page out at a desktop width (980 px on iOS) and shrinks it, and no phone rule
+ *   (`max-width: 600px`) applies.
  *
  * The page's own CSP `<meta>` (written for a webview) is replaced by the remote policy ({@link remoteCspDirectives}):
  * scripts only from the server and with the page's nonce, the live channel to the same host. A page that is an
@@ -71,6 +74,14 @@ export function stripCspMeta(html: string): string {
     return html.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?Content-Security-Policy["']?[^>]*>\s*/gi, '');
 }
 
+/** The viewport of a remote page on a phone: its own width, not scaled. */
+export const REMOTE_VIEWPORT_META = '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">';
+
+/** Whether `html` has a viewport `<meta>` of its own. */
+function hasViewportMeta(html: string): boolean {
+    return /<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i.test(html);
+}
+
 /** The snippets the remote puts first in `<head>`, in order. */
 export function remoteHeadFirst(boot: RemoteBoot): string[] {
     return [
@@ -99,7 +110,7 @@ export function composeRemotePage(raw: string, opts: RemotePageOptions): string 
         ...(opts.init !== undefined ? { init: opts.init } : {}),
         ...(opts.extraStyleUrls?.length ? { extraStyleUrls: opts.extraStyleUrls } : {}),
         ...(opts.extraScriptUrls?.length ? { extraScriptUrls: opts.extraScriptUrls } : {}),
-        headFirst: remoteHeadFirst(opts.boot),
+        headFirst: [...(hasViewportMeta(raw) ? [] : [REMOTE_VIEWPORT_META]), ...remoteHeadFirst(opts.boot)],
         cspMeta: `<meta http-equiv="Content-Security-Policy" content="${remoteCspDirectives(opts.nonce, opts.host).join('; ')}">`,
     });
 }
