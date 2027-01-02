@@ -36,11 +36,14 @@ export interface DeployStatusRead {
     /** Why the fixture is shown; the deploykit file when it ran. */
     note?: string;
     binary?: string;
+    /** Read with `--probe`: the health of the deployed units was checked (*Check health*). */
+    probed?: boolean;
 }
 
 /** The arguments of the status call. */
-export function deployStatusArgs(quest: string): string[] {
-    return [':status', '--json', '--quest', quest];
+export function deployStatusArgs(quest: string, opts: { probe?: boolean } = {}): string[] {
+    // --probe: the live checks (hosts, the deployed units' readiness), the view's *Check health* (model.md § 11.1).
+    return [':status', '--json', '--quest', quest, ...(opts.probe ? ['--probe'] : [])];
 }
 
 /** The first non-empty line of a text, shortened. */
@@ -66,14 +69,14 @@ function fixture(quest: string, note: string): DeployStatusRead {
 }
 
 /** Read the status of `quest`: deploykit's answer, its error, or the fixture (see the file's head). */
-export async function readDeployStatus(o: { quest: string; tool: ToolLookup; runner: DeploykitRunner; cwd: string }): Promise<DeployStatusRead> {
+export async function readDeployStatus(o: { quest: string; tool: ToolLookup; runner: DeploykitRunner; cwd: string; probe?: boolean }): Promise<DeployStatusRead> {
     if (o.tool.source === 'missing' || !o.tool.path) {
         return fixture(o.quest, `deploykit was not found (looked at: ${o.tool.searched.join('; ') || 'nowhere'})`);
     }
     const binary = o.tool.path;
     let run: { exitCode: number; stdout: string; stderr: string };
     try {
-        run = await o.runner(binary, deployStatusArgs(o.quest), o.cwd);
+        run = await o.runner(binary, deployStatusArgs(o.quest, { probe: o.probe }), o.cwd);
     } catch (e) {
         return { source: 'deploykit', binary, problems: [], error: `deploykit :status did not run: ${(e as Error).message}` };
     }
@@ -82,7 +85,7 @@ export async function readDeployStatus(o: { quest: string; tool: ToolLookup; run
         return { source: 'deploykit', binary, problems: parsed.problems, error: `${parsed.error.code}: ${parsed.error.message}` };
     }
     if (parsed.status) {
-        return { source: 'deploykit', binary, status: parsed.status, problems: parsed.problems };
+        return { source: 'deploykit', binary, status: parsed.status, problems: parsed.problems, ...(o.probe ? { probed: true } : {}) };
     }
     // An answer of deploykit's own (a JSON object with a formatVersion) that cannot be read — a newer format, no
     // products — is an error to show, not a reason for the fixture.
@@ -209,6 +212,8 @@ export interface DeployPublishState {
     productCount: number;
     /** The open or failed process items of the answer's run todos. */
     progress: DeployProgressRow[];
+    /** The answer shown was read with `--probe`: its health values were checked, not `unknown` by default. */
+    healthChecked?: boolean;
     /** The last action's line, or why it did not start. */
     message?: string;
     actionError?: string;
@@ -227,7 +232,7 @@ export function deployPublishState(quest: string | undefined, read: DeployStatus
     const options = deployFilterOptions(read.status);
     const valid = validDeployFilters(filters, options);
     return {
-        ...base, ...(read.status.generated ? { generated: read.status.generated } : {}),
+        ...base, ...(read.status.generated ? { generated: read.status.generated } : {}), ...(read.probed ? { healthChecked: true } : {}),
         filters: valid, options, products: filterDeployStatus(read.status, valid), productCount: read.status.products.length,
         progress: [...progress],
     };

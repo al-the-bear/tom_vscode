@@ -19,6 +19,10 @@
  *   DPA-7 Set up a product: the product asked, prepared (deploykit :setup --prepare), its project setup started in its
  *         lane with deploy-action setup-project; dismissed, a product already listed, a prepare error and a start in
  *         another quest start nothing
+ *   DPA-8 Promote and Rollback (tom_deploy dpvsx4): promote picks the environment among those it lists, plans into it
+ *         (no release), shows the plan and starts the kind's deploy_run_<kind> on the target's todo with deploy-action
+ *         promote and deploy-environment; a rollback offered into several environments picks one the same way; a
+ *         declined plan starts nothing
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- the chat variables' names (deploy-action, deploy-environment, ...) */
@@ -203,5 +207,31 @@ describe('the DEPLOY AND PUBLISH actions', () => {
         assert.match((await prepareProductAction({ quest: QUEST, status: undefined }, prep({ product: 'shop', answer: { error: 'productExists: shop is in products.yaml' } }), none.p)).error!, /Set up a product — shop: productExists/);
         assert.match((await prepareProductAction({ quest: QUEST, status: undefined }, prep({ product: 'shop', answer: { start: { ...start, quest: 'q2' } } }), none.p)).error!, /starts in the quest q2/);
         assert.deepEqual(none.calls, [], 'nothing queued, no lane made');
+    });
+
+    test('DPA-8: Promote and Rollback', async () => {
+        const s = status();
+        const compose = s.products[0].targets.find((t) => t.target === 'compose')!;
+        const start = { quest: QUEST, todo: 'advanced_sample_compose', process: 'deploy_run_compose-deployment', run: 'deploy-advanced_sample' };
+        compose.actions = [
+            ...compose.actions.filter((a) => a.id !== 'rollback'),
+            { id: 'promote', label: 'Promote', environments: ['integration', 'production'], start, confirmPlan: true },
+            { id: 'rollback', label: 'Rollback', environments: ['integration', 'production'], start, confirmPlan: true },
+        ];
+        const promote = ports({ picks: ['production'] });
+        const result = await runDeployAction({ quest: QUEST, status: s, ref: target('compose', 'promote') }, promote.p);
+        assert.deepEqual(promote.kinds(), ['pick', 'plan', 'confirm', 'lane', 'queue']);
+        assert.deepEqual(promote.calls[0].items, ['integration', 'production']);
+        assert.deepEqual(promote.calls[1].plan, { quest: QUEST, product: 'advanced_sample', target: 'compose', action: 'promote', environment: 'production' });
+        assert.match(promote.calls[2].confirm, /Promote — advanced_sample › compose \(into production\): start it\?/);
+        assert.deepEqual(promote.queued(), [{ ...start, variables: { 'deploy-action': 'promote', 'deploy-environment': 'production' } }]);
+        assert.match(result.message!, /Promote — advanced_sample › compose: started/);
+        const back = ports({ picks: ['production'] });
+        await runDeployAction({ quest: QUEST, status: s, ref: target('compose', 'rollback') }, back.p);
+        assert.deepEqual(back.kinds(), ['pick', 'plan', 'confirm', 'lane', 'queue']);
+        assert.deepEqual(back.queued()[0].variables, { 'deploy-action': 'rollback', 'deploy-environment': 'production' });
+        const declined = ports({ picks: ['integration'], confirm: false });
+        assert.deepEqual(await runDeployAction({ quest: QUEST, status: s, ref: target('compose', 'promote') }, declined.p), {});
+        assert.deepEqual(declined.queued(), []);
     });
 });

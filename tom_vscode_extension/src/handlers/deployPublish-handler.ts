@@ -49,7 +49,8 @@ export const deployFiltersKey = (quest: string): string => `tomAi.deployPublish.
 /** What the view needs of the window: its quest, the status read, where the filters are kept. */
 export interface DeployPublishDeps {
     currentQuest(): string | undefined;
-    readStatus(quest: string): Promise<DeployStatusRead>;
+    /** `deploykit :status`; `probe`: with the live checks (*Check health*). */
+    readStatus(quest: string, opts?: { probe?: boolean }): Promise<DeployStatusRead>;
     /** The folder whose changes refresh the view: `_ai/quests/<quest>/deploy`. */
     deployFolder(quest: string): string | undefined;
     /** The plan of an action (`deploykit :plan --json`). */
@@ -76,12 +77,12 @@ const PRODUCT_ID = /^[a-z][a-z0-9_]*$/;
 /** The live window: the quest of the workspace, deploykit found like the other tools of the binaries layer. */
 export const liveDeployPublishDeps: DeployPublishDeps = {
     currentQuest: () => WsPaths.getWorkspaceQuestId() || undefined,
-    readStatus: (quest) => {
+    readStatus: (quest, opts) => {
         const config = currentDartBinariesConfig();
         const root = config.workspaceRoot ?? WsPaths.wsRoot ?? '';
         const tool = resolveTool('deploykit', root, config);
         return readDeployStatus({
-            quest, tool, cwd: WsPaths.wsRoot ?? root,
+            quest, tool, cwd: WsPaths.wsRoot ?? root, probe: opts?.probe,
             runner: (binary, args, cwd) => runBinaryFile(binary, args, 'deploykit :status', { cwd, timeoutMs: DEPLOY_STATUS_TIMEOUT_MS }),
         });
     },
@@ -250,15 +251,18 @@ export class DeployPublishViewProvider implements vscode.WebviewViewProvider {
         void this.view.webview.postMessage({ type: 'state', state: this.state() });
     }
 
-    /** Read the status again (one read at a time; a refresh while one runs waits for it) and post it. */
-    async refresh(): Promise<void> {
+    /**
+     * Read the status again (one read at a time; a refresh while one runs waits for it) and post it; `probe`: with the
+     * live checks, the Environments section's *Check health*.
+     */
+    async refresh(opts: { probe?: boolean } = {}): Promise<void> {
         if (this.reading) { await this.reading; }
         const quest = this.quest();
         if (!quest) { this.last = undefined; this.post(); return; }
         if (this.view) { void this.view.webview.postMessage({ type: 'loading' }); }
         this.reading = (async () => {
             try {
-                this.last = { quest, read: await this.deps.readStatus(quest) };
+                this.last = { quest, read: await this.deps.readStatus(quest, opts.probe ? { probe: true } : undefined) };
             } catch (e) {
                 reportException('deployPublish.refresh', e);
                 this.last = { quest, read: { source: 'deploykit', problems: [], error: `The status could not be read: ${(e as Error).message}` } };
@@ -300,6 +304,20 @@ export class DeployPublishViewProvider implements vscode.WebviewViewProvider {
         return result;
     }
 
+    /** *Open manifest* of a release: only a manifest the answer the view holds names for that release is opened. */
+    async openManifest(product: string, version: string): Promise<DeployActionResult> {
+        const quest = this.quest();
+        const status = quest && this.last && this.last.quest === quest ? this.last.read.status : undefined;
+        const manifest = status?.products.find((p) => p.product === product)?.releases.find((r) => r.version === version)?.manifest;
+        if (!manifest) {
+            this.notice = { error: `deploykit names no manifest for ${product} ${version}: read the status again.` };
+            this.post();
+            return this.notice;
+        }
+        await this.deps.actions.openFile(manifest);
+        return {};
+    }
+
     /** *Set up a product*: prepared by deploykit, its project setup started; the status read again. */
     async prepareProduct(): Promise<DeployActionResult> {
         const quest = this.quest();
@@ -311,7 +329,7 @@ export class DeployPublishViewProvider implements vscode.WebviewViewProvider {
         return result;
     }
 
-    private async onMessage(msg: { type?: string; product?: unknown; environment?: unknown; kind?: unknown; scope?: unknown; target?: unknown; action?: unknown }): Promise<void> {
+    private async onMessage(msg: { type?: string; product?: unknown; environment?: unknown; kind?: unknown; scope?: unknown; target?: unknown; action?: unknown; version?: unknown }): Promise<void> {
         try {
             switch (msg.type) {
                 case 'ready':
@@ -319,6 +337,13 @@ export class DeployPublishViewProvider implements vscode.WebviewViewProvider {
                     return;
                 case 'refresh':
                     await this.refresh();
+                    return;
+                case 'probe':
+                    await this.refresh({ probe: true });
+                    return;
+                case 'openManifest':
+                    if (typeof msg.product !== 'string' || typeof msg.version !== 'string') { this.notice = { error: 'The page named no release.' }; this.post(); return; }
+                    await this.openManifest(msg.product, msg.version);
                     return;
                 case 'action': {
                     const ref = actionRefFromMessage(msg);

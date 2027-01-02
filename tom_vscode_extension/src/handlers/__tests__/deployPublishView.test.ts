@@ -23,6 +23,12 @@
  *         product) starts the new product's project setup and reads the status again
  *   DPV-7 the plan call: `deploykit :plan --json` with the quest, product, target (none for a product's action),
  *         action, environment and release, read from a real process run; its error; no deploykit: no plan
+ *   DPV-9 the Environments and Releases sections (tom_deploy dpvsx4): per environment every deployed unit with its
+ *         version, release (or development), when, by whom, its health and drift, nothing deployed said; *Check health*
+ *         posts `probe`, which reads the status with `--probe` (a real process run), and the checked answer drops the
+ *         "unknown until checked" line; per release its tag, creation, where it was deployed and published, *Open manifest*
+ *         only where the answer names one (the provider opens only that file); Create release and Release pipeline in the
+ *         Releases section; no release said
  *   DPV-8 the prepare call: `deploykit :setup --prepare --json --quest --product`, its start read from a real process
  *         run; its error, an answer without a start, no JSON, no deploykit; the header's Set up a product button
  */
@@ -322,6 +328,98 @@ describe('DEPLOY AND PUBLISH', () => {
         const old = standIn('plan-old', 'Usage: deploykit <command>', 64);
         assert.match((await readDeployPlan({ request, tool: found(old), runner: realRunner, cwd: SANDBOX })).error!, /answered no plan \(exit 64: Usage: deploykit <command>\)/);
         assert.match((await readDeployPlan({ request, tool: missing, runner: realRunner, cwd: SANDBOX })).error!, /deploykit was not found: the plan of this action cannot be shown, so it is not started/);
+    });
+
+    test('DPV-9: environments and releases', async (t) => {
+        const status = readFixture('q1');
+        const p0 = status.products[0];
+        p0.environments = [
+            { environment: 'integration', profile: 'integration', target: 'bigbeast', units: [
+                { unit: 'app', version: '1.4.0', release: '1.4.0', at: '2027-02-03T14:12:40+01:00', by: 'agent_software_engineer', health: 'unknown', drift: [] },
+                { unit: 'auth', version: '1.4.0-dev', at: '2027-02-02T09:00:00+01:00', by: 'user', health: 'unknown', drift: ['jwt_signing_key'] },
+            ] },
+            { environment: 'production', profile: 'production', target: 'bigbeast', units: [] },
+        ];
+        p0.releases = [
+            { version: '1.4.0', created: '2027-02-03T13:58:10+01:00', tag: 'advanced_sample-v1.4.0', manifest: '_ai/quests/q1/deploy/advanced_sample/state/releases/1.4.0.yaml', deployedTo: ['integration'], publishedTo: ['play-internal'] },
+            { version: '1.3.2', tag: 'advanced_sample-v1.3.2', deployedTo: [], publishedTo: [] },
+        ];
+        const read: DeployStatusRead = { source: 'deploykit', status, problems: [] };
+        const { w, posted } = page(deployPublishState('q1', read, {}));
+        const doc = w.document;
+        const integration = doc.querySelector('.environment[data-environment="integration"]');
+        assert.match(integration.textContent, /integration integration · bigbeast/);
+        const app = integration.querySelector('.unit[data-unit="app"]');
+        assert.equal(app.querySelector('.state').textContent, 'unknown');
+        assert.match(app.textContent, /1\.4\.0 · release 1\.4\.0 · 2027-02-03T14:12:40\+01:00 · by agent_software_engineer/);
+        const auth = integration.querySelector('.unit[data-unit="auth"]');
+        assert.match(auth.textContent, /1\.4\.0-dev · development · 2027-02-02T09:00:00\+01:00 · by user/);
+        assert.match(auth.querySelector('.drift').textContent, /drift: jwt_signing_key/);
+        assert.match(doc.querySelector('.environment[data-environment="production"]').textContent, /Nothing deployed\./);
+        assert.match(doc.querySelector('.health-note').textContent, /Health is unknown until checked/);
+        doc.querySelector('button[data-action="probe"]').click();
+        assert.deepEqual(posted.at(-1), { type: 'probe' });
+        const r140 = doc.querySelector('.release[data-release="1.4.0"]');
+        assert.match(r140.textContent, /advanced_sample-v1\.4\.0 · 2027-02-03T13:58:10\+01:00/);
+        assert.match(r140.textContent, /deployed to integration · published to play-internal/);
+        r140.querySelector('button[data-action="openManifest"]').click();
+        assert.deepEqual(posted.at(-1), { type: 'openManifest', product: 'advanced_sample', version: '1.4.0' });
+        const r132 = doc.querySelector('.release[data-release="1.3.2"]');
+        assert.match(r132.textContent, /not deployed or published yet/);
+        assert.equal(r132.querySelector('button[data-action="openManifest"]'), null, 'no manifest named: no button');
+        // Create release and Release pipeline stand in the Releases section, after the releases.
+        const releasesTitle = [...doc.querySelectorAll('.section-title')].find((e: Json) => e.textContent === 'Releases') as Json;
+        assert.ok(releasesTitle);
+        const productActions = doc.querySelector('.actions[data-scope="product"]');
+        assert.ok(releasesTitle.compareDocumentPosition(productActions) & w.Node.DOCUMENT_POSITION_FOLLOWING, 'the product actions follow the Releases title');
+        assert.ok(r132.compareDocumentPosition(productActions) & w.Node.DOCUMENT_POSITION_FOLLOWING);
+        w.close();
+        // Checked health: the health shown, no "unknown" line; no release: said.
+        p0.environments[0].units[0].health = 'healthy';
+        p0.environments[0].units[1].health = 'unhealthy';
+        const checked = page(deployPublishState('q1', { ...read, probed: true }, {}));
+        assert.equal(checked.w.document.querySelector('.health-note'), null);
+        assert.deepEqual([...checked.w.document.querySelectorAll('.unit .state')].map((e: Json) => e.textContent), ['healthy', 'unhealthy']);
+        checked.w.close();
+        const none = page(deployPublishState('q1', { source: 'deploykit', status: { ...readFixture('q1'), products: [{ ...readFixture('q1').products[0], releases: [], environments: [] }] }, problems: [] }, {}));
+        assert.match(none.w.document.getElementById('list').textContent, /No release yet\./);
+        assert.match(none.w.document.getElementById('list').textContent, /No environment\./);
+        none.w.close();
+        // The probe: `--probe` on the status call, from a real process run; the read says it was probed.
+        if (process.platform === 'win32') { t.skip('the stand-in deploykit is a shell script'); return; }
+        assert.deepEqual(deployStatusArgs('q1', { probe: true }), [':status', '--json', '--quest', 'q1', '--probe']);
+        const probed = standIn('probe', JSON.stringify(deployStatusFixture('q1')));
+        const probeRead = await readDeployStatus({ quest: 'q1', tool: found(probed), runner: realRunner, cwd: SANDBOX, probe: true });
+        assert.deepEqual(fs.readFileSync(path.join(SANDBOX, 'probe', 'args.txt'), 'utf8').trim().split('\n'), deployStatusArgs('q1', { probe: true }));
+        assert.deepEqual([probeRead.probed, deployPublishState('q1', probeRead, {}).healthChecked], [true, true]);
+        assert.equal((await readDeployStatus({ quest: 'q1', tool: found(probed), runner: realRunner, cwd: SANDBOX })).probed, undefined);
+        // The provider: probe reads with --probe; Open manifest opens only the manifest the answer names.
+        const reads: Json[] = [];
+        const opened: string[] = [];
+        const deps: DeployPublishDeps = {
+            currentQuest: () => 'q1',
+            readStatus: async (quest, opts) => { reads.push(opts ?? {}); return { ...read, ...(opts?.probe ? { probed: true } : {}) }; },
+            deployFolder: () => undefined,
+            ...quietDeps(),
+        };
+        deps.actions = { ...deps.actions, openFile: async (file) => { opened.push(file); } };
+        setExtensionPath(EXT);
+        const provider = new DeployPublishViewProvider({ fsPath: EXT, scheme: 'file', path: EXT } as never, { get: (_k: string, d?: unknown) => d, update: async () => undefined } as never, deps);
+        const view = fakeView();
+        provider.resolveWebviewView(view.view as never);
+        await view.send({ type: 'ready' });
+        await view.send({ type: 'probe' });
+        assert.deepEqual(reads, [{}, { probe: true }]);
+        assert.equal(view.states().at(-1)!.healthChecked, true);
+        await view.send({ type: 'refresh' });
+        assert.equal(view.states().at(-1)!.healthChecked, undefined, 'a plain read shows health unchecked again');
+        await view.send({ type: 'openManifest', product: 'advanced_sample', version: '1.4.0' });
+        assert.deepEqual(opened, ['_ai/quests/q1/deploy/advanced_sample/state/releases/1.4.0.yaml']);
+        await view.send({ type: 'openManifest', product: 'advanced_sample', version: '1.3.2' });
+        assert.equal(opened.length, 1, 'no manifest named: nothing opened');
+        assert.match(view.states().at(-1)!.actionError!, /deploykit names no manifest for advanced_sample 1\.3\.2/);
+        await view.send({ type: 'openManifest', product: 'advanced_sample' });
+        assert.match(view.states().at(-1)!.actionError!, /named no release/);
     });
 
     test('DPV-8: the prepare call', async (t) => {

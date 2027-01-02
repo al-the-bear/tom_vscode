@@ -4,10 +4,12 @@
 // src/services/deployStatusSource.ts: quest, source 'deploykit' | 'fixture', note, binary, generated, error, problems,
 // filters {product, environment, kind}, options {products [{id, title}], environments, kinds}, productCount,
 // products [DeployProductView: product, title, configuration, setup {project, common}, groups [{area, targets}],
-// hiddenTargets, environments, releases], progress [{itemId, todo, process, run, status, prompts, hold}], message,
-// actionError) after each read and queue change, and {type: 'loading'} while one runs. The page sends: ready, refresh,
-// filter {product, environment, kind}, prepare (Set up a product), action {product, scope product|project|common|target,
-// target, action} — one button per action the answer lists, nothing else. It shows what deploykit answered and decides nothing.
+// hiddenTargets, environments, releases], progress [{itemId, todo, process, run, status, prompts, hold}], healthChecked,
+// message, actionError) after each read and queue change, and {type: 'loading'} while one runs. The page sends: ready,
+// refresh, probe (Check health: the status read with --probe), filter {product, environment, kind}, prepare (Set up a
+// product), action {product, scope product|project|common|target, target, action} — one button per action the answer
+// lists, nothing else —, openManifest {product, version} (only for a release whose manifest the answer names). It shows
+// what deploykit answered and decides nothing.
 /* global acquireVsCodeApi */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -102,16 +104,46 @@
             reasons(t.reasons) + progressRows(t.actions) + actionButtons(t.actions, product, 'target', t.target) + '</div>';
     }
 
+    /** What is deployed, per environment: each unit's version, release, when and by whom, its health and drift. */
     function renderEnvironments(list) {
-        if (!list || !list.length) { return ''; }
-        return '<div class="section-title">Environments</div>' + list.map(function (e) {
+        var checked = state && state.healthChecked;
+        var head = '<div class="section-title section-with-action">Environments' +
+            '<button data-action="probe" class="small" title="Read the status again with the live checks (deploykit :status --probe): hosts and the deployed units\u2019 readiness">Check health</button></div>';
+        if (!list || !list.length) { return head + '<div class="muted">No environment.</div>'; }
+        var note = checked ? '' : '<div class="row-detail muted health-note">Health is unknown until checked.</div>';
+        return head + note + list.map(function (e) {
             var units = (e.units || []).map(function (u) {
-                return esc(u.unit) + (u.version ? ' ' + esc(u.version) : '') + (u.health && u.health !== 'unknown' ? ' (' + esc(u.health) + ')' : '');
-            }).join(', ');
-            return '<div class="row environment" data-environment="' + esc(e.environment) + '"><span class="row-title">' + esc(e.environment) +
+                var bits = [];
+                if (u.version) { bits.push(u.version); }
+                if (u.release) { bits.push('release ' + u.release); } else { bits.push('development'); }
+                if (u.at) { bits.push(u.at); }
+                if (u.by) { bits.push('by ' + u.by); }
+                return '<div class="unit" data-unit="' + esc(u.unit) + '"><div class="row"><span class="row-title">' + esc(u.unit) + '</span>' +
+                    badge(u.health || 'unknown') + '</div><div class="row-detail">' + esc(bits.join(' · ')) + '</div>' +
+                    (u.drift && u.drift.length ? '<div class="row-detail drift" title="Copies of these secrets differ from TSM">drift: ' + esc(u.drift.join(', ')) + '</div>' : '') + '</div>';
+            }).join('');
+            return '<div class="environment" data-environment="' + esc(e.environment) + '"><div class="row"><span class="row-title">' + esc(e.environment) +
                 ' <span class="muted">' + esc(e.profile) + (e.target ? ' · ' + esc(e.target) : '') + '</span></span></div>' +
-                (units ? '<div class="row-detail">' + units + '</div>' : '');
+                (units || '<div class="row-detail muted">Nothing deployed.</div>') + '</div>';
         }).join('');
+    }
+
+    /** The release revisions, where each went, their manifests; the product's own actions (Create release, Release pipeline). */
+    function renderReleases(p) {
+        var rows = (p.releases || []).map(function (r) {
+            var bits = [];
+            if (r.tag) { bits.push(r.tag); }
+            if (r.created) { bits.push(r.created); }
+            var went = [];
+            if (r.deployedTo && r.deployedTo.length) { went.push('deployed to ' + r.deployedTo.join(', ')); }
+            if (r.publishedTo && r.publishedTo.length) { went.push('published to ' + r.publishedTo.join(', ')); }
+            return '<div class="release" data-release="' + esc(r.version) + '"><div class="row"><span class="row-title">' + esc(r.version) + '</span>' +
+                (r.manifest ? '<button data-action="openManifest" class="small" data-product="' + esc(p.product) + '" data-version="' + esc(r.version) + '" title="Open ' + esc(r.manifest) + '">Open manifest</button>' : '') +
+                '</div>' + (bits.length ? '<div class="row-detail">' + esc(bits.join(' · ')) + '</div>' : '') +
+                '<div class="row-detail">' + esc(went.length ? went.join(' · ') : 'not deployed or published yet') + '</div></div>';
+        }).join('');
+        return '<div class="section-title">Releases</div>' + (rows || '<div class="muted">No release yet.</div>') +
+            progressRows(p.actions) + actionButtons(p.actions, p.product, 'product');
     }
 
     function renderProduct(p) {
@@ -124,10 +156,9 @@
         var hidden = p.hiddenTargets && p.groups.length ? '<div class="hidden-count">' + p.hiddenTargets + ' more left out by the filters</div>' : '';
         return '<details class="product" open data-product="' + esc(p.product) + '"><summary>' + esc(p.title || p.product) +
             (p.title && p.title !== p.product ? ' <span class="product-id">' + esc(p.product) + '</span>' : '') + '</summary>' + config +
-            progressRows(p.actions) + actionButtons(p.actions, p.product, 'product') +
             '<div class="section-title">Setup</div>' + renderSetup('Project setup', p.setup.project, p.product, 'project') + renderSetup('Common setup', p.setup.common, p.product, 'common') +
             '<div class="section-title">Targets</div>' + groups + none + hidden +
-            renderEnvironments(p.environments) + '</details>';
+            renderEnvironments(p.environments) + renderReleases(p) + '</details>';
     }
 
     function fillSelect(select, all, values, current) {
@@ -192,6 +223,10 @@
             var msg = { type: 'action', product: el.dataset.product, scope: el.dataset.scope, action: el.dataset.id };
             if (el.dataset.target) { msg.target = el.dataset.target; }
             vscode.postMessage(msg);
+            return;
+        }
+        if (el.dataset.action === 'openManifest') {
+            vscode.postMessage({ type: 'openManifest', product: el.dataset.product, version: el.dataset.version });
             return;
         }
         vscode.postMessage({ type: el.dataset.action });

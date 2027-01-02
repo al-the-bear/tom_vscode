@@ -3,7 +3,8 @@
  * utils/deployStatusFixture.ts; tom_deploy `tom_deploy/doc/model.md` § 11.2 – 11.3, tom_deploy dpvsx2).
  *
  *   DSP-1 the fixture reads without a problem: products, setup, targets (areas, states, stale, reasons, dependsOn,
- *         last run), actions (start, open, environments, releases, confirmPlan, variables), environments, releases
+ *         last run), actions (start, open, environments, releases, confirmPlan, variables), environments, releases; a
+ *         release's manifest (tom_deploy dpvsx4) read when the answer names it, a development deployment (no release)
  *   DSP-2 the fixture is model.md § 11.2's example, unchanged (when the tom_deploy checkout is on this host); its
  *         quest is set throughout when one is given
  *   DSP-3 problems name their place: an unknown state, a missing field, an action that starts and opens nothing, a
@@ -83,6 +84,14 @@ describe('the deploykit status answer', () => {
         assert.deepEqual(p.targets[1].actions.find((a) => a.id === 'rotate-credentials')!.start?.variables, { 'deploy-setup-scope': 'credentials' });
         assert.deepEqual(p.environments[0].units[0], { unit: 'app', version: '1.4.0', release: '1.4.0', at: '2027-02-03T14:12:40+01:00', by: 'agent_software_engineer', health: 'unknown', drift: [] });
         assert.deepEqual(p.releases[0], { version: '1.4.0', created: '2027-02-03T13:58:10+01:00', tag: 'advanced_sample-v1.4.0', deployedTo: ['integration'], publishedTo: [] });
+        // A release naming its manifest, and a development deployment (no release), read as they are.
+        const more = deployStatusFixture('q1') as Json;
+        more.products[0].releases[0].manifest = '_ai/quests/q1/deploy/advanced_sample/state/releases/1.4.0.yaml';
+        more.products[0].environments[0].units.push({ unit: 'auth', version: '1.4.0-dev', at: '2027-02-02T09:00:00+01:00', by: 'user', health: 'healthy', drift: ['jwt_signing_key'] });
+        const readMore = parseDeployStatus(more);
+        assert.deepEqual(readMore.problems, []);
+        assert.equal(readMore.status!.products[0].releases[0].manifest, '_ai/quests/q1/deploy/advanced_sample/state/releases/1.4.0.yaml');
+        assert.deepEqual(readMore.status!.products[0].environments[0].units[1], { unit: 'auth', version: '1.4.0-dev', at: '2027-02-02T09:00:00+01:00', by: 'user', health: 'healthy', drift: ['jwt_signing_key'] });
         assert.deepEqual(p.actions.map((a) => a.id), ['create-release', 'release-pipeline']);
     });
 

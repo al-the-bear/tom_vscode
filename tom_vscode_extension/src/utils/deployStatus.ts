@@ -58,7 +58,11 @@ export interface DeployedUnit { unit: string; version?: string; release?: string
 
 export interface DeployEnvironment { environment: string; profile: string; target?: string; units: DeployedUnit[] }
 
-export interface DeployRelease { version: string; created?: string; tag?: string; deployedTo: string[]; publishedTo: string[] }
+/**
+ * A release revision: where it went, and its manifest (`manifest`, workspace-relative, when the answer names it — the
+ * view opens only a manifest the answer names).
+ */
+export interface DeployRelease { version: string; created?: string; tag?: string; manifest?: string; deployedTo: string[]; publishedTo: string[] }
 
 export interface DeployProduct {
     product: string;
@@ -237,7 +241,8 @@ function readProduct(r: Reader, x: Obj, at: string): DeployProduct {
             const here = `${at}.releases[${i}]`;
             const created = r.text(v, 'created', here, { optional: true });
             const tag = r.text(v, 'tag', here, { optional: true });
-            return { version: r.text(v, 'version', here) ?? '', ...(created ? { created } : {}), ...(tag ? { tag } : {}), deployedTo: r.texts(v, 'deployedTo', here), publishedTo: r.texts(v, 'publishedTo', here) };
+            const manifest = r.text(v, 'manifest', here, { optional: true });
+            return { version: r.text(v, 'version', here) ?? '', ...(created ? { created } : {}), ...(tag ? { tag } : {}), ...(manifest ? { manifest } : {}), deployedTo: r.texts(v, 'deployedTo', here), publishedTo: r.texts(v, 'publishedTo', here) };
         }),
         actions: readActions(r, x, at),
     };

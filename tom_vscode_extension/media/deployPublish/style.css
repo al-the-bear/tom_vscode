@@ -37,3 +37,13 @@ select { color: var(--vscode-dropdown-foreground); background: var(--vscode-drop
 .actions button { font-size: 0.9em; }
 .progress { font-size: 0.9em; margin: 1px 0; }
 .progress.error { color: var(--vscode-errorForeground); }
+
+/* Environments and Releases (tom_deploy dpvsx4). */
+.section-with-action { display: flex; align-items: center; gap: 6px; }
+button.small { font-size: 0.85em; padding: 0 6px; }
+.environment, .release { margin: 2px 0 4px; }
+.unit { margin-left: 10px; }
+.drift { color: var(--vscode-editorWarning-foreground); }
+.state-healthy { border-color: var(--vscode-testing-iconPassed); color: var(--vscode-testing-iconPassed); }
+.state-unhealthy { border-color: var(--vscode-testing-iconFailed); color: var(--vscode-testing-iconFailed); }
+.state-unknown { opacity: 0.7; }
