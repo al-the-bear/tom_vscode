@@ -38,7 +38,7 @@ import { migrateAiFormats } from '../aiFormatMigration';
 import { makeGitUntrack } from '../aiFormatMigrationRun';
 import { isUntrackedKind, migrateV11HostSessions, untrackIgnoredV11 } from '../formatV11/hostSessions';
 import type { V11Context, V11Step } from '../formatV11/context';
-import { hostTrailFile, parseHostTrail, formatHostTrailTurn, type HostTrailTurn } from '../../services/hostTrail';
+import { hostTrailFile, parseHostTrail, formatHostTrailTurn, type HostTrailTurn } from '../../services/hostTrailTurns';
 import { deleteOldSessionHistories } from '../../services/questHistory';
 
 interface Entry { quest: string; step: V11Step; detail: string }

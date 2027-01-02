@@ -4,7 +4,7 @@
  * again. Pure: the choices, their times, the order of an archive, the mark a suggestion keeps in its notes.
  *
  * - **The mark** ({@link ArchiveMark}): when it was archived and, with a reminder, when it comes back. A Needs attention
- *   item keeps it in its item file (`archived`, services/attentionStore.ts); a suggestion as a note line of the
+ *   item keeps it in its item file (`archived`, services/needsAttention.ts); a suggestion as a note line of the
  *   suggestion store, `[qa-archive <archived at> <remind at | none>]` ({@link archiveNoteLine}).
  * - **The reminders** ({@link REMINDER_CHOICES}), in the picker's order: hours from now, tomorrow at 06:00 or 12:00
  *   local time, days and weeks from now (the same time of day), or none.

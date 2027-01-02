@@ -24,7 +24,7 @@ import * as path from 'path';
 import { installVscodeStub } from './_vscode-stub.js';
 installVscodeStub({});
 
-import * as store from '../../services/attentionStore.js';
+import * as store from '../../services/needsAttention.js';
 import { NEEDS_ATTENTION_TOOL, liveNeedsAttentionPorts, needsAttentionImpl, type NeedsAttentionPorts } from '../needs-attention-tools.js';
 import { withTiming } from './_timing.js';
 import { ALL_SHARED_TOOLS } from '../tool-executors.js';

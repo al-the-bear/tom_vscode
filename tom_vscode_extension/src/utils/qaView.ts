@@ -2,7 +2,7 @@
  * The Q&A page's model (handlers/qaPanel-handler.ts), pure:
  *
  * - **Questions tab** ({@link questionEntries}): the entries of the Q&A
- *   journals of the chosen quests (utils/qaJournal.ts) — questions with their
+ *   journals of the chosen quests (utils/qaJournalBlocks.ts) — questions with their
  *   answers, the answers given with tomAi_answerUser, the process decisions —
  *   newest first. An answer given is joined to this machine's stored answer of
  *   the same id (utils/userAnswers.ts), which holds its suggested todos and
@@ -27,12 +27,12 @@
 import { isArchivedTodoFile, isDeletedTodoFile } from './todoArchiveNames';
 import { decisionOptionLetters, normaliseTodoDecisions } from 'tom_aiom_ts_api';
 import type { EntryAction } from './entryActions';
-import type { QaItem } from './qaJournal';
+import type { QaItem } from './qaJournalBlocks';
 import type { UserAnswer } from './userAnswers';
-import type { QaTrailEntry } from './qaTrail';
+import type { QaTrailEntry } from './qaTrailRecords';
 
 /**
- * `attention`: the Needs attention tab (needattn1; services/attentionStore.ts), machine-wide, with its own read marker.
+ * `attention`: the Needs attention tab (needattn1; services/needsAttention.ts), machine-wide, with its own read marker.
  * `naArchive` / `todoArchive`: the NA Archive and the TODO Archive (relevt2, utils/qaArchive.ts).
  */
 export type QaTab = 'questions' | 'answers' | 'decisions' | 'suggested' | 'attention' | 'naArchive' | 'todoArchive';
@@ -113,7 +113,7 @@ export interface QaLiveAsk {
     queueItemId?: string;
 }
 
-/** What the Q&A trail (utils/qaTrail.ts) adds to an entry: the todo its item ran, and records no journal holds. */
+/** What the Q&A trail (utils/qaTrailRecords.ts) adds to an entry: the todo its item ran, and records no journal holds. */
 export interface QaTrailInfo {
     id: string;
     quest: string;

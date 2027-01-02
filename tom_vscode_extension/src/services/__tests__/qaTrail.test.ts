@@ -1,5 +1,5 @@
 /**
- * The Q&A trail (src/utils/qaTrail.ts) and its writers in the Q&A journal service (src/services/qaJournal.ts):
+ * The Q&A trail (src/utils/qaTrailRecords.ts) and its writers in the Q&A journal service (src/services/questionsAndAnswers.ts):
  * `_ai/quests/<quest>/question_and_answers/<yyyymmdd_hhmmss>_<description>.qa.yaml`, one file per ask and answer.
  *
  *   QT-1 the file name: local time stamp, the description from the title (letters, digits, `-`, at most 60), a taken
@@ -35,17 +35,17 @@ installVscodeStub({});
 import {
     QA_TRAIL_FOLDER, parseQaTrailRecord, pruneQaTrail, qaTrailSchemaLine, qaTrailFileName, qaTrailTimestamp, readQaTrail,
     writeQaTrailRecord, type QaTrailRecord,
-} from '../../utils/qaTrail.js';
-import { appendAnswerGiven, appendQuestionAsked, appendQuestionLogEntry, configureQaTrail } from '../qaJournal.js';
+} from '../../utils/qaTrailRecords.js';
+import { appendAnswerGiven, appendQuestionAsked, appendQuestionLogEntry, configureQaTrail } from '../questionsAndAnswers.js';
 import { GENERATED_SCHEMA_SETS } from '../../utils/generatedSchemas.js';
 import type { UserAnswer } from '../../utils/userAnswers.js';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(EXT, '..', '..', '..', 'ztmp', 'vscode_extension_261130_vscimpb183_qatrail-')));
 let n = 0;
-/** A fresh quest folder. */
+/** A fresh quest folder, `<root>/_ai/quests/q` (the trail is addressed by its `_ai` folder and the quest's id). */
 const questFolder = (): string => {
-    const dir = path.join(SANDBOX, `q${++n}`);
+    const dir = path.join(SANDBOX, `ws${++n}`, '_ai', 'quests', 'q');
     fs.mkdirSync(dir, { recursive: true });
     return dir;
 };

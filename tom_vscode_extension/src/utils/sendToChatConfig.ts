@@ -227,7 +227,7 @@ export interface SendToChatConfig {
             maxRawFiles?: number;
             [key: string]: unknown;
         };
-        /** The compact trail: the host trail `history/trail.<host>.md` (services/hostTrail.ts). */
+        /** The compact trail: the host trail `history/trail.<host>.md` (services/hostTrailTurns.ts). */
         compact?: {
             /** The prompt / answer turns the host trail keeps (default 2000; only turns a history covers are dropped; utils/compactTrailTrim.ts). */
             maxEntries?: number;

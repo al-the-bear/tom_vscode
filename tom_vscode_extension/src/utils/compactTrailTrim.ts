@@ -2,7 +2,7 @@
  * The compact trail's limit, `trail.compact.maxEntries` (default 2000): the
  * prompt/answer turns a compact trail keeps.
  *
- * - The host trail `history/trail.<host>.md` (src/services/hostTrail.ts):
+ * - The host trail `history/trail.<host>.md` (src/services/hostTrailTurns.ts):
  *   over the limit, its oldest turns are removed, but only those the quest's
  *   history covers ({@link hostTrailTurnsToKeep}); a turn no history covers
  *   yet stays however far the file is over the limit.

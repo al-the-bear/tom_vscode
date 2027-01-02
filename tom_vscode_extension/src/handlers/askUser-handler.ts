@@ -15,7 +15,7 @@ import { debugLog } from '../utils/debugLogger';
 import { userInteractions } from '../services/userInteractions';
 import { initUserInteractionPanel, SHOW_PENDING_QUESTION_COMMAND, showUserInteractions } from './userInteractionPanel';
 import { AskUserRegistry, PendingAsk, AskAnswerSource } from '../services/askUserRegistry';
-import { appendQuestionAsked, appendQuestionLogEntry } from '../services/qaJournal';
+import { appendQuestionAsked, appendQuestionLogEntry } from '../services/questionsAndAnswers';
 import { readChatQuestionsConfig } from '../services/chatQuestionsConfig';
 import { telegramNotifyTarget } from './telegram-config';
 import { AskUserDeps, askUserImpl, panelAnswer } from '../tools/ask-user-tool';

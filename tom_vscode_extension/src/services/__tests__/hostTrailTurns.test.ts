@@ -1,5 +1,5 @@
 /**
- * The host's compact trail of a quest (src/services/hostTrail.ts): `history/trail.<host>.md`.
+ * The host's compact trail of a quest (src/services/hostTrailTurns.ts): `history/trail.<host>.md`.
  *
  *   HT-1 the block format round-trips a turn exactly, Markdown headings, fenced code, empty and trailing lines and a
  *        line that looks like a marker included; a quoted block of the format itself stays text
@@ -31,7 +31,7 @@ import {
     newestHostTrailTurns,
     sessionView,
     type HostTrailTurn,
-} from '../hostTrail.js';
+} from '../hostTrailTurns.js';
 
 /** A sandbox workspace with its own `.tom/tom_root.yaml`, and its quest folder. */
 function sandbox(): { root: string; quest: string } {

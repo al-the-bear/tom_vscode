@@ -21,7 +21,7 @@ import { runActivityEntries, type RunActivityExtras, type RunActivityItem } from
 import { silenceBanner } from '../services/workspaceSilence';
 import { ownInteractions, userInteractions } from '../services/userInteractions';
 import { attentionRunWaits, watchAttentionFolders } from '../services/attentionNotices';
-import { listWaitingAttentionItems } from '../services/attentionStore';
+import { listWaitingAttentionItems } from '../services/needsAttention';
 import { chatSessionFor } from './sessionPicker';
 
 /** The panel's session key when none is chosen (anthropic-handler.ts ANTHROPIC_CHAT_SESSION_KEY). */

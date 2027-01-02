@@ -64,7 +64,7 @@ import { clockLabel, waitForLine, waitForUntilLabel } from '../utils/waitFor';
 import { extractTodoRefsFromVariables, parseTodoRef } from '../utils/todoLogRefs';
 import { questTrailFolder } from '../utils/questPaths';
 import { hostTrailAnswerEntries, todoLogTrailSets } from '../utils/todoLogTrailSets';
-import { readHostTrail } from '../services/hostTrail';
+import { readHostTrail } from '../services/hostTrailTurns';
 import * as path from 'path';
 import { hostSlugOf } from '../utils/hostSlug';
 import { discoverTrailSets, loadTrailSet } from './trailEditor-handler';

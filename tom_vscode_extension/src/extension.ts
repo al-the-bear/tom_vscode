@@ -189,7 +189,7 @@ import { registerReloadRound } from './handlers/reloadRound-handler';
 import { configureQueueBarriers } from './services/queueBarriers';
 import { queueControlRequestHandlers, registerQueueControl } from './handlers/queueControlHost';
 import { configureAnswersStore } from './services/userAnswersStore';
-import { configureQaTrail } from './services/qaJournal';
+import { configureQaTrail } from './services/questionsAndAnswers';
 import { answerAskHere } from './services/inlineAnswers';
 import { windowWorkspaceField } from './handlers/windowFront';
 import { compactTrailMaxEntries } from './utils/compactTrailTrim';

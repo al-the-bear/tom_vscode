@@ -44,7 +44,7 @@ import { configureAnswersStore } from '../../services/userAnswersStore.js';
 import { configureNotificationLog } from '../../services/notificationLog.js';
 import { dropQaWatchersForTests, failQaWatchersForTests, initQaPanel, setQaStampCheckForTests, showAnswers } from '../qaPanel-handler.js';
 import { dismissSuggestedTodo, fileSuggestedTodo } from '../../managers/suggestedTodoStore.js';
-import * as attention from '../../services/attentionStore.js';
+import * as attention from '../../services/needsAttention.js';
 import { registerLiveHostPorts } from '../hostPortsLive.js';
 registerLiveHostPorts();
 

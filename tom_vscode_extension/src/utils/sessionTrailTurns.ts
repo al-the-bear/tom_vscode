@@ -4,7 +4,7 @@
  * answer) under its header (time, profile, model) with its actions.
  *
  * The turns are the session's view of this host's trail
- * `_ai/quests/<quest>/history/trail.<host>.md` (src/services/hostTrail.ts,
+ * `_ai/quests/<quest>/history/trail.<host>.md` (src/services/hostTrailTurns.ts,
  * {@link sessionView}); other hosts' trails are not read.
  *
  * The shaping ({@link sessionTrailTurns}) and the HTML ({@link renderSessionTrailHtml})
@@ -12,7 +12,7 @@
  */
 
 import { fileLinkHref } from './answerFileLinks';
-import { sessionView, type HostTrailTurn } from '../services/hostTrail';
+import { sessionView, type HostTrailTurn } from '../services/hostTrailTurns';
 import { highlightMarkdownSource } from './markdownSourceHighlight';
 import { extractTodoResponseValues } from './responseValues';
 

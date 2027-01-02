@@ -68,7 +68,7 @@ import { configureAnswersStore } from '../../services/userAnswersStore.js';
 import { configureNotificationLog, readNotificationEvents } from '../../services/notificationLog.js';
 import { initQaPanel, showAnswers } from '../qaPanel-handler.js';
 import { setAttentionActionTarget, type AttentionActionTarget } from '../qaAttention.js';
-import * as store from '../../services/attentionStore.js';
+import * as store from '../../services/needsAttention.js';
 import { noticeNewAttentionItems } from '../../services/attentionNotices.js';
 import { qaNewCounts } from '../../services/qaPageData.js';
 import { userNotificationRows } from '../../utils/userNotifications.js';

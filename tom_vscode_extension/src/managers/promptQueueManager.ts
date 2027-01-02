@@ -250,7 +250,7 @@ import { runStatusBarText } from '../utils/queueRunStatus';
 import { BACKGROUND_WORK_HOLD, heldForLine, heldResultResendLine, prefixHeldConversation, SoftInterruptRegistry, softInterruptFromYaml, softInterruptToYaml, type SoftInterruptState } from '../services/softInterrupt';
 import { WaitForRegistry } from '../services/waitForRegistry';
 import { keptAnswer, lastOpenWaitMessage, waitMessageProblem, waitMessagesFromYaml, waitMessagesToYaml, withWaitMessage, type ItemWaitMessage } from '../utils/itemWaitMessages';
-import { appendQuestionLogEntry } from '../services/qaJournal';
+import { appendQuestionLogEntry } from '../services/questionsAndAnswers';
 import { completionVerdict, continuationPrompt, needsAttentionReason, validContinuations, type WalkedTodo } from '../utils/walkCompletionCheck';
 import { recordRepetitionAnswer, repetitionAnswersFromYaml, type RepetitionAnswer } from '../utils/repetitionAnswers';
 import { todoIdPatternOf } from '../utils/todoQueueMarks';

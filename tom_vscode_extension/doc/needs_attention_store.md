@@ -5,11 +5,11 @@ What needs the user — a CI run waiting on a stale lock, a command only the use
 - a `notify` item — noticed while working, for the user to act on when he gets to it; nobody waits for it — is listed in the **Needs attention** tab;
 - a `wait` item — a script or agent waits for the answer — is a **question**: it is listed open in the **Questions** tab, and the run it names waits for the user (see *Waiting items*).
 
-This document is the contract between the writers (the tom_build_base command line, other scripts, `tomAi_needsAttention`) and the readers (the Tom AI windows). The implementation in the extension is `src/services/attentionStore.ts`.
+This document is the contract between the writers (the tom_build_base command line, other scripts, `tomAi_needsAttention`) and the readers (the Tom AI windows). The extension reads and writes the store through `tom_aiom_ts_api`'s attention module (`src/services/needsAttention.ts`).
 
 ## The folder
 
-`~/.tom/attention/` — on Windows `%USERPROFILE%\.tom\attention\`. It is not the extension's global storage: a script does not need to know where VS Code keeps its data.
+`~/.tom/attention/` — on Windows `%USERPROFILE%\.tom\attention\` — or the folder `TOM_ATTENTION_DIR` names, when it is set. The extension reads `TOM_ATTENTION_DIR` once, when it is activated. It is not the extension's global storage: a script does not need to know where VS Code keeps its data.
 
 | Path | Written by | What it holds |
 | --- | --- | --- |

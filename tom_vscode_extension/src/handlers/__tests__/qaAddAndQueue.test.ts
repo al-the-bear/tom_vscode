@@ -56,7 +56,7 @@ import { findTodoById, readAllTodos } from '../../managers/questTodoManager.js';
 import { addTodoWithPickers } from '../todoAddFlow.js';
 import { performEntryAction, setEntryActionPorts, type EntryActionPorts } from '../entryActionRunner.js';
 import { attentionRows, performAttentionAction } from '../qaAttention.js';
-import * as attention from '../../services/attentionStore.js';
+import * as attention from '../../services/needsAttention.js';
 import { CREATE_TODO_ACTION_ID, withUserInstruction, type EntryAction } from '../../utils/entryActions.js';
 import { walkTakingTodo } from '../../utils/runningGroupTargets.js';
 import type { PickerPort } from '../../utils/pageHost.js';

@@ -20,7 +20,7 @@ import { locateAgentSdkCli } from '../services/agentSdkCli';
 import { wireQuestHintMessages } from './questHint-handler';
 import { ApprovalRelay } from '../utils/approvalRelay';
 import { sessionLiveTrailFile, sessionsWithStorage, sessionTrailFolder } from '../services/sessionStorage';
-import { formatSessionTrailView, readHostTrail, sessionView } from '../services/hostTrail';
+import { formatSessionTrailView, readHostTrail, sessionView } from '../services/hostTrailTurns';
 import { hostSlugOf } from '../utils/hostSlug';
 import { pickSessions } from './sessionSelectionPicker';
 import * as vscode from 'vscode';
@@ -1661,7 +1661,7 @@ class ChatPanelViewProvider implements vscode.WebviewViewProvider {
 
     /**
      * Open the compact trail of `sessions` — each session's view of this
-     * host's trail `history/trail.<host>.md` (src/services/hostTrail.ts), as a
+     * host's trail `history/trail.<host>.md` (src/services/hostTrailTurns.ts), as a
      * Markdown document — or, without them, of the sessions the user picks
      * (the panel's own button).
      */

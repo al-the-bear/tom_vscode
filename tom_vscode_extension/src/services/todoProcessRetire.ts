@@ -109,7 +109,7 @@ export function liveTodoProcessRetirePorts(): TodoProcessRetirePorts {
         items: () => queue()?.items ?? [],
         remove: (id) => { queue()?.remove(id); },
         journal: (quest, entry) => {
-            const { appendProcessDecision } = require('./qaJournal') as typeof import('./qaJournal');
+            const { appendProcessDecision } = require('./questionsAndAnswers') as typeof import('./questionsAndAnswers');
             appendProcessDecision(entry, { quest });
         },
         now: () => new Date(),

@@ -39,7 +39,7 @@ import * as path from 'path';
 import { parse } from 'yaml';
 
 import { migrateAiFormats, type MergeDriver } from '../aiFormatMigration';
-import { parseHostTrail } from '../../services/hostTrail';
+import { parseHostTrail } from '../../services/hostTrailTurns';
 
 function sandbox() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-format-'));

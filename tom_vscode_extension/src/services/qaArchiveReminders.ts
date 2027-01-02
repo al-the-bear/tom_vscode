@@ -1,6 +1,6 @@
 /**
  * The reminders of the Q&A editor's archives (relevt2; the rules: utils/qaArchive.ts): every window brings back what
- * is due — a Needs attention item of the machine's store (services/attentionStore.ts) and a suggested todo of the
+ * is due — a Needs attention item of the machine's store (services/needsAttention.ts) and a suggested todo of the
  * workspace's quests (managers/suggestedTodoStore.ts) — whether the Q&A editor is open or not. Each entry that comes
  * back is one USER NOTIFICATIONS entry (the window that brought it back tells it) and refreshes the page.
  *
@@ -9,7 +9,7 @@
  * once after an archive of this window.
  */
 
-import { attentionShownSince, listAttentionItems, releaseDueAttentionReminders, readAttentionEntry } from './attentionStore';
+import { attentionShownSince, listAttentionItems, releaseDueAttentionReminders, readAttentionEntry } from './needsAttention';
 import type { NotificationDraft } from './notificationLog';
 import { listSuggestedTodos, releaseDueSuggestionReminders } from '../managers/suggestedTodoStore';
 import { nextReminder, type ArchiveMark } from '../utils/qaArchive';

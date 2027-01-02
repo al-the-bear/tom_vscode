@@ -39,7 +39,7 @@ workspace.workspaceFile = { fsPath: path.join(WS, 'q1.code-workspace'), scheme: 
 after(() => { vs.restore(); fs.rmSync(SANDBOX, { recursive: true, force: true }); });
 
 import { TomScriptingBridgeHandler } from '../tomScriptingBridge-handler.js';
-import { appendHostTrailTurn, hostTrailFile, type HostTrailTurn } from '../../services/hostTrail.js';
+import { appendHostTrailTurn, hostTrailFile, type HostTrailTurn } from '../../services/hostTrailTurns.js';
 import { hostSlugOf } from '../../utils/hostSlug.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

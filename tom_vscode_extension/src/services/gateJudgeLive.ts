@@ -21,7 +21,7 @@ import { positionText } from '../utils/processActionPrompt';
 import { WsPaths } from '../utils/workspacePaths';
 import { isInside } from '../utils/pathCompare';
 import { currentQueueItemId } from './userWaits';
-import { appendProcessDecision } from './qaJournal';
+import { appendProcessDecision } from './questionsAndAnswers';
 import { emitNotifications } from './notificationLog';
 import { userNotifiedDraft } from './userNotificationEmitter';
 import { gateDecisionOptionLabels, gateDecisionUnavailableNow, inRun, runGateDecision } from './processActionService';

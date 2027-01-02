@@ -3,7 +3,7 @@
  * of a quest.
  *
  * Source of truth: this host's compact trail
- * `_ai/quests/<quest>/history/trail.<host>.md` (src/services/hostTrail.ts),
+ * `_ai/quests/<quest>/history/trail.<host>.md` (src/services/hostTrailTurns.ts),
  * one turn per pair, a session's pairs its turns (subsystem
  * `anthropic:<session>`); the other subsystems'
  * `_ai/quests/<quest>/history/<quest>.<subsystem>.{prompts,answers}.md`.

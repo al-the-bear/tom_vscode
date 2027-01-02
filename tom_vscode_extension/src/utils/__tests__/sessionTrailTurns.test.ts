@@ -12,7 +12,7 @@ import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 
-import type { HostTrailTurn } from '../../services/hostTrail.js';
+import type { HostTrailTurn } from '../../services/hostTrailTurns.js';
 import {
     TRAIL_TURN_ACTIONS,
     renderSessionTrailHtml,

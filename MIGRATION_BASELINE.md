@@ -48,6 +48,7 @@ Counts are node:test's, suites included. The branch's characterization tests (02
 | --- | --- | --- | --- |
 | `providerSdks.test.ts` | provider SDKs | PRSD-1 | `resources/providers/providers.json` is not what the committed `package-lock.json` gives (`npm run providers:manifest`) |
 | `todoPrefixRename.test.ts` | renaming a todo group | TPR-6 | the test expects the id pattern of the shared `_ai/schemas/yaml/todo.schema.json` to start with a lookahead `^(?=`; the schema changed on 2027-01-01 20:37 (an `_ai` snapshot) to `^(?:[a-z]…\|[0-9]…)$` |
+| `processCategories.test.ts` | process categories, optional gates and decidedBy | PRCA-5 | the shared `_ai/processes/` holds a process of the category `deployment` (tom_deploy's, added on `main` on 2027-01-02), which the branch's process schema does not know yet; the next merge of `main` takes it in |
 | `spec-validate-tools.test.ts` | TomSpecs validate, render and convert | SV-6 | SOM 1.31.1 renders the linked-set notes (`[Held only here, not in CLA]` against `[Also in CLA …, held there]`) differently in the tool's render and the store's golden |
 | `som-document-store.test.ts` | SomDocumentStore | SD-SET | SOM 1.31.1: a requirement the RSP lacks no longer stays plain text in the rendition |
 

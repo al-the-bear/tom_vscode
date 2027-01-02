@@ -434,7 +434,7 @@ describe('pairs from the host trail', () => {
     let quest: string;
 
     before(async () => {
-        const { appendHostTrailTurn } = await import('../../services/hostTrail.js');
+        const { appendHostTrailTurn } = await import('../../services/hostTrailTurns.js');
         const { hostSlugOf } = await import('../../utils/hostSlug.js');
         root = fs.mkdtempSync(path.join(os.tmpdir(), 'prompt-history-host-'));
         fs.mkdirSync(path.join(root, '.tom'), { recursive: true });

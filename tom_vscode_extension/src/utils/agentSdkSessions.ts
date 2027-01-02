@@ -28,7 +28,7 @@
  *
  * Trail and memory: `contributesToTrailAndMemory` (absent = on). Off, the
  * session's turns go neither into the host's compact trail
- * (src/services/hostTrail.ts) nor into memory or the quest's history.
+ * (src/services/hostTrailTurns.ts) nor into memory or the quest's history.
  *
  * Profile (profkind1): `profileId` is honoured only when `profilePinned` — set
  * deliberately (`tomAi_createSession` with a profile, a session spec naming

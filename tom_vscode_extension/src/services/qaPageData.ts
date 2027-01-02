@@ -4,8 +4,8 @@
  * per-machine read marker and the "new" counters.
  *
  * - Questions and Answers: every host's Q&A journal of each quest
- *   (services/qaJournal.ts readQaItems), the quest's Q&A trail
- *   (utils/qaTrail.ts: the todo of each entry, and records no journal holds),
+ *   (services/questionsAndAnswers.ts readQaItems), the quest's Q&A trail
+ *   (utils/qaTrailRecords.ts: the todo of each entry, and records no journal holds),
  *   this machine's answer store (utils/userAnswers.ts) and the asks open now
  *   in any window of this machine ({@link setLiveAsksSource}).
  * - Decisions: the todos waiting in decision-needed of the quest's live
@@ -25,7 +25,7 @@ import * as path from 'path';
 
 import { WsPaths } from '../utils/workspacePaths';
 import { hostSlugOf } from '../utils/hostSlug';
-import { isNewAttention, listAttentionItems, readAttentionSeen } from './attentionStore';
+import { isNewAttention, listAttentionItems, readAttentionSeen } from './needsAttention';
 import { writeFileAtomic } from '../utils/atomicWrite';
 import { listQuestIds, listTodoFiles, readTodoFile, todoJsonOf } from '../managers/questTodoManager';
 import { readAnswers, type UserAnswer } from '../utils/userAnswers';
@@ -34,9 +34,9 @@ import {
     qaQuestChoices, sortDecisionTodos, tabOfEntry, trailItem, withoutRemoved,
     type QaDecisionTodo, type QaQuestChoice, type QaDismissals, type QaFilter, type QaLiveAsk, type QaQuestionEntry, type QaReadMarker, type QaTab, type QaTrailInfo,
 } from '../utils/qaView';
-import { readQaTrail } from '../utils/qaTrail';
-import type { QaItem } from '../utils/qaJournal';
-import { readQaItems } from './qaJournal';
+import { readQaTrail } from '../utils/qaTrailRecords';
+import type { QaItem } from '../utils/qaJournalBlocks';
+import { readQaItems } from './questionsAndAnswers';
 import { answersDir, qaDismissalsFile, qaReadMarkerFile } from './userAnswersStore';
 import { windowWorkspaceQuests } from './aiWorkspaceLive';
 import { readQuestShortDescription } from '../utils/aiWorkspace';

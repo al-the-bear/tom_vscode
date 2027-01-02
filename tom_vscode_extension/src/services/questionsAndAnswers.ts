@@ -1,5 +1,5 @@
 /**
- * This window's writer and reader of the Q&A journal (utils/qaJournal.ts):
+ * This window's writer and reader of the Q&A journal (utils/qaJournalBlocks.ts):
  * `_ai/quests/<quest>/qa.<host>.<quest>.md`, `<host>` this machine's
  * {@link hostSlugOf}.
  *
@@ -19,7 +19,7 @@
  * {@link readQaItems} reads every host's journal of a quest.
  *
  * Each ask and each answer also leaves its file in the quest's Q&A trail
- * (utils/qaTrail.ts, `question_and_answers/`): an ask's written when it opens
+ * (utils/qaTrailRecords.ts, `question_and_answers/`): an ask's written when it opens
  * and completed when it resolves, an answer's when it is given. The trail's
  * limit and the todo the calling queue item runs come from
  * {@link configureQaTrail} (set at activation).
@@ -30,7 +30,7 @@ import { hostSlugOf } from '../utils/hostSlug';
 import {
     appendQaBlocks, combineQaBlocks, newQaId, processDecisionBlock, qaJournalHasBlock, readQaBlocks,
     type QaBlock, type QaItem,
-} from '../utils/qaJournal';
+} from '../utils/qaJournalBlocks';
 import type { QuestionAskedEntry, QuestionLogEntry } from '../utils/questionsLogFormat';
 import type { UserAnswer } from '../utils/userAnswers';
 import { currentInteractionRun, currentQueueItemId } from './userWaits';
@@ -39,7 +39,7 @@ import { COMPACT_TRAIL_DEFAULT_MAX_ENTRIES } from '../utils/compactTrailTrim';
 import {
     readQaTrail, trailDocumentText, updateQaTrailRecord, writeQaTrailRecord,
     type QaTrailDraft, type QaTrailRecord,
-} from '../utils/qaTrail';
+} from '../utils/qaTrailRecords';
 
 /** Where a write goes: the quest (default the window's), its folder (default under `_ai/quests/`), the host (default this machine's). */
 export interface QaTarget {

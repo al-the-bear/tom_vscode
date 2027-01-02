@@ -1,5 +1,5 @@
 /**
- * A send writes its turn to the host's compact trail (src/services/hostTrail.ts), through the real handler's direct
+ * A send writes its turn to the host's compact trail (src/services/hostTrailTurns.ts), through the real handler's direct
  * loop (only the Anthropic client is a stub that scripts the model's replies).
  *
  *   HS-1 a send in a session appends one turn to `history/trail.<host>.md`: the request's prompt as sent, the final
@@ -31,7 +31,7 @@ import { TrailService, questHistoryRoot } from '../../services/trailService.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { WsPaths } from '../../utils/workspacePaths.js';
 import { createSession } from '../../services/agentSdkSessionStore.js';
-import { readHostTrail } from '../../services/hostTrail.js';
+import { readHostTrail } from '../../services/hostTrailTurns.js';
 import { hostSlugOf } from '../../utils/hostSlug.js';
 import { sessionRoot } from '../../services/sessionStorage.js';
 

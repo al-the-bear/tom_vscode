@@ -16,7 +16,7 @@
  *     goes, and `_ai/memory/` once empty. This host's candidates file under the machine's host name
  *     (`candidates.<hostname>.md`, the name before the host slug) merges into `candidates.<host>.md`.
  *   - `qa-journal`: `questions.<q>.md` (the old questions journal) and `decisions.<q>.md` (the old
- *     decisions journal) → blocks of this host's Q&A journal `qa.<host>.<q>.md` (utils/qaJournal.ts):
+ *     decisions journal) → blocks of this host's Q&A journal `qa.<host>.<q>.md` (utils/qaJournalBlocks.ts):
  *     each old question entry a `question` block with its `answer` block, each decision entry a `decision`
  *     block, merged with the journal's blocks in time order. The block ids are derived from the entry's
  *     text, so an entry is written once however often the step runs. Then the old files go.
@@ -37,7 +37,7 @@ import {
 import {
     formatQaBlock, parseQaJournal, processDecisionBlock, qaJournalFileName, qaJournalHeader, sortQaItems,
     type QaBlock,
-} from '../qaJournal';
+} from '../qaJournalBlocks';
 import { DEFAULT_RUN_SESSION, LEGACY_DEFAULT_SESSION } from '../runSessions';
 import type { V11Context } from './context';
 

@@ -9,7 +9,7 @@
  * vscode-free.
  */
 
-import { hostTrailFileName, readHostTrails } from './hostTrail';
+import { hostTrailFileName, readHostTrails } from './hostTrailTurns';
 import { HistoryNoticeGate, hostsAheadOfHistory, readHistoryWatermark } from './questHistory';
 
 export interface HistoryRebuildNotifierOptions {

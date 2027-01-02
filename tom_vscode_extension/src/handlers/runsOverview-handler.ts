@@ -91,7 +91,7 @@ export function liveStartPageModel(windows: readonly RunsOverviewWindow[], remot
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { listSuggestedTodos } = require('../managers/suggestedTodoStore') as typeof import('../managers/suggestedTodoStore');
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { listAttentionItems, isNewAttention, readAttentionSeen } = require('../services/attentionStore') as typeof import('../services/attentionStore');
+    const { listAttentionItems, isNewAttention, readAttentionSeen } = require('../services/needsAttention') as typeof import('../services/needsAttention');
     const safe = <T>(fn: () => T, fallback: T): T => { try { return fn(); } catch { return fallback; } };
     const quests = safe(() => listQuestIds(), [] as string[]);
     const asks = safe(() => listWindowInteractions().map((w) => ({ windowId: w.windowId, count: w.interactions.length })), [] as Array<{ windowId: string; count: number }>);
@@ -137,7 +137,7 @@ function watchStartPageSources(onChange: () => void): { dispose(): void } {
     watch(interactionsFolder(), (n) => n.endsWith('.json'));
     watch(WsPaths.ai('quests'), (n) => n.endsWith('.todo.yaml'), true);
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    try { watch((require('../services/attentionStore') as typeof import('../services/attentionStore')).attentionRoot(), () => true, true); } catch { /* no store */ }
+    try { watch((require('../services/needsAttention') as typeof import('../services/needsAttention')).attentionRoot(), () => true, true); } catch { /* no store */ }
     // The notification log, the dismissed set and the read marker (the unread notifications of the summary line).
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     try { const log = (require('../services/notificationLog') as typeof import('../services/notificationLog')).notificationLogFile(); if (log) { watch(path.dirname(log), () => true); } } catch { /* no log */ }

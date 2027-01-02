@@ -1,5 +1,5 @@
 /**
- * The Needs-attention store (needattn1; services/attentionStore.ts, the format doc/needs_attention_store.md) and the
+ * The Needs-attention store (needattn1; services/needsAttention.ts, the format doc/needs_attention_store.md) and the
  * notices of its new items (services/attentionNotices.ts), on a folder of their own.
  *
  *   ATS-1 the folder is `~/.tom/attention` unless set otherwise
@@ -17,6 +17,8 @@
  *   ATS-8 (needattn4) the waiting items: open, `mode: wait`, not answered; the runs they make wait — only the window's
  *         quest and a run it has, with the item's title; none without a quest or run; RUNS reads the run as "waiting
  *         for user" with that title, and idle again once the item is answered or closed
+ *   ATS-9 `TOM_ATTENTION_DIR`: read at activation, the posts land in the folder it names, and stay there when the
+ *         variable changes afterwards; unset, `~/.tom/attention`
  */
 
 import test, { after, describe } from 'node:test';
@@ -29,10 +31,11 @@ import {
     ATTENTION_MAX_AGE_DAYS, attentionAnswersDir, attentionClosedDir, attentionItemsDir, attentionRoot, claimAttentionNotice, closeAttentionItem,
     isNewAttention, listAttentionItems, markAttentionSeen, parseAttentionAction, postAttentionItem, readAttentionAnswer, readAttentionEntry,
     readAttentionSeen, setAttentionRoot, writeAttentionAnswer,
-} from '../attentionStore.js';
+} from '../needsAttention.js';
 import { attentionNotificationDraft, attentionRunWaits, noticeNewAttentionItems } from '../attentionNotices.js';
-import { listWaitingAttentionItems } from '../attentionStore.js';
+import { listWaitingAttentionItems } from '../needsAttention.js';
 import { runActivity } from '../../utils/runActivity.js';
+import { readAttentionFolderAtActivation, resetPomContext } from '../../utils/pomContext.js';
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'attention-store-')));
 after(() => { setAttentionRoot(undefined); fs.rmSync(ROOT, { recursive: true, force: true }); });
@@ -202,5 +205,27 @@ describe('the Needs-attention store', () => {
         assert.equal(state().state, 'waiting for user');
         closeAttentionItem('w5');
         assert.equal(state().state, 'idle', 'closed: no longer waits');
+    });
+
+    test('ATS-9: TOM_ATTENTION_DIR is read at activation and the posts land there', () => {
+        const before = process.env.TOM_ATTENTION_DIR;
+        const named = path.join(ROOT, 'from-env');
+        try {
+            setAttentionRoot(undefined);
+            process.env.TOM_ATTENTION_DIR = named;
+            assert.equal(readAttentionFolderAtActivation(), named);
+            const posted = postAttentionItem({ title: 'From the environment', source: SOURCE });
+            assert.ok(posted.ok, JSON.stringify(posted));
+            const id = posted.ok ? posted.item.id : '';
+            assert.deepEqual(fs.readdirSync(path.join(named, 'items')), [`${id}.json`], 'the post is in the folder TOM_ATTENTION_DIR names');
+            process.env.TOM_ATTENTION_DIR = path.join(ROOT, 'changed-later');
+            assert.equal(attentionRoot(), named, 'read at activation: a later change of the variable does not move the store');
+            assert.equal(listAttentionItems().map((e) => e.item.id).join(), id);
+            delete process.env.TOM_ATTENTION_DIR;
+            assert.equal(readAttentionFolderAtActivation(), path.join(os.homedir(), '.tom', 'attention'), 'unset: ~/.tom/attention');
+        } finally {
+            if (before === undefined) { delete process.env.TOM_ATTENTION_DIR; } else { process.env.TOM_ATTENTION_DIR = before; }
+            resetPomContext();
+        }
     });
 });

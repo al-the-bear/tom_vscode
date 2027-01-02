@@ -7,7 +7,7 @@
  * Markdown answer, optionally the question quoted, prompts to continue with
  * and complete todos to add — and goes on with its turn: the call returns at
  * once. The answers are stored for the machine (utils/userAnswers.ts), written
- * to the quest's Q&A journal (services/qaJournal.ts) and shown in the Q&A
+ * to the quest's Q&A journal (services/questionsAndAnswers.ts) and shown in the Q&A
  * page's Questions tab, where a suggested todo is added on a click
  * (exactly the record given, checked here as tomAi_createQuestTodo checks it)
  * and a suggested prompt is copied to the clipboard.

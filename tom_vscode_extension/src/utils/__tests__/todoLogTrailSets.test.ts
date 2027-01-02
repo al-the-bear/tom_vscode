@@ -16,7 +16,7 @@ import * as path from 'node:path';
 
 import { hostTrailAnswerEntries, todoLogTrailSets } from '../todoLogTrailSets.js';
 import { extractTodoRefsFromVariables } from '../todoLogRefs.js';
-import type { HostTrailTurn } from '../../services/hostTrail.js';
+import type { HostTrailTurn } from '../../services/hostTrailTurns.js';
 /** The trail editor's discoverTrailSets (which needs vscode), as it pairs the files. */
 function discoverTrailSets(folder: string): Map<string, { prompts?: string; answers?: string }> {
     const sets = new Map<string, { prompts?: string; answers?: string }>();

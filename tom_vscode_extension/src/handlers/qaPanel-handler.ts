@@ -48,7 +48,7 @@
  *
  * - **Needs attention** (needattn1, handlers/qaAttention.ts) — what the user
  *   must act on, from every source of this machine: the machine-wide store
- *   `~/.tom/attention/` (services/attentionStore.ts) that scripts and
+ *   `~/.tom/attention/` (services/needsAttention.ts) that scripts and
  *   tomAi_needsAttention write. Each item with its title, source, text and
  *   action buttons (`attentionAction` {id, action}) and Dismiss
  *   (`attentionDismiss` {id}); its new items counted from the store's own read
@@ -109,7 +109,7 @@ import { liveAddProblem } from '../tools/suggested-todo-tools';
 import { addTodoWithPickers, type AddTodoResult } from './todoAddFlow';
 import { pickPromptTarget, queuePromptInQuest, type PromptTarget, type RunSessionChoice } from './queueTargetPicker';
 import { attentionArchiveRows, attentionNewCount, attentionRows, attentionWaitAsks, dismissAttentionItem, markAttentionRowsShown, performAttentionAction } from './qaAttention';
-import { archiveAttentionItem, attentionAnswersDir, attentionClosedDir, attentionItemsDir, readAttentionEntry, restoreAttentionItem } from '../services/attentionStore';
+import { archiveAttentionItem, attentionAnswersDir, attentionClosedDir, attentionItemsDir, readAttentionEntry, restoreAttentionItem } from '../services/needsAttention';
 import { watchAttentionStore } from '../services/attentionNotices';
 import { BUILT_IN_ACTION_PREFIX, entryActionView, type EntryActionSet } from '../utils/entryActions';
 import { answerSuggestionActionSet, decisionEntryActionSet, decisionItemActionSet, questionEntryActionSet, suggestionEntryActionSet } from '../utils/qaEntryActionSets';

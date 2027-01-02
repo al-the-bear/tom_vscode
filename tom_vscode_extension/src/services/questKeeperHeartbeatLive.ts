@@ -16,7 +16,7 @@ import { TimerEngine } from '../managers/timerEngine';
 import { readMachineSection, writeMachineSection } from '../managers/extensionConfigStore';
 import * as questTodo from '../managers/questTodoManager';
 import { LiveTrailWriter } from './live-trail';
-import { hostTrailFile } from './hostTrail';
+import { hostTrailFile } from './hostTrailTurns';
 import { KEEPER_ROLE, KEEPER_RUN, KEEPER_SESSION } from './questKeeper';
 import { questKeeper } from './questKeeperLive';
 import { sessionLiveTrailsSince, sessionsWithStorage } from './sessionStorage';

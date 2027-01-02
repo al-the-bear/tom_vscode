@@ -40,7 +40,7 @@ import {
 import { localMomentSeconds } from '../utils/todoDue';
 import type { TodoProcessScope } from '../utils/processMoveMarker';
 import { entryProblem, stackProblem, type EntryProblem } from '../utils/processEntryProblems';
-import { appendProcessDecision } from '../services/qaJournal';
+import { appendProcessDecision } from '../services/questionsAndAnswers';
 import { ProcessFocus, sameFocus, type FocusMemento } from '../services/processFocus';
 import type { LightQueueItem } from '../utils/processLight';
 import { processResetJournalEntry, processResetPlan, processResetRefused, type ProcessResetMode, type ProcessResetPlan } from '../utils/processReset';

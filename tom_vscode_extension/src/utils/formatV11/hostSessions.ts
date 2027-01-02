@@ -5,7 +5,7 @@
  *   - **host-trail**: every summary trail pair of an Anthropic session — `<q>.anthropic.prompts.md` /
  *     `.answers.md` in a session's storage (`history/sessions/<s>/`, `history/<host>/sessions/<s>/`) and in
  *     `history/` itself (the queue's session `default@default`) — becomes turn blocks of this host's trail
- *     `history/trail.<host>.md` (src/services/hostTrail.ts): one turn per prompt, paired with its answer by
+ *     `history/trail.<host>.md` (src/services/hostTrailTurns.ts): one turn per prompt, paired with its answer by
  *     request id, of this host and the storage's session, merged with the trail by turn id and sorted by time;
  *     over `trail.compact.maxEntries` only covered turns are trimmed. Then the pair is deleted. The pairs are
  *     gitignored, so every host converts its own.
@@ -33,7 +33,7 @@ import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 
 import type { V11Context } from './context';
-import { coveredByWatermark, formatHostTrailTurn, hostTrailFile, parseHostTrail, readWatermarkHosts, type HostTrailTurn } from '../../services/hostTrail';
+import { coveredByWatermark, formatHostTrailTurn, hostTrailFile, parseHostTrail, readWatermarkHosts, type HostTrailTurn } from '../../services/hostTrailTurns';
 import {
     MIGRATION_MARKER_FILE,
     SESSIONS_FOLDER,

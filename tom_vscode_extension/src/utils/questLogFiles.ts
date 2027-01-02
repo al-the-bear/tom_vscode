@@ -21,12 +21,12 @@
  */
 
 import { MIGRATION_TARGET_SESSION, SESSION_LIVE_TRAIL_FILE, SESSIONS_FOLDER } from '../services/sessionStorage';
-import { hostTrailFileName } from '../services/hostTrail';
+import { hostTrailFileName } from '../services/hostTrailTurns';
 import { canonicalSessionName } from './runSessions';
 import { sanitizeQuestSegment } from './questPaths.js';
 import { DEFAULT_QUEST_NOTES_FILE, QUEST_NOTES_FOLDER } from './notesFiles.js';
 import { SESSION_NAME_PATTERN } from './agentSdkSessions.js';
-import { qaJournalFileName } from './qaJournal.js';
+import { qaJournalFileName } from './qaJournalBlocks.js';
 import { hostSlugOf } from './hostSlug.js';
 
 /** Identifier of one Logs sub-tab. */
@@ -216,7 +216,7 @@ export function questLogLocation(
         case 'deferred':
             return { area: 'quest', fileName: `deferred.${quest}.md` };
         case 'questions':
-            // This host's Q&A journal (utils/qaJournal.ts).
+            // This host's Q&A journal (utils/qaJournalBlocks.ts).
             return { area: 'quest', fileName: qaJournalFileName(quest, hostSlugOf()) };
     }
 }

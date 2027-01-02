@@ -24,7 +24,7 @@ import {
     sortDecisionEntries, QA_FILTER_LABEL_MAX,
 } from '../qaView.js';
 import { answerTodoDecision, answerTodoDecisions, decisionOptionLetters } from 'tom_aiom_ts_api';
-import type { QaItem } from '../qaJournal.js';
+import type { QaItem } from '../qaJournalBlocks.js';
 import type { UserAnswer } from '../userAnswers.js';
 
 const stored = (id: string, quest: string, at: string): UserAnswer => ({

@@ -100,11 +100,6 @@ export const AI_CONCEPTS: readonly AiConcept[] = [
 /* eslint-disable @typescript-eslint/naming-convention -- the keys are source file paths */
 export const STORE_MODULES: Readonly<Record<string, string>> = {
     'src/managers/questTodoManager.ts': 'todos',
-    'src/utils/qaJournal.ts': 'journals',
-    'src/services/qaJournal.ts': 'journals',
-    'src/utils/qaTrail.ts': 'journals',
-    'src/services/hostTrail.ts': 'journals',
-    'src/services/attentionStore.ts': 'attention',
     'src/storage/queueFileStorage.ts': 'queue',
     'src/utils/runQueueSettings.ts': 'queue',
     'src/utils/questInbox.ts': 'queue',

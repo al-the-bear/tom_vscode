@@ -1,5 +1,5 @@
 /**
- * The Q&A journal's format (src/utils/qaJournal.ts): `qa.<host>.<quest>.md`, one block per event.
+ * The Q&A journal's format (src/utils/qaJournalBlocks.ts): `qa.<host>.<quest>.md`, one block per event.
  *
  *   QJ-1 round trip: every kind of block, every field, formatted and parsed back equal
  *   QJ-2 free texts with Markdown headings, fenced code, quote lines, blank lines and a line that looks like a
@@ -22,7 +22,7 @@ import {
     appendQaBlocks, combineQaBlocks, formatQaBlock, hostOfQaJournal, parseQaJournal, processDecisionBlock, qaJournalFileName,
     qaJournalHasBlock, qaJournalHeader, readQaBlocks,
     type QaBlock,
-} from '../qaJournal.js';
+} from '../qaJournalBlocks.js';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 const SANDBOX = fs.mkdtempSync(path.join(EXT, '..', '..', '..', 'ztmp', 'vscode_extension_251125_01_aifmt-4_qaj-'));
@@ -117,7 +117,8 @@ describe('the Q&A journal format', () => {
     });
 
     test('QJ-6: the files', () => {
-        const folder = path.join(SANDBOX, 'q1');
+        // The journal is addressed by its `_ai` folder and the quest's id: `<root>/_ai/quests/q1`.
+        const folder = path.join(SANDBOX, '_ai', 'quests', 'q1');
         const file = appendQaBlocks(folder, 'q1', 'mbp', [QUESTION]);
         assert.equal(file, path.join(folder, 'qa.mbp.q1.md'));
         appendQaBlocks(folder, 'q1', 'mbp', [ANSWER]);

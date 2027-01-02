@@ -43,7 +43,7 @@ stub.window.showTextDocument = async (doc: { uri: { fsPath: string } }, opts?: {
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../handler_shared.js';
 import { handleQuestLogsMessage } from '../questLogs-handler.js';
-import { appendHostTrailTurn, hostTrailFile, type HostTrailTurn } from '../../services/hostTrail.js';
+import { appendHostTrailTurn, hostTrailFile, type HostTrailTurn } from '../../services/hostTrailTurns.js';
 import { hostSlugOf } from '../../utils/hostSlug.js';
 
 setExtensionPath(EXT);

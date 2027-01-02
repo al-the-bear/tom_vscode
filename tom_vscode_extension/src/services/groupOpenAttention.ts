@@ -10,7 +10,7 @@
 
 import * as os from 'os';
 
-import { closeAttentionItem, postAttentionItem, readAttentionEntry } from './attentionStore';
+import { closeAttentionItem, postAttentionItem, readAttentionEntry } from './needsAttention';
 import { openMemberText, type OpenMember } from '../utils/groupOpenMembers';
 import { logQueue } from '../utils/queueLogger';
 

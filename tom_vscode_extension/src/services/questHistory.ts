@@ -10,7 +10,7 @@
  * Its two sources, interleaved by time:
  *
  *   1. the **consolidated trail** — every host's compact trail
- *      `history/trail.<host>.md` (src/services/hostTrail.ts), each turn once
+ *      `history/trail.<host>.md` (src/services/hostTrailTurns.ts), each turn once
  *      (by its id), sorted by time; generated on the spot, never written. Only
  *      the turns of sessions whose setting `contributesToTrailAndMemory` is on
  *      are in the host trails;
@@ -22,7 +22,7 @@
  * The **watermark** records, per host, the time of the newest turn the
  * history covers and the last archived todo it covers; a build takes only
  * what comes after it ({@link pendingHistoryInputs}). A host trail's turn is
- * trimmed only once the watermark covers it (hostTrail.ts).
+ * trimmed only once the watermark covers it (hostTrailTurns.ts).
  *
  * {@link buildQuestHistory} folds the new inputs into the blocks chunk by
  * chunk (the LLM calls are passed in), writes the blocks, the snapshot and
@@ -65,7 +65,7 @@ import {
     saveToDisk as saveBlocks,
 } from './compacted-history';
 import { formatHistoryAsMarkdown } from './historySnapshotFormat';
-import { historyWatermarkFile, readHostTrails, type HostTrailTurn } from './hostTrail';
+import { historyWatermarkFile, readHostTrails, type HostTrailTurn } from './hostTrailTurns';
 import { normaliseTodoDecisions } from 'tom_aiom_ts_api';
 import { writeFileAtomic } from '../utils/atomicWrite';
 import type { ConversationMessage } from './history-compaction';

@@ -22,7 +22,7 @@ import { PromptQueueManager } from '../managers/promptQueueManager';
 import { TimerEngine, TimedRequest } from '../managers/timerEngine';
 import { ChatVariablesStore } from '../managers/chatVariablesStore.js';
 import { listedProjects, scriptingProjectInfo, scriptingProjectType } from '../services/workspaceProjects';
-import { findHostTrailTurn, hostTrailFile, newestHostTrailTurns, type HostTrailTurn } from '../services/hostTrail';
+import { findHostTrailTurn, hostTrailFile, newestHostTrailTurns, type HostTrailTurn } from '../services/hostTrailTurns';
 import { hostSlugOf } from '../utils/hostSlug';
 
 // ============================================================================
@@ -78,7 +78,7 @@ const DEFAULT_TRAIL_LIMIT = 20;
  * The trail wire contract (`doc.listTrailVce`, `doc.getTrailEntryVce`,
  * `doc.findTrailByRequestIdVce`, read by tom_vscode_scripting_api's
  * TomDocumentApi): the turns of the quest's host trail
- * `_ai/quests/<quest>/history/trail.<host>.md` (services/hostTrail.ts). A turn
+ * `_ai/quests/<quest>/history/trail.<host>.md` (services/hostTrailTurns.ts). A turn
  * is `{id, questId, file, time, host, session, profile, model, prompt,
  * answer}`, `id` the request id it was sent with. The list answers this host's
  * turns, newest first, after `since`, at most `limit` (default 20), with

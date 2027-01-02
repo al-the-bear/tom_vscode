@@ -33,7 +33,7 @@ import type { V11Context, V11Step } from '../formatV11/context';
 import {
     mergeCuratedMemory, migrateV11NotesMemoryQaWith, oldNotesHeading, parseOldQuestionsJournal,
 } from '../formatV11/notesMemoryQa';
-import { combineQaBlocks, parseQaJournal } from '../qaJournal';
+import { combineQaBlocks, parseQaJournal } from '../qaJournalBlocks';
 
 interface Entry { quest: string; step: V11Step; detail: string }
 

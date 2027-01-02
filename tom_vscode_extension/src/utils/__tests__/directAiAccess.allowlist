@@ -68,16 +68,11 @@ src/utils/variableResolver.ts | processes | → tom_aiom_ts_api process definiti
 # journals
 src/handlers/tomScriptingBridge-handler.ts | journals | → tom_aiom_ts_api Q&A journal and trails
 src/handlers/trailViewer-handler.ts | journals | → tom_aiom_ts_api Q&A journal and trails
-src/services/hostTrail.ts | journals | → tom_aiom_ts_api Q&A journal and trails
 src/services/live-trail.ts | journals | → tom_aiom_ts_api Q&A journal and trails
-src/services/qaJournal.ts | journals | → tom_aiom_ts_api Q&A journal and trails
 src/services/sessionStorage.ts | journals | → tom_aiom_ts_api Q&A journal and trails
-src/utils/qaJournal.ts | journals | → tom_aiom_ts_api Q&A journal and trails
-src/utils/qaTrail.ts | journals | → tom_aiom_ts_api Q&A journal and trails
 
 # attention
 src/handlers/qaPanel-handler.ts | attention | → tom_aiom_ts_api Needs attention
-src/services/attentionStore.ts | attention | → tom_aiom_ts_api Needs attention
 src/utils/sendToChatConfig.ts | attention | → tom_aiom_ts_api Needs attention
 src/utils/userNotifications.ts | attention | → tom_aiom_ts_api Needs attention
 

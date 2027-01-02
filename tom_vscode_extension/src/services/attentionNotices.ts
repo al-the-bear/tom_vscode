@@ -1,5 +1,5 @@
 /**
- * USER NOTIFICATIONS for the Needs-attention store (needattn1; services/attentionStore.ts): a new item — posted by
+ * USER NOTIFICATIONS for the Needs-attention store (needattn1; services/needsAttention.ts): a new item — posted by
  * tomAi_needsAttention or written by a script with no VS Code involved — becomes one `attention` event in the shared
  * notification log. Every window of this machine follows the store's `items/` folder; the first to claim an item
  * (`notified/<id>`, created exclusively) writes its event, so the log holds it once whatever the number of windows.
@@ -9,7 +9,7 @@
 
 import * as fs from 'fs';
 
-import { attentionAnswersDir, attentionClosedDir, attentionItemsDir, claimAttentionNotice, listAttentionItems, type AttentionItem } from './attentionStore';
+import { attentionAnswersDir, attentionClosedDir, attentionItemsDir, claimAttentionNotice, listAttentionItems, type AttentionItem } from './needsAttention';
 import type { NotificationDraft } from './notificationLog';
 
 /** The `attention` event of a new item. */

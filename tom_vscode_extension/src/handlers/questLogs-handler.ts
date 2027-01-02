@@ -54,7 +54,7 @@ import { renderQuestLogMarkdown } from '../utils/questLogMarkdown.js';
 import { highlightMarkdownSource } from '../utils/markdownSourceHighlight.js';
 import { listSessions } from '../services/agentSdkSessionStore.js';
 import { sessionLiveTrailFile, sessionRoot, sessionsWithStorage } from '../services/sessionStorage.js';
-import { readHostTrail } from '../services/hostTrail.js';
+import { readHostTrail } from '../services/hostTrailTurns.js';
 import { hostSlugOf } from '../utils/hostSlug.js';
 import {
     renderSessionTrailHtml,

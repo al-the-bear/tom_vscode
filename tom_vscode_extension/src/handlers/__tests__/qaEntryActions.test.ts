@@ -64,7 +64,7 @@ import { fileSuggestedTodo, listSuggestedTodos } from '../../managers/suggestedT
 import { userInteractions } from '../../services/userInteractions.js';
 import { registerLiveHostPorts } from '../hostPortsLive.js';
 import { performEntryAction, setEntryActionPorts, type EntryActionPorts } from '../entryActionRunner.js';
-import * as attention from '../../services/attentionStore.js';
+import * as attention from '../../services/needsAttention.js';
 import { needsAttentionImpl, type NeedsAttentionPorts } from '../../tools/needs-attention-tools.js';
 import type { EntryAction } from '../../utils/entryActions.js';
 import { askUserImpl, type AskUserDeps } from '../../tools/ask-user-tool.js';

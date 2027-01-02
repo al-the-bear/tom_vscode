@@ -32,11 +32,20 @@
  * Every host's file of a quest read together, sorted by time, is the quest's
  * journal ({@link combineQaBlocks}).
  *
- * vscode-free: the paths come in as arguments.
+ * The format, the read that keeps the readable blocks (a block whose metadata
+ * does not read is left out, the others are read) and the appends are
+ * `tom_aiom_ts_api`'s journals module; this module answers the blocks in the
+ * form the extension works with, addressed by the quest folder, and keeps what
+ * is the extension's own: the combined view, the block ids, the process
+ * decision's block. vscode-free: the paths come in as arguments.
  */
 
-import * as fs from 'fs';
 import * as path from 'path';
+
+import * as api from 'tom_aiom_ts_api';
+
+import { hostSlugOf } from './hostSlug';
+import { pomContextForQuestFolder } from './pomContext';
 
 export type QaBlockKind = 'question' | 'answer' | 'answerGiven' | 'decision';
 
@@ -110,15 +119,7 @@ export function hostOfQaJournal(fileName: string, quest: string): string | undef
 
 /** Preamble written once, when a host's journal file is created. */
 export function qaJournalHeader(quest: string, host: string): string {
-    return [
-        `# Q&A — ${quest} (${host})`,
-        '',
-        `The questions asked of the user on ${host} with the answers, the answers agents gave`,
-        'with tomAi_answerUser and the process decisions, one block each, appended in time order.',
-        'The Q&A editor (`@T: Questions and Answers`) shows every host\'s journal of the quest together.',
-        '',
-        '',
-    ].join('\n');
+    return api.qaJournalHeader(quest, host);
 }
 
 let counter = 0;
@@ -128,134 +129,27 @@ export function newQaId(prefix: string, now: Date = new Date()): string {
     return `${prefix}${now.getTime().toString(36)}-${process.pid.toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 }
 
-const META = /^<!-- qa (\{.*\}) -->$/;
-const SECTION = /^#### (.+)$/;
-
-/** Quote a free text: every line behind `> ` (an empty line `>`). */
-function quote(text: string): string[] {
-    return text.replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n').map((l) => (l.length ? `> ${l}` : '>'));
-}
-
-function unquote(line: string): string {
-    if (line === '>') { return ''; }
-    return line.startsWith('> ') ? line.slice(2) : line.slice(1);
-}
-
-/** One line of text for the readable heading. */
+/** One line of text for a title. */
 function oneLine(text: string | undefined, max = 160): string {
     const t = (text ?? '').replace(/\s+/g, ' ').trim();
     return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
-const KIND_LABEL: Record<QaBlockKind, string> = {
-    question: 'Question',
-    answer: 'Answer',
-    answerGiven: 'Answer given',
-    decision: 'Process decision',
-};
-
-/** The metadata line: the short fields as JSON, `<` and `>` escaped so the comment cannot end early. */
-function metaLine(b: QaBlock): string {
-    const meta: Record<string, unknown> = { id: b.id, kind: b.kind, time: b.time, host: b.host };
-    const keys: Array<keyof QaBlock> = ['session', 'run', 'queueItemId', 'tool', 'title', 'choices', 'questionId', 'source', 'answerId', 'suggestedPrompts', 'suggestedTodos'];
-    for (const k of keys) {
-        const v = b[k];
-        if (v === undefined || v === '' || (Array.isArray(v) && v.length === 0)) { continue; }
-        meta[k] = v;
-    }
-    const json = JSON.stringify(meta).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
-    return `<!-- qa ${json} -->`;
-}
-
-function section(label: string, text: string): string[] {
-    return [`#### ${label}`, '', ...quote(text), ''];
-}
-
 /** One appendable block, ending in a blank line. */
 export function formatQaBlock(b: QaBlock): string {
-    const lines = [metaLine(b), `### ${b.time} · ${KIND_LABEL[b.kind]}${b.title ? `: ${oneLine(b.title)}` : ''}`, ''];
-    const facts = [
-        b.tool ? `**Tool:** \`${b.tool}\`` : '',
-        b.session ? `**Session:** ${b.session}` : '',
-        b.run ? `**Run:** ${b.run}` : '',
-        b.queueItemId ? `**Queue item:** ${b.queueItemId}` : '',
-        b.questionId ? `**Answers:** ${b.questionId}` : '',
-        b.source ? `**Via:** ${b.source}` : '',
-    ].filter(Boolean);
-    if (facts.length) { lines.push(`- ${facts.join(' · ')}`); }
-    if (b.choices?.length) { lines.push(`- **Choices:** ${b.choices.map((c) => oneLine(c, 80)).join(' / ')}`); }
-    if (b.suggestedPrompts?.length) { lines.push(`- **Suggested prompts:** ${b.suggestedPrompts.map((c) => oneLine(c, 80)).join(' / ')}`); }
-    if (b.suggestedTodos?.length) { lines.push(`- **Suggested todos:** ${b.suggestedTodos.map((c) => oneLine(c, 120)).join(' / ')}`); }
-    if (lines.length > 3) { lines.push(''); }
-    (b.questions ?? []).forEach((q, i) => lines.push(...section(`Question ${i + 1}`, q)));
-    if (b.userQuestion !== undefined) { lines.push(...section('User\'s question', b.userQuestion)); }
-    if (b.answer !== undefined) { lines.push(...section('Answer', b.answer)); }
-    if (b.details !== undefined) { lines.push(...section('Details', b.details)); }
-    return `${lines.join('\n')}\n`;
+    return api.formatQaJournalEntry({ ...b });
 }
 
-const STRING_KEYS = ['session', 'run', 'queueItemId', 'tool', 'title', 'questionId', 'source', 'answerId'] as const;
-const LIST_KEYS = ['choices', 'suggestedPrompts', 'suggestedTodos'] as const;
-const KINDS: ReadonlySet<string> = new Set(['question', 'answer', 'answerGiven', 'decision']);
-
-function blockOfMeta(raw: string): QaBlock | undefined {
-    let meta: Record<string, unknown>;
-    try { meta = JSON.parse(raw) as Record<string, unknown>; } catch { return undefined; }
-    if (!meta || typeof meta !== 'object') { return undefined; }
-    const { id, kind, time, host } = meta as { id?: unknown; kind?: unknown; time?: unknown; host?: unknown };
-    if (typeof id !== 'string' || typeof kind !== 'string' || !KINDS.has(kind) || typeof time !== 'string') { return undefined; }
-    const b: QaBlock = { id, kind: kind as QaBlockKind, time, host: typeof host === 'string' ? host : '' };
-    for (const k of STRING_KEYS) { if (typeof meta[k] === 'string') { b[k] = meta[k] as string; } }
-    for (const k of LIST_KEYS) {
-        const v = meta[k];
-        if (Array.isArray(v)) { b[k] = v.filter((x): x is string => typeof x === 'string'); }
-    }
+/** A journal entry as a block: its fields in the block's form, an empty list left out. */
+function blockOf(entry: { toJson(): unknown }): QaBlock {
+    const b = { ...(entry.toJson() as Record<string, unknown>) } as unknown as QaBlock;
+    if (!b.host) { b.host = ''; }
     return b;
-}
-
-function applySection(b: QaBlock, label: string, text: string): void {
-    const q = /^Question (\d+)$/.exec(label);
-    if (q) {
-        const questions = b.questions ?? (b.questions = []);
-        questions[Number(q[1]) - 1] = text;
-        return;
-    }
-    if (label === 'Answer') { b.answer = text; }
-    else if (label === 'User\'s question') { b.userQuestion = text; }
-    else if (label === 'Details') { b.details = text; }
 }
 
 /** The blocks of one journal file, in file order; text before the first block and broken metadata lines are skipped. */
 export function parseQaJournal(text: string): QaBlock[] {
-    const blocks: QaBlock[] = [];
-    let current: QaBlock | undefined;
-    let label: string | undefined;
-    let content: string[] | undefined;
-    const close = (): void => {
-        if (current && label !== undefined && content) { applySection(current, label, content.join('\n')); }
-        label = undefined;
-        content = undefined;
-    };
-    for (const line of text.replace(/\r\n/g, '\n').split('\n')) {
-        const meta = META.exec(line);
-        if (meta) {
-            close();
-            current = blockOfMeta(meta[1]);
-            if (current) { blocks.push(current); }
-            continue;
-        }
-        if (!current) { continue; }
-        const sec = SECTION.exec(line);
-        if (sec) { close(); label = sec[1].trim(); content = []; continue; }
-        if (label === undefined || !content) { continue; }
-        if (line.startsWith('>')) { content.push(unquote(line)); continue; }
-        // A blank line before the quote starts; anything else after it ends the section.
-        if (line.trim() === '' && content.length === 0) { continue; }
-        close();
-    }
-    close();
-    for (const b of blocks) { if (b.questions) { b.questions = Array.from(b.questions, (q) => q ?? ''); } }
-    return blocks;
+    return api.parseQaJournalText(text, '', []).map(blockOf);
 }
 
 /**
@@ -317,46 +211,34 @@ export function processDecisionBlock(entry: string, opts: { host: string; run?: 
 }
 
 // ---------------------------------------------------------------------------
-// I/O (vscode-free: the quest folder comes in)
+// The files, through the API (the quest folder comes in)
 // ---------------------------------------------------------------------------
 
-/** Append blocks to the host's journal of the quest, creating it (with its header) the first time. */
+/** The context of the quest folder [questFolder] (`<_ai>/quests/<quest>`, named by [quest]), writing as [host]. */
+const contextOf = (questFolder: string, quest: string, host: string): api.PomContext => pomContextForQuestFolder(questFolder, host, quest).context;
+
+/** Append blocks to the host's journal of the quest, creating it (with its header) the first time. Answers the file. */
 export function appendQaBlocks(questFolder: string, quest: string, host: string, blocks: readonly QaBlock[]): string {
-    const file = path.join(questFolder, qaJournalFileName(quest, host));
-    fs.mkdirSync(questFolder, { recursive: true });
-    const head = fs.existsSync(file) ? '' : qaJournalHeader(quest, host);
-    fs.appendFileSync(file, head + blocks.map(formatQaBlock).join('\n') + '\n', 'utf-8');
-    return file;
+    const written = api.appendQaJournalEntries(contextOf(questFolder, quest, host), quest, blocks.map((b) => ({ ...b })));
+    if (!written.ok) { throw new Error(`The Q&A journal blocks were not written: ${written.error ?? written.code}`); }
+    return path.join(questFolder, path.basename(written.path));
 }
 
 /** Whether the host's journal holds a block with id `id`. */
 export function qaJournalHasBlock(questFolder: string, quest: string, host: string, id: string): boolean {
-    try {
-        const text = fs.readFileSync(path.join(questFolder, qaJournalFileName(quest, host)), 'utf-8');
-        return text.includes(`{"id":${JSON.stringify(id).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')},`);
-    } catch {
-        return false;
-    }
-}
-
-/** Every host's journal file of the quest: `[host, file]`, sorted by host. */
-export function qaJournalFiles(questFolder: string, quest: string): Array<[string, string]> {
-    let names: string[] = [];
-    try { names = fs.readdirSync(questFolder); } catch { return []; }
-    return names
-        .map((n) => [hostOfQaJournal(n, quest), path.join(questFolder, n)] as const)
-        .filter((x): x is readonly [string, string] => x[0] !== undefined)
-        .map(([h, f]) => [h, f] as [string, string])
-        .sort((a, b) => a[0].localeCompare(b[0]));
+    let context: api.PomContext;
+    try { context = contextOf(questFolder, quest, host); } catch { return false; }
+    return api.readQaJournal(context, quest, host).entries.some((e) => e.id === id);
 }
 
 /** The blocks of every host's journal of the quest. */
 export function readQaBlocks(questFolder: string, quest: string): QaBlock[] {
     const out: QaBlock[] = [];
-    for (const [host, file] of qaJournalFiles(questFolder, quest)) {
-        try {
-            for (const b of parseQaJournal(fs.readFileSync(file, 'utf-8'))) { out.push({ ...b, host: b.host || host }); }
-        } catch { /* an unreadable file shows nothing */ }
+    let context: api.PomContext;
+    // A folder outside `<_ai>/quests/` holds no journal.
+    try { context = contextOf(questFolder, quest, hostSlugOf()); } catch { return out; }
+    for (const [host, read] of api.readQaJournals(context, quest)) {
+        for (const e of read.entries) { const b = blockOf(e); out.push({ ...b, host: b.host || host }); }
     }
     return out;
 }

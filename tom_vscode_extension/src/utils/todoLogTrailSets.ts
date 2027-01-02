@@ -2,7 +2,7 @@
  * Where the answers that report todos are found (a todo's agent answer, a sent
  * walk's repetition answers).
  *
- * - This host's compact trail `history/trail.<host>.md` (src/services/hostTrail.ts):
+ * - This host's compact trail `history/trail.<host>.md` (src/services/hostTrailTurns.ts):
  *   every turn whose answer carries `TODO` response values
  *   ({@link hostTrailAnswerEntries}), labelled
  *   with its session.
@@ -15,7 +15,7 @@
 
 import * as fs from 'fs';
 
-import type { HostTrailTurn } from '../services/hostTrail';
+import type { HostTrailTurn } from '../services/hostTrailTurns';
 import { extractTodoResponseValues } from './responseValues';
 
 export interface TodoLogTrailSet {

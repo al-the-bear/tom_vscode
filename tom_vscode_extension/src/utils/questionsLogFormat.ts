@@ -1,6 +1,6 @@
 /**
- * What the ask paths hand the Q&A journal (utils/qaJournal.ts,
- * services/qaJournal.ts): a question when it is asked
+ * What the ask paths hand the Q&A journal (utils/qaJournalBlocks.ts,
+ * services/questionsAndAnswers.ts): a question when it is asked
  * ({@link QuestionAskedEntry}) and the exchange when it resolves
  * ({@link QuestionLogEntry}).
  *

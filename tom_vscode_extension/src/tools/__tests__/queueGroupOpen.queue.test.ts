@@ -62,7 +62,7 @@ import { PromptQueueManager, type QueuedPrompt } from '../../managers/promptQueu
 import { AnthropicHandler } from '../../handlers/anthropic-handler.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { findTodoById, updateTodo } from '../../managers/questTodoManager.js';
-import { listAttentionItems as listAttentionEntries } from '../../services/attentionStore.js';
+import { listAttentionItems as listAttentionEntries } from '../../services/needsAttention.js';
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { todoWalkValue } from '../../utils/queueStep3Utils.js';

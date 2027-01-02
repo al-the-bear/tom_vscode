@@ -1,5 +1,5 @@
 /**
- * Characterization of utils/qaTrail.ts as it behaves today (idea agentkit_and_om, DP-part-extension-migration-3):
+ * Characterization of utils/qaTrailRecords.ts as it behaves today (idea agentkit_and_om, DP-part-extension-migration-3):
  * the files `_ai/quests/<quest>/question_and_answers/<yyyymmdd_hhmmss>_<description>.qa.yaml`, called directly on
  * temporary folders, so their replacement by the TypeScript API's journals module has something to pass.
  * services/__tests__/qaTrail.test.ts (QATR) covers the trail through the Q&A journal's writers and the schema; these
@@ -33,7 +33,7 @@ import {
     QA_TRAIL_DESCRIPTION_MAX, QA_TRAIL_DOCUMENT_MAX, QA_TRAIL_FOLDER, findQaTrailFile, parseQaTrailRecord, pruneQaTrail, qaTrailDescription,
     qaTrailFileName, qaTrailTimestamp, readQaTrail, renderQaTrailRecord, trailDocumentText, updateQaTrailRecord, writeQaTrailRecord,
     type QaTrailDraft, type QaTrailRecord,
-} from '../qaTrail.js';
+} from '../qaTrailRecords.js';
 
 const SANDBOX = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qa-trail-ch-')));
 after(() => fs.rmSync(SANDBOX, { recursive: true, force: true }));

@@ -21,7 +21,7 @@
  *
  * `<host>` is {@link hostSlugOf}. The prompt/answer turns of all the host's
  * sessions go to the host's compact trail `history/trail.<host>.md`
- * (src/services/hostTrail.ts).
+ * (src/services/hostTrailTurns.ts).
  *
  * The quest memory has no session level (`_ai/quests/<quest>/memory/`,
  * src/services/questMemoryFiles.ts).

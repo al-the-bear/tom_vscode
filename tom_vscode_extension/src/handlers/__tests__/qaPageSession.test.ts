@@ -72,7 +72,7 @@ import { fileSuggestedTodo, listSuggestedTodos } from '../../managers/suggestedT
 import { setLiveAsksSource } from '../../services/qaPageData.js';
 import { configureWindowRequests, publishInteractions, takeWindowRequests } from '../../services/windowRequests.js';
 import { userInteractions } from '../../services/userInteractions.js';
-import * as attention from '../../services/attentionStore.js';
+import * as attention from '../../services/needsAttention.js';
 import { remotePageRegistration } from '../remoteBridge-handler.js';
 import { RemoteActionRuns, setRemoteActionRunsForTests, type RemoteRunEvents } from '../remoteActionRun.js';
 import { QA_REMOTE_MESSAGES, qaPageStart } from '../../utils/qaRemoteView.js';

@@ -48,7 +48,7 @@ stubWorkspace.openTextDocument = async (arg: unknown) => {
 
 import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { TrailService } from '../../services/trailService.js';
-import { appendHostTrailTurn } from '../../services/hostTrail.js';
+import { appendHostTrailTurn } from '../../services/hostTrailTurns.js';
 import { hostSlugOf } from '../../utils/hostSlug.js';
 import { setExtensionPath } from '../handler_shared.js';
 import { registerChatPanel, runChatSessionAction } from '../chatPanel-handler.js';

@@ -34,7 +34,7 @@ import { parse as parseYaml, parseDocument, stringify } from 'yaml';
 import { EMPTY_PROCESS_STATE, PROCESS_SUBJECT_VARIABLE, parseProcessStateStack, parseProcessYaml, type ProcessDefinition, type ProcessSessionSpec } from './processDefinition';
 import { processStateFile } from './legacyProcessStateFiles';
 import { runSessionName } from './runSessions';
-import { appendQaBlocks, processDecisionBlock } from './qaJournal';
+import { appendQaBlocks, processDecisionBlock } from './qaJournalBlocks';
 import { hostSlugOf } from './hostSlug';
 
 /** What one quest's move did (for the migration's listing and the tests). */

@@ -38,7 +38,7 @@ import { runNameForProcess } from './defaultRunMigration';
 import { todoIdRuleError } from './todoIdRule';
 import { forceBlockStyle } from './todoYamlDocument';
 import { writeTodoFileText } from './todoFileWrites';
-import { appendQaBlocks, processDecisionBlock } from './qaJournal';
+import { appendQaBlocks, processDecisionBlock } from './qaJournalBlocks';
 import type { TodoProcessEntry } from './todoReleaseModel';
 import { todoYamlText } from './todoYamlDocument';
 

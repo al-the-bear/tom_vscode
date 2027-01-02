@@ -1069,7 +1069,7 @@ import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
 import { showMarkdownHtmlPreview } from './markdownHtmlPreview';
 import { discoverTrailSets, loadTrailSet } from './trailEditor-handler';
 import { hostTrailAnswerEntries, todoLogTrailSets } from '../utils/todoLogTrailSets';
-import { readHostTrail } from '../services/hostTrail';
+import { readHostTrail } from '../services/hostTrailTurns';
 import { hostSlugOf } from '../utils/hostSlug';
 import { latestTodoAnswer } from '../utils/todoAgentAnswer';
 import { todayLocalDate } from '../utils/todoDates';

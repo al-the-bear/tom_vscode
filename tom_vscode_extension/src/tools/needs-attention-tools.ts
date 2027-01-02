@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- the live ports load the window's modules on use */
 /**
  * `tomAi_needsAttention` (needattn1): put what needs the user into the Q&A editor's Needs attention tab — the
- * machine-wide store `~/.tom/attention/` (services/attentionStore.ts; the format: doc/needs_attention_store.md) that
+ * machine-wide store `~/.tom/attention/` (services/needsAttention.ts; the format: doc/needs_attention_store.md) that
  * scripts write too. `op: post` (the default) writes an item; with `mode: wait` the call blocks until the user clicks
  * one of its actions or dismisses it (no deadline unless `timeoutMinutes`), then closes it. `op: list` lists the items,
  * `get` reads one with its answer, `close` closes one.
@@ -13,7 +13,7 @@
 
 import type { SharedToolDefinition } from './shared-tool-registry';
 import { ENTRY_ACTIONS_SCHEMA, entryActionRecordProblems, parseEntryActions } from '../utils/entryActions';
-import type { AttentionAnswer, AttentionEntry, AttentionItem, AttentionPost, AttentionSource } from '../services/attentionStore';
+import type { AttentionAnswer, AttentionEntry, AttentionItem, AttentionPost, AttentionSource } from '../services/needsAttention';
 
 export type NeedsAttentionOp = 'post' | 'list' | 'get' | 'close';
 
@@ -122,7 +122,7 @@ export async function needsAttentionImpl(ports: NeedsAttentionPorts, input: Need
 
 /** The live ports: the machine's store, the caller's quest and run, the window's notifications. */
 export function liveNeedsAttentionPorts(): NeedsAttentionPorts {
-    const store = require('../services/attentionStore') as typeof import('../services/attentionStore');
+    const store = require('../services/needsAttention') as typeof import('../services/needsAttention');
     return {
         source: () => {
             const os = require('os') as typeof import('os');

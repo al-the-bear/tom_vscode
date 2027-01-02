@@ -25,7 +25,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { SharedToolDefinition } from './shared-tool-registry';
 import { ANSWER_USER_TOOL as ANSWER_USER_DEF, answerUserImpl, type AnswerUserDeps, type AnswerUserInput } from './answer-user-tool';
-import { appendAnswerGiven } from '../services/qaJournal';
+import { appendAnswerGiven } from '../services/questionsAndAnswers';
 import { answersDir, fireAnswerStored } from '../services/userAnswersStore';
 import { deleteAnswers, writeAnswer } from '../utils/userAnswers';
 import { SessionTodoStore } from '../managers/sessionTodoStore';

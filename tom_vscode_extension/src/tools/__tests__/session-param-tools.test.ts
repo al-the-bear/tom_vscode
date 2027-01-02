@@ -24,7 +24,7 @@ installVscodeStub({
 });
 
 import { getPromptPairImpl, listPromptPairsImpl } from '../prompt-history-tools.js';
-import { appendHostTrailTurn } from '../../services/hostTrail.js';
+import { appendHostTrailTurn } from '../../services/hostTrailTurns.js';
 import { hostSlugOf } from '../../utils/hostSlug.js';
 import { listPastToolCallsImpl, readPastToolResultImpl, searchPastToolResultsImpl, type PastToolEntry, type ToolHistoryAccess } from '../past-tool-access-tools.js';
 import { ToolTrail, setActiveToolTrail } from '../../services/tool-trail.js';

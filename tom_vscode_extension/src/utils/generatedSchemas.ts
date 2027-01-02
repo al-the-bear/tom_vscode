@@ -12,7 +12,7 @@
  * | `json-schema/roles/`      | `role-config.schema.json`, `role-type.schema.json` |
  * | `json-schema/processes/`  | `process.schema.json`                           |
  * | `json-schema/extension/`  | `tom_vscode_extension.schema.json`              |
- * | `json-schema/ai/`         | `quest.schema.json` (a quest's own `quest.yaml`, and a repo-based quest's descriptor `_ai/quest_repos/<id>.quest.yaml`, utils/questRegistry.ts); `qa-trail.schema.json` (a quest's `question_and_answers/*.qa.yaml`, utils/qaTrail.ts) |
+ * | `json-schema/ai/`         | `quest.schema.json` (a quest's own `quest.yaml`, and a repo-based quest's descriptor `_ai/quest_repos/<id>.quest.yaml`, utils/questRegistry.ts); `qa-trail.schema.json` (a quest's `question_and_answers/*.qa.yaml`, utils/qaTrailRecords.ts) |
  * | `json-schema/aspect-guidelines/` | `aspect-guideline.schema.json` (`_ai/aspect_guidelines/<aspect>/aspect.yaml`); `aspect-guideline-section.schema.json` (`section.yaml`, before format version 10, for the migration); `workspace-aspects.schema.json` (`workspace_aspects.yaml`, the workspace level); `package-types.schema.json` (`package_types/package_types.yaml`, the package types) |
  *
  * Each folder written gets a `.generated-by` file (extension id, version,

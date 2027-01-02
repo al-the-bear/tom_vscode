@@ -58,7 +58,7 @@ import * as vscode from 'vscode';
 import { SharedToolDefinition } from './shared-tool-registry';
 import { resolveAskTimeoutMs } from '../utils/askTimeout';
 import type { QuestionAskedEntry, QuestionLogEntry } from '../utils/questionsLogFormat';
-import { appendQuestionAsked, appendQuestionLogEntry } from '../services/qaJournal';
+import { appendQuestionAsked, appendQuestionLogEntry } from '../services/questionsAndAnswers';
 import { readChatQuestionsConfig } from '../services/chatQuestionsConfig';
 import { pickWithFreeTextOption, OTHER_OPTION_LABEL } from '../services/free-text-picker';
 import { recordingAsk } from '../services/openAskRecord';

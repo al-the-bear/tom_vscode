@@ -1,5 +1,5 @@
 /**
- * The Q&A editor's NA Archive and TODO Archive (relevt2; utils/qaArchive.ts, services/attentionStore.ts,
+ * The Q&A editor's NA Archive and TODO Archive (relevt2; utils/qaArchive.ts, services/needsAttention.ts,
  * managers/suggestedTodoStore.ts, services/qaArchiveReminders.ts, handlers/qaPanel-handler.ts), driven through the
  * vscode stub in a sandbox of its own (HOME there: the store is `<sandbox>/home/.tom/attention`; a quest `q1` with its
  * suggestion file).
@@ -63,7 +63,7 @@ import { setExtensionPath } from '../handler_shared.js';
 import { configureAnswersStore } from '../../services/userAnswersStore.js';
 import { configureNotificationLog } from '../../services/notificationLog.js';
 import { archiveEntry, initQaPanel, showAnswers } from '../qaPanel-handler.js';
-import * as store from '../../services/attentionStore.js';
+import * as store from '../../services/needsAttention.js';
 import { fileSuggestedTodo, listSuggestedTodos, addRecordOf } from '../../managers/suggestedTodoStore.js';
 import { nextCheckDelay, releaseDueQaReminders, MAX_CHECK_MS, MIN_CHECK_MS } from '../../services/qaArchiveReminders.js';
 import type { NotificationDraft } from '../../services/notificationLog.js';

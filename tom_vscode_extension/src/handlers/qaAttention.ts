@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- the live target loads the window's modules on use */
 /**
  * The Q&A editor's **Needs attention** tab (needattn1): the open `notify` items of the machine-wide store
- * (services/attentionStore.ts) from every source — scripts and tomAi_needsAttention — newest first, each with its
+ * (services/needsAttention.ts) from every source — scripts and tomAi_needsAttention — newest first, each with its
  * title, source (host, quest, script, since when), text (Markdown) and action buttons, plus Dismiss. The tab counts its
  * new items from the store's own read marker (the items are this machine's, not a quest's). A `mode: wait` item —
  * someone waits on it — is a question of the Questions tab instead ({@link attentionWaitAsks}, needattn4), answered
@@ -30,7 +30,7 @@
 import {
     attentionShownSince, closeAttentionItem, isNewAttention, noteAttentionTodo, listAttentionItems, listWaitingAttentionItems, markAttentionSeen, readAttentionEntry, readAttentionSeen,
     writeAttentionAnswer, type AttentionEntry, type AttentionItem,
-} from '../services/attentionStore';
+} from '../services/needsAttention';
 import { compareArchived, type ArchiveMark } from '../utils/qaArchive';
 import { attentionTodoRecord, builtInEntryActions, CREATE_TODO_ACTION_ID, entryActionView, type EntryAction } from '../utils/entryActions';
 import { titleSlug } from '../utils/runningGroupTargets';

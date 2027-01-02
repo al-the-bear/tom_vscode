@@ -243,7 +243,7 @@ export type AskUserQuestionOutcome =
 
 /**
  * The Q&A-journal entry for an intercepted `AskUserQuestion`: written when it
- * resolves, the question and its answer together (services/qaJournal.ts).
+ * resolves, the question and its answer together (services/questionsAndAnswers.ts).
  * The ask tools journal every exchange, and so does the interceptor, the
  * third way a question reaches the user. Pure, so the shape is tested here and
  * the transport only appends it.

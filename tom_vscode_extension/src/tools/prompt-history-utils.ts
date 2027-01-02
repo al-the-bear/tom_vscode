@@ -2,7 +2,7 @@
  * Pure helpers for the prompt-history tools.
  *
  * The Anthropic sessions' prompt/answer pairs are this host's compact trail
- * `_ai/quests/<quest>/history/trail.<host>.md` (src/services/hostTrail.ts),
+ * `_ai/quests/<quest>/history/trail.<host>.md` (src/services/hostTrailTurns.ts),
  * one turn per pair, listed per session as subsystem `anthropic:<session>`.
  * The other subsystems keep their summary pairs
  * (`<quest>.<subsystem>.prompts.md` / `.answers.md` in `history/`), paired
@@ -13,7 +13,7 @@
  * temp on-disk fixture.
  */
 
-import { readHostTrail, type HostTrailTurn } from '../services/hostTrail';
+import { readHostTrail, type HostTrailTurn } from '../services/hostTrailTurns';
 import { hostSlugOf } from '../utils/hostSlug';
 import { subsystemInSessions } from '../utils/sessionSelection';
 import * as fs from 'fs';

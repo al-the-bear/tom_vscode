@@ -24,6 +24,44 @@ export function attentionFolderFromEnv(env: NodeJS.ProcessEnv = process.env): st
     return configured ? path.resolve(configured) : path.join(os.homedir(), '.tom', 'attention');
 }
 
+/** The attention folder read at activation ({@link initPomContext}); a test's folder ({@link setAttentionFolder}) wins. */
+let attentionAtActivation: string | undefined;
+let attentionOverride: string | undefined;
+
+/** Reads `TOM_ATTENTION_DIR` (else `~/.tom/attention`) as the activation's attention folder; {@link initPomContext} calls it. */
+export function readAttentionFolderAtActivation(env: NodeJS.ProcessEnv = process.env): string {
+    attentionAtActivation = attentionFolderFromEnv(env);
+    current = undefined;
+    return attentionAtActivation;
+}
+
+/**
+ * The Needs-attention folder every context carries: a test's, else the one read at activation, else (no activation ran:
+ * the tests, a run without VS Code) `TOM_ATTENTION_DIR` read now.
+ */
+export function attentionFolder(): string {
+    return attentionOverride ?? attentionAtActivation ?? attentionFolderFromEnv();
+}
+
+/** Use [dir] as the Needs-attention folder (tests); undefined goes back to the activation's. */
+export function setAttentionFolder(dir: string | undefined): void {
+    attentionOverride = dir;
+    current = undefined;
+}
+
+/**
+ * The context for the Needs-attention store: the window's when it has an `_ai` folder, else one that carries only the
+ * attention folder (the store belongs to the machine, not to a workspace; its module never reads the `_ai` folder).
+ */
+export function attentionContext(): PomContext {
+    try {
+        return pomContext();
+    } catch {
+        const home = os.homedir();
+        return createPomContext({ tomRoot: home, aiFolder: path.join(home, '.tom', 'no-ai-folder'), host: hostSlugOf(), attentionFolder: attentionFolder() });
+    }
+}
+
 /**
  * The context for the `_ai` folder [aiFolder] (a format migration's, a cascade's quests root's parent): this host,
  * the attention folder from the environment, the Tom root the folder above it.
@@ -33,7 +71,7 @@ export function pomContextForAi(aiFolder: string): PomContext {
         tomRoot: path.dirname(aiFolder),
         aiFolder,
         host: hostSlugOf(),
-        attentionFolder: attentionFolderFromEnv(),
+        attentionFolder: attentionFolder(),
     });
 }
 
@@ -46,7 +84,7 @@ export function buildPomContext(): PomContext | undefined {
         tomRoot: paths.tomRoot ?? path.dirname(aiFolder),
         aiFolder,
         host: paths.hostSlug(),
-        attentionFolder: attentionFolderFromEnv(),
+        attentionFolder: attentionFolder(),
     });
 }
 
@@ -57,6 +95,7 @@ let current: { aiRoot: string; context: PomContext } | undefined;
  * disposable stops following the layout.
  */
 export function initPomContext(): { dispose(): void } {
+    readAttentionFolderAtActivation();
     refresh();
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { onDidChangeLayout } = require('./workspaceLayout') as typeof import('./workspaceLayout');
@@ -75,7 +114,7 @@ function refresh(): void {
  */
 export function pomContext(): PomContext {
     const aiRoot = wsPaths().aiRoot;
-    if (!current || current.aiRoot !== aiRoot) { refresh(); }
+    if (!current || current.aiRoot !== aiRoot || current.context.attentionFolder !== attentionFolder()) { refresh(); }
     if (!current) { throw new Error('No Tom AI workspace: the window has no _ai folder.'); }
     return current.context;
 }
@@ -97,7 +136,26 @@ export function pomContextForFile(filePath: string): PomContext {
     }
 }
 
-/** Forgets the context (tests that switch workspaces). */
+/**
+ * The context and quest id of the quest folder [questFolder], writing as [host] (default this machine's): the folder
+ * must be `<_ai>/quests/<quest>` — the API addresses a quest's files by its `_ai` folder and its id, never by a folder
+ * elsewhere — and, when [quest] is given, named by it.
+ */
+export function pomContextForQuestFolder(questFolder: string, host: string = hostSlugOf(), quest?: string): { context: PomContext; quest: string } {
+    const id = path.basename(questFolder);
+    const quests = path.dirname(questFolder);
+    if (path.basename(quests) !== 'quests' || (quest !== undefined && quest !== id)) {
+        throw new Error(`Not a quest folder of an _ai folder (<_ai>/quests/${quest ?? '<quest>'}): ${questFolder}`);
+    }
+    const aiFolder = path.dirname(quests);
+    return {
+        context: createPomContext({ tomRoot: path.dirname(aiFolder), aiFolder, host, attentionFolder: attentionFolder() }),
+        quest: id,
+    };
+}
+
+/** Forgets the context and the attention folder read at activation (tests that switch workspaces). */
 export function resetPomContext(): void {
     current = undefined;
+    attentionAtActivation = undefined;
 }

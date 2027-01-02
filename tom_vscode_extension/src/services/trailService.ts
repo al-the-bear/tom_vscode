@@ -9,7 +9,7 @@ import { RAW_TRAIL_DEFAULT_MAX_FILES, rawTrailMaxFiles } from '../utils/rawTrail
 import { WsPaths } from '../utils/workspacePaths';
 import { resolveTrailPath } from './trailPathResolver';
 import { sessionTrailFolder } from './sessionStorage';
-import { beginHostTrailTurn, completeHostTrailTurn } from './hostTrail';
+import { beginHostTrailTurn, completeHostTrailTurn } from './hostTrailTurns';
 import { sessionContributesToTrailAndMemory } from './agentSdkSessionStore';
 import { hostSlugOf } from '../utils/hostSlug';
 import { canonicalSessionName } from '../utils/runSessions';
@@ -32,7 +32,7 @@ export type TrailSubsystem =
      * With a `session` the raw trail goes to that session's storage
      * (src/services/sessionStorage.ts), `…/history/<host>/sessions/{session}/trail[/{category}]/`;
      * its prompt/answer turns go to the host trail (`beginHostTrailTurn` /
-     * `completeHostTrailTurn`, src/services/hostTrail.ts), not to a summary pair.
+     * `completeHostTrailTurn`, src/services/hostTrailTurns.ts), not to a summary pair.
      */
     | { type: 'anthropic'; category?: 'compaction' | 'memory'; session?: string }
     /** MCP server subsystem — trails tool calls routed through the in-process MCP server. */
@@ -369,7 +369,7 @@ export class TrailService {
 
     /**
      * Resolve the summary file path for external callers. An Anthropic
-     * session has none: its turns go to the host trail (hostTrail.ts).
+     * session has none: its turns go to the host trail (hostTrailTurns.ts).
      */
     getSummaryFilePath(kind: 'prompts' | 'answers', subsystem: TrailSubsystem, questId?: string): string | undefined {
         return this.resolveSummaryFile(kind, subsystem, questId);

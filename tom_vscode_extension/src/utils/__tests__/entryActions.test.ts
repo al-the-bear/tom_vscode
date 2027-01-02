@@ -22,7 +22,7 @@ import {
     parseEntryAction, parseEntryActions, questMasterPrompt,
 } from '../entryActions';
 import { answerSuggestionActionSet, decisionEntryActionSet, questionEntryActionSet, suggestionEntryActionSet } from '../qaEntryActionSets';
-import { parseAttentionAction } from '../../services/attentionStore';
+import { parseAttentionAction } from '../../services/needsAttention';
 import { decisionActionsError, normaliseTodoDecisions, setDecisionText } from 'tom_aiom_ts_api';
 import type { QaDecisionTodo, QaQuestionEntry } from '../qaView';
 import type { UserAnswer } from '../userAnswers';

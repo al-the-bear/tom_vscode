@@ -24,7 +24,7 @@ import {
     QA_TABS, trailItem, isOpenEntry, markShown, normaliseQaFilter, normaliseQaMarker, normaliseQaTab, questionEntries, questsOfFilter, tabEntries, tabOfEntry,
     type QaLiveAsk, type QaTrailInfo,
 } from '../qaView.js';
-import type { QaItem } from '../qaJournal.js';
+import type { QaItem } from '../qaJournalBlocks.js';
 import type { UserAnswer } from '../userAnswers.js';
 import { collectLiveAsks } from '../../services/qaLiveAsks.js';
 

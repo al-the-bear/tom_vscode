@@ -1,5 +1,5 @@
 /**
- * The Q&A page's host (src/handlers/qaPanel-handler.ts), the Q&A journal's writers (src/services/qaJournal.ts) and
+ * The Q&A page's host (src/handlers/qaPanel-handler.ts), the Q&A journal's writers (src/services/questionsAndAnswers.ts) and
  * the live tomAi_answerUser, driven through the vscode stub in a sandbox workspace of its own.
  *
  *   QA-1 the live tool stores into this window's store (in global storage), writes an `answerGiven` block to this
@@ -107,9 +107,9 @@ import { qaPanelTitle, SHOW_ANSWERS_COMMAND, SHOW_QA_COMMAND, answerLiveAsk, liv
 import { deleteAnswers, readAnswer, readAnswers, writeAnswer, type UserAnswer } from '../../utils/userAnswers.js';
 import { userNotificationRows } from '../../utils/userNotifications.js';
 import { findTodoById, readTodoFile, todoFileFormOf, updateTodoFromJson } from '../../managers/questTodoManager.js';
-import { appendProcessDecision, appendQuestionAsked, appendQuestionLogEntry } from '../../services/qaJournal.js';
-import { appendQaBlocks, parseQaJournal, qaJournalFileName } from '../../utils/qaJournal.js';
-import { QA_TRAIL_FOLDER, readQaTrail } from '../../utils/qaTrail.js';
+import { appendProcessDecision, appendQuestionAsked, appendQuestionLogEntry } from '../../services/questionsAndAnswers.js';
+import { appendQaBlocks, parseQaJournal, qaJournalFileName } from '../../utils/qaJournalBlocks.js';
+import { QA_TRAIL_FOLDER, readQaTrail } from '../../utils/qaTrailRecords.js';
 import { askUserImpl, type AskUserDeps } from '../../tools/ask-user-tool.js';
 import { AskUserRegistry } from '../../services/askUserRegistry.js';
 import { processResetJournalEntry } from '../../utils/processReset.js';
@@ -159,7 +159,7 @@ describe('the Q&A page', () => {
         assert.ok(stored.filedBy, 'the caller\'s filed_by is kept for an added todo');
         // The journal: this host's file, one answerGiven block naming the stored answer.
         assert.deepEqual(fs.readdirSync(QDIR).sort(), [qaJournalFileName(QUEST, HOST), QA_TRAIL_FOLDER].sort(), 'only the journal and the Q&A trail are written in the quest');
-        // The trail (utils/qaTrail.ts): the answer's own file.
+        // The trail (utils/qaTrailRecords.ts): the answer's own file.
         const trail = readQaTrail(QDIR);
         assert.deepEqual(trail.map((t) => [t.kind, t.status, t.title, t.text, t.host]), [['answer', 'given', 'Why is it slow?', 'Because of **x**.\n\n## Detail\n\n```\ncode\n```', HOST]]);
         assert.match(trail[0].file, /^\d{8}_\d{6}_Why-is-it-slow\.qa\.yaml$/);

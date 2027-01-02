@@ -8,7 +8,7 @@
 
 import * as os from 'os';
 
-import { closeAttentionItem, postAttentionItem, readAttentionEntry } from '../services/attentionStore';
+import { closeAttentionItem, postAttentionItem, readAttentionEntry } from '../services/needsAttention';
 import { OVER_LIMIT_ACTIONS, overLimitAttention, type OverLimitReport } from '../services/keeperOverLimit';
 import { KEEPER_RUN } from '../services/questKeeper';
 import { questKeeper } from '../services/questKeeperLive';
