@@ -1,7 +1,9 @@
 // @ts-nocheck
 // The remote header bar — see src/utils/remoteNav.ts (its model) and src/utils/remotePage.ts (which puts this script
-// first in every remote page). Drawn before the page's own content from window.__TOM_REMOTE__.nav: Home, the window's
-// quest (else its workspace), the tabs with their waiting badges, "N waiting in other windows", a note, and the
+// first in every remote page). Drawn before the page's own content from window.__TOM_REMOTE__.nav: Home, then the
+// window's quest in a row of its own (rmcfollow15: "Quest", its name and the window's workspace when it differs; a
+// window without a quest "Window" and its workspace; a machine-wide page "All windows"), never squeezed out by the
+// buttons beside Home and kept in view by the sticky header; the tabs with their waiting badges, "N waiting in other windows", a note, and the
 // connection slot the host script fills (the `tom-remote-connection` event). Beside Home the Notifications link with the
 // open count; `#tomNavPush` is the slot push.js fills (Turn on notifications). The menu (part-settings, Decisions
 // DP-part-settings-2): Devices (the paired devices, Revoke) and "Stop the remote control" — `remoteStop`, which the
@@ -63,6 +65,17 @@
         return wrap;
     }
 
+    /** The row naming what the page belongs to: the quest (else the window), and the window's workspace. */
+    function drawContext() {
+        var row = el('div', 'tom-nav-context');
+        row.id = 'tomNavContext';
+        var label = nav.quest ? 'Quest' : (nav.tabs && nav.tabs.length ? 'Window' : '');
+        if (label) { row.appendChild(el('span', 'tom-nav-context-label', label)); }
+        row.appendChild(el('span', 'tom-nav-title', nav.title || ''));
+        if (nav.quest && nav.workspace && nav.workspace !== nav.title) { row.appendChild(el('span', 'tom-nav-workspace', 'window ' + nav.workspace)); }
+        return row;
+    }
+
     function draw() {
         if (document.getElementById('tomNav')) { return; }
         var header = el('header', 'tom-nav');
@@ -77,9 +90,6 @@
             if (nav.notifications.open) { notes.appendChild(el('span', 'tom-nav-badge', String(nav.notifications.open))); }
             top.appendChild(notes);
         }
-        var title = el('span', 'tom-nav-title', nav.title || '');
-        if (nav.workspace && nav.workspace !== nav.title) { title.appendChild(el('span', 'tom-nav-workspace', nav.workspace)); }
-        top.appendChild(title);
         if (nav.waitingElsewhere > 0) {
             var elsewhere = el('a', 'tom-nav-elsewhere', nav.waitingElsewhere + ' waiting in other windows');
             elsewhere.href = '/';
@@ -91,6 +101,7 @@
         top.appendChild(connection);
         top.appendChild(drawMenu());
         header.appendChild(top);
+        header.appendChild(drawContext());
         if (nav.tabs && nav.tabs.length) {
             var tabs = el('nav', 'tom-nav-tabs');
             nav.tabs.forEach(function (tab) {

@@ -20,6 +20,10 @@
  *         over a connected page)
  *   RHO-6 the header bar: drawn before the page's content, Home, the title and workspace, the tabs (active, badge),
  *         "N waiting in other windows", the note, the connection slot
+ *   RHO-9 (rmcfollow15) the quest always visible: on every window-bound page (Q&A, Asks, Queue, Todos; their header
+ *         model from remoteNavModel) the quest has a row of its own under Home and the menu — "Quest", its name and
+ *         the window's workspace when it differs —, never cut off (it wraps); a machine-wide page's row reads "All
+ *         windows"; the header is sticky at the top, over the page's own content
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the JSDOM window and the fake socket */
@@ -28,6 +32,8 @@ import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as path from 'path';
 import { JSDOM } from 'jsdom';
+
+import { remoteNavModel } from '../remoteNav.js';
 
 const MEDIA = path.resolve(__dirname, '..', '..', '..', 'media');
 const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -61,7 +67,7 @@ function load(nav?: unknown) {
     Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: (t: string) => { copied.push(t); return Promise.resolve(); } } });
     w.__TOM_REMOTE__ = {
         page: { windowId: 'w1', panelId: 'remoteTestPage', params: { tab: 'x' } },
-        nav: nav ?? { home: '/', title: 'q1', workspace: 'ws', tabs: [
+        nav: nav ?? { home: '/', title: 'q1', quest: 'q1', workspace: 'ws', tabs: [
             { id: 'qa', label: 'Q&A', panelId: 'qaPanel', url: '/w/w1/qaPanel', active: false, badge: 2 },
             { id: 'queue', label: 'Queue', panelId: 'queueEditor', url: '/w/w1/queueEditor', active: true },
         ], waitingElsewhere: 3, note: 'The window was reloaded: this is its new window.' },
@@ -227,7 +233,7 @@ describe('the remote host script', () => {
         assert.equal(header.id, 'tomNav', 'before the page\'s content');
         assert.equal(p.$('.tom-nav-home').getAttribute('href'), '/');
         assert.equal(p.$('.tom-nav-title').firstChild.textContent, 'q1');
-        assert.equal(p.$('.tom-nav-workspace').textContent, 'ws');
+        assert.equal(p.$('.tom-nav-workspace').textContent, 'window ws');
         const tabs = [...p.w.document.querySelectorAll('.tom-nav-tab')].map((a: any) => [a.dataset.tab, a.getAttribute('href'), a.classList.contains('tom-nav-tab-active'), a.querySelector('.tom-nav-badge')?.textContent]);
         assert.deepEqual(tabs, [['qa', '/w/w1/qaPanel', false, '2'], ['queue', '/w/w1/queueEditor', true, undefined]]);
         assert.equal(p.$('.tom-nav-tab-active').getAttribute('aria-current'), 'page');
@@ -301,5 +307,35 @@ describe('the remote host script', () => {
         assert.ok(!bar || bar.hidden, 'no "Connecting…" bar');
         assert.equal(w.__tomRemoteConnectionState, 'connected');
         w.close();
+    });
+
+    test('RHO-9: the quest always visible on every window-bound page', () => {
+        for (const panelId of ['qaPanel', 'markdownBrowser', 'queueEditor', 'questTodoPanel']) {
+            const nav = remoteNavModel({ window: { windowId: 'w1', quest: 'vscode_extension', workspace: 'tom_agent_container' }, panelId });
+            const p = load(nav);
+            const header = p.$('#tomNav');
+            const rows = [...header.children].map((c: any) => c.className);
+            assert.deepEqual(rows.slice(0, 3), ['tom-nav-top', 'tom-nav-context', 'tom-nav-tabs'], `${panelId}: the quest row between the top row and the tabs`);
+            assert.equal(p.$('.tom-nav-top .tom-nav-title'), null, `${panelId}: the quest is not squeezed into the top row`);
+            assert.equal(p.$('.tom-nav-context-label').textContent, 'Quest');
+            assert.equal(p.$('.tom-nav-context .tom-nav-title').textContent, 'vscode_extension');
+            assert.equal(p.$('.tom-nav-context .tom-nav-workspace').textContent, 'window tom_agent_container');
+            assert.equal(p.$('.tom-nav-tab-active').dataset.tab, { qaPanel: 'qa', markdownBrowser: 'asks', queueEditor: 'queue', questTodoPanel: 'todos' }[panelId]);
+        }
+        const sameName = load(remoteNavModel({ window: { windowId: 'w2', quest: 'q1', workspace: 'q1' }, panelId: 'queueEditor' }));
+        assert.equal(sameName.$('.tom-nav-workspace'), null, 'the workspace only when it differs');
+        const noQuest = load(remoteNavModel({ window: { windowId: 'w3', workspace: 'ws' }, panelId: 'qaPanel' }));
+        assert.equal(noQuest.$('.tom-nav-context-label').textContent, 'Window');
+        assert.equal(noQuest.$('.tom-nav-context .tom-nav-title').textContent, 'ws');
+        const all = load(remoteNavModel({ panelId: 'userNotifications' }));
+        assert.equal(all.$('.tom-nav-context .tom-nav-title').textContent, 'All windows');
+        assert.equal(all.$('.tom-nav-context-label'), null);
+
+        const css = fs.readFileSync(path.join(MEDIA, 'remote', 'nav.css'), 'utf8');
+        const rule = (sel: string): string => { const m = css.match(new RegExp(`(^|\\n)${sel.replace(/\./g, '\\.')}\\s*\\{([^}]*)\\}`)); assert.ok(m, sel); return m![2]; };
+        assert.match(rule('.tom-nav'), /position: sticky;[^]*top: 0;[^]*z-index: 900;/, 'stays in view while the page scrolls');
+        const context = rule('.tom-nav-context');
+        assert.doesNotMatch(context, /nowrap|ellipsis/, 'never cut off');
+        assert.match(rule('.tom-nav-context .tom-nav-title'), /overflow-wrap: anywhere/);
     });
 });

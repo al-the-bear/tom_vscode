@@ -1,4 +1,5 @@
-/* The remote header bar (nav.js): sticky at the top, one column, touch-sized; the same on the desktop. */
+/* The remote header bar (nav.js): sticky at the top — the quest row stays in view while the page scrolls —, one
+   column, touch-sized; the same on the desktop. */
 .tom-nav {
     position: sticky;
     top: 0;
@@ -29,17 +30,35 @@
 }
 
 .tom-nav-title {
-    flex: 1;
     font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+}
+
+/* The quest (else the window) in a row of its own (rmcfollow15): it wraps, never cut off. */
+.tom-nav-context {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.5rem;
+    padding: 0 0.75rem 0.4rem;
+}
+
+.tom-nav-context-label {
+    font-size: 0.8em;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--vscode-descriptionForeground);
+}
+
+.tom-nav-context .tom-nav-title {
+    font-size: 1.05em;
+    overflow-wrap: anywhere;
 }
 
 .tom-nav-workspace {
-    margin-left: 0.5rem;
     font-weight: normal;
+    font-size: 0.9em;
     color: var(--vscode-descriptionForeground);
+    overflow-wrap: anywhere;
 }
 
 .tom-nav-elsewhere {
