@@ -15,6 +15,9 @@
  *   RDT-4 …outside a release in work (planned): written plain, no change item needed
  *   RDT-4b neededBy.release: a later release of the product written into the entry and read back by the runtime
  *         (`neededByRelease`); a release of another product, an earlier one or a malformed one refused
+ *   RDT-4c neededBy.deferred (dependency-change 1.5): an entry naming only the Blueprint's deferred scope items
+ *          (`DFSCP-…`) is written, `deferred` after `stages`, and read back by the runtime (`neededByDeferred`); a
+ *          malformed id refused
  *   RDT-5 refused with nothing written: an unknown provider (the providers listed), no change item in a release in work, an unknown change item, a malformed phase,
  *         no todo description (the entry schema requires one)
  *   RDT-6 the tools registered, categorised, available, documented
@@ -51,7 +54,7 @@ import { SpecDocument, specReleaseOfPrm } from 'tom_som_typescript_runtime';
 import { withTiming } from './_timing.js';
 import { fakesWithQuests, fullPlan } from '../../services/__tests__/_depApplyFakes.js';
 import {
-    RELEASE_DEPENDENCY_TOOLS, addDependencyChangeImpl, entriesAfter, fileDependencyChangesImpl, liveDependencyProposalPorts,
+    RELEASE_DEPENDENCY_TOOLS, addDependencyChangeImpl, dependencyEntry, entriesAfter, fileDependencyChangesImpl, liveDependencyProposalPorts,
     adoptedFragmentJson, replaceSubtreeJson, syncDependenciesImpl, type DependencyToolDeps,
 } from '../release-dependency-tools.js';
 import { resolveRelease } from '../spec-release-tools.js';
@@ -237,6 +240,25 @@ describe('the dependency tools', () => {
         }
         assert.equal(prmOf('1.3.0'), before, 'nothing written by a refusal');
         assert.equal((await run('1.4.0')).written, true, 'a bare version names the product\'s own release (written; the fixture\'s plan files only its own entries)');
+    });
+
+    test('RDT-4c: neededBy.deferred, the deferred scope items that wait for the change', async () => {
+        const entry = dependencyEntry(input({ neededBy: { byContract: 'phase3', deferred: ['DFSCP-SCOP-2'], stages: ['STAGE-PLAN-1'], features: ['FPE-ITEM-1'] } }) as never, 'DEP-9', 'PRV-PROV-1', 'change', []);
+        assert.deepEqual(Object.keys((entry.spec as { neededBy: object }).neededBy), ['features', 'stages', 'deferred', 'byContract'], 'deferred right after stages');
+        const d = deps(depRunner().answer);
+        const r = JSON.parse(await addDependencyChangeImpl(d, input({ release: 'app@1.3.0', changeItems: [], provider: 'PRV-PROV-1', form: 'change', neededBy: { deferred: ['DFSCP-SCOP-1', 'DFSCP-SCOP-2'] } }) as never)) as Json;
+        assert.equal(r.written, true, 'deferred alone is a need: ' + JSON.stringify(r).slice(0, 600));
+        const loaded = loadDocument(d, path.join(fx.folder('1.3.0'), 'app.prm.tomspecs.yaml'));
+        const release = specReleaseOfPrm(d.service.model, loaded.document)!;
+        assert.equal(release.dependencyChangesError ?? null, null, 'the entry passes dependency-change 1.5');
+        assert.deepEqual(release.dependencyChanges.find((x) => x.id === r.entry)!.neededByDeferred, ['DFSCP-SCOP-1', 'DFSCP-SCOP-2']);
+        const before = prmOf('1.3.0');
+        const refused = JSON.parse(await addDependencyChangeImpl(d, input({ release: 'app@1.3.0', changeItems: [], provider: 'PRV-PROV-1', form: 'change', neededBy: { deferred: ['SCOP-2'] } }) as never)) as Json;
+        assert.equal(refused.code, 'usageError');
+        assert.match(String(refused.error), /neededBy\.deferred` are the Blueprint's deferred scope items, DFSCP-…: SCOP-2/);
+        const none = JSON.parse(await addDependencyChangeImpl(d, input({ release: 'app@1.3.0', changeItems: [], provider: 'PRV-PROV-1', form: 'change', neededBy: { deferred: [] } }) as never)) as Json;
+        assert.match(String(none.error), /names nothing: give the change items, features, stages or deferred scope items/);
+        assert.equal(prmOf('1.3.0'), before, 'nothing written by a refusal');
     });
 
     test('RDT-5: refusals', async () => {

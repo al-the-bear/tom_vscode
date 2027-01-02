@@ -266,7 +266,7 @@ export interface AddDependencyChangeInput {
     form?: string;
     /** The document path of the interface in our specification. */
     interface: string;
-    neededBy: { changeItems?: string[]; features?: string[]; stages?: string[]; byContract?: string; byImplementation?: string; release?: string };
+    neededBy: { changeItems?: string[]; features?: string[]; stages?: string[]; deferred?: string[]; byContract?: string; byImplementation?: string; release?: string };
     /** The change items the entry serves (`CHI-ITEM-<n>`); in a release in work its marks are attributed to them. */
     changeItems?: string[] | string;
     todo: { title: string; description: string; priority?: string; due?: string };
@@ -287,6 +287,7 @@ export function dependencyEntry(input: AddDependencyChangeInput, id: string, pro
         ...(nb.changeItems?.length ? { changeItems: nb.changeItems } : {}),
         ...(nb.features?.length ? { features: nb.features } : {}),
         ...(nb.stages?.length ? { stages: nb.stages } : {}),
+        ...(nb.deferred?.length ? { deferred: nb.deferred } : {}),
         ...(nb.byContract ? { byContract: nb.byContract } : {}),
         ...(nb.byImplementation ? { byImplementation: nb.byImplementation } : {}),
         ...(nb.release?.trim() ? { release: nb.release.trim() } : {}),
@@ -318,7 +319,7 @@ function addInputProblem(input: AddDependencyChangeInput): string | undefined {
     if (!input.todo.description?.trim()) { return '`todo.description` is required: every entry of the PRM\'s dependency changes has one (it becomes the filed todo\'s description).'; }
     if (input.form !== undefined && !(DEPENDENCY_FORMS as readonly string[]).includes(input.form)) { return `\`form\` is one of ${DEPENDENCY_FORMS.join(', ')}.`; }
     const nb = input.neededBy;
-    if (!nb || typeof nb !== 'object') { return '`neededBy` is required: the change items, features or stages that need it, and the phases by which.'; }
+    if (!nb || typeof nb !== 'object') { return '`neededBy` is required: the change items, features, stages or deferred scope items that need it, and the phases by which.'; }
     if (input.todo.priority !== undefined && !['low', 'medium', 'high', 'critical'].includes(input.todo.priority)) { return '`todo.priority` is low, medium, high or critical.'; }
     if (input.todo.due !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.todo.due)) { return '`todo.due` is a date, YYYY-MM-DD.'; }
     for (const k of ['byContract', 'byImplementation'] as const) {
@@ -331,8 +332,10 @@ function addInputProblem(input: AddDependencyChangeInput): string | undefined {
     if (badFeatures.length) { return `\`neededBy.features\` are the Blueprint's features, FPE-…: ${badFeatures.join(', ')}.`; }
     const badStages = bad(nb.stages, /^STAGE-[A-Z0-9]+(-[A-Z0-9]+)*$/);
     if (badStages.length) { return `\`neededBy.stages\` are the Blueprint's stages, STAGE-…: ${badStages.join(', ')}.`; }
-    if (!nb.changeItems?.length && !nb.features?.length && !nb.stages?.length && !nb.byContract && !nb.byImplementation) {
-        return '`neededBy` names nothing: give the change items, features or stages that need it, or the phase by which.';
+    const badDeferred = bad(nb.deferred, /^DFSCP-[A-Z0-9]+(-[A-Z0-9]+)*$/);
+    if (badDeferred.length) { return `\`neededBy.deferred\` are the Blueprint's deferred scope items, DFSCP-…: ${badDeferred.join(', ')}.`; }
+    if (!nb.changeItems?.length && !nb.features?.length && !nb.stages?.length && !nb.deferred?.length && !nb.byContract && !nb.byImplementation) {
+        return '`neededBy` names nothing: give the change items, features, stages or deferred scope items that need it, or the phase by which.';
     }
     return undefined;
 }
@@ -887,9 +890,9 @@ export const ADD_DEPENDENCY_CHANGE_TOOL: SharedToolDefinition<AddDependencyChang
     description:
         'Write one dependency change into a release\'s `PRM` (`DEPCH`) with the next `DEP-<n>`, then file it at once (tomAi_fileDependencyChanges). '
         + '`provider` a provider of the `PRM` (`PRV-PROV-<n>` or its name); `form` (change, candidate, negotiation, fork, product) defaults from its kind; '
-        + '`interface` the document path in our specification; `neededBy` {changeItems, features, stages, byContract, byImplementation} (phases phase1…8), `release` (a later release of the product that needs the entry: the dependency check leaves it out of this release\'s gate); '
+        + '`interface` the document path in our specification; `neededBy` {changeItems, features, stages, deferred (`DFSCP-…`), byContract, byImplementation} (phases phase1…8), `release` (a later release of the same product that needs the entry: the dependency check leaves it out of this release\'s gate); '
         + '`todo` {title, description, priority, due}. In a release in work the write is release change marks attributed to `changeItems` '
-        + '(default: chat variable `active-change-items`; none: `noActiveChangeItem`). `neededBy.release` must be a later release of the same product. '
+        + '(default: chat variable `active-change-items`; none: `noActiveChangeItem`). '
         + '`existing` [`<quest>/<id>`]: todos that already do the work (e.g. completed in the provider\'s quest) are recorded for the entry instead of filed: each gets the entry\'s `source`, then `--applied` (`unknownTodo`, `sourceTaken`: one todo, one entry). '
         + 'Refused: `unknownProvider`, `unknownChangeItem`, `releaseClosed`, `revisionConflict`, `embeddedParse`. Answers '
         + '`{ok, entry, form, written, revision, changeMarks?, filed, recorded?}`.',
@@ -910,6 +913,7 @@ export const ADD_DEPENDENCY_CHANGE_TOOL: SharedToolDefinition<AddDependencyChang
                     changeItems: { type: 'array', items: { type: 'string' }, description: 'Change items of this release, `CHI-ITEM-<n>`.' },
                     features: { type: 'array', items: { type: 'string' }, description: 'The Blueprint\'s features, `FPE-…`.' },
                     stages: { type: 'array', items: { type: 'string' }, description: 'The Blueprint\'s stages, `STAGE-…`.' },
+                    deferred: { type: 'array', items: { type: 'string' }, description: 'The Blueprint\'s deferred scope items that wait for the change, `DFSCP-…`.' },
                     byContract: { type: 'string', description: 'The phase of ours before which the interface is agreed, phase1…8.' },
                     byImplementation: { type: 'string', description: 'The phase of ours before which it is in production at the provider, phase1…8.' },
                     release: { type: 'string', description: 'A later release of the same product that needs it, `<version>` or `<product>@<version>`: the dependency check leaves the entry out of this release\'s gate, and the next release\'s folder makes it its own.' },
