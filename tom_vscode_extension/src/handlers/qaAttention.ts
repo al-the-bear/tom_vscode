@@ -32,6 +32,7 @@ import {
     writeAttentionAnswer, type AttentionEntry, type AttentionItem,
 } from '../services/attentionStore';
 import { compareArchived, type ArchiveMark } from '../utils/qaArchive';
+import { attentionConcernsQuest, type EntryWindowSpec } from '../utils/qaWindowLinks';
 import { attentionTodoRecord, builtInEntryActions, CREATE_TODO_ACTION_ID, entryActionView, type EntryAction } from '../utils/entryActions';
 import { titleSlug } from '../utils/runningGroupTargets';
 import { renderQuestLogMarkdown } from '../utils/questLogMarkdown';
@@ -61,6 +62,8 @@ export interface AttentionRow {
     reminded?: string;
     /** In the NA Archive: since when, and its reminder. */
     archived?: ArchiveMark;
+    /** The quests its window links name (qawinlink1): where it comes from, the one its actions point at. */
+    windowSpec: EntryWindowSpec;
 }
 
 /** The editor's own actions on item `i` (qaactions1): Create todo, Send to quest master of its source quest. */
@@ -83,6 +86,10 @@ function rowOf(e: AttentionEntry, seen: string | undefined): AttentionRow {
         shownSince: attentionShownSince(i),
         ...(i.reminded ? { reminded: i.reminded } : {}),
         ...(i.archived ? { archived: { ...i.archived } } : {}),
+        windowSpec: {
+            ...(i.source.quest ? { fromQuest: i.source.quest } : {}),
+            ...((q) => (q ? { concernsQuest: q } : {}))(attentionConcernsQuest(i.actions, i.source.quest)),
+        },
     };
 }
 

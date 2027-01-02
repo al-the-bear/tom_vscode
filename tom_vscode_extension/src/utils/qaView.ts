@@ -278,6 +278,9 @@ export interface QaTodoInput {
     comprised_of?: unknown;
     /** The file it is in (its archived sibling for an archived todo). */
     _sourceFile?: string;
+    /** Who filed it: its quest is the window a decision todo comes from (qawinlink1). */
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's YAML key
+    filed_by?: { quest?: string };
 }
 
 /** One decision of a todo, as the Decisions tab shows it. */
@@ -372,6 +375,8 @@ export interface QaDecisionTodo {
     editable: boolean;
     /** The date it is ordered and counted by. */
     time: string;
+    /** The quest that filed it (`filed_by.quest`), when it is another (qawinlink1: its `from` window link). */
+    filedByQuest?: string;
 }
 
 /** The statuses in which a todo's decisions are read-only. */
@@ -414,6 +419,7 @@ export function decisionTodosOf(quest: string, todos: readonly QaTodoInput[]): Q
             waiting: status === 'decision-needed',
             editable: !DECISIONS_READ_ONLY.has(status),
             time: String(t.updated ?? t.created ?? ''),
+            ...(t.filed_by?.quest && t.filed_by.quest !== quest ? { filedByQuest: t.filed_by.quest } : {}),
         });
     }
     return out;

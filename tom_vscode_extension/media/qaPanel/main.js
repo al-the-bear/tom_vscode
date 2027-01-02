@@ -39,6 +39,9 @@
 // tab (qaarcfull1: the same card, every action posting as there), with its reminder and when it was archived, and
 // under it the archive bar: Restore posts restoreArchived {tab, key}, Change reminder changeReminder {tab, key},
 // Dismiss as on its own tab. A suggestion's Archive posts archiveSuggested {key}.
+// Every Needs attention, suggested, decision and archive entry about another window has its window links
+// (qawinlink1, `windowLinks` from the host): `from <quest> ↗` / `concerns <quest> ↗` post bringToFront {windowId}, or
+// {windowId: '', quest} for a quest with no open window (the host opens one); on the remote the quests as text.
 // On the remote (state.remote; the idea remote_control, part-qa) the page is one column under 600 px — the list, then
 // the entry with Back —, copies within the tap (the state's copy texts; a copy action's data-copy) instead of asking the
 // host, and leaves the desk-only "other window" link out; a Needs attention run started here shows its state, the end
@@ -292,7 +295,7 @@
                 + (r.run ? '<span>run ' + esc(r.run) + '</span>' : '')
                 + (r.todo ? '<span class="todo" title="The todo its item ran">' + todoLink(r.todo, r.quest) + '</span>' : '')
                 + (r.open ? '<span class="open" title="Waiting for your answer' + (r.otherWindow ? ' in another window' : '') + '">open'
-                    + (r.otherWindow && !state.remote ? ' · <a href="#" class="other-window" data-front-window="' + esc(r.frontWindow || '') + '" title="' + esc('Bring the window of quest ' + (r.quest || '?') + ' to the front') + '">other window</a>' : '') + '</span>' : '')
+                    + (r.otherWindow && !state.remote ? ' · ' + frontLinkHtml('other window', r.frontWindow || '', r.quest, 'Bring the window of quest ' + (r.quest || '?') + ' to the front') : '') + '</span>' : '')
                 + (r.unanswered ? '<span class="muted" title="Never answered: its window went away">unanswered</span>' : '')
                 + (r.unread ? '<span class="badge">unread</span>' : '')
                 + (r.isNew ? '<span class="badge">new</span>' : '')
@@ -321,7 +324,7 @@
         if (a.live) {
             // Open now: its card (answered right here, or shown where it waits).
             var where = a.live.mine || !a.live.frontWindow ? esc(a.live.where)
-                : '<a href="#" class="other-window" data-front-window="' + esc(a.live.frontWindow) + '" title="' + esc('Bring the window of quest ' + (a.live.quest || '?') + ' to the front') + '">' + esc(a.live.where) + '</a>';
+                : frontLinkHtml(a.live.where, a.live.frontWindow, a.live.quest, 'Bring the window of quest ' + (a.live.quest || '?') + ' to the front');
             return html + '<div class="live-where">Open in ' + where + '.</div><div class="live-card"></div>' + renderEntryActions('questions', a.key, a.actions);
         }
         (a.questions || []).forEach(function (q, i) {
@@ -483,6 +486,7 @@
                 + '<b class="dec-todo-title">' + esc(t.title) + '</b>'
                 + '<span class="status status-' + esc(t.status) + '">' + esc(t.status) + '</span>'
                 + '<span class="muted">' + esc(t.quest) + '</span>'
+                + windowLinksHtml(t.windowLinks)
                 + (t.isNew ? ' <span class="badge">new</span>' : '') + '</div>';
             if (open) {
                 html += '<div class="dec-todo-body">'
@@ -552,6 +556,7 @@
             + '<span>from ' + origin + '</span>'
             + (r.at ? '<span>' + esc(time(r.at)) + '</span>' : '')
             + (archived ? archivedAt(r) : '')
+            + windowLinksHtml(r.windowLinks)
             + '</div>'
             + (r.reason ? '<div class="sug-reason"><span class="muted">Why:</span> ' + esc(r.reason) + '</div>' : '')
             // A stored suggestion Add todo cannot create as it is (sugcheck1): the reason, and Add todo opens it to edit.
@@ -585,6 +590,36 @@
     /** The label of an action's Add and queue companion: `Create and queue` for Create todo, else `<label> and queue`. */
     function andQueueLabel(a) {
         return a.id === 'builtin-createTodo' ? 'Create and queue' : String(a.label).replace(/\u2026$|\.\.\.$/, '') + ' and queue';
+    }
+
+    /**
+     * A link that brings a window to the front (vscimpb208, qawinlink1): the Questions tab's `other window` and every
+     * entry's window links. Without a window (none of the quest is open) it names the quest, and a click opens its
+     * workspace; the host sends `bringToFront` either way.
+     */
+    function frontLinkHtml(text, windowId, quest, title) {
+        return '<a href="#" class="other-window" data-front-window="' + esc(windowId || '') + '"' + (quest ? ' data-front-quest="' + esc(quest) + '"' : '')
+            + ' title="' + esc(title) + '">' + esc(text) + '</a>';
+    }
+
+    /** What an entry's window link says: `from <quest>`, `concerns <quest>`, or the quest alone when it is both. */
+    var WINDOW_ROLE = { from: 'from ', concerns: 'concerns ', both: '' };
+
+    /**
+     * An entry's window links (qawinlink1, built by the host: utils/qaWindowLinks.ts): `from <quest> ↗` and
+     * `concerns <quest> ↗`, each bringing that window to the front, or opening a window of the quest when none is
+     * open. On the remote there is no window switching: the quests as text.
+     */
+    function windowLinksHtml(links) {
+        if (!links || !links.length) { return ''; }
+        return links.map(function (l) {
+            var label = WINDOW_ROLE[l.role] + l.quest;
+            if (state.remote) { return '<span class="win-link">' + esc(label) + '</span>'; }
+            var title = l.windowId
+                ? 'Bring the window of quest ' + l.quest + ' to the front'
+                : 'No window of quest ' + l.quest + ' is open: opens a window of quest ' + l.quest;
+            return '<span class="win-link">' + frontLinkHtml(label + ' \u2197', l.windowId || '', l.quest, title) + '</span>';
+        }).join('');
     }
 
     /** The codicon of an action's kind (the one action set of every entry, qaactions1). */
@@ -671,6 +706,7 @@
             + (s.cwd ? '<span>in <span class="id">' + esc(s.cwd) + '</span></span>' : '')
             + '<span title="' + esc(r.created) + '">since ' + esc(time(r.created)) + '</span>'
             + (archived ? archivedAt(r) : '')
+            + windowLinksHtml(r.windowLinks)
             + '</div>'
             + (waiting ? '<div class="att-waiting"><span class="codicon codicon-loading"></span> ' + (s.script === 'tomAi_needsAttention' ? 'An agent' : 'A script') + ' is waiting for your answer.</div>' : '')
             + (r.answered ? '<div class="att-answered">Answered: <b>' + esc(r.answered.label) + '</b> at ' + esc(time(r.answered.at)) + (r.mode === 'wait' ? ' — the script that waits for it closes the item' : '') + '</div>' : '')
@@ -852,8 +888,8 @@
         if (btn) { vscode.postMessage({ type: btn.getAttribute('data-action'), tab: state && state.tab === 'answers' ? 'answers' : 'questions' }); }
     });
 
-    // `open · other window` and the detail's "the window of <quest>" (vscimpb208): that window brought to the front;
-    // caught before the list selects the row.
+    // `open · other window`, the detail's "the window of <quest>" (vscimpb208) and every entry's window link
+    // (qawinlink1): that window brought to the front; caught before the list selects the row or a section folds.
     document.addEventListener('click', function (ev) {
         var front = ev.target && ev.target.closest ? ev.target.closest('.other-window') : null;
         if (!front) { return; }
@@ -861,7 +897,10 @@
         ev.stopPropagation();
         // Bringing a window to the front is only at the desk.
         if (state && state.remote) { return; }
-        vscode.postMessage({ type: 'bringToFront', windowId: front.getAttribute('data-front-window') || '' });
+        var windowId = front.getAttribute('data-front-window') || '';
+        // No window of the quest is open (qawinlink1): the host opens one.
+        var quest = !windowId ? front.getAttribute('data-front-quest') : '';
+        vscode.postMessage(quest ? { type: 'bringToFront', windowId: '', quest: quest } : { type: 'bringToFront', windowId: windowId });
     }, true);
     // An entry action of any tab (qaactions1): the host runs it.
     document.addEventListener('click', function (ev) {

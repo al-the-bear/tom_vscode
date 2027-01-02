@@ -18,6 +18,7 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 import * as vscode from 'vscode';
 import { loadAllWindowStates } from '../services/windowState';
+import { WsPaths } from '../utils/workspacePaths';
 import { entryFrontWindow, frontableWindowIds, windowWorkspaceUri, type HeartbeatState } from '../utils/windowHeartbeat';
 
 /** This window's `workspaceUri` heartbeat field: its workspace file, else its first folder; none without either. */
@@ -46,14 +47,41 @@ export function entryFrontWindowResolver(thisWindowId: string, now = Date.now())
  * A page's `bringToFront` message (an entry's icon in @TOM INFO, vscimpb172): window `windowId` brought to the front;
  * when that cannot be (the window is gone), the user is told. Answers whether `msg` was one.
  */
-export async function handleBringToFrontMessage(msg: unknown, bring: (windowId: string) => Promise<boolean> = bringWindowToFront): Promise<boolean> {
-    const m = msg as { type?: unknown; windowId?: unknown } | undefined;
+export async function handleBringToFrontMessage(
+    msg: unknown,
+    bring: (windowId: string) => Promise<boolean> = bringWindowToFront,
+    openQuest: (quest: string) => Promise<boolean> = openQuestWindow,
+): Promise<boolean> {
+    const m = msg as { type?: unknown; windowId?: unknown; quest?: unknown } | undefined;
     if (!m || m.type !== 'bringToFront') { return false; }
     const windowId = typeof m.windowId === 'string' ? m.windowId : '';
+    // A quest with no open window (qawinlink1): its workspace opened in a new window.
+    if (!windowId && typeof m.quest === 'string' && m.quest) {
+        if (!await openQuest(m.quest)) {
+            void vscode.window.showWarningMessage(`Quest ${m.quest} has no workspace file here (_ai/quests/${m.quest}/${m.quest}.code-workspace): there is no window to open.`);
+        }
+        return true;
+    }
     if (!windowId || !await bring(windowId)) {
         void vscode.window.showWarningMessage('That window is gone (closed, or not answering): it cannot be brought to the front.');
     }
     return true;
+}
+
+/**
+ * Open a window of quest `quest` (qawinlink1: an entry's window link when no window of the quest is open): its
+ * workspace file `_ai/quests/<quest>/<quest>.code-workspace` in a new window. False when it has none here.
+ */
+export async function openQuestWindow(quest: string, aiRoot: string | undefined = WsPaths.aiRoot, open: (file: string) => Promise<void> = openInNewWindow): Promise<boolean> {
+    if (!aiRoot || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(quest)) { return false; }
+    const file = path.join(aiRoot, 'quests', quest, `${quest}.code-workspace`);
+    if (!fs.existsSync(file)) { return false; }
+    await open(file);
+    return true;
+}
+
+async function openInNewWindow(file: string): Promise<void> {
+    await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(file), { forceNewWindow: true });
 }
 
 /** The running VS Code's command-line launcher: `<appRoot>/bin/code`, `code.cmd` on Windows. */

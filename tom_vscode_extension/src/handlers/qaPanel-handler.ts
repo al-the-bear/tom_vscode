@@ -138,6 +138,7 @@ import { allLivePickers, onLivePickersChange } from '../services/livePickers';
 import { listWindowInteractions, windowRequestsOwnWindow } from '../services/windowRequests';
 import { answerRowAsk, revealRowMdAsk } from '../services/inlineAnswers';
 import { loadAllWindowStates } from '../services/windowState';
+import { entryWindowLinks, type EntryWindowLink, type EntryWindowSpec, type WindowLinkContext } from '../utils/qaWindowLinks';
 import { isWindowAlive } from '../utils/windowHeartbeat';
 import { bringWindowToFront, entryFrontWindowResolver, handleBringToFrontMessage } from './windowFront';
 import type { PageConfirmRequest, PageHost, PickerPort } from '../utils/pageHost';
@@ -292,6 +293,18 @@ export function questionDetail(e: QaQuestionEntry): Record<string, unknown> {
     };
 }
 
+/** This window's view of the machine's windows, for an entry's window links (qawinlink1). */
+function liveWindowLinkContext(): WindowLinkContext {
+    let states: ReturnType<typeof loadAllWindowStates> = [];
+    try { states = loadAllWindowStates(); } catch { /* none readable: no window is open but this one */ }
+    return { states, ownWindowId: ownWindowId(), ownQuest: WsPaths.getWorkspaceQuestId() || undefined, now: Date.now() };
+}
+
+/** A row with its window links (`windowLinks`, from its `windowSpec`), resolved against `ctx`. */
+export function withWindowLinks(ctx: WindowLinkContext): <T extends { windowSpec?: EntryWindowSpec }>(row: T) => T & { windowLinks: EntryWindowLink[] } {
+    return (row) => ({ ...row, windowLinks: row.windowSpec ? entryWindowLinks(row.windowSpec, ctx) : [] });
+}
+
 /** A Decisions-tab section: one todo with its main fields and its decisions (the texts rendered as Markdown). */
 function decisionTodoView(t: QaDecisionTodo, isNew: boolean): Record<string, unknown> {
     return {
@@ -310,6 +323,8 @@ function decisionTodoView(t: QaDecisionTodo, isNew: boolean): Record<string, unk
         time: t.time,
         isNew,
         actions: decisionEntryActionSet(t).actions.map(entryActionView),
+        // Its window links (qawinlink1): its quest, and the quest that filed it when another.
+        windowSpec: { concernsQuest: t.quest, ...(t.filedByQuest ? { fromQuest: t.filedByQuest } : {}) },
     };
 }
 
@@ -359,6 +374,8 @@ function suggestionRow(e: SuggestedTodoEntry): Record<string, unknown> & { at: s
         ...(origin ? { origin } : {}), ...(e.reason ? { reason: e.reason } : {}), ...(addProblem ? { addProblem } : {}),
         ...(e.archive ? { archived: { ...e.archive } } : {}),
         actions: suggestionEntryActionSet(e).actions.map(entryActionView),
+        // Its window links (qawinlink1): the quest that filed it, the quest it is suggested for.
+        windowSpec: { ...(e.filedBy?.quest ? { fromQuest: e.filedBy.quest } : {}), concernsQuest: e.quest },
     };
 }
 
@@ -399,6 +416,7 @@ export function suggestedRows(quests: readonly string[], query = ''): Array<Reco
                 key: `a|${a.id}|${index}`, source: 'answer', quest: t.quest, id: String(t.todo.id),
                 title: typeof t.todo.title === 'string' ? t.todo.title : '', descriptionHtml: descriptionHtml(t.todo), at: a.at,
                 origin, answerId: a.id, answerTitle: a.title, ...(addProblem ? { addProblem } : {}),
+                windowSpec: { fromQuest: origin.quest, concernsQuest: t.quest },
                 actions: (answerSuggestionActionSet(a, index)?.actions ?? []).map(entryActionView),
             });
         });
@@ -551,6 +569,8 @@ export class QaPageSession {
         const dir = answersDir();
         const stored = dir ? readAnswers(dir) : [];
         const front = entryFrontWindowResolver(ownWindowId());
+        // The window links of the entries (qawinlink1), resolved once for the page.
+        const links = withWindowLinks(liveWindowLinkContext());
         const selected = (tab === 'questions' || tab === 'answers') && chosen ? questionDetail(chosen) : null;
         const state = {
             type: 'state',
@@ -570,11 +590,11 @@ export class QaPageSession {
             selected,
             // A decision todo named by the page's URL (`?todo`) is opened on the Decisions tab.
             ...(tab === 'decisions' && selectedKey && decisions.some((d) => d.key === selectedKey) ? { selectedDecision: selectedKey } : {}),
-            decisions: decisions.map((e) => decisionTodoView(e, isNewEntry(e, 'decisions', marker))),
-            suggested,
-            attention,
-            naArchive,
-            todoArchive,
+            decisions: decisions.map((e) => links(decisionTodoView(e, isNewEntry(e, 'decisions', marker)))),
+            suggested: suggested.map(links),
+            attention: attention.map(links),
+            naArchive: naArchive.map(links),
+            todoArchive: todoArchive.map(links),
             total: stored.length,
             unread: stored.filter((a) => !a.read).length,
             limit: ANSWERS_WARN_LIMIT,

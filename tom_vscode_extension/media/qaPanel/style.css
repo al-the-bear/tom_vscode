@@ -218,3 +218,8 @@ body.remote a.other-window { pointer-events: none; color: inherit; text-decorati
 .att-run-state.state-done { color: var(--vscode-charts-green, #3fb950); }
 .att-run-state.state-failed { color: var(--vscode-errorForeground, #f85149); }
 .att-run-tail { max-height: 18em; overflow: auto; background: var(--vscode-textCodeBlock-background); padding: 6px 8px; white-space: pre-wrap; font-family: var(--vscode-editor-font-family); font-size: 0.85em; }
+
+/* An entry's window links (qawinlink1): `from <quest> ↗`, `concerns <quest> ↗`; on the remote the quests as text. */
+.win-link { white-space: nowrap; }
+.win-link a.other-window { text-decoration: none; }
+.win-link a.other-window:hover { text-decoration: underline; }

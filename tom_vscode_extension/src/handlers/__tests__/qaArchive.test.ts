@@ -26,6 +26,11 @@
  *   QARH-8 an archived suggestion: an entry action that does not end it (Copy) keeps it archived; added or dismissed,
  *          its archive line goes with it and no reminder brings it back
  *   (A waiting `mode: wait` item is never archived — QARH-1 — so no waiting call is answered from the archive.)
+ *
+ *   QARH-9 the window links (qawinlink1): a Needs attention row names the quest it comes from and the one its
+ *          `queueTodo` action goes into, a suggestion's the quest that filed it and the one it is for; resolved, the
+ *          live windows are linked, the same in the archive; a `bringToFront` naming a quest without a window opens
+ *          its workspace file (a quest without one is told)
  */
 
 import { describe, test, after } from 'node:test';
@@ -73,7 +78,8 @@ stub.window.showQuickPick = async (items: Json): Promise<Json> => {
 import { setExtensionPath } from '../handler_shared.js';
 import { configureAnswersStore } from '../../services/userAnswersStore.js';
 import { configureNotificationLog } from '../../services/notificationLog.js';
-import { archiveEntry, initQaPanel, runQaEntryAction, showAnswers, suggestedArchiveRows, suggestedRows } from '../qaPanel-handler.js';
+import { archiveEntry, initQaPanel, runQaEntryAction, showAnswers, suggestedArchiveRows, suggestedRows, withWindowLinks } from '../qaPanel-handler.js';
+import { handleBringToFrontMessage, openQuestWindow } from '../windowFront.js';
 import { attentionArchiveRows, attentionRows, setAttentionActionTarget } from '../qaAttention.js';
 import type { EntryActionPorts } from '../entryActionRunner.js';
 import * as store from '../../services/attentionStore.js';
@@ -331,5 +337,41 @@ describe('the NA Archive and the TODO Archive', () => {
         } finally {
             setAttentionActionTarget(undefined);
         }
+    });
+
+    test('QARH-9: the window links', async () => {
+        const live = new Date().toISOString();
+        const ctx = {
+            ownWindowId: 'w-test', ownQuest: QUEST, now: Date.now(),
+            states: [{ windowId: 'w-test', activeQuest: QUEST, heartbeat: live }, { windowId: 'w-core', activeQuest: 'tom_core', heartbeat: live }, { windowId: 'w-build', activeQuest: 'build_tom', heartbeat: live }],
+        };
+        const links = withWindowLinks(ctx);
+        scriptItem('wl1', new Date().toISOString(), { source: { host: 'mbp', quest: 'tom_core' }, actions: [{ id: 'q', label: 'Queue', kind: 'queueTodo', todo: 'build_tom/t1' }] });
+        const row = attentionRows().find((r) => r.id === 'wl1')!;
+        assert.deepEqual(row.windowSpec, { fromQuest: 'tom_core', concernsQuest: 'build_tom' });
+        assert.deepEqual(links(row).windowLinks, [{ role: 'from', quest: 'tom_core', windowId: 'w-core' }, { role: 'concerns', quest: 'build_tom', windowId: 'w-build' }]);
+        assert.ok(store.archiveAttentionItem('wl1', mark()));
+        assert.deepEqual(links(attentionArchiveRows().find((r) => r.id === 'wl1')!).windowLinks.map((l) => l.windowId), ['w-core', 'w-build'], 'the same in the archive');
+        assert.ok(fileSuggestedTodo(QUEST, { id: 'sug9_aaaa-links', title: 'Links', description: 'L.\n\nDONE WHEN l.', status: 'not-started', priority: 'low' }, { quest: 'tom_core', run: 'default' }).ok);
+        const sug = suggestedRows([QUEST]).find((r) => r.id === 'sug9_aaaa-links')! as Json;
+        assert.deepEqual(sug.windowSpec, { fromQuest: 'tom_core', concernsQuest: QUEST });
+        assert.deepEqual(links(sug).windowLinks, [{ role: 'from', quest: 'tom_core', windowId: 'w-core' }], 'its own quest is this window: no concerns link');
+        // The page state carries them.
+        await send({ type: 'tab', tab: 'suggested' });
+        assert.ok(Array.isArray(lastState().suggested.find((r: Json) => r.id === 'sug9_aaaa-links').windowLinks));
+
+        // A quest without an open window: its workspace opened; none there, the user is told.
+        const opened: string[] = [];
+        const aiRoot = path.join(WS, '_ai');
+        fs.mkdirSync(path.join(aiRoot, 'quests', 'tom_uam'), { recursive: true });
+        fs.writeFileSync(path.join(aiRoot, 'quests', 'tom_uam', 'tom_uam.code-workspace'), '{}');
+        assert.equal(await openQuestWindow('tom_uam', aiRoot, async (f) => { opened.push(f); }), true);
+        assert.deepEqual(opened, [path.join(aiRoot, 'quests', 'tom_uam', 'tom_uam.code-workspace')]);
+        assert.equal(await openQuestWindow('nope', aiRoot, async (f) => { opened.push(f); }), false);
+        const asked: string[] = [];
+        assert.equal(await handleBringToFrontMessage({ type: 'bringToFront', windowId: '', quest: 'tom_uam' }, async () => { asked.push('bring'); return true; }, async (q) => { asked.push(`open ${q}`); return true; }), true);
+        assert.deepEqual(asked, ['open tom_uam'], 'no window: the quest\'s workspace');
+        await handleBringToFrontMessage({ type: 'bringToFront', windowId: 'w-core' }, async (w) => { asked.push(`bring ${w}`); return true; }, async () => true);
+        assert.equal(asked.pop(), 'bring w-core');
     });
 });
