@@ -252,4 +252,26 @@ describe('quest memory in the quest folder', () => {
         const own = parseMemoryEntries(fs.readFileSync(path.join(memoryDir(), OWN), 'utf-8')).map((e) => parseCandidateText(e.text).text);
         assert.deepEqual(own, ['A new candidate.']);
     });
+
+    test('QUMESE-9: prepend keeps a curated file and stamps the host slug (journalwriters)', () => {
+        assert.equal(currentMemoryHost(), hostSlugOf(), 'new entries name the host slug, not os.hostname()');
+        assert.doesNotMatch(currentMemoryHost(), /[.A-Z]/);
+        const file = path.join(memoryDir(), 'decisions.md');
+        const curated = [
+            '# Decisions', '', 'Prose the user wrote.', '', '## Branches', '', '- plain bullet, no stamp',
+            '- 2026-06-01T00:00:00.000Z [Old-Host.local] An old entry keeps its host.', '', '## Later', '', 'More prose.', '',
+        ].join('\n');
+        put(file, curated);
+        svc.prepend('quest', 'decisions.md', 'A new fact.', QUEST);
+        const after = fs.readFileSync(file, 'utf-8').split('\n');
+        for (const kept of ['# Decisions', 'Prose the user wrote.', '## Branches', '- plain bullet, no stamp', '## Later', 'More prose.']) {
+            assert.ok(after.includes(kept), `kept: ${kept}`);
+        }
+        const oldAt = after.indexOf('- 2026-06-01T00:00:00.000Z [Old-Host.local] An old entry keeps its host.');
+        assert.ok(oldAt > 0, 'the old entry, its host as written');
+        assert.match(after[oldAt - 1], new RegExp(`^- \\S+ \\[${hostSlugOf()}\\] A new fact\\.$`), 'inserted above the first entry, under the host slug');
+        assert.equal(after.length, curated.split('\n').length + 1, 'one line more, nothing lost');
+        svc.prepend('quest', 'plain.md', 'First.', QUEST);
+        assert.match(fs.readFileSync(path.join(memoryDir(), 'plain.md'), 'utf-8'), new RegExp(`^- \\S+ \\[${hostSlugOf()}\\] First\\.\\n$`));
+    });
 });

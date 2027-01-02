@@ -19,7 +19,6 @@ import { layoutWorkspaceFolder } from '../utils/workspaceLayout';
 import { saveSessionId, sessionFilePath } from './agentSdkSessionStore';
 import { clearSessionConversation } from './directSessionHistory';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { FsUtils } from '../utils/fsUtils';
@@ -124,7 +123,11 @@ const CHARS_PER_TOKEN = 4;
 export interface MemoryEntry {
     /** ISO-8601 timestamp the entry was first written. */
     ts: string;
-    /** Host that produced the entry; `os.hostname()` at write time, or `legacy` for migrated content. */
+    /**
+     * Host that produced the entry: the host slug at write time (utils/hostSlug.ts, as the candidates file, the trail
+     * and the Q&A journal name the host); an older entry keeps the `os.hostname()` it was written with; `legacy` for
+     * migrated content.
+     */
     host: string;
     /** Entry text — already stripped of the `- <ts> [<host>] ` prefix. */
     text: string;
@@ -192,13 +195,32 @@ export function entryTextFromLine(line: string): string {
     return m ? m[3].trim() : line.trim().replace(/^[-*+]\s+/, '').trim();
 }
 
+/** The host a new entry names: the host slug, one spelling of the host across the journals (journalwriters). */
 const HOST_NAME = (() => {
     try {
-        return os.hostname() || 'unknown';
+        return hostSlugOf();
     } catch {
-        return 'unknown';
+        return 'unknown-host';
     }
 })();
+
+/**
+ * `body` with `fresh` entries added (see {@link TwoTierMemoryService.prepend}): an entries-only body re-serialised,
+ * merged and newest first; a body with anything else (headings, plain bullets, prose) kept line for line, the fresh
+ * entries it does not hold yet inserted above its first entry, or appended when it has none.
+ */
+export function prependMemoryEntries(body: string, fresh: readonly MemoryEntry[]): string {
+    const lines = body ? body.replace(/\r?\n$/, '').split(/\r?\n/) : [];
+    const curated = lines.some((l) => l.trim() !== '' && !ENTRY_RE.test(l));
+    if (!curated) { return serialiseMemoryEntries(dedupAndSortEntries([...fresh, ...parseMemoryEntries(body)])); }
+    const have = new Set(parseMemoryEntries(body).map((e) => `${e.ts}${e.text}`));
+    const adding = dedupAndSortEntries([...fresh]).filter((e) => !have.has(`${e.ts}${e.text}`));
+    if (!adding.length) { return body.endsWith('\n') || !body ? body : `${body}\n`; }
+    const block = serialiseMemoryEntries(adding).replace(/\n$/, '').split('\n');
+    const first = lines.findIndex((l) => ENTRY_RE.test(l));
+    const out = first >= 0 ? [...lines.slice(0, first), ...block, ...lines.slice(first)] : [...lines, ...(lines.length && lines[lines.length - 1].trim() !== '' ? [''] : []), ...block];
+    return `${out.join('\n')}\n`;
+}
 
 /** Internal-use helper for tests: the host stamp this process writes with. */
 export function currentMemoryHost(): string { return HOST_NAME; }
@@ -276,12 +298,18 @@ export class TwoTierMemoryService {
      *     `- 2026-06-01T08:45:07.182Z [mbp.local] User prefers terse commits.`
      *
      * Each line in `content` becomes one entry, stamped with the
-     * current time + `os.hostname()`. Lines already in canonical form
+     * current time + the host slug. Lines already in canonical form
      * (carry a leading-timestamp prefix) are taken at face value — the
-     * caller has already done the stamping. On write the full
-     * file is re-serialised in canonical form: existing legacy lines
-     * (those without timestamps) are stripped, all entries are
-     * deduped by `(ts, text)`, and the result is sorted newest-first.
+     * caller has already done the stamping.
+     *
+     * - **An entries-only file** (every line an entry, or blank) is
+     *   re-serialised in canonical form: all entries deduped by
+     *   `(ts, text)` and sorted newest-first.
+     * - **A curated file with more** — `##` headings, plain bullets,
+     *   prose — keeps every line where it is (journalwriters): the new
+     *   entries not in it yet go in above its first entry, newest first,
+     *   or at its end when it has none; nothing of it is reordered or
+     *   dropped.
      *
      * Name kept as `prepend` for back-compat; semantics are now
      * "merge-and-sort" rather than literal prepend, but the on-disk
@@ -289,9 +317,8 @@ export class TwoTierMemoryService {
      */
     prepend(scope: MemoryScope, file: string, content: string, questId?: string): void {
         const stamped = this.stampNewLines(content);
-        const existing = parseMemoryEntries(this.read(scope, file, questId));
-        const combined = dedupAndSortEntries([...stamped, ...existing]);
-        this.write(scope, file, serialiseMemoryEntries(combined), questId);
+        const body = this.read(scope, file, questId);
+        this.write(scope, file, prependMemoryEntries(body, stamped), questId);
     }
 
     /**

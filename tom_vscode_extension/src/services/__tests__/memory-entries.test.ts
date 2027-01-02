@@ -7,6 +7,8 @@
  *   - serialiseMemoryEntries emits one bullet per line ending with `\n`
  *   - dedupAndSortEntries dedups by (ts, text) and sorts newest first
  *   - round-trip parse/serialise preserves canonical entries
+ *   - prependMemoryEntries: an entries-only body merged newest first; a curated body (headings, plain bullets, prose)
+ *     kept line for line, new entries above its first entry or appended, duplicates not added (journalwriters)
  */
 
 import test, { describe } from 'node:test';
@@ -21,6 +23,7 @@ installVscodeStub({});
 import {
     dedupAndSortEntries,
     parseMemoryEntries,
+    prependMemoryEntries,
     serialiseMemoryEntries,
     type MemoryEntry,
 } from '../memory-service.js';
@@ -115,5 +118,31 @@ describe('memory-service round-trip', () => {
             '- 2026-06-01T08:00:00.000Z [a] fact one',
             '- 2026-06-01T09:00:00.000Z [b] fact two',
         ]);
+    });
+});
+
+describe('memory-service.prependMemoryEntries', () => {
+    const e = (ts: string, text: string): MemoryEntry => ({ ts, host: 'mbp', text });
+    const NEW = e('2026-06-05T00:00:00.000Z', 'New.');
+
+    test('an entries-only body is merged newest first', () => {
+        const body = '- 2026-06-01T00:00:00.000Z [x] Old.\n';
+        assert.equal(prependMemoryEntries(body, [NEW]), '- 2026-06-05T00:00:00.000Z [mbp] New.\n- 2026-06-01T00:00:00.000Z [x] Old.\n');
+        assert.equal(prependMemoryEntries('', [NEW]), '- 2026-06-05T00:00:00.000Z [mbp] New.\n');
+    });
+
+    test('a curated body keeps every line; new entries go above the first entry', () => {
+        const body = '## Head\n\nprose\n- plain\n- 2026-06-01T00:00:00.000Z [x] Old.\n\n## Other\ntext\n';
+        assert.equal(prependMemoryEntries(body, [NEW]),
+            '## Head\n\nprose\n- plain\n- 2026-06-05T00:00:00.000Z [mbp] New.\n- 2026-06-01T00:00:00.000Z [x] Old.\n\n## Other\ntext\n');
+    });
+
+    test('a curated body without entries gets them appended after a blank line', () => {
+        assert.equal(prependMemoryEntries('## Head\nprose', [NEW]), '## Head\nprose\n\n- 2026-06-05T00:00:00.000Z [mbp] New.\n');
+    });
+
+    test('an entry already there is not added twice', () => {
+        const body = '## Head\n- 2026-06-05T00:00:00.000Z [other] New.\n';
+        assert.equal(prependMemoryEntries(body, [NEW]), body);
     });
 });

@@ -9,13 +9,15 @@
  *   RVR-4 the limit's choices: the user any; a deputy after the delay, Another round once, never Accept, not with
  *         "wait for me"
  *   RVR-5 the review file, the follow-up todo, the limit event's text
+ *   RVR-6 a finding is one line: text, change and an earlier text folded; the parenthesis labels its parts, the
+ *         repository as code, so a path holding `, ` or a check's name is read as a repository (journalwriters)
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-    failedRounds, followUpTodo, lastVerdict, limitChoiceRefusal, limitEventText, limitReached, numberFindings, openFindings,
+    failedRounds, findingHead, followUpTodo, lastVerdict, limitChoiceRefusal, limitEventText, limitReached, numberFindings, oneLine, openFindings,
     parseReviewState, planRework, reviewFileText, reviewStateText, verdictProblem, type ReviewFinding, type ReviewState,
 } from '../reviewRecords.js';
 
@@ -99,11 +101,29 @@ describe('the review records', () => {
         assert.match(file, /^# Review round 2 of g/);
         assert.match(file, /`tom_ai\/vscode` \(main\): `aaaaaaaaaa\.\.bbbbbbbbbb`, 1 commit, 1 by others/);
         assert.match(file, /\| 4 \| tests \| failed \| two \\\| fail \|/);
-        assert.match(file, /\*\*R2-1\*\* \(blocking, tom_ai\/vscode\): a bug\n {2}- Required change: fix it/);
+        assert.match(file, /\*\*R2-1\*\* \(blocking; repository `tom_ai\/vscode`\): a bug\n {2}- Required change: fix it/);
         assert.match(file, /\*\*R1-1\*\* fixed: old/);
         const fu = followUpTodo({ groupId: 'g_alas-group', findings: [A], dateCode: 'alkk', kind: 'advisory' });
         assert.deepEqual([fu.id, fu.priority, fu.tags], ['fu_alkk-review-group', 'low', ['review-follow-up']]);
         assert.equal(followUpTodo({ groupId: 'g', findings: [B], dateCode: 'alkk', kind: 'accepted' }).priority, 'medium');
         assert.match(limitEventText('g', 'q', '3 review rounds failed', 15), /within 15 minutes[\s\S]*tomAi_resolveReviewLimit[\s\S]*never Accept as it is/);
+    });
+
+    test('RVR-6: one line, an unambiguous parenthesis', () => {
+        assert.equal(oneLine('a\n  b\r\nc  '), 'a b c');
+        assert.equal(oneLine('x | y\nz', { cell: true }), 'x \\| y z');
+        assert.equal(findingHead({ severity: 'advisory' }), 'advisory');
+        assert.equal(findingHead({ severity: 'blocking', repository: 'tom_ai/a, tests', check: 'tests' }), 'blocking; repository `tom_ai/a, tests`; check tests');
+        assert.equal(findingHead({ severity: 'blocking', repository: 'odd`name' }), 'blocking; repository `` odd`name ``');
+        const file = reviewFileText({
+            unit: 'g', quest: 'q', round: 1, verdict: 'failed', at: 't', ranges: [], checks: [],
+            findings: numberFindings(1, [{ severity: 'blocking', repository: 'r', check: 'tests', text: 'first line\nsecond line', change: 'do\n\nthis' }]),
+            earlier: [{ id: 'R0-1', text: 'was\nsplit', status: 'still open' }],
+        });
+        assert.match(file, /^- \*\*R1-1\*\* \(blocking; repository `r`; check tests\): first line second line$/m);
+        assert.match(file, /^ {2}- Required change: do this$/m);
+        assert.match(file, /^- \*\*R0-1\*\* still open: was split$/m);
+        const fu = followUpTodo({ groupId: 'g', findings: [{ ...B, id: 'R1-1', text: 'a\nb' }], dateCode: 'alkk', kind: 'advisory' });
+        assert.match(String(fu.description), /\*\*R1-1\*\* \(blocking; repository `tom_ai\/vscode`\): a b/);
     });
 });

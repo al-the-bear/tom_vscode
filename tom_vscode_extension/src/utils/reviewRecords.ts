@@ -5,7 +5,10 @@
  * - **The checklist** ({@link REVIEW_CHECKS}): completeness, correctness and quality, analysis, tests, documentation,
  *   scope, commits; each `passed`, `failed` or `n/a` with a reason.
  * - **Findings** are `blocking` or `advisory`, per repository, each with the change it requires; numbered
- *   `R<round>-<n>` in the review file.
+ *   `R<round>-<n>` in the review file. A finding is one line there (journalwriters): its text, its change and an
+ *   earlier finding's text folded to one line ({@link oneLine}), and its parenthesis labelled part by part —
+ *   `(blocking; repository \`tom_ai/vscode\`; check tests)` ({@link findingHead}) — so a repository path holding
+ *   `, ` or named like a check is read as what it is.
  * - **The verdict rule** ({@link verdictProblem}): round 1 fails on any finding (the first rework takes the advice
  *   while the code is fresh); round 2 and later fail only on a blocking finding. A `passed` verdict that breaks it is
  *   refused. `inconclusive` (a check could not run) does not count as a round.
@@ -146,6 +149,25 @@ export interface ReviewRange {
     commits: Array<{ sha: string; subject: string; author?: string; other?: boolean }>;
 }
 
+/** `text` on one line: every line break, and the spaces around it, one space; a table cell's `|` escaped. */
+export function oneLine(text: string | undefined, opts: { cell?: boolean } = {}): string {
+    const folded = (text ?? '').replace(/\s*\r?\n\s*/g, ' ').trim();
+    return opts.cell ? folded.replace(/\|/g, '\\|') : folded;
+}
+
+/** A repository path as code: in backticks, doubled when it holds one. */
+function codeSpan(text: string): string {
+    return text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``;
+}
+
+/**
+ * A finding's parenthesis: its severity, then each part with its label, `; ` between them —
+ * `blocking; repository \`tom_ai/vscode\`; check tests`. Unambiguous whatever the repository path holds.
+ */
+export function findingHead(f: Pick<ReviewFinding, 'severity' | 'repository' | 'check'>): string {
+    return [f.severity, ...(f.repository ? [`repository ${codeSpan(oneLine(f.repository))}`] : []), ...(f.check ? [`check ${f.check}`] : [])].join('; ');
+}
+
 /** The review file's text. */
 export function reviewFileText(input: {
     unit: string; quest: string; round: number; verdict: ReviewVerdict; at: string; by?: string;
@@ -171,15 +193,15 @@ export function reviewFileText(input: {
         '| --- | --- | --- | --- |',
         ...REVIEW_CHECKS.map((c, i) => {
             const r = input.checks.find((x) => x.check === c);
-            return `| ${i + 1} | ${c} | ${r?.result ?? '—'} | ${(r?.note ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`;
+            return `| ${i + 1} | ${c} | ${r?.result ?? '—'} | ${oneLine(r?.note, { cell: true })} |`;
         }),
         '',
         '## Findings',
         '',
         ...(input.findings.length
-            ? input.findings.flatMap((f) => [`- **${f.id}** (${f.severity}${f.repository ? `, ${f.repository}` : ''}${f.check ? `, ${f.check}` : ''}): ${f.text}`, ...(f.change ? [`  - Required change: ${f.change}`] : [])])
+            ? input.findings.flatMap((f) => [`- **${f.id}** (${findingHead(f)}): ${oneLine(f.text)}`, ...(f.change ? [`  - Required change: ${oneLine(f.change)}`] : [])])
             : ['- none']),
-        ...(input.earlier.length ? ['', '## Earlier findings', '', ...input.earlier.map((e) => `- **${e.id}** ${e.status}: ${e.text}`)] : []),
+        ...(input.earlier.length ? ['', '## Earlier findings', '', ...input.earlier.map((e) => `- **${e.id}** ${e.status}: ${oneLine(e.text)}`)] : []),
         '',
     ];
     return lines.join('\n');
@@ -310,7 +332,7 @@ export function followUpTodo(input: { groupId: string; findings: readonly Review
                 ? `The review of ${input.groupId} was accepted as it is after its round limit; these findings were left open${input.reviewFile ? ` (${input.reviewFile})` : ''}:`
                 : `The review of ${input.groupId} passed; its advisory findings${input.reviewFile ? ` (${input.reviewFile})` : ''}:`,
             '',
-            ...input.findings.flatMap((f) => [`- **${f.id ?? ''}** (${f.severity}${f.repository ? `, ${f.repository}` : ''}): ${f.text}`, ...(f.change ? [`  - Suggested change: ${f.change}`] : [])]),
+            ...input.findings.flatMap((f) => [`- **${f.id ?? ''}** (${findingHead({ severity: f.severity, ...(f.repository ? { repository: f.repository } : {}) })}): ${oneLine(f.text)}`, ...(f.change ? [`  - Suggested change: ${oneLine(f.change)}`] : [])]),
             '',
             'DONE WHEN each finding is fixed or recorded as not worth fixing.',
         ].join('\n'),
