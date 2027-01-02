@@ -5,6 +5,9 @@
  *   RNV-2 the URL a run's state opens
  *   RNV-3 a window id resolved: open, its quest's one new window (reloaded), none, two live windows of the quest
  *   RNV-4 the header bar's model: title, active tab, badges, waiting elsewhere, note; a machine-wide page
+ *   RNV-5 (rmcfollow16) a machine-wide page (the start page, Notifications) has the Q&A link: the Q&A page of the
+ *         master window filtered to the workspace's quests (`/w/all/qaPanel?scope=workspace`); a window's page has its
+ *         own Q&A tab instead
  */
 
 import test, { describe } from 'node:test';
@@ -62,5 +65,13 @@ describe('the remote navigation', () => {
         assert.equal(remoteNavModel({ window: W[5], panelId: 'qaPanel' }).title, 'scratch', 'no quest: its workspace');
         const all = remoteNavModel({ panelId: 'userNotifications', waitingElsewhere: -1 });
         assert.deepEqual([all.title, all.tabs, all.waitingElsewhere], ['All windows', [], 0]);
+    });
+
+    test('RNV-5: the start page\'s Q&A link', () => {
+        const start = remoteNavModel({ panelId: 'runsOverview' });
+        assert.deepEqual(start.qa, { url: '/w/all/qaPanel?scope=workspace' });
+        assert.equal(start.qa!.url, machineUrl('qaPanel', { scope: 'workspace' }));
+        assert.deepEqual(remoteNavModel({ panelId: 'userNotifications' }).qa, start.qa, 'beside Notifications on every machine-wide page');
+        assert.equal(remoteNavModel({ window: W[0], panelId: 'queueEditor' }).qa, undefined, 'a window\'s page has its Q&A tab');
     });
 });

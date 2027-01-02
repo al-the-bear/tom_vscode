@@ -13,7 +13,7 @@
  * - **Run actions** ({@link QA_RUN_ACTION_KIND}): a Needs attention `run` action is confirmed in the page (the command,
  *   its folder and shell) and runs in the master window, its output posted as `attentionRun`, `attentionStop` ending it;
  *   a `run` action of any other entry answers "only at the desk".
- * - **The URL** ({@link qaPageStart}): `?tab`, `?ask`, `?answer`, `?todo`, `?attention`, `?quest` into the tab, the
+ * - **The URL** ({@link qaPageStart}): `?tab`, `?ask`, `?answer`, `?todo`, `?attention`, `?quest`, `?scope` into the tab, the
  *   filter and the selection; a window's page starts on its quest, a machine-wide page on every quest.
  * - **The inbox note** ({@link inboxNote}): what a queue into a quest without an open window says.
  *
@@ -98,7 +98,7 @@ export interface QaPageStart {
 /**
  * The tab, filter and selection of a remote page: `windowId` (`all` on a machine-wide page) with `windowQuest` (the
  * page window's quest) and the URL parameters. `?quest` wins over the window's quest; a page without either shows
- * every quest. `?ask` opens the Questions tab on that ask, `?answer` the Answers tab on that answer, `?todo` the
+ * every quest, or with `?scope=workspace` the workspace's quests (the start page's Q&A link). `?ask` opens the Questions tab on that ask, `?answer` the Answers tab on that answer, `?todo` the
  * Decisions tab on that todo (`<quest>/<id>`, or of `?quest`, else the window's quest), `?attention` the Needs attention tab; `?tab` names
  * a tab outright.
  */
@@ -107,7 +107,9 @@ export function qaPageStart(windowId: string, windowQuest: string | undefined, p
     const slash = params.todo ? params.todo.indexOf('/') : -1;
     if (slash > 0 && !params.quest) { return qaPageStart(windowId, windowQuest, { ...params, quest: params.todo.slice(0, slash), todo: params.todo.slice(slash + 1) }); }
     const quest = params.quest || (windowId !== REMOTE_ALL_WINDOWS && windowQuest && windowQuest !== 'default' ? windowQuest : '');
-    const filter: QaFilter = quest ? { scope: 'selected', selected: [quest] } : { scope: 'all', selected: [] };
+    // `?scope=workspace` (the start page's Q&A link) or `?scope=all`, when no quest is named.
+    const scope = params.scope === 'workspace' ? 'workspace' : 'all';
+    const filter: QaFilter = quest ? { scope: 'selected', selected: [quest] } : { scope, selected: [] };
     const start: QaPageStart = { tab: 'questions', filter };
     if (params.ask) { return { ...start, tab: 'questions', askId: params.ask }; }
     if (params.answer) { return { ...start, tab: 'answers', selectedKey: params.answer }; }

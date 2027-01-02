@@ -8,6 +8,8 @@
  *         longer open and `bringToFront` answer "only at the desk" (undefined)
  *   QRV-3 the URL: a window's page on its quest, a machine-wide page on every quest, `?quest` winning; `?ask`,
  *         `?answer`, `?todo`, `?attention`, `?tab`
+ *   QRV-5 (rmcfollow16) `?scope=workspace` (the start page's Q&A link) starts on the workspace's quests, `?scope=all` on
+ *         every quest; a quest named in the URL or the window's quest wins; another scope is ignored
  *   QRV-4 the remote additions to the state (`remote`, the copy texts of the entry in view, the remote runs kept) and
  *         the inbox note
  */
@@ -69,5 +71,14 @@ describe('the Q&A editor on the remote', () => {
         assert.deepEqual(remoteStateAdditions(true, null), { remote: true, copy: { prompts: [], records: [] }, attentionRuns: {} });
         assert.deepEqual((remoteStateAdditions(true, null, [{ id: 'att-1', state: 'running' } as never]) as never as { attentionRuns: unknown }).attentionRuns, { 'att-1': { id: 'att-1', state: 'running' } }, 'the runs kept, by item');
         assert.equal(inboxNote('q2'), 'queued in the inbox of q2; it runs when a window of q2 is opened — no window is open now');
+    });
+
+    test('QRV-5: the scope in the URL', () => {
+        assert.deepEqual(qaPageStart('all', undefined, { scope: 'workspace' }), { tab: 'questions', filter: { scope: 'workspace', selected: [] } });
+        assert.deepEqual(qaPageStart('all', undefined, { scope: 'all' }).filter, { scope: 'all', selected: [] });
+        assert.deepEqual(qaPageStart('all', undefined, { scope: 'workspace', tab: 'decisions' }), { tab: 'decisions', filter: { scope: 'workspace', selected: [] } });
+        assert.deepEqual(qaPageStart('all', undefined, { scope: 'workspace', quest: 'q3' }).filter, { scope: 'selected', selected: ['q3'] }, 'a named quest wins');
+        assert.deepEqual(qaPageStart('w2', 'q2', { scope: 'workspace' }).filter, { scope: 'selected', selected: ['q2'] }, 'a window\'s quest wins');
+        assert.deepEqual(qaPageStart('all', undefined, { scope: 'selected' }).filter, { scope: 'all', selected: [] }, 'another scope is ignored');
     });
 });

@@ -5,7 +5,7 @@
 // window without a quest "Window" and its workspace; a machine-wide page "All windows"), never squeezed out by the
 // buttons beside Home and kept in view by the sticky header; the tabs with their waiting badges, "N waiting in other windows", a note, and the
 // connection slot the host script fills (the `tom-remote-connection` event). Beside Home the Notifications link with the
-// open count; `#tomNavPush` is the slot push.js fills (Turn on notifications). The menu (part-settings, Decisions
+// open count, and on a machine-wide page (the start page) the Q&A link to the workspace's quests; `#tomNavPush` is the slot push.js fills (Turn on notifications). The menu (part-settings, Decisions
 // DP-part-settings-2): Devices (the paired devices, Revoke) and "Stop the remote control" — `remoteStop`, which the
 // master's bridge confirms through the page's dialog and carries out for every device; only the desk starts it again.
 (function () {
@@ -89,6 +89,13 @@
             notes.href = nav.notifications.url;
             if (nav.notifications.open) { notes.appendChild(el('span', 'tom-nav-badge', String(nav.notifications.open))); }
             top.appendChild(notes);
+        }
+        if (nav.qa) {
+            // A machine-wide page's Q&A link (rmcfollow16): the Q&A of the workspace's quests.
+            var qa = el('a', 'tom-nav-notifications tom-nav-qa', 'Q&A');
+            qa.href = nav.qa.url;
+            qa.title = 'The Q&A of every quest of the workspace';
+            top.appendChild(qa);
         }
         if (nav.waitingElsewhere > 0) {
             var elsewhere = el('a', 'tom-nav-elsewhere', nav.waitingElsewhere + ' waiting in other windows');

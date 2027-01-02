@@ -313,7 +313,7 @@ describe('the Remote Bridge', () => {
         };
         const ok = serve('/w/all/remoteTestPage?tab=x', { kind: 'windowPage', windowId: 'all', panelId: 'remoteTestPage' });
         assert.equal(ok.status, 200);
-        assert.match(ok.body, /window\.__TOM_REMOTE__ = \{"page":\{"windowId":"all","panelId":"remoteTestPage","params":\{"tab":"x"\}\},"nav":\{"home":"\/","title":"All windows","tabs":\[\],"waitingElsewhere":3,"notifications":\{"url":"\/w\/all\/userNotifications","open":0\}\}/);
+        assert.match(ok.body, /window\.__TOM_REMOTE__ = \{"page":\{"windowId":"all","panelId":"remoteTestPage","params":\{"tab":"x"\}\},"nav":\{"home":"\/","title":"All windows","tabs":\[\],"waitingElsewhere":3,"notifications":\{"url":"\/w\/all\/userNotifications","open":0\},"qa":\{"url":"\/w\/all\/qaPanel\?scope=workspace"\}\}/, 'a machine-wide page: the link to the workspace quests\' questions and answers (rmcfollow16)');
         assert.match(ok.body, /window\.__INIT__ = \{"label":"first paint"\}/);
         assert.match(ok.headers['Content-Security-Policy'], /connect-src 'self' ws:\/\/localhost:19400 wss:\/\/localhost:19400;/);
         assert.match(ok.headers['Content-Security-Policy'], /; frame-ancestors 'none'$/);

@@ -20,6 +20,8 @@
  *         over a connected page)
  *   RHO-6 the header bar: drawn before the page's content, Home, the title and workspace, the tabs (active, badge),
  *         "N waiting in other windows", the note, the connection slot
+ *   RHO-10 (rmcfollow16) the start page's header: the Q&A link right after Notifications, to the Q&A of the
+ *          workspace's quests; none on a window's page (its Q&A tab)
  *   RHO-9 (rmcfollow15) the quest always visible: on every window-bound page (Q&A, Asks, Queue, Todos; their header
  *         model from remoteNavModel) the quest has a row of its own under Home and the menu — "Quest", its name and
  *         the window's workspace when it differs —, never cut off (it wraps); a machine-wide page's row reads "All
@@ -337,5 +339,16 @@ describe('the remote host script', () => {
         const context = rule('.tom-nav-context');
         assert.doesNotMatch(context, /nowrap|ellipsis/, 'never cut off');
         assert.match(rule('.tom-nav-context .tom-nav-title'), /overflow-wrap: anywhere/);
+    });
+
+    test('RHO-10: the start page\'s Q&A link', () => {
+        const start = load(remoteNavModel({ panelId: 'runsOverview' }));
+        const top = [...start.$('.tom-nav-top').children].map((c: any) => c.className);
+        assert.deepEqual(top.slice(0, 3), ['tom-nav-home', 'tom-nav-notifications', 'tom-nav-notifications tom-nav-qa'], 'beside Notifications');
+        assert.equal(start.$('.tom-nav-qa').textContent, 'Q&A');
+        assert.equal(start.$('.tom-nav-qa').getAttribute('href'), '/w/all/qaPanel?scope=workspace');
+        assert.match(start.$('.tom-nav-qa').getAttribute('title'), /every quest of the workspace/);
+        const windowPage = load(remoteNavModel({ window: { windowId: 'w1', quest: 'q1' }, panelId: 'queueEditor' }));
+        assert.equal(windowPage.$('.tom-nav-qa'), null, 'a window\'s page: its Q&A tab');
     });
 });

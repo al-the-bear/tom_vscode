@@ -4,7 +4,8 @@
  *
  * - {@link windowTabs}: a window's tabs — Q&A (`qaPanel`), Asks (`markdownBrowser`), Queue (`queueEditor`), Todos
  *   (`questTodoPanel`) — with their URLs `GET /w/<windowId>/<panelId>`; a window without a quest has no Todos tab.
- * - {@link machineUrl}: a machine-wide page, `GET /w/all/<panelId>` (Notifications, every quest's todos).
+ * - {@link machineUrl}: a machine-wide page, `GET /w/all/<panelId>` (Notifications, every quest's todos, the Q&A of the
+ *   workspace's quests the start page links beside Notifications).
  * - {@link runStateUrl}: the tab a run's state chip opens (a run waiting for you: the Q&A tab on its question; else the
  *   Queue tab on that run).
  * - {@link resolveRemoteWindow}: a window id from a link — the window itself while it is open, else the one live window
@@ -46,6 +47,11 @@ export interface RemoteNavModel {
     waitingElsewhere: number;
     /** The notifications page (beside Home) and its open count (part-notifications). */
     notifications: { url: string; open: number };
+    /**
+     * A machine-wide page's Q&A link beside Notifications (rmcfollow16): the Q&A page of the master window on the
+     * workspace's quests. A window's page has its Q&A tab instead.
+     */
+    qa?: { url: string };
     /** A note shown under the bar ("the window was reloaded"). */
     note?: string;
 }
@@ -127,6 +133,7 @@ export function remoteNavModel(opts: {
         tabs,
         waitingElsewhere: Math.max(0, opts.waitingElsewhere ?? 0),
         notifications: { url: machineUrl('userNotifications'), open: Math.max(0, opts.notificationsOpen ?? 0) },
+        ...(w ? {} : { qa: { url: machineUrl('qaPanel', { scope: 'workspace' }) } }),
         ...(opts.note ? { note: opts.note } : {}),
     };
 }

@@ -17,7 +17,8 @@
  *         in the page (cancelled: nothing run, nothing recorded), then runs with its output posted as `attentionRun`,
  *         recorded, kept in the state for a page coming back, ended by `attentionStop`; its `answer` action and
  *         Dismiss record the click
- *   QPS-6 the registration: panel qaPanel, scope machine, the allow-list; an MD Browser ask to its window's Asks tab,
+ *   QPS-6 the registration: panel qaPanel, scope machine, the allow-list; the start page's Q&A link
+ *         (`?scope=workspace`, rmcfollow16) starts on the workspace's quests; an MD Browser ask to its window's Asks tab,
  *         a todo link to the Todos page, bringToFront only at the desk; a session started from the page's URL
  */
 
@@ -388,6 +389,15 @@ describe('the Q&A page session on the remote', () => {
             assert.equal(f.state().tab, 'attention');
             assert.deepEqual(f.state().filter, { scope: 'selected', selected: ['q2'] });
             session.dispose();
+            await tick();
+            // The start page's Q&A link (rmcfollow16): the master window's Q&A on the workspace's quests.
+            const ws = fakeHost();
+            const onWorkspace = reg.createSession(ws.host, { page: { windowId: 'all', panelId: 'qaPanel', params: { scope: 'workspace' } }, deviceId: 'd', deviceName: 'P', ownWindowId: 'me', act: async () => ({ state: 'done', text: '' }) });
+            await onWorkspace.onMessage({ type: 'ready' }, 1);
+            assert.deepEqual(ws.state().filter, { scope: 'workspace', selected: [] });
+            assert.equal(ws.state().tab, 'questions');
+            assert.ok((ws.state().quests as string[]).includes(QUEST), 'the workspace\'s quests are shown: ' + JSON.stringify(ws.state().quests));
+            onWorkspace.dispose();
             await tick();
         } finally {
             setLiveAsksSource(() => []);
