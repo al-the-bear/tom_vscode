@@ -97,7 +97,7 @@ describe('the generated schemas in the top .tom', () => {
         const top = mk(SANDBOX, 'hand', '.tom');
         const roles = put(path.join(top, 'json-schema', 'roles', 'role-type.schema.json'), '{"title":"mine"}\n');
         const panels = mk(top, 'json-schema', 'panels');
-        for (const name of ['chatvars', 'panels', 'prompt', 'queue', 'timed']) {
+        for (const name of ['chatvars', 'prompt', 'timed']) {
             fs.writeFileSync(path.join(panels, `${name}.schema.json`), shipped('json-schema/panels', `${name}.schema.json`));
         }
         const results = syncGeneratedSchemas(top, EXT, STAMP);
@@ -183,10 +183,10 @@ describe('the generated schemas in the top .tom', () => {
 
     test('GESC-5: $schema references from the real folder', () => {
         const top = path.join(ROOT, '.tom');
-        const viaLink = path.join(CONTAINER, '_ai', 'local', 'q.queue.yaml');
-        const viaRoot = path.join(ROOT, '_ai', 'local', 'q.queue.yaml');
+        const viaLink = path.join(CONTAINER, '_ai', 'local', 'q.timed.yaml');
+        const viaRoot = path.join(ROOT, '_ai', 'local', 'q.timed.yaml');
         for (const file of [viaLink, viaRoot]) {
-            assert.equal(schemaRefFromFile(file, top, 'json-schema/panels/queue.schema.json'), '../../.tom/json-schema/panels/queue.schema.json', file);
+            assert.equal(schemaRefFromFile(file, top, 'json-schema/panels/timed.schema.json'), '../../.tom/json-schema/panels/timed.schema.json', file);
         }
         assert.equal(schemaRefFromFile(path.join(ROOT, '_ai', 'roles', 'writer', 'role-config.yaml'), top, 'json-schema/roles/role-config.schema.json'),
             '../../../.tom/json-schema/roles/role-config.schema.json');

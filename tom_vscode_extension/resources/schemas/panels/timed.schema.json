@@ -81,7 +81,7 @@
         "required": ["id", "originalText", "scheduleMode", "status"],
         "properties": {
           "id": { "type": "string", "description": "Unique entry ID" },
-          "kind": { "type": "string", "enum": ["prompt", "repeated-todos", "heartbeat"], "description": "prompt (default): queues its prompt; repeated-todos: the repeated-todo controller, queues nothing; heartbeat: the quest keeper's heartbeat, which queues its prompt only when the quest has something new" },
+          "kind": { "type": "string", "enum": ["prompt", "repeated-todos", "heartbeat", "phase-hold-recheck", "release-watch"], "description": "prompt (default): queues its prompt; repeated-todos: the repeated-todo controller, queues nothing; heartbeat: the quest keeper's heartbeat, which queues its prompt only when the quest has something new; phase-hold-recheck: looks at the release phase todos' phase holds again, queues nothing; release-watch: raises a release's state events for its release master, queues nothing else" },
           "run": { "type": "string", "description": "The lane (run) of the quest the prompt is queued in; default 'default'" },
           "session": { "type": "string", "description": "The named session the prompt runs in" },
           "process": { "type": "string", "description": "The process the prompt belongs to" },
@@ -116,13 +116,17 @@
               "required": ["time"],
               "properties": {
                 "time": { "type": "string", "pattern": "^\\d{2}:\\d{2}$", "description": "HH:MM format" },
-                "date": { "type": "string", "format": "date", "description": "Specific date (empty for recurring)" }
+                "date": { "type": "string", "format": "date", "description": "Specific date (empty for recurring)" },
+                "weekdays": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 }, "description": "Day-of-week filter: 0=Sun, 1=Mon, ..., 6=Sat; absent or empty: every day" }
               }
             }
           },
           "repeatCount": { "type": "number", "minimum": 0 },
           "repeatPrefix": { "type": "string" },
           "repeatSuffix": { "type": "string" },
+          "sendMaximum": { "type": "number", "minimum": 0, "description": "Pause the entry after this many sends; 0 or absent: no cap" },
+          "sentCount": { "type": "number", "minimum": 0, "description": "How many times it has been sent (counts toward sendMaximum)" },
+          "intervalWeekdays": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 }, "description": "In interval mode, the days of the week it fires on: 0=Sun, 1=Mon, ..., 6=Sat; absent or empty: every day" },
           "lastSentAt": { "type": "string", "format": "date-time" },
           "lastSlotAt": { "type": "string", "format": "date-time", "description": "The last slot handled, fired or skipped" },
           "lastSkippedAt": { "type": "string", "format": "date-time", "description": "When a due slot last queued nothing" },

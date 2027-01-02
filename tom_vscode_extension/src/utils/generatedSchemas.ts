@@ -8,7 +8,7 @@
  *
  * | Folder                    | Files                                           |
  * | ------------------------- | ----------------------------------------------- |
- * | `json-schema/panels/`     | the panel YAML schemas (queue, timed, chatvars, prompt, panels) |
+ * | `json-schema/panels/`     | the panel YAML schemas (timed, chatvars, prompt) |
  * | `json-schema/roles/`      | `role-config.schema.json`, `role-type.schema.json` |
  * | `json-schema/processes/`  | `process.schema.json`                           |
  * | `json-schema/extension/`  | `tom_vscode_extension.schema.json`              |
@@ -52,7 +52,7 @@ export interface GeneratedSchemaSet {
     files: Array<{ name: string; source: string }>;
 }
 
-const PANEL_SCHEMAS = ['chatvars', 'panels', 'prompt', 'queue', 'timed'];
+const PANEL_SCHEMAS = ['chatvars', 'prompt', 'timed'];
 
 /** The six sets (TD-17 (a), gsel2, QUEST MANAGEMENT); sources relative to the extension folder. */
 export const GENERATED_SCHEMA_SETS: readonly GeneratedSchemaSet[] = [
@@ -218,7 +218,7 @@ export function removeStaleGeneratedCopies(stale: string[]): string[] {
 
 /**
  * The relative `$schema` reference from a file at `filePath` to `schemaRel`
- * below the top `.tom` (`json-schema/panels/queue.schema.json`): computed from
+ * below the top `.tom` (`json-schema/panels/timed.schema.json`): computed from
  * the file's real folder to the real top `.tom`, posix form. A file reached
  * through a workspace folder's `_ai` link points the way its real folder does.
  */
