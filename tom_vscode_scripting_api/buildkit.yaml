@@ -2,7 +2,9 @@
 # buildkit configuration of tom_vscode_scripting_api
 
 project_id: VSAPI
-natures: [tom-framework]
+natures:
+  - tom-framework
+  - tom-published
 description: >-
   VS Code scripting API.
 license: BSD-3-Clause

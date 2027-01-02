@@ -144,9 +144,10 @@ export interface SendToChatConfig {
      * The quest keeper's heartbeat (services/questKeeperHeartbeat.ts): its
      * prompt template — `${quest}`, `${heartbeatSessions}` (the session live
      * trails written since the last heartbeat); the status check is appended.
-     * Unset: the built-in template.
+     * Unset: the built-in template. `natureCheckDays` (aog6, services/heartbeatNatureCheck.ts): every how many days a
+     * heartbeat runs `buildkit :check --rule natures.declared` over the quest's repositories; default 7, 0 turns it off.
      */
-    questKeeperHeartbeat?: { prompt?: string };
+    questKeeperHeartbeat?: { prompt?: string; natureCheckDays?: number };
     /**
      * Blocked todos (verblock1, services/versionBlockCheck.ts): how often, in minutes, each window checks the
      * `blocked_until` conditions of its quests' blocked todos against pub.dev and releases what is met. Default 15;

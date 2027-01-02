@@ -13,6 +13,9 @@
  *   the overview, the trail summary of the session live trails written since the last heartbeat
  *   (`${heartbeatSessions}`), the attention notes `quest_keeper.<quest>.md`; then the status check the extension
  *   computes — open decisions, blocked todos, todos cancelled since the last heartbeat, stuck queue items.
+ * - **The nature check** (aog6, services/heartbeatNatureCheck.ts): every `questKeeperHeartbeat.natureCheckDays` days a
+ *   heartbeat runs `buildkit :check --rule natures.declared` over the quest's repositories first, records the run in
+ *   its state and adds the findings to the prompt (repair, or a decision todo); a run with findings is news.
  * - **After it:** the sessions' live trails are trimmed back to their base, and the state after it becomes the one
  *   the next heartbeat compares with (its own turn is no news).
  * - **Setup:** `@T: Create New Quest` writes the group; an existing quest's window writes it once at start when it
@@ -24,6 +27,7 @@
  */
 
 import type { KeeperNeed } from './questKeeper';
+import { formatNatureCheck, natureCheckDue, natureCheckRecord, type NatureCheckRecord, type NatureCheckRun } from './heartbeatNatureCheck';
 import type { TimedRequest, TimedRequestSpec } from '../utils/timedStore';
 import type { TimerGroup, TimerOwner } from '../utils/timerGroups';
 
@@ -116,11 +120,11 @@ export function formatStatusCheck(c: StatusCheck, since: Date | undefined): stri
     ].join('\n');
 }
 
-/** The heartbeat prompt: the template with its placeholders, then the status check. */
-export function heartbeatPrompt(quest: string, template: string | undefined, trails: string, status: string): string {
+/** The heartbeat prompt: the template with its placeholders, then the status check and the nature check's section. */
+export function heartbeatPrompt(quest: string, template: string | undefined, trails: string, status: string, natureCheck?: string): string {
     const text = (template?.trim() || DEFAULT_HEARTBEAT_PROMPT).split('${quest}').join(quest);
     const withTrails = text.includes(HEARTBEAT_SESSIONS_PLACEHOLDER) ? text.split(HEARTBEAT_SESSIONS_PLACEHOLDER).join(trails) : `${text}\n\n${trails}`;
-    return `${withTrails}\n\n${status}`;
+    return `${withTrails}\n\n${status}${natureCheck ? `\n\n${natureCheck}` : ''}`;
 }
 
 /** The heartbeat's own state on this host. */
@@ -133,6 +137,8 @@ export interface HeartbeatState {
     openItem?: string;
     /** The last outcome and when. */
     lastOutcome?: { at: string; outcome: 'queued' | 'nothing new' | 'in flight' };
+    /** The nature check's last run (aog6). */
+    natureCheck?: NatureCheckRecord;
 }
 
 /** What the heartbeat needs of the window. */
@@ -157,6 +163,13 @@ export interface HeartbeatPort {
     trimLiveTrails(): void;
     now(): Date;
     log(line: string): void;
+    /** The weekly nature check (aog6); absent: the heartbeat runs none. */
+    natureCheck?: {
+        /** Days between two runs; 0 or less turns it off. */
+        intervalDays(): number;
+        /** Run `buildkit :check --rule natures.declared` over the quest's repositories. */
+        run(): Promise<NatureCheckRun>;
+    };
 }
 
 export type HeartbeatOutcome = 'queued' | 'nothing new' | 'in flight';
@@ -177,7 +190,9 @@ export class QuestKeeperHeartbeat {
             const status = this.port.itemStatus(state.openItem);
             if (status && status !== 'sent' && status !== 'error') { return record('in flight'); }
         }
-        if (!opts.force && state.lastSignature !== undefined && heartbeatSignature(this.port.watchedFiles()) === state.lastSignature) {
+        const nature = await this.natureCheck(state, now);
+        const natureNews = !!nature.run && (!nature.run.ok || nature.run.findings.length > 0);
+        if (!opts.force && !natureNews && state.lastSignature !== undefined && heartbeatSignature(this.port.watchedFiles()) === state.lastSignature) {
             return record('nothing new');
         }
         await this.port.ensureInformed('heartbeat');
@@ -186,9 +201,29 @@ export class QuestKeeperHeartbeat {
             this.port.quest(), this.port.template(),
             formatHeartbeatSessionTrails(this.port.sessionTrailsSince(since), since),
             formatStatusCheck(this.port.statusCheck(since), since),
+            nature.section,
         );
         const item = await this.port.enqueue(text);
         return record('queued', { openItem: item.id });
+    }
+
+    /**
+     * The nature check of this heartbeat: run when due (the run recorded in the state at once, so a failed queue does
+     * not run it twice), and the prompt's section — this run, or the last one and when the next is due.
+     */
+    private async natureCheck(state: HeartbeatState, now: Date): Promise<{ run?: NatureCheckRun; section?: string }> {
+        const check = this.port.natureCheck;
+        if (!check) { return {}; }
+        const intervalDays = check.intervalDays();
+        if (!natureCheckDue(state.natureCheck, now, intervalDays)) {
+            return { section: formatNatureCheck({ ...(state.natureCheck ? { last: state.natureCheck } : {}), intervalDays }) };
+        }
+        let run: NatureCheckRun;
+        try { run = await check.run(); } catch (e) { run = { ok: false, error: (e as Error).message, checked: [], outside: [] }; }
+        const last = natureCheckRecord(run, now);
+        this.port.writeState({ ...this.port.readState(), natureCheck: last });
+        this.port.log(`Heartbeat (${this.port.quest()}): nature check ${last.error ? `could not run: ${last.error}` : `${last.findings} finding(s), ${last.repairable} to repair`}`);
+        return { run, section: formatNatureCheck({ run, last, intervalDays }) };
     }
 
     /** The heartbeat item `id` is finished: trim the live trails; what the files are now is the next comparison's base. */

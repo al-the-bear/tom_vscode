@@ -208,6 +208,13 @@
                     "type": "string",
                     "description": "The heartbeat's prompt template. Placeholders: ${quest}, ${heartbeatSessions} (the session live trails written since the last heartbeat; appended when absent). The status check — open decisions, blocked todos, todos cancelled since the last heartbeat, stuck queue items — is appended by the extension. Not set: the built-in template (the session trails, the overview, the attention notes quest_keeper.<quest>.md).",
                     "format": "multiline"
+                },
+                "natureCheckDays": {
+                    "title": "Nature check interval (days)",
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 7,
+                    "description": "Every how many days a heartbeat runs `buildkit :check --rule natures.declared` over the projects of the quest's repositories (those inside this workspace folder): repairable findings are repaired in that heartbeat, the others become decision todos. The run is recorded per quest on each host. 0 turns it off."
                 }
             },
             "additionalProperties": false

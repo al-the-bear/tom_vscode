@@ -32,6 +32,11 @@ import { logTimed } from '../utils/queueLogger';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { createTimedEntry, normalizeTimedStore, putTimerGroup } from '../utils/timedStore';
 import { WsPaths } from '../utils/workspacePaths';
+import { getLayout } from '../utils/workspaceLayout';
+import { recordedQuestRepositories } from '../utils/questRegistry';
+import { currentDartBinariesConfig, runBinaryFile } from './dartBinariesStatus';
+import { resolveBuildkitBinary } from './workspaceProjects';
+import { natureCheckArgs, natureCheckDays, natureCheckPaths, parseNatureCheckRecord, type NatureCheckRun } from './heartbeatNatureCheck';
 
 /** A queue item counts as stuck after this long sending. */
 export const STUCK_SENDING_MS = 6 * 3_600_000;
@@ -84,6 +89,32 @@ export function liveStatusCheck(quest: string, since: Date | undefined, now: Dat
     };
 }
 
+/** How long one nature check may run. */
+const NATURE_CHECK_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * The nature check over the quest's repositories (aog6): `buildkit :check --rule natures.declared --json` in the
+ * workspace folder, over the repositories of the quest's record that lie inside it. Exit 0 or 1 is a run (1: findings);
+ * anything else, or no buildkit, is a run that could not run.
+ */
+export async function runQuestNatureCheck(quest: string): Promise<NatureCheckRun> {
+    const wsRoot = WsPaths.wsRoot;
+    const aiRoot = WsPaths.aiRoot;
+    if (!wsRoot || !aiRoot) { return { ok: false, error: 'no workspace folder', checked: [], outside: [] }; }
+    const { inside, outside } = natureCheckPaths(getLayout()?.root ?? wsRoot, wsRoot, recordedQuestRepositories(aiRoot, quest), path.sep);
+    const checked = inside.map((r) => r.repo);
+    if (inside.length === 0) { return { ok: true, findings: [], checked, outside }; }
+    const { binary, searched } = resolveBuildkitBinary(wsRoot, currentDartBinariesConfig());
+    if (!binary) { return { ok: false, error: `buildkit not found (looked in: ${searched.join('; ')})`, checked, outside }; }
+    const run = await runBinaryFile(binary, natureCheckArgs(wsRoot, inside.map((r) => r.abs)), 'buildkit :check --rule natures.declared', { cwd: wsRoot, timeoutMs: NATURE_CHECK_TIMEOUT_MS });
+    if (run.exitCode !== 0 && run.exitCode !== 1) {
+        return { ok: false, error: `buildkit exited ${run.exitCode}: ${(run.stderr || run.stdout).trim().split('\n').slice(-1)[0] ?? ''}`, checked, outside };
+    }
+    try { return { ok: true, findings: parseNatureCheckRecord(run.stdout), checked, outside }; } catch (e) {
+        return { ok: false, error: `its record could not be read: ${(e as Error).message}`, checked, outside };
+    }
+}
+
 /** The quest's trail and todo files: what the nothing-new check compares. */
 export function watchedFiles(quest: string): Array<{ path: string; size: number; mtimeMs: number }> {
     const folder = questFolderOf(quest);
@@ -121,6 +152,10 @@ function livePort(quest: string, historyFolder: string): HeartbeatPort {
         },
         now: () => new Date(),
         log: (line) => logTimed(line),
+        natureCheck: {
+            intervalDays: () => { try { return natureCheckDays(loadSendToChatConfig()?.questKeeperHeartbeat?.natureCheckDays); } catch { return natureCheckDays(undefined); } },
+            run: () => runQuestNatureCheck(quest),
+        },
     };
 }
 

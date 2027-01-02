@@ -10,6 +10,10 @@
  *   HB-5 the setup: the group (system, owner quest-keeper) with its two entries once; a group there is kept; the
  *        marker stops a deleted group from coming back
  *   HB-6 the prompt: the built-in template, a configured one with its placeholders, the status check
+ *   QKH-7 the weekly nature check (aog6): due — run, recorded, its findings in the prompt (repairs with their commands,
+ *         decisions as todos), and a run with findings is news although nothing else changed; not due — not run, the
+ *         last run and the next due date in the prompt; a run without findings and nothing else new is nothing new
+ *         (recorded all the same); 0 days — never run; a run that throws is recorded as not run
  */
 
 import test, { describe } from 'node:test';
@@ -20,6 +24,7 @@ import {
     heartbeatSignature, type HeartbeatPort, type HeartbeatState, type StatusCheck, type WatchedFile,
 } from '../questKeeperHeartbeat.js';
 import type { TimedRequestSpec } from '../../utils/timedStore.js';
+import type { NatureCheckRun } from '../heartbeatNatureCheck.js';
 import type { TimerGroup } from '../../utils/timerGroups.js';
 
 const STATUS: StatusCheck = {
@@ -167,5 +172,53 @@ describe('the quest keeper\'s heartbeat', () => {
         assert.equal(configured.split('\n').slice(0, 3).join('\n'), 'Keep q1 tidy.\n- trails\nDone.');
         assert.match(heartbeatPrompt('q1', 'No placeholder.', trails, status), /^No placeholder\.\n\n- trails\n\n\*\*Status check:\*\*/, 'the trails appended');
         assert.equal(heartbeatSignature([{ path: 'b', size: 1, mtimeMs: 2 }, { path: 'a', size: 3, mtimeMs: 4 }]), 'a:3:4|b:1:2', 'in path order');
+    });
+
+    test('QKH-7: the weekly nature check', async () => {
+        const withCheck = (run: () => Promise<NatureCheckRun>, days = 7): Fake & { runs: number } => {
+            const f = fake() as Fake & { runs: number };
+            f.runs = 0;
+            f.natureCheck = { intervalDays: () => days, run: async () => { f.runs++; return run(); } };
+            return f;
+        };
+        const findings: NatureCheckRun = { ok: true, checked: ['inhouse/ws/tom_ai/vscode'], outside: [], findings: [
+            { kind: 'repair', code: 'natures.declared.missing', project: 'tom_ai/vscode/api', nature: 'tom-published', message: 'add it', fix: 'cd tom_ai/vscode/api && buildkit :check --scope "$PWD" --rule natures.declared --fix' },
+            { kind: 'decide', code: 'natures.declared.unknown', project: 'tom_ai/vscode/core', nature: 'tom-old', message: 'unknown nature' },
+        ] };
+        // Due, with findings, nothing else new: queued all the same, the run recorded, the findings in the prompt.
+        const f = withCheck(async () => findings);
+        f.state = { lastSignature: heartbeatSignature(f.files), lastHeartbeatAt: '2026-12-08T09:00:00.000Z' };
+        assert.equal(await new QuestKeeperHeartbeat(f).beat(), 'queued', 'findings are news');
+        assert.equal(f.runs, 1);
+        assert.deepEqual(f.state.natureCheck, { at: '2026-12-08T12:30:00.000Z', findings: 2, repairable: 1, decisions: 1 });
+        const text = f.queued[0].text;
+        assert.match(text, /\*\*Status check:\*\*[\s\S]*\*\*Nature check\*\*[\s\S]*ran now: 2 finding\(s\), 1 to repair, 1 to decide/, 'after the status check');
+        assert.match(text, /Repair in this heartbeat[\s\S]*--rule natures\.declared --fix`[\s\S]*\*\*Decide\*\* \(1\)[\s\S]*`tom-old`/);
+        // Not due a day later: not run; the last run and the next due date in the prompt.
+        f.files[1].mtimeMs = 9999;
+        f.queued[0].status = 'sent';
+        f.now = () => new Date('2026-12-09T12:30:00Z');
+        assert.equal(await new QuestKeeperHeartbeat(f).beat(), 'queued', 'a todo file changed');
+        assert.equal(f.runs, 1, 'not run again inside the week');
+        assert.match(f.queued[1].text, /last run 2026-12-08T12:30:00\.000Z: 2 finding\(s\); next due 2026-12-15\./);
+        // Due without findings and nothing else new: nothing new, but the run is recorded.
+        const g = withCheck(async () => ({ ok: true, findings: [], checked: ['r'], outside: [] }));
+        g.state = { lastSignature: heartbeatSignature(g.files), natureCheck: { at: '2026-12-01T12:30:00.000Z', findings: 2, repairable: 2, decisions: 0 } };
+        assert.equal(await new QuestKeeperHeartbeat(g).beat(), 'nothing new');
+        assert.deepEqual([g.runs, g.queued.length, g.state.natureCheck?.at, g.state.natureCheck?.findings], [1, 0, '2026-12-08T12:30:00.000Z', 0], 'recorded, nothing queued');
+        // Off: never run.
+        const h = withCheck(async () => findings, 0);
+        assert.equal(await new QuestKeeperHeartbeat(h).beat(), 'queued');
+        assert.equal(h.runs, 0);
+        assert.match(h.queued[0].text, /- off \(`questKeeperHeartbeat\.natureCheckDays` is 0\)/);
+        // A run that throws: recorded as not run, said in the prompt.
+        const k = withCheck(async () => { throw new Error('buildkit crashed'); });
+        assert.equal(await new QuestKeeperHeartbeat(k).beat(), 'queued');
+        assert.equal(k.state.natureCheck?.error, 'buildkit crashed');
+        assert.match(k.queued[0].text, /could not run: buildkit crashed/);
+        // A port without the check: no section.
+        const plain = fake();
+        await new QuestKeeperHeartbeat(plain).beat();
+        assert.doesNotMatch(plain.queued[0].text, /Nature check/);
     });
 });
