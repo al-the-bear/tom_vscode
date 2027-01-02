@@ -234,7 +234,9 @@
         return silence
             ? '<div class="silence-banner" role="status"><span class="codicon codicon-mute"></span> <span class="silence-text">' + esc(silence) + '</span>'
                 + '<button type="button" class="lift-silence" title="Lift the silence in every window: the runs it paused resume (a run you had paused stays paused), what it held is released">Lift silence</button></div>'
-            : '';
+            // No silence on (silencecmd2): the banner's place offers Silence, the @T: Silence the Workspace questions.
+            : '<div class="silence-offer"><button type="button" class="silence-workspace" title="Silence every open window of this machine: its runs interrupted and paused, timers and incoming items held, until you lift it (three questions first; Escape changes nothing)">'
+                + '<span class="codicon codicon-mute"></span> Silence</button></div>';
     }
 
     /** A release lane's product and version (`rel-<product>-<x>_<y>_<z>`), or null. */
@@ -322,6 +324,7 @@
     });
     root.addEventListener('click', function (ev) {
         if (ev.target.closest('.lift-silence')) { vscode.postMessage({ type: 'liftSilence' }); return; }
+        if (ev.target.closest('.silence-workspace')) { vscode.postMessage({ type: 'silence' }); return; }
         // A link (remote: a window's tabs, a quest's pages): the browser follows it; the tile does not fold.
         if (ev.target.closest('a[href]')) { ev.stopPropagation(); return; }
         var resume = ev.target.closest('[data-resume-run]');

@@ -3,7 +3,7 @@
  * the bridge with fake connections and a fake test page session, then an integration test on localhost through the
  * Remote Server with the test page of `media/remoteTestPage/`.
  *
- *   RBR-1 the page host: confirm, pick (rows without values, a row's button) and input (a refused value asked again,
+ *   RBR-1 the page host: confirm, pick (rows without values and icon markers, a row's button) and input (a refused value asked again,
  *         a button replacing the text) answered by replies; no answer → cancelled with a `cancel` frame; dispose
  *   RBR-2 a session: `open` → `opened` (fresh) and the handler's session; its posts as numbered `post` frames; the
  *         allow-list ("not available on the remote"), the desk-only types (`navigate` or "only at the desk"), the rate
@@ -141,6 +141,11 @@ describe('the Remote Bridge', () => {
         const p = host.pick({ title: 'Run?', items: [{ label: 'sep', separator: true }, { label: 'default', value: { run: 'default' } }, { label: 'r2', value: { run: 'r2' }, buttons: [{ id: 'remember', tooltip: 'Remember' }] }] });
         const pickAsk = frames.at(-1);
         assert.equal(JSON.stringify(pickAsk.request).includes('"run"'), false, 'the rows go without their values');
+        const iconPick = host.pick({ title: 'Silence?', items: [{ label: '$(mute) Silence the workspace', value: true }, { label: 'Cancel', value: false }] });
+        const iconAsk = frames.at(-1);
+        assert.deepEqual(iconAsk.request.items.map((r: { label: string }) => r.label), ['Silence the workspace', 'Cancel'], 'VS Code\'s icon markers are not sent to the phone');
+        host.receiveReply(iconAsk.askId, { index: 0 });
+        assert.equal((await iconPick)?.value, true);
         host.receiveReply(pickAsk.askId, { index: 2, button: 'remember' });
         assert.deepEqual(await p, { label: 'r2', value: { run: 'r2' }, buttons: [{ id: 'remember', tooltip: 'Remember' }], button: 'remember' });
         const i = host.input({ title: 'Id', value: 'a', validate: (v) => (v.includes(' ') ? 'One word only.' : undefined), buttons: [{ id: 'fresh', tooltip: 'Fresh' }], onButton: (_id, v) => `${v}_x` });

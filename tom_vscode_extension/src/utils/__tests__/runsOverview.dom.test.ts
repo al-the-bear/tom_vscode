@@ -233,4 +233,19 @@ describe('@TOM › RUNS: the window tiles fold', () => {
         w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'runs', remote: true, windows, ...START, machine: { ...START.machine, notificationsUnread: 4 } } }));
         assert.match(w.document.querySelector('.summary').textContent, /Notifications: 4 unread/);
     });
+
+    test('RUOV-8: Silence in the banner\'s place', () => {
+        for (const remote of [false, true]) {
+            const { w, posted } = setup();
+            w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'runs', remote, windows: WINDOWS(false), silence: '' } }));
+            const button = w.document.querySelector('.silence-offer .silence-workspace');
+            assert.ok(button, `no silence on: Silence offered (${remote ? 'remote' : 'desk'})`);
+            assert.equal(w.document.querySelector('.silence-banner'), null);
+            button.click();
+            assert.deepEqual(posted.at(-1), { type: 'silence' });
+            w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'runs', remote, windows: WINDOWS(false), silence: 'Silenced by you (command) since 10:00' } }));
+            assert.equal(w.document.querySelector('.silence-workspace'), null, 'silenced: no Silence');
+            assert.ok(w.document.querySelector('.silence-banner .lift-silence'), 'the banner with Lift silence');
+        }
+    });
 });

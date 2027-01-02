@@ -38,6 +38,9 @@ body {
 /* The workspace silence (vscimpb187): who silenced it and since when, and Lift silence. */
 .silence-banner { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; padding: 6px 8px; border-radius: 4px; background: #6a4c93; color: #fff; font-weight: 600; }
 .silence-banner .lift-silence { margin-left: auto; }
+/* No silence on: Silence in the banner's place (silencecmd2). */
+.silence-offer { display: flex; justify-content: flex-end; margin: 4px 0 6px; }
+.silence-offer .silence-workspace { display: inline-flex; align-items: center; gap: 4px; }
 
 /* A run's state chip opens the run (vscimpb209): a button that keeps the badge's look. */
 button.chip { background: none; font-family: inherit; line-height: inherit; cursor: pointer; }
@@ -81,6 +84,6 @@ button.chip:hover, button.chip:focus-visible { background: var(--vscode-toolbar-
     body.remote .run-line { flex-wrap: wrap; }
     body.remote .run-sub { white-space: normal; }
     body.remote .run-line .subject { white-space: normal; flex-basis: 100%; }
-    body.remote button.chip, body.remote .resume-run, body.remote .lift-silence { min-height: 36px; padding: 0 10px; }
+    body.remote button.chip, body.remote .resume-run, body.remote .lift-silence, body.remote .silence-workspace { min-height: 36px; padding: 0 10px; }
     body.remote .quest-row { flex-wrap: wrap; padding: 8px 0 8px 8px; }
 }

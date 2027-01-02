@@ -11,8 +11,11 @@
  *         resumes the master's own run directly
  *   ROS-4 runDetail kept per session (a refresh keeps the open details); desk-only messages answer "only at the desk"
  *         on the remote and go to the desk's handler at the desk
- *   ROS-5 the registration: panel runsOverview, scope machine, the allow-list, openRun answered with navigation to the
+ *   ROS-5 the registration: panel runsOverview, scope machine, the allow-list (`silence` in it), openRun answered with navigation to the
  *         tab its state points at (no window request), the desk-only types refused, the page served at `GET /`
+ *   ROS-6 Silence (silencecmd2): the command's three questions asked through the page host's picker, on the phone as
+ *         at the desk — the silence set `by: command` with the answers (hold or cancel the turns, the run left working);
+ *         Escape at any question sets nothing; an outcome is told through the page host and the page posted again
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the fakes */
@@ -22,6 +25,8 @@ import assert from 'node:assert/strict';
 import { installVscodeStub } from '../../tools/__tests__/_vscode-stub.js';
 installVscodeStub({});
 
+import { runSilenceCommand, type SilenceCommandPorts } from '../queueControlHost.js';
+import { COMMAND_SILENCE_ID } from '../../services/workspaceSilence.js';
 import {
     LIFT_SILENCE_CONFIRM, RUNS_OVERVIEW_REMOTE_MESSAGES, RunsOverviewSession, liveRunsOverviewEnv, registerRunsOverviewRemote, type RunsOverviewEnv,
 } from '../runsOverview-handler.js';
@@ -50,6 +55,28 @@ function fakeHost(remote: boolean, confirmAnswer = true) {
     return { host, posts, notes, confirms };
 }
 
+/** The command's other ports: no silence on, this window's runs, the silence start recorded. */
+function silencePorts(calls: any[]): Omit<SilenceCommandPorts, 'pick' | 'info'> {
+    return {
+        current: () => undefined,
+        runs: () => ['default', 'r2'],
+        start: (input) => { calls.push(['start', input]); return { silence: { itemId: COMMAND_SILENCE_ID, quest: 'q1', run: 'r2', since: '2027-01-02T10:00:00Z' } as any, told: [1] }; },
+        lift: () => ({ told: 0, runs: 0, staged: 0 }),
+    };
+}
+
+/** A page host whose picker answers the rows labelled `answers` in turn (undefined: Escape); the picks recorded. */
+function pickingHost(remote: boolean, answers: Array<string | undefined>) {
+    const h = fakeHost(remote);
+    const picks: any[] = [];
+    h.host.pick = async (request: any) => {
+        picks.push(request);
+        const label = answers.shift();
+        return label === undefined ? undefined : request.items.find((i: any) => i.label.includes(label));
+    };
+    return { ...h, picks };
+}
+
 function fakeEnv(over: Partial<RunsOverviewEnv> = {}) {
     const calls: any[] = [];
     const env: RunsOverviewEnv = {
@@ -61,6 +88,7 @@ function fakeEnv(over: Partial<RunsOverviewEnv> = {}) {
         untaken: () => 0,
         workTypeLines: (runs) => { calls.push(['workTypeLines', runs]); return { default: { line: 'x' } }; },
         liftSilence: async () => { calls.push(['liftSilence']); },
+        silenceCommand: (ports) => runSilenceCommand({ ...silencePorts(calls), ...ports }),
         resume: async (windowId, run, ref) => { calls.push(['resume', windowId, run, ref]); return { ok: true, text: `Run ${run} resumed.` }; },
         deskMessage: async (msg) => { calls.push(['desk', msg.type]); return true; },
         ...over,
@@ -155,7 +183,7 @@ describe('the RUNS page session', () => {
         const reg = remotePageRegistration('runsOverview')!;
         assert.equal(reg.scope, 'machine');
         assert.deepEqual([...reg.messages], [...RUNS_OVERVIEW_REMOTE_MESSAGES]);
-        assert.deepEqual([...reg.messages], ['ready', 'liftSilence', 'resumeRun', 'runDetail', 'reloadBannerAction']);
+        assert.deepEqual([...reg.messages], ['ready', 'silence', 'liftSilence', 'resumeRun', 'runDetail', 'reloadBannerAction']);
         assert.equal(reg.navigate!.openRun({ type: 'openRun', windowId: 'w2', run: 'r1', state: 'waiting for user' }), '/w/w2/qaPanel?run=r1');
         assert.equal(reg.navigate!.openRun({ type: 'openRun', windowId: 'w2', run: 'r1', state: 'paused' }), '/w/w2/queueEditor?run=r1');
         for (const t of ['reloadWindow', 'selectRun', 'toggleRunHidden', 'pickWorkType', 'bringToFront']) {
@@ -164,5 +192,32 @@ describe('the RUNS page session', () => {
         assert.deepEqual(reg.compose!({ page: { windowId: 'all', panelId: 'runsOverview', params: {} }, deviceId: 'd', deviceName: 'P', ownWindowId: 'm' }), { init: { codiconsUri: '/vendor/codicon.css' } });
         for (const s of subscriptions) { s.dispose(); }
         assert.equal(remotePageRegistration('runsOverview'), undefined, 'unregistered on dispose');
+    });
+
+    test('ROS-6: Silence through the page host\'s picker', async () => {
+        const phone = pickingHost(true, ['Silence the workspace', 'Cancel them now', 'r2']);
+        const a = fakeEnv();
+        await new RunsOverviewSession(phone.host, a.env).onMessage({ type: 'silence' });
+        assert.deepEqual(phone.picks.map((p) => p.title), [
+            'Silence the workspace', 'Silence the workspace: running turns', 'Silence the workspace: a run left working',
+        ], 'the three questions, on the phone');
+        assert.deepEqual(phone.picks[2].items.map((i: any) => i.label), ['None', 'default', 'r2']);
+        assert.deepEqual(a.calls.filter((c) => c[0] === 'start'), [['start', { run: 'r2', itemId: COMMAND_SILENCE_ID, hard: true, by: 'command' }]]);
+        assert.equal(phone.notes.length, 1, 'the outcome told');
+        assert.match(phone.notes[0][1], /window\(s\) told/);
+        assert.equal(phone.posts.length, 1, 'posted again');
+        const desk = pickingHost(false, ['Silence the workspace', 'Hold them', 'None']);
+        const b = fakeEnv();
+        await new RunsOverviewSession(desk.host, b.env).onMessage({ type: 'silence' });
+        assert.deepEqual(b.calls.filter((c) => c[0] === 'start'), [['start', { run: '', itemId: COMMAND_SILENCE_ID, hard: false, by: 'command' }]], 'at the desk the same questions');
+        for (const escapeAt of [0, 1, 2]) {
+            const answers: Array<string | undefined> = ['Silence the workspace', 'Hold them', 'None'];
+            answers[escapeAt] = undefined;
+            const esc = pickingHost(true, answers);
+            const c = fakeEnv();
+            await new RunsOverviewSession(esc.host, c.env).onMessage({ type: 'silence' });
+            assert.equal(esc.picks.length, escapeAt + 1, 'no question after Escape');
+            assert.deepEqual(c.calls.filter((x) => x[0] === 'start'), [], `Escape at question ${escapeAt + 1}: nothing set`);
+        }
     });
 });

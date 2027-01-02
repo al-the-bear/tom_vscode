@@ -36,7 +36,9 @@ import { reportException } from './handler_shared.js';
 import { getLocalFolder, loadAllWindowStates } from '../services/windowState';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { readWorkspaceSilence, silenceBanner } from '../services/workspaceSilence';
-import { LIFT_SILENCE_COMMAND, otherControlWindows, requestTargetOf } from './queueControlHost';
+import {
+    LIFT_SILENCE_COMMAND, liveSilenceCommandPorts, otherControlWindows, requestTargetOf, runSilenceCommand, type SilenceCommandPorts,
+} from './queueControlHost';
 import { HEARTBEAT_INTERVAL_MS, HEARTBEAT_STALE_MS, vscodeVariantOf } from '../utils/windowHeartbeat';
 import { runsOverviewWindows, type RunsOverviewWindow } from '../utils/runActivity';
 import { frontableWindows, handleBringToFrontMessage } from './windowFront';
@@ -62,7 +64,7 @@ export const LIFT_SILENCE_CONFIRM = {
 };
 
 /** The messages the remote page may send (the section's allow-list); `openRun` and the desk-only ones are navigation. */
-export const RUNS_OVERVIEW_REMOTE_MESSAGES: readonly string[] = ['ready', 'liftSilence', 'resumeRun', 'runDetail', 'reloadBannerAction'];
+export const RUNS_OVERVIEW_REMOTE_MESSAGES: readonly string[] = ['ready', 'silence', 'liftSilence', 'resumeRun', 'runDetail', 'reloadBannerAction'];
 /** The messages that only work at the desk: answered "only at the desk" on the remote. */
 export const RUNS_OVERVIEW_DESK_ONLY: readonly string[] = ['reloadWindow', 'selectRun', 'toggleRunHidden', 'pickWorkType', 'setWorkType', 'bringToFront'];
 
@@ -162,6 +164,11 @@ export interface RunsOverviewEnv {
     untaken(windowId: string, quest: string): number;
     workTypeLines(runs: string[]): Record<string, unknown>;
     liftSilence(): Promise<void>;
+    /**
+     * @T: Silence the Workspace's questions (queueControlHost `runSilenceCommand`) asked through `ports`: the page
+     * host's picker, so the phone asks them on the phone. Answers what happened.
+     */
+    silenceCommand(ports: Pick<SilenceCommandPorts, 'pick' | 'info'>): Promise<'silenced' | 'cancelled' | 'lifted' | 'kept'>;
     /** Resume run `run` of window `windowId`; `ref` the message's seq. Undefined: the outcome reaches the page another way. */
     resume(windowId: string, run: string, ref: number): Promise<ResumeOutcome | undefined>;
     /** The desk-only messages (undefined on the remote). */
@@ -232,6 +239,16 @@ export class RunsOverviewSession {
                 case 'ready':
                     this.post();
                     return;
+                case 'silence': {
+                    // The page's Silence button (silencecmd2), desk and remote: the command's three questions through
+                    // the page host's picker; Escape at any of them changes nothing.
+                    await this.env.silenceCommand({
+                        pick: async (title, placeholder, rows) => (await this.host.pick({ title, placeholder, items: rows }))?.value,
+                        info: (text) => this.host.notify('info', text),
+                    });
+                    this.post();
+                    return;
+                }
                 case 'liftSilence':
                     // On the phone after a confirmation (Decisions DP-part-start-4); at the desk the banner's button acts.
                     if (this.remote && !(await this.host.confirm(LIFT_SILENCE_CONFIRM))) { return; }
@@ -298,6 +315,7 @@ export function liveRunsOverviewEnv(remote?: RemotePageContext): RunsOverviewEnv
         untaken: (windowId, quest) => untakenRequestCount(windowId, quest),
         workTypeLines: (runs) => workTypeLinesFor(runs),
         liftSilence: async () => { await vscode.commands.executeCommand(LIFT_SILENCE_COMMAND); },
+        silenceCommand: (ports) => runSilenceCommand({ ...liveSilenceCommandPorts(own), ...ports }),
         async resume(windowId, run, ref) {
             if (windowId === own) { return resumeHere(run, remote ? 'the remote Start Page\'s Resume' : 'RUNS\' Resume'); }
             const request = { type: 'controlRun' as const, action: 'resume' as const, run, by: `${WsPaths.getWorkspaceQuestId() ?? 'default'}/RUNS` };

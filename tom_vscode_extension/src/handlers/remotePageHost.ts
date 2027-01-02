@@ -6,7 +6,8 @@
  * - `post` → a numbered `post` frame (the session numbers and keeps it for a resume);
  * - `notify` → a `notify` frame: a toast in the page;
  * - `confirm`, `pick`, `input` → an `ask` frame drawn as a dialog in the page, answered by a `reply` frame. A pick's
- *   rows go without their values (the reply names the row by its index); a text input's check runs here — a refused
+ *   rows go without their values (the reply names the row by its index) and without VS Code's icon markers (`$(mute) `
+ *   is text on the phone); a text input's check runs here — a refused
  *   value asks again with the reason beside the field, a button replaces the text and asks again. No answer in
  *   {@link REMOTE_ASK_TIMEOUT_MS}, or the session closing, answers "cancelled" (false / undefined) and sends `cancel`:
  *   the action is not done.
@@ -57,6 +58,11 @@ function refusal(check: ReturnType<NonNullable<PageTextRequest['validate']>>): s
 }
 
 /** Make the remote page host of a session. */
+/** A label without VS Code's `$(icon)` markers, which only a QuickPick draws: `$(mute) Silence` → `Silence`. */
+export function withoutIconMarkers(label: string): string {
+    return label.replace(/\$\([\w~-]+\)\s*/g, '').trim();
+}
+
 export function createRemotePageHost(deps: RemotePageHostDeps): RemotePageHost {
     const asks = new Map<string, OpenAsk>();
     const timeoutMs = deps.timeoutMs ?? REMOTE_ASK_TIMEOUT_MS;
@@ -88,7 +94,7 @@ export function createRemotePageHost(deps: RemotePageHostDeps): RemotePageHost {
         },
         async pick<T>(request: PagePickRequest<T>): Promise<PagePickResult<T> | undefined> {
             const rows = request.items.map((item) => ({
-                label: item.label,
+                label: withoutIconMarkers(item.label),
                 ...(item.description ? { description: item.description } : {}),
                 ...(item.detail ? { detail: item.detail } : {}),
                 ...(item.separator ? { separator: true } : {}),
