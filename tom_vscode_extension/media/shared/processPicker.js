@@ -19,7 +19,7 @@
 (function () {
     /** The categories in their order (utils/processDefinition.ts PROCESS_CATEGORIES). */
     var CATEGORIES = ['todo-execution', 'queued-prompt-execution', 'chat-prompt-execution', 'issue-acceptance',
-        'release-master', 'quest-master', 'quest-keeper', 'planning', 'user-process', 'other'];
+        'release-master', 'quest-master', 'quest-keeper', 'planning', 'user-process', 'deployment', 'other'];
 
     /**
      * @typedef {{ id: string, name?: string, categories?: string[], group?: string }} PickerProcess

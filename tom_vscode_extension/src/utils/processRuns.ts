@@ -81,6 +81,18 @@ export function isRunHidden(run: string, hidden: boolean | undefined): boolean {
 /** The prefix reserved for release lanes. */
 export const RELEASE_RUN_PREFIX = 'rel-';
 
+/**
+ * The prefix of Tom Deploy's hidden lanes (`deploy-…`, tom_deploy): what runs there — a project's setup or a run of
+ * its deployment — is shown in the DEPLOY AND PUBLISH view, never in the PROCESS panel, the queue views or the Runs
+ * list.
+ */
+export const DEPLOY_RUN_PREFIX = 'deploy-';
+
+/** Whether `run` is a Tom Deploy lane (`deploy-…`). */
+export function isDeployRun(run: string): boolean {
+    return normalizeRun(run).startsWith(DEPLOY_RUN_PREFIX);
+}
+
 const RELEASE_RUN = /^rel-([a-z][a-z0-9_]*)-(\d+)_(\d+)_(\d+)$/;
 
 /** Whether `run` is a release lane (`rel-…`). */

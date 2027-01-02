@@ -1332,7 +1332,10 @@ A process says what it is for in `categories` (at least one, no duplicates):
 `todo-execution`, `queued-prompt-execution`, `chat-prompt-execution`,
 `issue-acceptance`, the standard runs' `release-master`, `quest-master`,
 `quest-keeper` and `planning`, `user-process` (a process the user works
-through) and `other`; `x-<name>` is free for experiments. A process without
+through), `deployment` (a Tom Deploy process, input `todo`: queued as a
+process item in a lane other than `default`, never a todo work type, shown
+only in the DEPLOY AND PUBLISH view — `x-deployment` counts the same) and
+`other`; `x-<name>` is free for experiments. A process without
 the key counts as `[other]`; a category's default process is the process whose
 id is the category's name. `group` (free text, optional) is the author's group
 within a category.

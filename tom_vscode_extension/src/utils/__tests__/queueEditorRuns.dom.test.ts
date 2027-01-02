@@ -326,7 +326,7 @@ describe('Prompt Queue editor — one tab per run', () => {
 
         // The host confirms and removes (handler source): refused for default and live runs, the manager removes.
         const host = readFileSync(join(__dirname, '..', '..', '..', 'src', 'handlers', 'queueEditor-handler.ts'), 'utf-8');
-        assert.match(host, /case 'removeRunQueue': \{[\s\S]*runQueueRemovalRefused\(run, queueRunState\(\)\.processRuns\)[\s\S]*showWarningMessage\(dialog\.message, \{ modal: true, detail: dialog\.detail \}[\s\S]*qm\.removeRunQueue\(run, choice\.mode\)/);
+        assert.match(host, /case 'removeRunQueue': \{[\s\S]*runQueueRemovalRefused\(run, questRunNames\(\)\)[\s\S]*showWarningMessage\(dialog\.message, \{ modal: true, detail: dialog\.detail \}[\s\S]*qm\.removeRunQueue\(run, choice\.mode\)/);
     });
 
     test('QER-16: from the chat panel only', (t) => {

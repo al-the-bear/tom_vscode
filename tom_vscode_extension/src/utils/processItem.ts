@@ -19,7 +19,7 @@
 
 import { DEFAULT_RUN, normalizeRun } from './processRuns';
 import { RUN_PROMPT_CATEGORIES } from './workType';
-import { inputKindOf, type ProcessDefinition, type ProcessInputKind } from './processDefinition';
+import { inputKindOf, isDeploymentProcess, type ProcessDefinition, type ProcessInputKind } from './processDefinition';
 import type { TodoProcessEntry } from './todoReleaseModel';
 import type { LoopProgress } from './processLoop';
 import type { RunnerHold } from './queuedProcessRunner';
@@ -346,11 +346,17 @@ export function processItemRefusal(o: {
         return undefined;
     }
     if (categories.includes('queued-prompt-execution') && (kind === 'prompt' || kind === 'issue')) { return undefined; }
+    // A Tom Deploy process (a project's setup, a run of its deployment): run on its todo as a process item, in a hidden
+    // lane `deploy-…` (dpvsx1); never a todo work type.
+    if (isDeploymentProcess(o.def) && kind === 'todo') {
+        const offered = todoInputKind(o.todo);
+        return offered === 'todo' ? undefined : `the process ${o.def.id} works on a todo, but ${o.todo.id} is a ${offered}`;
+    }
     // The quest's issue-evaluation process (11_cex2's Analyse and decide): its evaluation todo, the report as its input.
     if (categories.includes('issue-acceptance') && kind === 'issue') { return undefined; }
     // A standard run's or a release run's message-handling process (09_cex3): the queued-prompt work type of that run.
     if (kind === 'prompt' && categories.some((c) => RUN_PROMPT_CATEGORIES.includes(c))) { return undefined; }
-    return `the process ${o.def.id} is no process the queue runs: its categories (${categories.join(', ') || 'none'}) name neither todo-execution, queued-prompt-execution, issue-acceptance nor a run's own category (${RUN_PROMPT_CATEGORIES.join(', ')}) with a fitting input`;
+    return `the process ${o.def.id} is no process the queue runs: its categories (${categories.join(', ') || 'none'}) name neither todo-execution, queued-prompt-execution, issue-acceptance, deployment nor a run's own category (${RUN_PROMPT_CATEGORIES.join(', ')}) with a fitting input`;
 }
 
 // ---- the todo's entry -----------------------------------------------------------------------------------------------

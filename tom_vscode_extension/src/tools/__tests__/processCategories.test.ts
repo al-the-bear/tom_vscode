@@ -61,7 +61,7 @@ describe('process categories, optional gates and decidedBy', () => {
     test('PRCA-1: categories and group', () => {
         assert.deepEqual(errors(one({ categories: ['chat-prompt-execution', 'release-master', 'x-try-it'] })), []);
         assert.equal(schemaValid(one({ categories: ['todo-execution', 'x-try-it'], group: 'Specs' })), true, JSON.stringify(schemaValid.errors));
-        assert.deepEqual(errors(one({ categories: [] })), ['categories: a list of at least one category: todo-execution, queued-prompt-execution, chat-prompt-execution, issue-acceptance, release-master, quest-master, quest-keeper, planning, user-process, other (or x-… for experiments)']);
+        assert.deepEqual(errors(one({ categories: [] })), ['categories: a list of at least one category: todo-execution, queued-prompt-execution, chat-prompt-execution, issue-acceptance, release-master, quest-master, quest-keeper, planning, user-process, deployment, other (or x-… for experiments)']);
         assert.deepEqual(errors(one({ categories: ['other', 'other'] })), ['categories[1]: "other" is listed twice']);
         assert.match(errors(one({ categories: ['planing'] }))[0], /^categories\[0\]: no category "planing"/);
         for (const retired of ['master-control', 'feature-master', 'issue-execution']) {

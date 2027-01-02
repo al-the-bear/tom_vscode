@@ -74,7 +74,8 @@ export function collectWindowActivity(context: vscode.ExtensionContext): WindowA
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { ProcessStateStore } = require('../managers/processStateStore') as typeof import('../managers/processStateStore');
-        const runs = ProcessStateStore.instance?.runs() ?? [];
+        // The Runs list's runs: Tom Deploy's lanes and processes are the DEPLOY AND PUBLISH view's (dpvsx1).
+        const runs = ProcessStateStore.instance?.shownRuns() ?? [];
         let items: readonly RunActivityItem[] = [];
         let pausedRuns: readonly string[] = [];
         let extras: RunActivityExtras = {};

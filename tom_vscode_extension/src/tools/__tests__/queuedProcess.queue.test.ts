@@ -42,6 +42,10 @@
  *         start ends the item without prompts and without a wrapper
  *   QPW-6 the wrapper takes over the todo's review flag (08_cex14): `review: review` gets the built-in review todo as
  *         the wrapper's last member, walked last; a todo without a flag (no run or quest setting) gets none
+ *   QPD-1 (dpvsx1) a Tom Deploy process — category `deployment`, or `x-deployment` as the generated ones carry it —
+ *         with input todo: its process item staged on a todo in a lane `deploy-…` or another lane is accepted (a
+ *         group refused) and runs there; the Prompt Queue shows neither item; it is no todo work type (the store's
+ *         lists: deploymentCategory.queue.test.ts)
  */
 
 import test, { after, describe } from 'node:test';
@@ -80,6 +84,9 @@ const PROCESSES: Record<string, unknown> = {
     group_main: { id: 'group_main', categories: ['todo-execution'], input: { kind: 'group' }, phases: [{ id: 'a', steps: [{ id: 'todos', loop: { over: 'todos', process: 'todo_main' } }] }] },
     set_proc: { id: 'set_proc', categories: ['todo-execution'], input: { kind: 'todo' }, settings: { review: 'no_review', leases: 'off', whatChanged: { finishedTodo: false } }, phases: [{ id: 'a', steps: [{ id: 's1', prompt: 'Set one ${todo-id}.' }, { id: 's2', prompt: 'Set two ${todo-id}.' }] }] },
     phase_main: { id: 'phase_main', categories: ['todo-execution'], input: { kind: 'release-todo' }, phases: [{ id: 'a', steps: [{ id: 'groups', loop: { over: 'groups', process: 'group_main' } }] }] },
+    // Tom Deploy's processes (dpvsx1): a generated one still on `x-deployment`, a hand-made one on `deployment`.
+    'deploy_setup_fake-deployment': { id: 'deploy_setup_fake-deployment', categories: ['x-deployment'], input: { kind: 'todo' }, phases: [{ id: 'a', steps: [{ id: 's1', prompt: 'Set up ${todo-id}.' }] }] },
+    deploy_release: { id: 'deploy_release', categories: ['deployment'], input: { kind: 'todo' }, phases: [{ id: 'a', steps: [{ id: 's1', prompt: 'Release ${todo-id}.' }] }] },
 };
 for (const [id, def] of Object.entries(PROCESSES)) {
     fs.mkdirSync(path.join(WS, '_ai', 'processes', id), { recursive: true });
@@ -103,6 +110,9 @@ import { TomAiConfiguration } from '../../utils/tomAiConfiguration.js';
 import { setExtensionPath } from '../../handlers/handler_shared.js';
 import { positionFromYaml } from '../../utils/processStateYaml.js';
 import { runLane, settleQueue, wait } from './_queueWait.js';
+import { queueShowsItem } from '../../handlers/queueEditor-handler.js';
+import { workTypeInvalid } from '../../utils/workType.js';
+import { validateProcessDefinition, type ProcessDefinition } from '../../utils/processDefinition.js';
 
 const subscriptions: Array<{ dispose(): void }> = [];
 (function start(): void {
@@ -606,5 +616,34 @@ describe('the process item', () => {
         assert.equal(processSettingsRuntime.value('r1', 'review'), undefined);
         assert.equal((ended as Json).processSettings, undefined);
         (queue() as Json)._items = (queue() as Json)._items.filter((i: Json) => i !== ended);
+    });
+
+    test('QPD-1: Tom Deploy processes: queued in a hidden lane, shown nowhere here', async () => {
+        reset();
+        writeTodos([{ id: 'dt1', title: 'Set up the fake deployment', status: 'not-started' }, { id: 'dt2', title: 'Release it', status: 'not-started' }, { id: 'dg', status: 'group', comprised_of: ['dt1'] }]);
+        const lane = 'deploy-fake';
+        const setup = await processItem('dt1', 'deploy_setup_fake-deployment', { run: lane, initialStatus: 'staged' });
+        assert.equal(live(setup).status, 'staged', 'x-deployment: accepted, staged');
+        const release = await processItem('dt2', 'deploy_release', { run: 'r1', initialStatus: 'staged' });
+        assert.equal(live(release).status, 'staged', 'deployment: accepted');
+        await assert.rejects(processItem('dg', 'deploy_release', { run: lane }), /works on a todo, but dg is a group/);
+        // Neither item in the Prompt Queue; an ordinary item is.
+        const definitionOf = (id: string): ProcessDefinition | undefined => validateProcessDefinition(PROCESSES[id]).definition;
+        assert.deepEqual([queueShowsItem(live(setup), definitionOf), queueShowsItem(live(release), definitionOf)], [false, false]);
+        const plain = await queue().enqueue({ originalText: 'plain', run: 'r1', initialStatus: 'staged' } as never);
+        assert.equal(queueShowsItem(live(plain), definitionOf), true);
+        queue().remove(plain.id);
+        // Run them: their todos carry the processes, which no PROCESS view list shows.
+        live(setup).status = 'pending';
+        live(release).status = 'pending';
+        await runLane(lane);
+        await runLane('r1');
+        assert.equal(entryOf('dt1', 'deploy_setup_fake-deployment').run, lane);
+        assert.equal(entryOf('dt2', 'deploy_release').run, 'r1');
+        // No todo work type: the picker's check refuses them.
+        const checked = ['deploy_setup_fake-deployment', 'deploy_release'].map((id) => validateProcessDefinition(PROCESSES[id]));
+        assert.deepEqual(checked.map((c) => c.errors), [[], []], 'both definitions valid');
+        const processes = checked.map((c) => c.definition!);
+        for (const p of processes) { assert.match(workTypeInvalid(p.id, 'todo', undefined, { processes })!, /is no todo-execution process/, p.id); }
     });
 });

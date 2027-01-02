@@ -92,6 +92,9 @@ import {
     parseProcessState,
     stringifyProcessState,
     trackStepIterations,
+    isDeploymentProcess,
+    isTodoWorkTypeProcess,
+    PROCESS_CATEGORIES,
     type ProcessDefinition,
     type ProcessState,
 } from '../processDefinition.js';
@@ -192,6 +195,25 @@ describe('process definitions', () => {
         assert.ok(errors({ id: 'x', phases: [{ id: 'a', steps: [], gate: { id: 'g' }, postGate: { id: 'p', todos: [{ description: 'no title' }] } }] })
             .includes('phases[0].postGate.todos[0].title: required'));
         assert.deepEqual(parseProcessYaml('id: [unclosed').errors.map((e) => e.path), ['(yaml)']);
+    });
+
+    test('PD-2b: the category deployment (dpvsx1): a Tom Deploy process on a todo, never a todo work type', () => {
+        const errors = (raw: unknown): string[] => validateProcessDefinition(raw).errors.map((e) => `${e.path}: ${e.message}`);
+        const phases = [{ id: 'a', steps: [{ id: 's', prompt: 'S.' }] }];
+        for (const category of ['deployment', 'x-deployment']) {
+            assert.deepEqual(errors({ id: 'deploy_setup_fake-deployment', categories: [category], input: { kind: 'todo' }, phases }), [], category);
+            assert.ok(errors({ id: 'd', categories: [category], input: { kind: 'group' }, phases })
+                .includes(`input.kind: a ${category} process takes input todo; this one has group (categories[0])`), `${category} takes a todo`);
+            assert.ok(errors({ id: 'd', categories: [category], phases })
+                .includes(`input: a ${category} process takes input todo; this one has none (prompt) (categories[0])`), `${category} without input`);
+        }
+        assert.ok(PROCESS_CATEGORIES.includes('deployment'), 'the process editor offers it');
+        const deploy = { id: 'd', categories: ['deployment'], input: { kind: 'todo' as const } };
+        assert.equal(isDeploymentProcess(deploy), true);
+        assert.equal(isDeploymentProcess({ categories: ['x-deployment'] }), true);
+        assert.equal(isDeploymentProcess({ categories: ['todo-execution'] }), false);
+        assert.equal(isDeploymentProcess(undefined), false);
+        assert.equal(isTodoWorkTypeProcess(deploy), false, 'no choice of the work-type picker');
     });
 
     test('PD-3: choosing', () => {

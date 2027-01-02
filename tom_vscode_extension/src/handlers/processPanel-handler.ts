@@ -187,10 +187,10 @@ class ProcessViewProvider implements vscode.WebviewViewProvider {
             // The lane part: the focus process's items in its lane; none queued, none shown (its next step waits for Proceed).
             lane: focusLight ? lanePart(focusLight, (queue?.items ?? []) as unknown as readonly LightQueueItem[]) : null,
             // The run list at the top: the last changed first, the current one marked (vscimpb42).
-            runs: store.runs().map((r) => ({ run: r.run, process: r.process, position: r.position, changed: r.changed, current: r.current, subject: r.subject ?? '' })),
+            runs: store.shownRuns().map((r) => ({ run: r.run, process: r.process, position: r.position, changed: r.changed, current: r.current, subject: r.subject ?? '' })),
             // The hidden runs (02_cex1, as the Prompt Queue reads them): the view leaves them out of the run list and the
             // todo picker until its Hidden runs button is pressed; release lanes are left out by the view itself.
-            hiddenRuns: hiddenRunsOf([...store.runs().map((r) => r.run), ...lights.map((l) => l.ref.run)], queue),
+            hiddenRuns: hiddenRunsOf([...store.shownRuns().map((r) => r.run), ...lights.map((l) => l.ref.run)], queue),
             // What this run works on (vscimpb118): its `process-subject` chat variable; whether the process declares it.
             subject: store.subjectOf() ?? '',
             subjectDeclared: declaresProcessSubject(entry?.definition),
@@ -461,7 +461,8 @@ export function lanePart(light: TodoProcessLight, items: readonly LightQueueItem
 export function liveRunStore(store: ProcessStateStore): RunStorePort {
     const result = (r: { ok: boolean; error?: string }): RunActionResult => (r.ok ? { ok: true } : { ok: false, error: r.error ?? 'failed' });
     return {
-        runs: () => store.runs(),
+        // The run list's actions work on the runs it shows (Tom Deploy's lanes are not among them, dpvsx1).
+        runs: () => store.shownRuns(),
         selectRun: (run) => result(store.selectRun(run)),
         // The dialog's settings: one checked creation, as tomAi_createProcessRun's (services/laneCreation.ts), by the user.
         createRun: async (run, settings) => {

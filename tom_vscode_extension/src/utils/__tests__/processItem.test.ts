@@ -125,6 +125,18 @@ describe('the process item', () => {
         }
     });
 
+    test('PRIT-3b: a Tom Deploy process (dpvsx1) runs on a todo, in any lane but default, and on nothing else', () => {
+        const todo = { id: 't', status: 'not-started' };
+        for (const category of ['deployment', 'x-deployment']) {
+            const deploy = def({ id: 'deploy_setup_fake-deployment', categories: [category], input: { kind: 'todo' }, phases: [{ id: 'a', steps: [{ id: 's', prompt: 'S.' }] }] });
+            const p = { id: deploy.id, todo: 't' };
+            assert.equal(processItemRefusal({ run: 'deploy-sample', process: p, def: deploy, todo }), undefined, `${category} on a todo`);
+            assert.match(processItemRefusal({ run: 'deploy-sample', process: p, def: deploy, todo: { id: 'g', status: 'group' } })!, /works on a todo, but g is a group/, category);
+            assert.match(processItemRefusal({ run: 'default', process: p, def: deploy, todo })!, /the lane "default" runs no process/, category);
+        }
+        // A deployment process with another input is no valid definition (PD-2b), so it never reaches the queue.
+    });
+
     test('PRIT-4: the slot', () => {
         const items: SlotItem[] = [
             { id: 'p', status: 'sending', run: 'r1' },

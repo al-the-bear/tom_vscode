@@ -107,7 +107,7 @@ describe('hidden runs and release lanes', () => {
         assert.match(runsHost, /if \(isReleaseRun\(msg\.run\)\) \{ return(?: true)?; \}\s*[\s\S]*?setRunQueueSettings\(msg\.run, \{ hidden: msg\.hidden === true \}\)/);
         assert.match(src('extension.ts'), /ensureStandardRunLanes\(\{/);
         const processHost = src('handlers', 'processPanel-handler.ts');
-        assert.match(processHost, /hiddenRuns: hiddenRunsOf\(\[\.\.\.store\.runs\(\)\.map\(\(r\) => r\.run\), \.\.\.lights\.map\(\(l\) => l\.ref\.run\)\], queue\)/);
+        assert.match(processHost, /hiddenRuns: hiddenRunsOf\(\[\.\.\.store\.shownRuns\(\)\.map\(\(r\) => r\.run\), \.\.\.lights\.map\(\(l\) => l\.ref\.run\)\], queue\)/);
         assert.match(processHost, /filter\(\(run\) => isRunHidden\(run, queue\?\.runQueueSettings\(run\)\.hidden\)\)/);
     });
 });

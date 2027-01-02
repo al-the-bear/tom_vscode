@@ -115,7 +115,7 @@ function workspaceQuestIds(): string[] {
 export function windowRuns(): { runs: string[]; windowRun: string } {
     try {
         const store = (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
-        if (store) { return { runs: store.runs().map((r) => r.run), windowRun: store.currentRun }; }
+        if (store) { return { runs: store.shownRuns().map((r) => r.run), windowRun: store.currentRun }; }
     } catch { /* no process store */ }
     return { runs: ['default'], windowRun: 'default' };
 }

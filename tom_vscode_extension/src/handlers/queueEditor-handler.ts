@@ -14,7 +14,8 @@ import { addProcessItemFlow, type ProcessAddDeps } from './queueProcessAdd';
 import { liveProcessDefinitions } from '../services/queuedProcessLive';
 import { liveProcessTree } from '../services/queuedProcessLive';
 import { confirmManualQueue } from '../services/manualQueueGuard';
-import { STANDARD_RUNS, isRunHidden } from '../utils/processRuns';
+import { STANDARD_RUNS, isDeployRun, isRunHidden } from '../utils/processRuns';
+import { isDeploymentProcess } from '../utils/processDefinition';
 import { answerFileMap, handleFileLinkMessage, linkAnswerFiles } from '../services/answerFileLinksLive';
 import { todoIdPatternOf } from '../utils/todoQueueMarks';
 import { pickAgentSdkSession, sessionsFolder } from './sessionPicker';
@@ -1365,7 +1366,7 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
         case 'removeRunQueue': {
             // The remove button of a deleted run's tab (vscimpb86): confirmed here, removed by the manager.
             const run = String(msg.run ?? '');
-            const refused = runQueueRemovalRefused(run, queueRunState().processRuns);
+            const refused = runQueueRemovalRefused(run, questRunNames());
             if (refused) { vscode.window.showInformationMessage(`Remove the run's queue: ${refused}.`); sendState(); break; }
             const plan = runQueueRemovalPlan(qm.items, run);
             if (plan.total === 0) { sendState(); break; }
@@ -1374,7 +1375,7 @@ async function handleMessageUnsafe(msg: any): Promise<void> {
             const choice = dialog.choices.find((c) => c.label === picked);
             if (!choice) { break; }
             // The run may have been created again while the dialog was open: then it keeps its queue.
-            const late = runQueueRemovalRefused(run, queueRunState().processRuns);
+            const late = runQueueRemovalRefused(run, questRunNames());
             if (late) { vscode.window.showInformationMessage(`Remove the run's queue: ${late}.`); sendState(); break; }
             const r = qm.removeRunQueue(run, choice.mode);
             vscode.window.setStatusBarMessage(`$(trash) Run ${run}: ${r.removed} item${r.removed === 1 ? '' : 's'} deleted${r.kept ? `, ${r.kept} kept` : ''}`, 4000);
@@ -2155,6 +2156,16 @@ export function buildQueueEditorState(): Record<string, unknown> {
     return buildState();
 }
 
+/**
+ * Whether the Prompt Queue shows `item`: not in a Tom Deploy lane (`deploy-…`) and no process item of a Tom Deploy
+ * process (category `deployment` / `x-deployment`) — the DEPLOY AND PUBLISH view shows those (dpvsx1).
+ */
+export function queueShowsItem(item: Pick<QueuedPrompt, 'run' | 'processRun' | 'process'>, definitionOf: (id: string) => Parameters<typeof isDeploymentProcess>[0] = (id) => ProcessStateStore.instance?.entry(id)?.definition): boolean {
+    if (isDeployRun(itemRun(item as QueuedPrompt))) { return false; }
+    const process = item.process?.id ?? item.processRun?.process;
+    return !process || !isDeploymentProcess(definitionOf(process));
+}
+
 function buildState(collapsed: ReadonlySet<string> = _collapsedItemIds): Record<string, unknown> {
     let items: readonly QueuedPrompt[] = [];
     let autoSend = true;
@@ -2172,7 +2183,7 @@ function buildState(collapsed: ReadonlySet<string> = _collapsedItemIds): Record<
     try {
         const qm = PromptQueueManager.instance;
         backfillSentWalkAnswers(qm);
-        items = qm.items;
+        items = qm.items.filter((i) => queueShowsItem(i));
         for (const item of items) {
             if (item.status === 'sent') { continue; }
             const lines = qm.missingApiKeyWarnings(item.id);
@@ -2522,10 +2533,22 @@ function queueRunState(): { processRuns: string[]; currentRun: string } {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const store = (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
         if (!store) { return { processRuns: ['default'], currentRun: 'default' }; }
-        const runs = store.runs().map((r) => r.run);
+        // The runs the Prompt Queue shows: Tom Deploy's lanes (`deploy-…`) are the DEPLOY AND PUBLISH view's (dpvsx1).
+        const runs = store.shownRuns().map((r) => r.run);
         return { processRuns: runs.length ? runs : ['default'], currentRun: store.currentRun };
     } catch {
         return { processRuns: ['default'], currentRun: 'default' };
+    }
+}
+
+/** Every run of the quest, Tom Deploy's lanes included: a live run's queue is never removed as a deleted run's. */
+function questRunNames(): string[] {
+    try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const store = (require('../managers/processStateStore.js') as typeof import('../managers/processStateStore')).ProcessStateStore.instance;
+        return store ? store.runs().map((r) => r.run) : ['default'];
+    } catch {
+        return ['default'];
     }
 }
 
@@ -2539,7 +2562,8 @@ function queueLaneState(): { heldRuns: string[]; lanes: LaneSummary[]; runQueueS
         const qm = PromptQueueManager.instance;
         const { processRuns } = queueRunState();
         const runQueueSettings: Record<string, unknown> = {};
-        const runs = new Set([...STANDARD_RUNS, ...processRuns, ...qm.allRunQueueSettings().map((r) => r.run), ...qm.items.map((i) => itemRun(i))]);
+        // Tom Deploy's lanes (`deploy-…`) are the DEPLOY AND PUBLISH view's (dpvsx1): no tab here, not even a hidden one.
+        const runs = new Set([...STANDARD_RUNS, ...processRuns, ...qm.allRunQueueSettings().map((r) => r.run), ...qm.items.map((i) => itemRun(i))].filter((run) => !isDeployRun(run)));
         for (const run of runs) {
             // The profile its items run with and where it comes from (profkind1): run, quest default, workspace default.
             runQueueSettings[run] = { ...qm.runQueueSettings(run), profileChoice: qm.runProfileChoice(run) };
@@ -2547,7 +2571,7 @@ function queueLaneState(): { heldRuns: string[]; lanes: LaneSummary[]; runQueueS
         // The hidden runs (02_cex1): their tabs show behind the header's Hidden runs button; a release lane never is.
         const hiddenRuns = [...runs].filter((run) => isRunHidden(run, qm.runQueueSettings(run).hidden));
         // The start values (the file's top-level keys): Make default is disabled while a tab's settings equal them.
-        return { heldRuns: [...qm.heldRuns], lanes: qm.laneSummaries(processRuns), runQueueSettings, startQueueSettings: { ...qm.startQueueSettings() }, hiddenRuns };
+        return { heldRuns: [...qm.heldRuns], lanes: qm.laneSummaries(processRuns).filter((l) => !isDeployRun(l.run)), runQueueSettings, startQueueSettings: { ...qm.startQueueSettings() }, hiddenRuns };
     } catch {
         return { heldRuns: [], lanes: [], runQueueSettings: {}, hiddenRuns: [] };
     }

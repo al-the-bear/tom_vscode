@@ -22,7 +22,7 @@
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
-      "description": "What the process is for: who may pick it. todo-execution, queued-prompt-execution, chat-prompt-execution, issue-acceptance and the standard runs' categories (release-master, quest-master, quest-keeper, planning) run work they are handed; user-process is worked through by the user; other is the rest. Unset: [other]. A category's default process is the process whose id is the category's name. x-<name> is free for experiments.",
+      "description": "What the process is for: who may pick it. todo-execution, queued-prompt-execution, chat-prompt-execution, issue-acceptance and the standard runs' categories (release-master, quest-master, quest-keeper, planning) run work they are handed; user-process is worked through by the user; deployment is a Tom Deploy process (a project's setup or a run of its deployment, input todo, run as a process item in a hidden lane deploy-…, never a todo work type); other is the rest. Unset: [other]. A category's default process is the process whose id is the category's name. x-<name> is free for experiments.",
       "items": {
         "anyOf": [
           {
@@ -36,6 +36,7 @@
               "quest-keeper",
               "planning",
               "user-process",
+              "deployment",
               "other"
             ]
           },

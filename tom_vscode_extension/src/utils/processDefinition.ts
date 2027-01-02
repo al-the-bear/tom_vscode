@@ -381,20 +381,35 @@ export type ProcessNextEntry = string | { phase?: string; end?: boolean; when?: 
  * What a process is for (collab_execution part categories): who may pick it.
  * The execution categories run work the flow hands them; one category per
  * standard run (`quest-master`, `quest-keeper`, `planning`) is what that run
- * may run; `user-process` is a process the user works through; `other` the
- * rest, and every process without `categories`. A category's default process
- * is the process whose id is the category's name.
+ * may run; `user-process` is a process the user works through; `deployment`
+ * a Tom Deploy process (a project's setup or a run of its deployment: input
+ * `todo`, run as a process item in a hidden lane `deploy-…`, never a todo work
+ * type, shown in the DEPLOY AND PUBLISH view instead of the PROCESS panel and
+ * the queue views: {@link isDeploymentProcess}); `other` the rest, and every
+ * process without `categories`. A category's default process is the process
+ * whose id is the category's name.
  */
 export type ProcessCategory =
     | 'todo-execution' | 'queued-prompt-execution' | 'chat-prompt-execution'
     | 'issue-acceptance' | 'release-master' | 'quest-master' | 'quest-keeper' | 'planning'
-    | 'user-process' | 'other';
+    | 'user-process' | 'deployment' | 'other';
 
 export const PROCESS_CATEGORIES: readonly ProcessCategory[] = [
     'todo-execution', 'queued-prompt-execution', 'chat-prompt-execution',
     'issue-acceptance', 'release-master', 'quest-master', 'quest-keeper', 'planning',
-    'user-process', 'other',
+    'user-process', 'deployment', 'other',
 ];
+
+/**
+ * The categories of a Tom Deploy process: `deployment`, and `x-deployment`, which its generated processes carried
+ * before the category existed (tom_deploy dpfound16, until dpfound24).
+ */
+export const DEPLOYMENT_CATEGORIES: readonly string[] = ['deployment', 'x-deployment'];
+
+/** Whether `def` is a Tom Deploy process (one of {@link DEPLOYMENT_CATEGORIES}). */
+export function isDeploymentProcess(def: Pick<ProcessDefinition, 'categories'> | undefined): boolean {
+    return !!def && (def.categories ?? []).some((c) => DEPLOYMENT_CATEGORIES.includes(c));
+}
 
 /** The categories that run work the flow hands them: a queued process of these runs alone. */
 export const EXECUTION_CATEGORIES: readonly ProcessCategory[] = [
@@ -460,6 +475,8 @@ const CATEGORY_INPUTS: ReadonlyMap<string, readonly ProcessInputKind[]> = new Ma
     ['quest-master', ['prompt']],
     ['release-master', ['prompt']],
     ['issue-acceptance', ['issue']],
+    ['deployment', ['todo']],
+    ['x-deployment', ['todo']],
 ] as Array<[string, readonly ProcessInputKind[]]>);
 
 /** What a loop over `over` needs: the outer process's input kind, and the input kind of the process it runs. */

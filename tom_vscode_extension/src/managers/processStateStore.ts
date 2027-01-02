@@ -30,7 +30,7 @@ import { ChatVariablesStore, type ChangeSource } from './chatVariablesStore';
 import { WsPaths } from '../utils/workspacePaths';
 import { ProcessRepository, type ProcessEntry, type ProcessTemplate, type RepositoryResult } from '../utils/processRepository';
 import { currentProcessRun } from '../services/processRunContext';
-import { DEFAULT_RUN, DEFAULT_RUN_NO_PROCESS, STANDARD_RUNS, defaultRunRefusesProcess, isStandardRun, normalizeRun, parseReleaseRunName, runNameError } from '../utils/processRuns';
+import { DEFAULT_RUN, DEFAULT_RUN_NO_PROCESS, STANDARD_RUNS, defaultRunRefusesProcess, isDeployRun, isStandardRun, normalizeRun, parseReleaseRunName, runNameError } from '../utils/processRuns';
 import { sessionsOfRuns } from '../utils/runSessions';
 import * as path from 'path';
 import {
@@ -101,6 +101,7 @@ import {
     type ProcessState,
     type ProcessVariableKey,
     userActionAt,
+    isDeploymentProcess,
 } from '../utils/processDefinition';
 
 export class ProcessStateStore {
@@ -232,7 +233,8 @@ export class ProcessStateStore {
     private resolveSlot(run: string): TodoProcessKey | undefined {
         if (!this.quest) { return undefined; }
         const lane = normalizeRun(run);
-        const list = listTodoProcesses(this.quest);
+        // A Tom Deploy process never becomes the focus (dpvsx1): the window's lane follows what the PROCESS view shows.
+        const list = this.shownTodoProcesses();
         const resolved = this.focus.resolve({
             quest: this.quest, lane, items: ProcessStateStore.queueItems(),
             processes: list.map((r) => ({ todoId: r.todoId, process: r.process, ...(r.owner ? { owner: r.owner } : {}), run: r.run, completed: r.levels[0]?.completed === true })),
@@ -287,9 +289,22 @@ export class ProcessStateStore {
         return t ? { todoId: t.todoId, process: t.process, ...(t.owner ? { owner: t.owner } : {}) } : undefined;
     }
 
+    /**
+     * Whether the PROCESS view shows todo process `r`: not a Tom Deploy process (category `deployment` or
+     * `x-deployment`) and not in a Tom Deploy lane (`deploy-…`) — the DEPLOY AND PUBLISH view shows those (dpvsx1).
+     */
+    private shown(r: Pick<TodoProcessRecord, 'process' | 'run'>): boolean {
+        return !isDeployRun(r.run) && !isDeploymentProcess(this.entry(r.process)?.definition);
+    }
+
+    /** The todo processes the PROCESS view shows ({@link shown}), the last moved first. */
+    private shownTodoProcesses(): TodoProcessRecord[] {
+        return listTodoProcesses(this.quest).filter((r) => this.shown(r));
+    }
+
     /** Every todo of the quest with a process with prompts (the PROCESS view's todo picker), the last moved first. */
     todoProcesses(): Array<TodoProcessRecord & { position: string; current: boolean }> {
-        return listTodoProcesses(this.quest).map((r) => ({ ...r, position: this.positionOf(topLevel(r.levels)), current: sameTodoProcess(r, this.slot) }));
+        return this.shownTodoProcesses().map((r) => ({ ...r, position: this.positionOf(topLevel(r.levels)), current: sameTodoProcess(r, this.slot) }));
     }
 
     /**
@@ -390,15 +405,31 @@ export class ProcessStateStore {
 
     /**
      * The quest's lanes, the last moved first, each with the todo process it shows (its process and position; the
-     * window's focus when it is in the lane, else the last moved one) and how many todo processes run in it.
+     * window's focus when it is in the lane, else the last moved one) and how many todo processes run in it. Every lane,
+     * Tom Deploy's `deploy-…` lanes included: the tools and the lane checks read these; the views read
+     * {@link shownRuns}.
      */
     runs(): ProcessLaneEntry[] {
         if (!this.quest) { return []; }
-        const all = listTodoProcesses(this.quest);
-        return this.lanes().map((run): ProcessLaneEntry => {
+        return this.laneEntries(this.lanes(), listTodoProcesses(this.quest));
+    }
+
+    /**
+     * The lanes the PROCESS view's run list and the Runs list show: {@link runs} without Tom Deploy's lanes
+     * (`deploy-…`) and without its processes (category `deployment` / `x-deployment`) — the DEPLOY AND PUBLISH view
+     * shows those (dpvsx1).
+     */
+    shownRuns(): ProcessLaneEntry[] {
+        if (!this.quest) { return []; }
+        return this.laneEntries(this.lanes().filter((run) => !isDeployRun(run)), this.shownTodoProcesses());
+    }
+
+    private laneEntries(lanes: readonly string[], all: readonly TodoProcessRecord[]): ProcessLaneEntry[] {
+        return lanes.map((run): ProcessLaneEntry => {
             const inLane = all.filter((r) => r.run === run);
             const key = run === this.run ? this.slot : this.resolveSlot(run);
-            const shown = key ? inLane.find((r) => sameTodoProcess(r, key)) : undefined;
+            // A Tom Deploy lane has no focus (resolveSlot leaves its processes out): its last moved process stands for it.
+            const shown = (key ? inLane.find((r) => sameTodoProcess(r, key)) : undefined) ?? (isDeployRun(run) ? inLane[0] : undefined);
             const top = shown ? topLevel(shown.levels) : undefined;
             const subject = this.subjectOf(run);
             const changed = inLane.map((r) => r.changed ?? '').sort().pop() || null;
