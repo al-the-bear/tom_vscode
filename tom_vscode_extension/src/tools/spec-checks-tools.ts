@@ -52,9 +52,9 @@ const runnerOf = (deps: SpecChecksDeps): SpecChecksRunner => deps.runChecks ?? (
 /** The answer for a missing binary, any other failure, or the run's report. */
 function answerFor(report: SpecCheckReport, extra: Record<string, unknown> = {}): string {
     const ok = report.outcome === 'clean' || report.outcome === 'findings';
-    const { check, outcome, exitCode, findings, summary, lines, stderr } = report;
+    const { check, outcome, exitCode, findings, summary, lines, stderr, code } = report;
     return json({
-        ok, check, outcome, exitCode, findingCount: findings.length, findings, summary,
+        ok, ...(code ? { code } : {}), check, outcome, exitCode, findingCount: findings.length, findings, summary,
         ...(lines.length ? { lines } : {}),
         ...(stderr.length ? (ok ? { stderr } : { error: stderr.join('\n') || `tomspecs ${SPEC_COMMANDS[check] ?? check} exited ${exitCode}` }) : {}),
         ...extra,
@@ -106,8 +106,16 @@ export function specBlueprintCoverageImpl(deps: SpecChecksDeps, input: SpecDocum
     return guarded(() => runReadOnly(deps, 'blueprint-coverage', [resolveInput(deps, input.file)], undefined));
 }
 
-export function specAuthorizationCheckImpl(deps: SpecChecksDeps, input: SpecDocumentCheckInput): Promise<string> {
-    return guarded(() => runReadOnly(deps, 'authorization', [resolveInput(deps, input.file)], input.specRoot));
+/** The authorization check's input: a document (`file`), a document set (`files`), or `specRoot` alone (its `documents/`). */
+export interface SpecAuthorizationCheckInput { file?: string; files?: string[]; specRoot?: string }
+
+export function specAuthorizationCheckImpl(deps: SpecChecksDeps, input: SpecAuthorizationCheckInput): Promise<string> {
+    const documents = [...(input.file ? [input.file] : []), ...(input.files ?? [])];
+    if (!documents.length && !input.specRoot) {
+        return Promise.resolve(json({ ok: false, code: 'usageError', error: 'Give `file`, `files` or `specRoot` (its documents/ are checked as one set).' }));
+    }
+    // Without a document the command reads every `*.tomspecs.yaml` of `<specRoot>/documents/`.
+    return guarded(() => runReadOnly(deps, 'authorization', documents.map((f) => resolveInput(deps, f)), input.specRoot));
 }
 
 export interface SpecProjectIdeaCoverageInput { projectIdea: string; file: string; exclusions?: string; all?: boolean; specRoot?: string }
@@ -437,15 +445,22 @@ export const SPEC_PROJECT_IDEA_COVERAGE_TOOL: SharedToolDefinition<SpecProjectId
     execute: async (input) => specProjectIdeaCoverageImpl(liveDeps(), input),
 };
 
-export const SPEC_AUTHORIZATION_CHECK_TOOL: SharedToolDefinition<SpecDocumentCheckInput> = {
+export const SPEC_AUTHORIZATION_CHECK_TOOL: SharedToolDefinition<SpecAuthorizationCheckInput> = {
     name: 'tomAi_specAuthorizationCheck',
     displayName: 'TomSpecs: Authorization Check',
     description:
-        'Operations, the role matrix, screens and use cases agree (tomspecs :spec-authorization; the role model is `checks/authorization_cross_check.yaml`, required). Findings: one per item, `kind` the check (A operations reachable … F called by); `summary.checks` the count per check, `summary.notes` the consistent other-actor steps and the steps waiting for an open question, {operations, screens, useCases}.'
+        'Operations, the role matrix, screens and use cases agree (tomspecs :spec-authorization; role model `checks/authorization_cross_check.yaml`, required) over a set: `file`, `files` (e.g. IFM, XDS, ISC, SAS) or `specRoot` alone (its `documents/`), each list read from the document holding it. Findings one per item, `kind` the check (A … J screen access); `summary` {sources (each list\'s document), checks, warnings (G, I), notes, operations, screens, useCases}. None of the lists: refused, `code: \'nothingToCheck\'`.'
         + COMMON,
     tags: TAGS,
     readOnly: true,
-    inputSchema: { type: 'object', properties: { file: YAML_FILE, specRoot: SPEC_ROOT_PARAM }, required: ['file'] },
+    inputSchema: {
+        type: 'object',
+        properties: {
+            file: { ...YAML_FILE, description: `${YAML_FILE.description} Or pass \`files\`, or \`specRoot\` alone.` },
+            files: { type: 'array', items: { type: 'string' }, description: 'The documents of the set (`*.tomspecs.yaml`), checked as one: each list read from the document that holds it.' },
+            specRoot: { type: 'string', description: 'The spec root: its `checks/` holds the role model. Alone (no `file`, no `files`) every `*.tomspecs.yaml` of its `documents/` is checked. Default with documents: the nearest folder above the first one holding `checks/`.' },
+        },
+    },
     execute: async (input) => specAuthorizationCheckImpl(liveDeps(), input),
 };
 

@@ -28,8 +28,13 @@
  *   SK-10 the status matrix (a runner standing in): `--dry-run` on the spec root, the answer's phases, documents
  *         with their counts and summary; a folder that is no spec root, a missing folder, a failed run
  *   SK-11 the status matrix with the real binary: the Meridian Blueprint in a spec root of its own; nothing written
+ *   SK-12 the authorization check over a document set (tomspecs 0.46.0): `file` and `files` passed as documents,
+ *         `specRoot` alone passed as `--spec-root` with no document, neither refused before a run; `nothingToCheck`
+ *         (exit 2) answered as a refusal with its code, never clean. With the real binary on Tom UAM 1.0.0: the
+ *         Phase 3 set (IFM, XDS, ISC, SAS) and the release folder alone each name every list's source document and
+ *         count check J; an empty spec root and a document holding none of the lists answer `nothingToCheck`
  *
- * SK-2, SK-3, SK-6, SK-9 and SK-11 need the binary in bin/<platform>/ (npm run codespecs:build) and the ai_build checkout;
+ * SK-2, SK-3, SK-6, SK-9, SK-11 and SK-12's second half need the binary in bin/<platform>/ (npm run codespecs:build) and the ai_build checkout;
  * they are skipped, saying why, without them.
  */
 
@@ -61,7 +66,9 @@ const AI_BUILD = path.resolve(EXT, '..', '..', 'ai_build');
 const MERIDIAN = path.join(AI_BUILD, 'tom_som_dart_v0', 'documents', 'meridian_order_management.tomspecs.yaml');
 const ANSWER_FIXTURE = path.join(AI_BUILD, 'tom_specs_clitool', 'test', 'spec_checks', 'sbp_fixture.dart');
 const BINARY = path.join(EXT, 'bin', getCurrentPlatform(), binaryFileName('tomspecs'));
-const UAM = path.join(WORKSPACE, 'tom_uam', 'tom_specs');
+/** Tom UAM's release 1.0.0: its own `checks/`, `documents/` and phase folders (the release layout). */
+const UAM_REL = 'tom_uam/tom_specs/releases/1.0.0';
+const UAM = path.join(WORKSPACE, UAM_REL);
 
 /** Why the real-binary tests cannot run here, or '' when they can. */
 function cannotRun(...files: string[]): string {
@@ -184,8 +191,25 @@ describe('TomSpecs process checks', () => {
         const fremDry = run('fill-frem', 'fill-frem 1 version(s), 0 requirement(s), 0 to change — 0 finding(s)\ndry run   nothing written\n');
         assert.deepEqual([fremDry.outcome, fremDry.summary.dryRun, fremDry.summary.rewrite, fremDry.lines], ['clean', true, undefined, []]);
         assert.deepEqual(run('fill-frem', '', 'VERIFY    the written document does not read back\n', 1).findings, [{ kind: 'VERIFY', text: 'the written document does not read back' }]);
+        const set = run('authorization', [
+            'LISTS operations from IFM, screens from XDS, use cases from ISC, roles from SAS, entitlements from SAS, role matrix from SAS',
+            '## A operations reachable: 0 finding(s)',
+            '## J screen access: 1 finding(s)', '  - grantRole: no caller screen admits uam.admin',
+            '## G role lists: 1 warning(s)', '  - auditor: in the matrix, not in the role list',
+            '## I process roles: 0 warning(s)',
+            '## C use cases — steps whose actor waits for an open question (stated in the step): 0',
+            'SUMMARY {A operations reachable: 0, J screen access: 1} warnings {G role lists: 1, I process roles: 0} operations 40 screens 12 use cases 9',
+        ].join('\n'), '', 1);
+        assert.deepEqual(set.summary.sources, { operations: 'IFM', screens: 'XDS', 'use cases': 'ISC', roles: 'SAS', entitlements: 'SAS', 'role matrix': 'SAS' }); // eslint-disable-line @typescript-eslint/naming-convention -- the check's list names
+        assert.deepEqual(set.summary.checks, { 'A operations reachable': 0, 'J screen access': 1 }); // eslint-disable-line @typescript-eslint/naming-convention -- the check's own section names
+        assert.deepEqual(set.findings, [{ kind: 'J screen access', text: 'grantRole: no caller screen admits uam.admin' }], 'a warning is no finding');
+        assert.deepEqual(set.summary.warnings, [{ name: 'G role lists', count: 1, items: ['auditor: in the matrix, not in the role list'] }, { name: 'I process roles', count: 0, items: [] }]);
+        assert.deepEqual([set.summary.operations, set.summary.screens, set.summary.useCases, set.lines], [40, 12, 9, []]);
+        const nothing = run('authorization', '', 'nothingToCheck: the input holds none of the lists the checks read (operations, screens, use cases, roles, entitlements, the role matrix)\n', 2);
+        assert.deepEqual([nothing.outcome, nothing.code], ['refused', 'nothingToCheck']);
         const usage = run('authorization', '', 'usage: tomspecs :spec-authorization <sbp.tomspecs.yaml> — operations, role matrix, screens and use cases agree (checks/authorization_cross_check.yaml)\nthe role model is the project\'s: x/checks/authorization_cross_check.yaml\n', 2);
         assert.equal(usage.outcome, 'usageError');
+        assert.equal(usage.code, undefined);
         assert.equal(usage.stderr.length, 2);
     });
 
@@ -328,8 +352,8 @@ describe('TomSpecs process checks', () => {
     test('SCT-6: Tom UAM gives what the binary gives', async (t) => {
         const why = cannotRun(path.join(UAM, 'checks'));
         if (why) { t.skip(why); return; }
-        const B = 'tom_uam/tom_specs/documents';
-        const P2 = 'tom_uam/tom_specs/phase2_solution_blueprint';
+        const B = `${UAM_REL}/documents`;
+        const P2 = `${UAM_REL}/phase2_solution_blueprint`;
         // Recorded, so the test compares with the run the tool read instead of starting the binary a second time on
         // the 21 MB Blueprint.
         const { ran, runChecks: recording } = recordingRunner();
@@ -347,8 +371,8 @@ describe('TomSpecs process checks', () => {
             ['blueprint-coverage', specBlueprintCoverageImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
             ['authorization', specAuthorizationCheckImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml` }), [`${B}/tom_uam.sbp.tomspecs.yaml`]],
             ['question-register', specQuestionRegisterImpl(live, { file: `${B}/tom_uam.sbp.tomspecs.yaml`, index: `${P2}/clarifications.sbp.md` }), [`${B}/tom_uam.sbp.tomspecs.yaml`, `${P2}/clarifications.sbp.md`]],
-            ['project-idea-coverage', specProjectIdeaCoverageImpl(live, { projectIdea: 'tom_uam/tom_specs/phase1_project_idea/project_idea.tom_uam.md', file: `${B}/tom_uam.sbp.tomspecs.yaml` }),
-                ['tom_uam/tom_specs/phase1_project_idea/project_idea.tom_uam.md', `${B}/tom_uam.sbp.tomspecs.yaml`]],
+            ['project-idea-coverage', specProjectIdeaCoverageImpl(live, { projectIdea: `${UAM_REL}/phase1_project_idea/project_idea.tom_uam.md`, file: `${B}/tom_uam.sbp.tomspecs.yaml` }),
+                [`${UAM_REL}/phase1_project_idea/project_idea.tom_uam.md`, `${B}/tom_uam.sbp.tomspecs.yaml`]],
         ];
         for (const [check, call, args] of cases) {
             const tool = JSON.parse(await call);
@@ -507,6 +531,45 @@ describe('TomSpecs process checks', () => {
         assert.equal(docs.length, 1);
         assert.match(docs[0].status, /^(DRAFT|REVIEW|VERIFY|ACCEPTED)$/);
         assert.equal(fs.existsSync(path.join(root, 'quality', 'status.md')), false, 'the tool writes nothing');
+    });
+
+    test('SCT-12: the authorization check over a document set', async (t) => {
+        // A runner standing in: what the tool passes, and how it answers a refusal over nothing.
+        const calls: Array<{ args: string[]; specRoot?: string }> = [];
+        let reply = { exitCode: 0, stdout: 'LISTS operations from IFM\n## J screen access: 0 finding(s)\n', stderr: '' };
+        const stand = deps({ runChecks: async (_check, args, options) => { calls.push({ args, specRoot: options.specRoot }); return reply; } });
+        const a = await parse(specAuthorizationCheckImpl(stand, { file: 'a.tomspecs.yaml', files: ['b.tomspecs.yaml', 'c.tomspecs.yaml'] }));
+        assert.deepEqual(calls.pop(), { args: ['a', 'b', 'c'].map((n) => path.join(ws, `${n}.tomspecs.yaml`)), specRoot: undefined });
+        assert.deepEqual([a.ok, a.outcome, a.summary.sources, a.summary.checks], [true, 'clean', { operations: 'IFM' }, { 'J screen access': 0 }]); // eslint-disable-line @typescript-eslint/naming-convention -- the check's own section name
+        await parse(specAuthorizationCheckImpl(stand, { specRoot: 'spec' }));
+        assert.deepEqual(calls.pop(), { args: [], specRoot: path.join(ws, 'spec') }, 'specRoot alone: --spec-root, no document');
+        const none = await parse(specAuthorizationCheckImpl(stand, {}));
+        assert.deepEqual([none.ok, none.code, calls.length], [false, 'usageError', 0], 'neither: refused before a run');
+        reply = { exitCode: 2, stdout: '', stderr: 'nothingToCheck: spec/documents holds no *.tomspecs.yaml\n' };
+        const empty = await parse(specAuthorizationCheckImpl(stand, { specRoot: 'spec' }));
+        assert.deepEqual([empty.ok, empty.code, empty.outcome, empty.error], [false, 'nothingToCheck', 'refused', 'nothingToCheck: spec/documents holds no *.tomspecs.yaml']);
+
+        // The real binary on Tom UAM 1.0.0.
+        const why = cannotRun(path.join(UAM, 'checks', 'authorization_cross_check.yaml'), path.join(UAM, 'documents', 'tom_uam.ifm.tomspecs.yaml'));
+        if (why) { t.skip(why); return; }
+        const live = deps({ wsRoot: WORKSPACE });
+        const SOURCES = { operations: 'IFM', screens: 'XDS', 'use cases': 'ISC', roles: 'SAS', entitlements: 'SAS', 'role matrix': 'SAS' }; // eslint-disable-line @typescript-eslint/naming-convention -- the check's list names
+        const phase3 = await parse(specAuthorizationCheckImpl(live, { files: ['ifm', 'xds', 'isc', 'sas'].map((d) => `${UAM_REL}/documents/tom_uam.${d}.tomspecs.yaml`) }));
+        assert.equal(phase3.ok, true, JSON.stringify(phase3).slice(0, 400));
+        assert.deepEqual(phase3.summary.sources, SOURCES, 'each list from the document that holds it');
+        assert.ok('J screen access' in phase3.summary.checks, 'check J counted');
+        const whole = await parse(specAuthorizationCheckImpl(live, { specRoot: UAM_REL }));
+        assert.equal(whole.ok, true, JSON.stringify(whole).slice(0, 400));
+        assert.deepEqual(whole.summary.sources, SOURCES, 'the release folder alone: its documents/');
+        assert.ok('J screen access' in whole.summary.checks);
+        const listless = await parse(specAuthorizationCheckImpl(live, { file: `${UAM_REL}/documents/tom_uam.qap.tomspecs.yaml` }));
+        assert.deepEqual([listless.ok, listless.code], [false, 'nothingToCheck'], 'a document holding none of the lists');
+        const emptyRoot = path.join(ws, 'authz-empty');
+        fs.mkdirSync(path.join(emptyRoot, 'documents'), { recursive: true });
+        fs.mkdirSync(path.join(emptyRoot, 'checks'), { recursive: true });
+        fs.copyFileSync(path.join(UAM, 'checks', 'authorization_cross_check.yaml'), path.join(emptyRoot, 'checks', 'authorization_cross_check.yaml'));
+        const emptyRun = await parse(specAuthorizationCheckImpl(deps(), { specRoot: 'authz-empty' }));
+        assert.deepEqual([emptyRun.ok, emptyRun.code, emptyRun.outcome], [false, 'nothingToCheck', 'refused'], 'an empty spec root');
     });
 
     test('SCT-7: registration and documentation', () => {

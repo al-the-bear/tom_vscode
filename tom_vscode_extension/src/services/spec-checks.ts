@@ -59,6 +59,8 @@ export interface SpecCheckReport {
     lines: string[];
     /** stderr lines that are not findings (a usage text, a decode failure). */
     stderr: string[];
+    /** A refusal's code, when the check names one (`nothingToCheck`: the input holds nothing the check reads). */
+    code?: string;
 }
 
 const linesOf = (text: string): string[] => text.split(/\r?\n/).filter((l) => l.trim() !== '');
@@ -76,6 +78,8 @@ export function readSpecCheckRun(check: SpecCheck, run: BinaryRun): SpecCheckRep
     };
     READERS[check](linesOf(run.stdout), linesOf(run.stderr), report);
     if (run.exitCode === 2 && report.findings.some((f) => f.kind === 'REFUSED')) { report.outcome = 'refused'; }
+    // A check over nothing (tomspecs 0.46.0 `:spec-authorization`) is refused, never read as a clean pass.
+    if (run.exitCode === 2 && report.stderr.some((l) => l.startsWith('nothingToCheck:'))) { report.outcome = 'refused'; report.code = 'nothingToCheck'; }
     return report;
 }
 
@@ -160,26 +164,40 @@ const READERS: Record<SpecCheck, Reader> = {
         r.stderr = err;
     },
     authorization: (out, err, r) => {
-        const sections: Array<{ name: string; count: number; items: string[]; finding: boolean }> = [];
+        // `LISTS <list> from <document>, …` names the document of the set each list was read from; the checks are
+        // `## <check>: n finding(s)`, the warning checks `## <check>: n warning(s)`, the notes `## <note>: n`.
+        const sections: Array<{ name: string; count: number; items: string[]; kind: 'finding' | 'warning' | 'note' }> = [];
         for (const line of out) {
+            const lists = /^LISTS (.*)$/.exec(line);
             const finding = /^## (.+?): (\d+) finding\(s\)$/.exec(line);
+            const warning = /^## (.+?): (\d+) warning\(s\)$/.exec(line);
             const info = /^## (.+?): (\d+)$/.exec(line);
             const item = /^ {2}- (.*)$/.exec(line);
             const summary = /^SUMMARY .* operations (\d+) screens (\d+) use cases (\d+)$/.exec(line);
-            if (finding) { sections.push({ name: finding[1], count: num(finding[2]), items: [], finding: true }); }
-            else if (info) { sections.push({ name: info[1], count: num(info[2]), items: [], finding: false }); }
+            if (lists) {
+                const sources: Record<string, string> = {};
+                for (const part of lists[1].split(', ')) {
+                    const at = part.lastIndexOf(' from ');
+                    if (at > 0) { sources[part.slice(0, at)] = part.slice(at + ' from '.length); }
+                }
+                r.summary = { ...r.summary, sources };
+            }
+            else if (finding) { sections.push({ name: finding[1], count: num(finding[2]), items: [], kind: 'finding' }); }
+            else if (warning) { sections.push({ name: warning[1], count: num(warning[2]), items: [], kind: 'warning' }); }
+            else if (info) { sections.push({ name: info[1], count: num(info[2]), items: [], kind: 'note' }); }
             else if (item && sections.length) {
                 const s = sections[sections.length - 1];
                 s.items.push(item[1]);
-                if (s.finding) { r.findings.push({ kind: s.name, text: item[1] }); }
+                if (s.kind === 'finding') { r.findings.push({ kind: s.name, text: item[1] }); }
             } else if (summary) {
                 r.summary = { ...r.summary, operations: num(summary[1]), screens: num(summary[2]), useCases: num(summary[3]) };
             } else { r.lines.push(line); }
         }
         r.summary = {
             ...r.summary,
-            checks: Object.fromEntries(sections.filter((s) => s.finding).map((s) => [s.name, s.count])),
-            notes: sections.filter((s) => !s.finding).map((s) => ({ name: s.name, count: s.count, items: s.items })),
+            checks: Object.fromEntries(sections.filter((s) => s.kind === 'finding').map((s) => [s.name, s.count])),
+            warnings: sections.filter((s) => s.kind === 'warning').map((s) => ({ name: s.name, count: s.count, items: s.items })),
+            notes: sections.filter((s) => s.kind === 'note').map((s) => ({ name: s.name, count: s.count, items: s.items })),
         };
         r.stderr = err;
     },
