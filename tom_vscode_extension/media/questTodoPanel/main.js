@@ -3314,6 +3314,7 @@ function qtRenderDetail(todo) {
         qtSection('decisions', 'Decisions', todo, { body: qtDecisionsBodyHtml(), buttons: '<button class="qt-edit-btn" id="qt-decision-add-btn" title="Add decision">\u2795</button>' }) +
         qtSection('work', 'Work analysis', todo, { body: '<textarea id="qt-d-work-analysis" placeholder="How the todo is done (Markdown); the description says what, the notes how it went">' + qtEsc(todo.work_analysis || '') + '</textarea>' }) +
         qtSection('deps', 'Dependencies', todo, { body: qtDepsBody(todo) }) +
+        qtNextActionRow(todo) +
         qtSection('repeat', 'Repeat', todo, { body: qtRepeatSection(todo) }) +
         qtSection('reminders', 'Reminders', todo, { body: qtRemindersBody(todo) }) +
         qtSection('guidance', 'Guidelines & variables', todo, { body: qtGuidanceBody(todo) }) +
@@ -4715,6 +4716,17 @@ var QT_RP_MONTHS = ['January','February','March','April','May','June','July','Au
  * date, or after N repetitions). Done, a repeated todo waits for its next
  * repetition instead of completing (the next moment is computed by the host).
  */
+/**
+ * The next moment the todo acts (remindrun1, `next_action` from the host, utils/todoSchedule.ts): it comes back
+ * (`repeat`), or its due date, `remind` schedule or a `reminders` entry rings. The quest window's todo check does it
+ * by itself; the row is shown only when there is one.
+ */
+function qtNextActionRow(todo) {
+    var a = todo && todo.next_action;
+    if (!a || !a.text) { return ''; }
+    return qtFormRow('Next action', '<span id="qt-d-next-action" title="When the quest window\'s todo check acts on this todo next (it runs by itself, the timer on or off)">' + qtEsc(a.text) + '</span>');
+}
+
 function qtRepeatSection(todo) {
     var info = '';
     if (todo && todo.repeat) {

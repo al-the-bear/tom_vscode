@@ -139,7 +139,7 @@ const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2
 const ENTRY_KEYS = new Set(['at', 'before', 'time', 'snoozed_until', 'acknowledged']);
 
 /** An instant with its offset (or Z) as a Date; null when it does not read. */
-function parseInstant(text: string | undefined): Date | null {
+export function parseInstant(text: string | undefined): Date | null {
     if (!text || !MOMENT.test(text)) { return null; }
     const d = new Date(text);
     return isNaN(d.getTime()) ? null : d;

@@ -9,7 +9,9 @@
  */
 
 import * as vscode from 'vscode';
-import { TimerEngine, type TimedRequest, type TimerGroup } from '../managers/timerEngine';
+import { TimerEngine, type TimedRequest, type TimerGroup, type TodoCheckState } from '../managers/timerEngine';
+import type { TodoCheckResult } from '../services/todoScheduleCheck';
+import { describeTodoAction } from '../utils/todoSchedule';
 import { applyTemplateWrapping } from '../managers/promptQueueManager';
 import { ChatVariablesStore } from '../managers/chatVariablesStore';
 import { loadSendToChatConfig } from './handler_shared';
@@ -262,17 +264,10 @@ async function handleMessage(msg: any): Promise<void> {
             te.timerActivated = !te.timerActivated;
             sendState();
             break;
-        case 'addRepeatedTodoController':
-            te.addRepeatedTodoController();
-            sendState();
-            break;
-        case 'runRepeatedTodoCheck': {
-            const entry = te.repeatedTodoController;
-            if (!entry) { break; }
-            const released = te.runRepeatedTodoCheck(entry, new Date());
-            void vscode.window.showInformationMessage(released === 0
-                ? 'Repeated todos: none is due.'
-                : `Repeated todos: ${released} todo${released === 1 ? '' : 's'} back to not-started.`);
+        case 'runTodoCheck': {
+            // The todo check's Check now (remindrun1): repeats and reminders of this window's quest, at once.
+            const r = await te.runTodoCheck(new Date(), 'Check now');
+            void vscode.window.showInformationMessage(todoCheckSummary(r));
             sendState();
             break;
         }
@@ -304,6 +299,27 @@ async function deletePromptTemplate(currentName?: string): Promise<void> {
 // ============================================================================
 // State builder & push
 // ============================================================================
+
+/** What a todo check did, in one line: `2 released, 1 reminder sent` or `nothing due`. */
+export function todoCheckSummary(r: TodoCheckResult): string {
+    const parts = [
+        ...(r.released.length ? [`${r.released.length} repeated todo${r.released.length === 1 ? '' : 's'} back to not-started (${r.released.join(', ')})`] : []),
+        ...(r.reminded.length ? [`${r.reminded.length} reminder${r.reminded.length === 1 ? '' : 's'} sent (${r.reminded.join(', ')})`] : []),
+        ...(r.failed.length ? [`${r.failed.length} not done (${r.failed.join(', ')})`] : []),
+    ];
+    return `Todo check: ${parts.length ? parts.join('; ') : 'nothing due'}.`;
+}
+
+/** The todo check's system line for the view: last run, why, what it did, the next run and what it is for. */
+export function todoCheckLine(state: Readonly<TodoCheckState>, now: Date): Record<string, unknown> {
+    const next = state.nextAction ? describeTodoAction({ todoId: state.nextAction.todoId, kind: state.nextAction.kind, at: new Date(state.nextAction.at) }, now) : undefined;
+    return {
+        ...(state.last ? { lastAt: state.last.at, lastSummary: todoCheckSummary(state.last) } : {}),
+        ...(state.lastReason ? { lastReason: state.lastReason } : {}),
+        ...(state.nextAt ? { nextAt: state.nextAt } : {}),
+        ...(state.nextAction ? { nextFor: `${state.nextAction.todoId}: ${next}` } : {}),
+    };
+}
 
 function buildState(): Record<string, unknown> {
     let entries: readonly TimedRequest[] = [];
@@ -339,8 +355,13 @@ function buildState(): Record<string, unknown> {
         promptTemplateLabels = Object.fromEntries(options.map((t) => [t.id, t.label]));
     } catch { /* */ }
 
+    // The todo check's system line (remindrun1): last run, why, what it did, the next one and what for.
+    let todoCheck: Record<string, unknown> | undefined;
+    try { todoCheck = todoCheckLine(TimerEngine.instance.todoCheck, new Date()); } catch { todoCheck = undefined; }
+
     return {
         type: 'state',
+        ...(todoCheck ? { todoCheck } : {}),
         entries: [...entries],  // spread to plain array for serialisation
         groups: [...groups],
         timerActivated,

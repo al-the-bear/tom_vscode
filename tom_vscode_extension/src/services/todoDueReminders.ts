@@ -1,7 +1,8 @@
 /**
- * The reminders of todos (vscimpb152aa, vscimpb152ab): checked on the
- * repeated-todo controller's tick (managers/timerEngine.ts,
- * `runRepeatedTodoCheck`), beside the release of repeated todos. A todo rings
+ * The reminders of todos (vscimpb152aa, vscimpb152ab): checked by the todo
+ * check of every quest window (services/todoScheduleCheck.ts, planned by
+ * managers/timerEngine.ts), on their own rule beside the release of repeated
+ * todos. A todo rings
  * through three fields (the rules: utils/todoDue.ts, utils/todoRemind.ts):
  *
  * - its `due` date, once, at `todoPanel.dueReminderTime` (default 09:00

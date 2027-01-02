@@ -7,7 +7,7 @@
  * `waiting-for-repeat`, with `next_repeat` the next moment its rule names —
  * a calendar rule (daily, weekly, monthly, yearly) from its schedule (the
  * moment it was last due, else the day it was created), `after` from the
- * moment it was done — and the repeated-todo controller moves it back to
+ * moment it was done — and the todo check of its quest's window moves it back to
  * `not-started` once that moment has come. A `manual` rule names no moment:
  * the todo waits until it is repeated by hand (the todo panel's Repeat now),
  * and a `<prefix>*` walk runs it as it runs a `not-started` one. A rule that

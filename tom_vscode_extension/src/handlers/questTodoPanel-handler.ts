@@ -15,6 +15,7 @@
 import { confirmManualQueue, confirmQueueWarning, manualQueueConfirmerOf, type ManualQueueConfirmer } from '../services/manualQueueGuard';
 import { liveCrossQuestMarkers, liveCrossQuestWarning } from '../services/crossQuestTodosLive';
 import { crossQuestMarkerText, queueRequestOf, type QueueRequest } from '../utils/crossQuestTodos';
+import { describeTodoAction, nextTodoAction } from '../utils/todoSchedule';
 import type { PageHost, PageNotifyLevel, PickerPort } from '../utils/pageHost';
 import { windowSelection } from '../services/windowSelection';
 import { liveMoveToProductDeps } from '../tools/chat-enhancement-tools';
@@ -3747,6 +3748,11 @@ function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void
                 payload.move_members = _moveMembersOf(resolvedQuestId, payload.id, payload.group_members);
             }
         }
+        // The next moment it acts (remindrun1): comes back, or a due date / remind / reminders entry rings.
+        try {
+            const action = nextTodoAction(payload, loadSendToChatConfig()?.todoPanel?.dueReminderTime);
+            if (action) { payload.next_action = { kind: action.kind, at: action.at.toISOString(), text: describeTodoAction(action, new Date()) }; }
+        } catch { /* no schedule: no row */ }
         // Named from other quests, and where they queue it (xqref1): derived, never stored.
         if (!payload.ref) {
             const xq = _crossQuestOf(resolvedQuestId).get(payload.id);

@@ -120,7 +120,7 @@ describe('editors restored before their manager starts', () => {
 
     test('ER-2: the Timed Requests editor follows the timer engine', async () => {
         const before = states(timedPanel).length;
-        TimerEngine.instance.addRepeatedTodoController();
+        TimerEngine.instance.addEntry({ enabled: false, template: '(None)', originalText: 'a new entry', scheduleMode: 'interval', intervalMinutes: 30 } as never);
         await wait(50);
         assert.ok(states(timedPanel).length > before, 'a state was posted for the new entry');
     });

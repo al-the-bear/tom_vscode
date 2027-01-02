@@ -65,7 +65,7 @@ export const EXTENSION_TOOLS: readonly ToolEntry[] = [
     { id: 'recentPrompts', label: 'Recent Prompts', group: 'queue', icon: 'history', command: 'tomAi.editor.recentPrompts',
         purpose: 'The last 100 prompts sent from the prompt queue, grouped by item, with the start of each answer.' },
     { id: 'timedRequests', label: 'Timed Requests Editor', group: 'queue', icon: 'watch', command: 'tomAi.editor.timedRequests',
-        purpose: 'Prompts sent on a schedule (interval or set times) and the repeated-todo controller.' },
+        purpose: 'Prompts sent on a schedule (interval or set times), and the todo check of repeated todos and reminders with Check now.' },
     { id: 'providerSdks', label: 'Provider SDKs', group: 'queue', icon: 'package', command: 'tomAi.providerSdks',
         purpose: 'Install, update and remove the Anthropic SDK and the Agent SDK with its Claude CLI.' },
     { id: 'telegram', label: 'Telegram', group: 'queue', icon: 'comment-discussion', editorSection: 'quest-telegram',

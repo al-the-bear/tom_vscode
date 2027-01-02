@@ -1,8 +1,8 @@
 /**
- * The repeated-todo controller: the check the Timed Requests list's
- * "Repeated todos" entry runs (TimerEngine, kind `repeated-todos`). Every
- * `waiting-for-repeat` todo of every quest whose `next_repeat` has come goes
- * back to `not-started` (utils/todoRepeat.ts). A manual rule has no moment and
+ * The repeated-todo release, run by the todo check of every quest window
+ * (services/todoScheduleCheck.ts, for the window's quest). Every
+ * `waiting-for-repeat` todo of the quests the port lists whose `next_repeat`
+ * has come goes back to `not-started` (utils/todoRepeat.ts). A manual rule has no moment and
  * is left alone: it is repeated by hand.
  *
  * With the `_ai` folder shared across machines, two machines may release the

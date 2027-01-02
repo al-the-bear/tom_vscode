@@ -313,8 +313,9 @@ becomes the day of `next_repeat` (`due_reminded` removed), `at` reminders move
 by the same step (without a `due`, from the previous `next_repeat` or the day
 it was created), every `reminders` entry loses `acknowledged` and
 `snoozed_until`; a `manual` rule moves them when it is repeated by hand. The
-Timed Requests list's repeated-todo controller (`TimedRequest.kind:
-repeated-todos`) moves due ones back to `not-started`.
+todo check every window of the todo's quest runs by itself (managers/timerEngine.ts, services/todoScheduleCheck.ts:
+at the moment the next todo acts, on a todo file change, at the latest after `todoPanel.todoCheckMaxWaitMinutes`, with
+the global timer switch off too) moves due ones back to `not-started` and sends the due reminders.
 
 **Reminders.** Create and update take `remind` (a reminder schedule: the
 `repeat` rule forms but `manual`; `null` removes it) and `reminders` (one-shot

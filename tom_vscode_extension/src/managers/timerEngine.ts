@@ -12,8 +12,10 @@ import { randomUUID } from 'crypto';
 import { PromptQueueManager } from './promptQueueManager';
 import { readPanelYamlSync, writePanelYaml } from '../utils/panelYamlStore';
 import { logTimed, logTimedError } from '../utils/queueLogger';
-import { liveRepeatedTodoPort, releaseDueRepeatedTodos } from '../services/repeatedTodoController';
-import { liveDueReminderPort, sendTodoReminders } from '../services/todoDueReminders';
+import { liveRepeatedTodoPort } from '../services/repeatedTodoController';
+import { liveDueReminderPort } from '../services/todoDueReminders';
+import { runTodoCheck, type TodoCheckPort, type TodoCheckResult } from '../services/todoScheduleCheck';
+import { nextCheckAt, todoCheckMaxWaitMs, type ScheduledTodo, type TodoActionKind } from '../utils/todoSchedule';
 import { loadSendToChatConfig } from '../utils/sendToChatConfig';
 import { WsPaths } from '../utils/workspacePaths';
 import { isTimedItemOf } from '../utils/timedQueueItems';
@@ -31,8 +33,38 @@ import { intervalSlot, sameMinute, timedEntryGate, type TimedSkipReason, type Ti
 export type { ScheduledTime, TimedRequest, TimedRequestKind, TimedRequestPatch, TimedRequestSpec, TimedRequestStatus, TimerScheduleSlot } from '../utils/timedStore';
 export type { TimerGroup, TimerOwner, TimerOwnerKind } from '../utils/timerGroups';
 
-/** The repeated-todo controller's default check interval. */
-export const REPEATED_TODOS_DEFAULT_MINUTES = 15;
+/**
+ * The todo check of the window (remindrun1, services/todoScheduleCheck.ts): the last one, the next one planned and the
+ * todo action it is planned for (none: the longest wait).
+ */
+export interface TodoCheckState {
+    last?: TodoCheckResult;
+    /** Why the last one ran: `window start`, `Check now`, the action it was planned for, `longest wait`. */
+    lastReason?: string;
+    nextAt?: string;
+    nextAction?: { todoId: string; kind: TodoActionKind; at: string };
+}
+
+/** Where the todo check reads and writes, and the quest it checks; a test puts its own in. */
+interface TodoCheckSeam {
+    port(): TodoCheckPort;
+    quest(): string | undefined;
+    maxWaitMs(): number;
+}
+
+const liveTodoCheckSeam: TodoCheckSeam = {
+    port: () => ({
+        repeat: liveRepeatedTodoPort(),
+        reminders: liveDueReminderPort(),
+        dueTime: () => { try { return loadSendToChatConfig()?.todoPanel?.dueReminderTime; } catch { return undefined; } },
+    }),
+    quest: () => { const q = WsPaths.getWorkspaceQuestId(); return q && q !== 'default' ? q : undefined; },
+    maxWaitMs: () => { try { return todoCheckMaxWaitMs(loadSendToChatConfig()?.todoPanel?.todoCheckMaxWaitMinutes); } catch { return todoCheckMaxWaitMs(undefined); } },
+};
+let todoCheckSeam: TodoCheckSeam = liveTodoCheckSeam;
+
+/** A failed action stays due: the check then waits this long before it tries again (no loop through the watcher). */
+const TODO_CHECK_RETRY_MS = 60_000;
 
 /** A slot due longer ago than this when the tick reaches it was missed (the window closed or asleep): skipped. */
 export const MISSED_SLOT_GRACE_MS = 120_000;
@@ -81,86 +113,100 @@ export class TimerEngine {
         TimerEngine._inst = e;
         TimerEngine._readyResolve?.(e);
         logTimed(`Timer engine started — ${e._entries.length} entries, activated=${e._timerActivated}`);
-        // The repeated-todo controller checks once at window start while it is on. Cleared by dispose, and unref'd:
-        // a check after start keeps no process alive (a test process otherwise lived 5 s past its last test).
-        e._startupCheck = setTimeout(() => { e._startupCheck = undefined; e.runRepeatedTodoControllers(new Date(), true); }, 5_000);
+        // The todo check (remindrun1) runs once at window start, then plans itself; a todo file change plans it again.
+        // Cleared by dispose, and unref'd: a check after start keeps no process alive.
+        e._startupCheck = setTimeout(() => { e._startupCheck = undefined; void e.runTodoCheck(new Date(), 'window start'); }, 5_000);
         e._startupCheck.unref?.();
+        e.watchTodoFiles();
     }
 
-    /** The repeated-todo check once after start, until it runs or the engine is disposed. */
+    /** The todo check once after start, until it runs or the engine is disposed. */
     private _startupCheck: ReturnType<typeof setTimeout> | undefined;
 
-    /** The repeated-todo controller entry, or undefined when there is none. */
-    get repeatedTodoController(): TimedRequest | undefined {
-        return this._entries.find((x) => x.kind === 'repeated-todos');
-    }
+    // ----- the todo check (remindrun1) ---------------------------------------------------------------------------
+    // Repeated todos come back and reminders ring in every quest window by themselves: no timed entry, and whatever
+    // the global timer switch says (a reminder that stops with the timer switch is the failure this fixes). The check
+    // sleeps until the next todo acts (utils/todoSchedule.ts), at most the longest wait (`todoPanel.todoCheckMaxWaitMinutes`).
 
-    /** Add the repeated-todo controller (one per list; an existing one is answered). */
-    addRepeatedTodoController(intervalMinutes = REPEATED_TODOS_DEFAULT_MINUTES): TimedRequest {
-        const existing = this.repeatedTodoController;
-        if (existing) { return existing; }
-        return this.addEntry({
-            kind: 'repeated-todos',
-            enabled: true,
-            template: '(None)',
-            originalText: 'Repeated todos: release the waiting-for-repeat todos whose next repetition has come',
-            scheduleMode: 'interval',
-            intervalMinutes,
+    private _todoCheck: TodoCheckState = {};
+    private _todoCheckTimer: ReturnType<typeof setTimeout> | undefined;
+    private _todoCheckRunning: Promise<TodoCheckResult> | undefined;
+    private _todoWatcher: vscode.Disposable | undefined;
+    private _todoReplan: ReturnType<typeof setTimeout> | undefined;
+
+    /** The last todo check and the next one planned (the Timed Requests view's system line). */
+    get todoCheck(): Readonly<TodoCheckState> { return this._todoCheck; }
+
+    /**
+     * Run the todo check now (services/todoScheduleCheck.ts): release the quest's due repeated todos, send its due
+     * reminders; then plan the next one. A check already running is answered, not started twice.
+     */
+    async runTodoCheck(now: Date = new Date(), reason = 'check'): Promise<TodoCheckResult> {
+        if (this._todoCheckRunning) { return this._todoCheckRunning; }
+        const quest = todoCheckSeam.quest();
+        const run = runTodoCheck(quest ?? '', todoCheckSeam.port(), now).then((result) => {
+            for (const id of result.released) { logTimed(`Repeated todo released: ${id}`); }
+            for (const id of result.reminded) { logTimed(`Todo reminder sent: ${id}`); }
+            for (const f of result.failed) { logTimed(`Todo check: not done: ${f}`); }
+            this._todoCheck = { ...this._todoCheck, last: result, lastReason: reason };
+            return result;
         });
-    }
-
-    /**
-     * Run the repeated-todo check of every controller entry that is on and due
-     * (`force`: due or not, e.g. at window start or Check now). Answers how
-     * many todos it released.
-     */
-    runRepeatedTodoControllers(now: Date, force = false): number {
-        if (!this._timerActivated) { return 0; }
-        let total = 0;
-        for (const entry of this._entries) {
-            if (entry.kind !== 'repeated-todos' || !entry.enabled || entry.status !== 'active') { continue; }
-            if (!force && !this.checkInterval(entry, now)) { continue; }
-            total += this.runRepeatedTodoCheck(entry, now);
-        }
-        return total;
-    }
-
-    /** One check of `entry`: release the due todos, stamp the run. */
-    runRepeatedTodoCheck(entry: TimedRequest, now: Date): number {
-        let released = 0;
+        this._todoCheckRunning = run;
         try {
-            const result = releaseDueRepeatedTodos(liveRepeatedTodoPort(), now);
-            released = result.released.length;
-            for (const r of result.released) { logTimed(`Repeated todo released: ${r.questId}/${r.todoId} (due ${r.next_repeat})`); }
-            for (const f of result.failed) { logTimed(`Repeated todo due but not released (write failed): ${f}`); }
-        } catch (err) {
-            logTimedError('repeated-todo check', err);
+            return await run;
+        } finally {
+            this._todoCheckRunning = undefined;
+            this.planTodoCheck();
+            this._onDidChange.fire();
         }
-        this.runDueReminders(now);
-        entry.lastSentAt = now.toISOString();
-        entry.sentCount = (entry.sentCount ?? 0) + released;
-        this.saveEntries();
-        this._onDidChange.fire();
-        return released;
     }
 
-    /**
-     * On the same tick: the reminders of this window's quest's todos that are
-     * due — a `due` date's one reminder, a `remind` schedule's moment, a
-     * one-shot `reminders` entry — one notification per todo
-     * (services/todoDueReminders.ts, vscimpb152aa / vscimpb152ab). Only the
-     * window of the todo's quest sends; the todo records each, so it goes out
-     * once.
-     */
-    private runDueReminders(now: Date): void {
-        const quest = WsPaths.getWorkspaceQuestId();
-        if (!quest || quest === 'default') { return; }
-        let time: string | undefined;
-        try { time = loadSendToChatConfig()?.todoPanel?.dueReminderTime; } catch { time = undefined; }
-        void sendTodoReminders(liveDueReminderPort(), [quest], now, time).then((result) => {
-            for (const r of result.sent) { logTimed(`Todo reminder sent: ${r.questId}/${r.todoId} (${r.kinds.join(', ')}${r.due ? `, due ${r.due}` : ''})`); }
-            for (const f of result.failed) { logTimed(`Todo reminder not sent (failed): ${f}`); }
-        }, (err) => logTimedError('todo reminders', err));
+    /** Plan the next todo check: at the moment the next todo acts, at most the longest wait from now. */
+    planTodoCheck(now: Date = new Date()): void {
+        if (this._todoCheckTimer) { clearTimeout(this._todoCheckTimer); this._todoCheckTimer = undefined; }
+        const quest = todoCheckSeam.quest();
+        if (!quest) { this._todoCheck = { ...this._todoCheck, nextAt: undefined, nextAction: undefined }; return; }
+        const port = todoCheckSeam.port();
+        let todos: ScheduledTodo[] = [];
+        try { todos = port.repeat.readTodos(quest) as ScheduledTodo[]; } catch { todos = []; }
+        const plan = nextCheckAt(todos, now, todoCheckSeam.maxWaitMs(), port.dueTime());
+        // An action still due right after a check (its write failed): try again in a minute, not in a loop.
+        const lastAt = this._todoCheck.last ? Date.parse(this._todoCheck.last.at) : NaN;
+        const earliest = Number.isFinite(lastAt) && now.getTime() - lastAt < TODO_CHECK_RETRY_MS ? lastAt + TODO_CHECK_RETRY_MS : now.getTime() + 1_000;
+        const at = new Date(Math.max(plan.at.getTime(), earliest));
+        this._todoCheck = {
+            ...this._todoCheck,
+            nextAt: at.toISOString(),
+            nextAction: plan.action ? { todoId: plan.action.todoId, kind: plan.action.kind, at: plan.action.at.toISOString() } : undefined,
+        };
+        const reason = plan.action ? `${plan.action.kind} of ${plan.action.todoId}` : 'longest wait';
+        this._todoCheckTimer = setTimeout(() => { this._todoCheckTimer = undefined; void this.runTodoCheck(new Date(), reason); },
+            Math.min(Math.max(0, at.getTime() - now.getTime()), 2 ** 31 - 1));
+        this._todoCheckTimer.unref?.();
+    }
+
+    /** Watch the quest's todo files: a change (here, another window, another host) plans the check again. */
+    private watchTodoFiles(): void {
+        const quest = todoCheckSeam.quest();
+        const folder = quest ? WsPaths.ai('quests', quest) : undefined;
+        if (!folder) { return; }
+        try {
+            const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(folder), '*.todo.yaml'));
+            const replan = (): void => {
+                if (this._todoReplan) { clearTimeout(this._todoReplan); }
+                this._todoReplan = setTimeout(() => { this._todoReplan = undefined; this.planTodoCheck(); this._onDidChange.fire(); }, 2_000);
+                this._todoReplan.unref?.();
+            };
+            watcher.onDidChange(replan);
+            watcher.onDidCreate(replan);
+            watcher.onDidDelete(replan);
+            this._todoWatcher = watcher;
+        } catch { /* no watcher: the longest wait still plans it */ }
+    }
+
+    /** Test seam: where the todo check reads and writes and which quest it checks; undefined restores the live one. */
+    static setTodoCheckSeamForTests(seam: Partial<TodoCheckSeam> | undefined): void {
+        todoCheckSeam = seam ? { ...liveTodoCheckSeam, ...seam } : liveTodoCheckSeam;
     }
 
     static get instance(): TimerEngine {
@@ -179,6 +225,10 @@ export class TimerEngine {
     dispose(): void {
         logTimed('Timer engine stopped');
         if (this._startupCheck) { clearTimeout(this._startupCheck); this._startupCheck = undefined; }
+        if (this._todoCheckTimer) { clearTimeout(this._todoCheckTimer); this._todoCheckTimer = undefined; }
+        if (this._todoReplan) { clearTimeout(this._todoReplan); this._todoReplan = undefined; }
+        this._todoWatcher?.dispose();
+        this._todoWatcher = undefined;
         this.stop();
         this._onDidChange.dispose();
     }
@@ -332,8 +382,6 @@ export class TimerEngine {
     private async tick(): Promise<void> {
         this._tickCount++;
         const now = new Date();
-        // The repeated-todo controller sends no prompt: it runs outside the time slots, while the timer is on.
-        if (this._timerActivated) { this.runRepeatedTodoControllers(now); }
         // A system group fires with the global switch off; without one on, nothing is due.
         if (!this._timerActivated && !this._groups.some((g) => g.system && g.enabled)) { return; }
         const inSchedule = this._isWithinSchedule(now);
@@ -406,17 +454,6 @@ export class TimerEngine {
         logTimed(`Entry '${entry.originalText.substring(0, 40)}' (id=${entry.id.substring(0, 8)}): slot ${slotAt.toISOString()} skipped — ${reason}`);
         this.saveEntries();
         this._onDidChange.fire();
-    }
-
-    private checkInterval(entry: TimedRequest, now: Date): boolean {
-        if (!entry.intervalMinutes || entry.intervalMinutes < 1) { return false; }
-        // Day-of-week filter: absent or empty array means fire every day
-        if (entry.intervalWeekdays && entry.intervalWeekdays.length > 0) {
-            if (!entry.intervalWeekdays.includes(now.getDay())) { return false; }
-        }
-        if (!entry.lastSentAt) { return true; } // Never fired → fire now
-        const last = new Date(entry.lastSentAt).getTime();
-        return (now.getTime() - last) >= entry.intervalMinutes * 60_000;
     }
 
     private checkScheduledTimes(entry: TimedRequest, now: Date): boolean {
@@ -604,8 +641,14 @@ export class TimerEngine {
             const data = normalizeTimedStore(raw, randomUUID);
             if (raw !== undefined) { this._timerActivated = data.timerActivated; }
             this._schedule = data.schedule;
-            this._entries = data.entries;
+            // The repeated-todo controller entry of before (remindrun1): the todo check runs by itself now, so the
+            // entry goes (nothing runs twice).
+            this._entries = data.entries.filter((e) => e.kind !== 'repeated-todos');
             this._groups = data.groups;
+            if (this._entries.length < data.entries.length) {
+                logTimed('Repeated-todo controller entry removed: repeats and reminders run in every quest window by themselves now');
+                this.saveEntries();
+            }
             logTimed(`Loaded ${this._entries.length} entries and ${this._groups.length} timer group(s) from YAML`);
         } catch (e) {
             logTimedError('loadEntries', e);

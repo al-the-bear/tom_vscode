@@ -94,6 +94,7 @@ var __INITIAL__ = (window.__INIT__ && window.__INIT__.state) || {};
 
 let entries = __INITIAL__.entries || [];
 let timerActivated = __INITIAL__.timerActivated !== undefined ? __INITIAL__.timerActivated : true;
+let todoCheck = __INITIAL__.todoCheck || null;
 /* Timer groups (collab_execution 02_cex3): their own switch, the system mark, the owner. */
 let timerGroups = Array.isArray(__INITIAL__.groups) ? __INITIAL__.groups : [];
 let promptTemplates = __INITIAL__.promptTemplates || [];
@@ -171,6 +172,7 @@ window.addEventListener('message', e => {
     if (msg.type === 'state') {
       entries = msg.entries || [];
       timerActivated = msg.timerActivated !== undefined ? msg.timerActivated : true;
+      todoCheck = msg.todoCheck || null;
       timerGroups = Array.isArray(msg.groups) ? msg.groups : [];
       promptTemplates = msg.promptTemplates || [];
       promptTemplateLabels = msg.promptTemplateLabels || {};
@@ -331,36 +333,29 @@ function restoreFocusSnapshot(snap) {
 }
 
 /**
- * The repeated-todo controller's card: start / stop, how often it checks, when
- * it last did, how many todos it has released, Check now. It queues no prompt.
+ * The todo check's system line (remindrun1): every quest window releases its repeated todos and sends its reminders
+ * by itself — no entry to add, and the timer switch does not stop it. Its last run (when, why, what it did), the
+ * next one and the todo it is for, and Check now.
  */
-function renderRepeatedTodoController(entry, safeStatus) {
-  const lastCheck = entry.lastSentAt ? new Date(entry.lastSentAt).toLocaleString() : 'Never';
-  const running = safeStatus === 'active';
-  return '<div class="entry repeated-todos ' + safeStatus + '" data-kind="repeated-todos">' +
-    '<div class="status-bar ' + safeStatus + '">' +
+function renderTodoCheckLine() {
+  const c = todoCheck || {};
+  const when = function (iso) { return iso ? new Date(iso).toLocaleString() : ''; };
+  return '<div class="entry todo-check system" data-kind="todo-check">' +
+    '<div class="status-bar active">' +
       '<span style="display:flex;align-items:center;gap:6px;">' +
-        '<span class="codicon codicon-sync"></span> REPEATED TODOS — ' + (running ? 'RUNNING' : 'STOPPED') +
-        (running
-          ? '<span class="codicon codicon-debug-stop rt-stop" style="cursor:pointer;color:#000;" onclick="updateField(\'' + entry.id + '\',\'enabled\',false)" title="Stop checking"></span>'
-          : '<span class="codicon codicon-play rt-start" style="cursor:pointer;color:#000;" onclick="updateField(\'' + entry.id + '\',\'enabled\',true)" title="Start checking"></span>') +
-        '<span class="codicon codicon-trash" style="cursor:pointer;color:#000;" onclick="confirmDelete(\'' + entry.id + '\')" title="Remove the controller"></span>' +
+        '<span class="codicon codicon-sync"></span> SYSTEM — REPEATED TODOS AND REMINDERS' +
+        '<button class="ctx-btn-icon tc-check-now" onclick="runTodoCheck()" title="Check now: release the due repeated todos and send the due reminders of this quest"><span class="codicon codicon-refresh"></span> Check now</button>' +
       '</span>' +
     '</div>' +
-    '<div class="entry-sections">' +
-      '<div class="entry-section">' +
-        '<div class="meta">Moves every <code>waiting-for-repeat</code> todo of every quest whose next repetition has come back to <code>not-started</code>; a todo repeated by hand waits for Repeat now. Runs while the timer is on, outside its time slots too.</div>' +
-        '<div class="schedule-row"><span>Check every</span> <input type="number" class="rt-interval" min="1" value="' + (entry.intervalMinutes || 15) + '" style="width:60px" onchange="updateField(\'' + entry.id + '\',\'intervalMinutes\',Math.max(1,parseInt(this.value||\'15\',10)||15))"/> <span>min, and when the window starts</span>' +
-          '<button class="ctx-btn-icon rt-check-now" onclick="runRepeatedTodoCheck()" title="Check now"><span class="codicon codicon-refresh"></span> Check now</button>' +
-        '</div>' +
-        '<div class="meta">Last check: ' + esc(lastCheck) + (entry.sentCount ? ' — ' + entry.sentCount + ' todo' + (entry.sentCount === 1 ? '' : 's') + ' released so far' : '') + '</div>' +
-      '</div>' +
-    '</div>' +
+    '<div class="entry-sections"><div class="entry-section">' +
+      '<div class="meta">Runs in every quest window by itself, with the timer on or off: repeated todos of this quest come back when their next repetition has come, and its <code>due</code>, <code>remind</code> and <code>reminders</code> ring — once across windows and hosts.</div>' +
+      '<div class="meta tc-last">Last check: ' + (c.lastAt ? esc(when(c.lastAt)) + (c.lastReason ? ' (' + esc(c.lastReason) + ')' : '') + ' — ' + esc(c.lastSummary || '') : 'not yet') + '</div>' +
+      '<div class="meta tc-next">Next check: ' + (c.nextAt ? esc(when(c.nextAt)) + ' — ' + esc(c.nextFor || 'the longest wait') : '—') + '</div>' +
+    '</div></div>' +
   '</div>';
 }
 
-function addRepeatedTodoController() { vscode.postMessage({ type: 'addRepeatedTodoController' }); }
-function runRepeatedTodoCheck() { vscode.postMessage({ type: 'runRepeatedTodoCheck' }); }
+function runTodoCheck() { vscode.postMessage({ type: 'runTodoCheck' }); }
 
 function ownerLabel(owner) {
   if (!owner || typeof owner.kind !== 'string') { return ''; }
@@ -430,12 +425,9 @@ function render() {
 
   renderTimerGroups();
 
-  const addRt = document.getElementById('addRepeatedTodosBtn');
-  if (addRt) { addRt.hidden = entries.some(function(e) { return e.kind === 'repeated-todos'; }); }
-
   const list = document.getElementById('entriesList');
   if (entries.length === 0) {
-    list.innerHTML = '<div class="empty">No timed requests configured</div>';
+    list.innerHTML = renderTodoCheckLine() + '<div class="empty">No timed requests configured</div>';
     return;
   }
 
@@ -443,12 +435,12 @@ function render() {
 
   /* Reversed display: newest at top, oldest at bottom */
   const displayEntries = [...entries].reverse();
-  list.innerHTML = displayEntries.map((entry, displayIndex) => {
+  list.innerHTML = renderTodoCheckLine() + displayEntries.map((entry, displayIndex) => {
     const entryId = entry.id || ('entry-' + displayIndex);
     const safeStatus = (entry.status === 'active' || entry.status === 'paused' || entry.status === 'completed')
       ? entry.status
       : (entry.enabled ? 'active' : 'paused');
-    if (entry.kind === 'repeated-todos') { return renderRepeatedTodoController(entry, safeStatus); }
+    if (entry.kind === 'repeated-todos') { return ''; }
     const expanded = detailsExpanded[entryId] !== false;
     const isInterval = entry.scheduleMode === 'interval';
     // Active entries are now editable in-place (see TimerEngine.updateEntry

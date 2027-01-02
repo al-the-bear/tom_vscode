@@ -19,7 +19,8 @@ export type TimedRequestStatus = 'active' | 'paused' | 'completed';
 /**
  * What an entry does when it is due. `prompt` (the default) queues its prompt; another kind runs the handler the
  * extension registered for it (TimerEngine.setKindHandler) — `heartbeat`, the quest keeper's heartbeat, which
- * decides itself whether to queue anything; `repeated-todos`, the repeated-todo controller, queues nothing;
+ * decides itself whether to queue anything; `repeated-todos`, the repeated-todo controller of before (retired by
+ * remindrun1: the todo check runs by itself, and the entry is taken out when a window loads the list), queues nothing;
  * `phase-hold-recheck` (08_cex12) looks at the release phase todos' phase holds again and queues nothing;
  * `release-watch` (09_cex2), the release watch, raises a release's state events for its release master and queues
  * nothing else.
@@ -33,9 +34,8 @@ export interface TimedRequest {
     id: string;
     /**
      * `prompt` (the default, absent): the entry queues its prompt.
-     * `repeated-todos`: the repeated-todo controller — due, it releases the
-     * `waiting-for-repeat` todos whose moment has come (services/repeatedTodoController.ts);
-     * it queues nothing, takes no prompt, and ignores the timer's time slots.
+     * `repeated-todos`: the repeated-todo controller of before — retired (remindrun1): the todo check of every quest
+     * window releases the repeats by itself, and the engine takes such an entry out when it loads the list.
      */
     kind?: TimedRequestKind;
     /** The lane (run) of the quest the prompt is queued in. */

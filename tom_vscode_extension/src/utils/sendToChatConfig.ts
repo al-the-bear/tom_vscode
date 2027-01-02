@@ -219,6 +219,12 @@ export interface SendToChatConfig {
          * sends it at its first tick after. Unset: 09:00.
          */
         dueReminderTime?: string;
+        /**
+         * The longest wait, in minutes, between two todo checks of a quest window (remindrun1,
+         * managers/timerEngine.ts): the check runs when the next todo acts and at the latest after this long (a
+         * safety net for a change no watcher saw). Unset: 60; at least 1.
+         */
+        todoCheckMaxWaitMinutes?: number;
     };
     trail?: {
         /** The raw trail. */
