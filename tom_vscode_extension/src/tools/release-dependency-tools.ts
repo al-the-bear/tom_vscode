@@ -19,6 +19,7 @@
  * after the run.
  */
 
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { SpecChangeContext, SpecChangeMode, SpecChangeWriter, alignExtract, embedded, specChangeMode, specReleaseOfPrm, yamlDecode, type SomMetaTree, type SpecDocument as SpecDocumentType, type SpecModel, type SpecRelease } from 'tom_som_typescript_runtime';
@@ -668,7 +669,42 @@ export function liveDependencyProposalPorts(deps: DependencyToolDeps, r: Resolve
         fs.mkdirSync(dir, { recursive: true });
         return dir;
     };
+    /** The live sources of a question's context (services/dependencyProposalContext.ts): the IIS now, its git history, the todos. */
+    const contextSources = (): import('../services/dependencyProposalContext').ProposalContextSources => {
+        const iisFile = releaseDocument(r, 'iis');
+        const iis = iisFile ? loadDocument(deps, iisFile) : undefined;
+        const { SomSpecInspector } = require('../services/som-spec-inspector') as typeof import('../services/som-spec-inspector');
+        const inspector = iis ? new SomSpecInspector(deps.service, iis.document) : undefined;
+        const git = (args: string[]): string => execFileSync('git', args, { cwd: path.dirname(iisFile as string), encoding: 'utf8', maxBuffer: 256 << 20, stdio: ['ignore', 'pipe', 'ignore'] });
+        const rel = (): string => path.relative(git(['rev-parse', '--show-toplevel']).trim(), fs.realpathSync(iisFile as string)).split(path.sep).join('/');
+        return {
+            model,
+            metaTree: (rootType) => deps.service.metaTree(rootType),
+            iis: iis ? { document: iis.document, rootType: iis.root.type } : null,
+            ...(inspector ? { summary: (at: string) => { try { return inspector.summary(at); } catch { return {}; } } } : {}),
+            ...(iisFile ? {
+                history: {
+                    commitsSince: (since: string, max: number) => git(['log', `-n${max}`, '--format=%h%x09%s', `${since}..HEAD`, '--', rel()])
+                        .split('\n').filter((l) => l.includes('\t')).map((l) => ({ sha: l.slice(0, l.indexOf('\t')), subject: l.slice(l.indexOf('\t') + 1) })),
+                    textAt: (sha: string) => { try { return git(['show', `${sha}:${rel()}`]); } catch { return null; } },
+                },
+            } : {}),
+            todo: (ref) => {
+                const parts = todoRefParts(ref);
+                const t = parts ? questTodo().findTodoById(parts[0], parts[1]) : undefined;
+                return t ? {
+                    ...(t.title ? { title: t.title } : {}), status: t.status,
+                    ...(typeof (t as { release?: unknown }).release === 'string' ? { release: (t as { release: string }).release } : {}),
+                    processes: ((t as { processes?: Array<{ process?: string; status?: string | null }> }).processes ?? []),
+                } : undefined;
+            },
+        };
+    };
     return {
+        context: (p, facts) => {
+            const { buildProposalContext } = require('../services/dependencyProposalContext') as typeof import('../services/dependencyProposalContext');
+            return buildProposalContext(contextSources(), p, facts);
+        },
         facts: (entry) => {
             const d = entryOf(entry);
             return {

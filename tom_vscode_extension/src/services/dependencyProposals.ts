@@ -6,8 +6,15 @@
  *   (a negotiation ended with an interface that differs from ours), `bodyRefresh` (our interface section changed since
  *   it was filed: the provider is to get it), `memberAdded` (the provider added a todo to a filed group),
  *   `todoDeleted` (a filed todo is gone: refile it, or mark the entry refused). A proposal on text (`concerns: text`)
- *   is asked with a document showing our section and the provider's version side by side; a proposal on a todo
- *   (`concerns: todo`) as a question with its options.
+ *   is asked with a document; a proposal on a todo (`concerns: todo`) as a question with its options.
+ * - **The question explains itself** (root guideline `asking_questions.md`; depq1): the short version first (the
+ *   dependency change, the interface section by heading and id chain, the decision asked, the recommendation), then
+ *   — for a proposal on text — both versions rendered as Markdown, a table of the differences, why it changed (the
+ *   revision entries and answered questions since the extract's commit, or that none were found), the provider's
+ *   state (its todo's status and flow, its release, whether its work is completed), each answer with what it does,
+ *   what it does not do and the recommended one with its reason, and the raw fragments only in a collapsed appendix.
+ *   What is known about a proposal beyond the plan comes from {@link ProposalPorts.context} ({@link ProposalContext},
+ *   built live by services/dependencyProposalContext.ts); without it the question says what it lacks.
  * - **When it is asked.** While the release's process runs: attended (night mode off, services/nightMode.ts) the ask
  *   waits for the answer; in night mode it waits `releaseMaster.dependencyAskNightMinutes` (default 45; 0 writes the
  *   question at once). The answer is applied — the interface written into our integration specification as a marked
@@ -87,6 +94,84 @@ export interface ProposalOption {
     id: string;
     label: string;
     effect: string;
+    /** What choosing it does not do. */
+    not?: string;
+}
+
+/** One version of the interface, as the question shows it. */
+export interface ProposalVersion {
+    /** What this version is, e.g. `The provider's copy (filed)`. */
+    label: string;
+    /** The section rendered as Markdown; null when the fragment could not be read (`error` says why). */
+    markdown: string | null;
+    error?: string;
+}
+
+/** One changed field or passage between the two versions. */
+export interface ProposalDifference {
+    /** The field or passage: its section, relative to the interface section, and the form field. */
+    field: string;
+    old: string;
+    new: string;
+}
+
+/** Why the interface changed: what the document's history says between the extract's commit and now. */
+export interface ProposalReasons {
+    /** The extract's commit, short. */
+    since?: string;
+    /** Revision entries added since, naming the section: id, version, date, summary. */
+    revisions: Array<{ id: string; version?: string; date?: string; summary: string }>;
+    /** Questions answered in the section since: id, topic and the answer's first line. */
+    questions: Array<{ id: string; topic?: string; answer?: string }>;
+    /** The commits that changed the document since, newest first. */
+    commits: Array<{ sha: string; subject: string }>;
+    /** Why nothing could be read (no commit in the fragment, no history). */
+    note?: string;
+}
+
+/** The provider's side: the todo of the dependency change. */
+export interface ProposalProviderState {
+    /** `<quest>/<id>`. */
+    todo: string;
+    title?: string;
+    /** The todo's status; absent when the todo was not found. */
+    status?: string;
+    /** Its state-only processes, `<process>: <status>` (the provider's tracking flow, a negotiation). */
+    flows: string[];
+    /** The provider's release the todo belongs to, when it names one. */
+    release?: string;
+    completed: boolean;
+    /** Why the todo could not be read. */
+    missing?: string;
+}
+
+/**
+ * What the question says beyond the plan (see the module comment): the interface section, the two versions, their
+ * differences, why it changed, the provider's state.
+ */
+export interface ProposalContext {
+    section?: { heading?: string; idChain?: string };
+    /** The version before the change and the one after (the proposal's kind decides which side is which). */
+    before?: ProposalVersion;
+    after?: ProposalVersion;
+    /** The changed fields and passages; undefined when the versions could not be compared (`differencesError`). */
+    differences?: ProposalDifference[];
+    differencesError?: string;
+    reasons?: ProposalReasons;
+    provider?: ProposalProviderState;
+}
+
+/**
+ * Which side of a proposal on text is the version before the change and which the one after, with their labels:
+ * a `bodyRefresh` changed our section (the provider's filed copy is the older one), an `interfaceChanged` or
+ * `negotiationOutcome` the provider's (our section, as filed, is the older one).
+ */
+export function proposalSides(kind: ProposalKind): { before: 'ours' | 'theirs'; after: 'ours' | 'theirs'; beforeLabel: string; afterLabel: string } {
+    switch (kind) {
+        case 'bodyRefresh': return { before: 'theirs', after: 'ours', beforeLabel: 'The provider\'s copy (as filed)', afterLabel: 'Our section now' };
+        case 'negotiationOutcome': return { before: 'ours', after: 'theirs', beforeLabel: 'Our section', afterLabel: 'The agreed interface (the negotiation\'s outcome)' };
+        default: return { before: 'ours', after: 'theirs', beforeLabel: 'Our section (as filed)', afterLabel: 'The provider\'s version' };
+    }
 }
 
 /** A proposal as a question. */
@@ -101,21 +186,127 @@ export interface ProposalQuestion {
     document?: string;
     /** The option recommended. */
     recommended?: string;
+    /** Why it is recommended. */
+    recommendedWhy?: string;
 }
 
 /** The options that change nothing: the answer is recorded and nothing is written. */
 const NO_CHANGE = new Set(['keep', 'ignore']);
 
-const OPTION_TEXT: Readonly<Record<string, { label: string; effect: string }>> = {
-    adopt: { label: 'Adopt their version', effect: 'their interface is written into our integration specification at the interface section, as a marked change for the release\'s change items' },
-    keep: { label: 'Keep ours', effect: 'nothing is written; the difference stays and the next update reports it again' },
-    send: { label: 'Send ours to the provider', effect: 'the filed todo\'s body is replaced with our current interface section, so the provider works from it' },
-    newEntry: { label: 'A new dependency change', effect: 'a new entry `DEP-<n>` is written into the PRM for the added todo, with the provider and interface of this entry' },
-    addToEntry: { label: 'Add it to this entry', effect: 'the added todo is recorded as one of the todos filed for this entry' },
-    ignore: { label: 'Ignore it', effect: 'nothing is written; the next update reports the added todo again' },
-    refile: { label: 'File it again', effect: 'the deleted todo is taken off the entry, and the update run after the answer files the entry again' },
-    markRefused: { label: 'Mark the entry refused', effect: 'the entry\'s state is set to `refused`: the release goes on without the change and its gate reports it' },
+const OPTION_TEXT: Readonly<Record<string, { label: string; effect: string; not: string }>> = {
+    adopt: {
+        label: 'Adopt their version', effect: 'their interface is written into our integration specification at the interface section, as a marked change for the release\'s change items',
+        not: 'it does not change the provider\'s todo or its work, and the marked change still goes through the review of our document',
+    },
+    keep: { label: 'Keep ours', effect: 'nothing is written; the difference stays and the next update reports it again', not: 'it does not tell the provider anything and does not change its todo' },
+    send: {
+        label: 'Send ours to the provider', effect: 'the filed todo\'s body is replaced with our current interface section, so the provider works from it',
+        not: 'it does not reopen the provider\'s todo, change its status or tell the provider: a completed todo stays completed, so what is new in our section is not built unless someone reopens the todo',
+    },
+    newEntry: { label: 'A new dependency change', effect: 'a new entry `DEP-<n>` is written into the PRM for the added todo, with the provider and interface of this entry', not: 'it does not change the added todo or this entry' },
+    addToEntry: { label: 'Add it to this entry', effect: 'the added todo is recorded as one of the todos filed for this entry', not: 'it does not change the todo; the entry\'s state is worked out again by the next update' },
+    ignore: { label: 'Ignore it', effect: 'nothing is written; the next update reports the added todo again', not: 'it does not remove or change the added todo' },
+    refile: { label: 'File it again', effect: 'the deleted todo is taken off the entry, and the update run after the answer files the entry again', not: 'it does not restore the deleted todo: a new todo is filed' },
+    markRefused: { label: 'Mark the entry refused', effect: 'the entry\'s state is set to `refused`: the release goes on without the change and its gate reports it', not: 'it does not delete the entry\'s todos or tell the provider' },
 };
+
+/** The decision asked, per kind, in one sentence. */
+const DECISION_TEXT: Readonly<Record<ProposalKind, string>> = {
+    bodyRefresh: 'Decide whether the provider gets our current section, or keeps working from the copy it was filed with.',
+    interfaceChanged: 'Decide whether our integration specification takes the provider\'s version, or keeps ours.',
+    negotiationOutcome: 'Decide whether our integration specification takes the agreed interface, or keeps ours.',
+    memberAdded: 'Decide whether the added todo belongs to this dependency change, to a new one, or to none.',
+    todoDeleted: 'Decide whether the dependency change is filed again, or the release goes on without it.',
+};
+
+/** Why the recommended option is recommended, given what is known. */
+function recommendedWhy(kind: ProposalKind, context: ProposalContext | undefined): string {
+    const done = context?.provider?.completed === true;
+    switch (kind) {
+        case 'bodyRefresh':
+            return done
+                ? 'the provider should build what our section says now; its todo is completed, so after sending, check whether the differences above are already built, and reopen the todo if they are not, since sending does not reopen it'
+                : 'the provider should work from what our section says now, and its todo is still open, so it builds the new version';
+        case 'interfaceChanged':
+            return 'the provider\'s version is what it builds: taking it keeps our specification true to what will be delivered; keep ours only when their change is not acceptable, and tell the provider';
+        case 'negotiationOutcome':
+            return 'the negotiation agreed on this interface, so our specification should say the same';
+        case 'memberAdded':
+            return 'the provider added the todo to the group filed for this dependency change, so it most likely serves it';
+        case 'todoDeleted':
+            return 'the release still needs the change unless it is decided to go on without it';
+    }
+}
+
+/** A value for a table cell: one line, `|` escaped, at most 160 characters. */
+function cell(text: string): string {
+    const one = text.replace(/\s*\r?\n\s*/g, ' ').trim().replace(/\|/g, '\\|');
+    return one === '' ? '—' : one.length > 160 ? `${one.slice(0, 159)}…` : one;
+}
+
+/** The short version: one paragraph naming the change, the section, the decision and the recommendation. */
+function shortVersion(release: string, p: DependencyProposal, facts: ProposalEntryFacts, context: ProposalContext | undefined, options: readonly ProposalOption[], recommended: string | undefined, why: string | undefined): string {
+    const section = context?.section;
+    const where = p.concerns === 'text'
+        ? ` The interface section is ${section?.heading ? `*${section.heading}*` : 'the section'}${section?.idChain ? ` (\`${section.idChain}\`)` : ''} at \`${facts.interface ?? '(not named)'}\`.`
+        : '';
+    const rec = recommended ? ` Recommended: **${options.find((o) => o.id === recommended)?.label ?? recommended}**${why ? ` — ${why}` : ''}.` : '';
+    return `**In short.** ${release} ${p.entry}${facts.title ? ` (${facts.title})` : ''}, provider ${facts.provider ?? '(not named)'}: ${KIND_TEXT[p.kind](p)}${where} ${DECISION_TEXT[p.kind]}${rec}`;
+}
+
+/** The provider's state as Markdown lines. */
+function providerLines(state: ProposalProviderState | undefined): string[] {
+    if (!state) { return ['The provider\'s todo is not known for this proposal.']; }
+    if (state.missing) { return [`The provider's todo \`${state.todo}\` could not be read: ${state.missing}.`]; }
+    return [
+        `- **Todo:** \`${state.todo}\`${state.title ? ` — ${state.title}` : ''}`,
+        `- **Status:** ${state.status ?? '(unknown)'}`,
+        `- **Flow:** ${state.flows.length ? state.flows.join(', ') : 'none'}`,
+        `- **The provider's release:** ${state.release ?? 'none named'}`,
+        state.completed
+            ? '- **Its work is completed:** what the todo was filed with is built; a change of the interface since then is not, unless it was already met — check the differences against what was delivered.'
+            : '- **Its work is not completed:** the provider still works on it.',
+    ];
+}
+
+/** Why it changed, as Markdown lines. */
+function reasonLines(r: ProposalReasons | undefined): string[] {
+    if (!r) { return ['Not read: no history was available for this proposal.']; }
+    const out: string[] = [];
+    if (r.note) { out.push(r.note); }
+    const since = r.since ? ` since the extract's commit \`${r.since}\`` : '';
+    if (r.revisions.length) {
+        out.push(`Revision entries${since} naming this section:`, '', ...r.revisions.map((e) => `- **${e.id}**${e.version ? ` ${e.version}` : ''}${e.date ? ` (${e.date})` : ''}: ${cell(e.summary)}`), '');
+    }
+    if (r.questions.length) {
+        out.push(`Questions answered in this section${since}:`, '', ...r.questions.map((q) => `- **${q.id}**${q.topic ? ` — ${q.topic}` : ''}${q.answer ? `: ${cell(q.answer)}` : ''}`), '');
+    }
+    if (r.commits.length) {
+        out.push(`Commits of the document${since}:`, '', ...r.commits.map((c) => `- \`${c.sha}\` ${cell(c.subject)}`), '');
+    }
+    if (!r.revisions.length && !r.questions.length && !r.commits.length && !r.note) {
+        out.push(`No revision entry, answered question or commit was found for this section${since}: the reason is not recorded in the document's history.`);
+    } else if (!r.revisions.length && !r.questions.length) {
+        out.push('No revision entry names this section and no question was answered in it: the commits above are all the history says.');
+    }
+    return out;
+}
+
+/** The differences as a table, or what stands in for it. */
+function differenceLines(context: ProposalContext | undefined, sides: ReturnType<typeof proposalSides>): string[] {
+    if (!context || (context.differences === undefined && !context.differencesError)) { return ['The two versions were not compared.']; }
+    if (context.differencesError) { return [`The two versions could not be compared: ${context.differencesError}.`]; }
+    const rows = context.differences ?? [];
+    if (!rows.length) { return ['The versions differ in review marks only: with every mark taken as accepted, they are the same.']; }
+    return [`| Field or passage | ${sides.beforeLabel} | ${sides.afterLabel} |`, '| --- | --- | --- |', ...rows.map((d) => `| ${cell(d.field)} | ${cell(d.old)} | ${cell(d.new)} |`)];
+}
+
+/** A rendered version, or why it is missing. */
+function versionLines(v: ProposalVersion | undefined): string[] {
+    if (!v) { return ['(not rendered)']; }
+    if (v.markdown === null) { return [`(not readable: ${v.error ?? 'the fragment did not read'})`]; }
+    return v.markdown.trim() ? v.markdown.trimEnd().split('\n') : ['(empty)'];
+}
 
 const KIND_TEXT: Readonly<Record<ProposalKind, (p: DependencyProposal) => string>> = {
     interfaceChanged: () => 'The provider changed the interface this dependency change was filed with. Their version differs from the interface section of our integration specification.',
@@ -129,47 +320,81 @@ const RECOMMENDED: Readonly<Record<ProposalKind, string>> = {
     interfaceChanged: 'adopt', negotiationOutcome: 'adopt', bodyRefresh: 'send', memberAdded: 'addToEntry', todoDeleted: 'refile',
 };
 
-/** The side-by-side document of a question on text: our version and theirs, each as its interface extract. */
-export function interfaceDocument(release: string, p: DependencyProposal, facts: ProposalEntryFacts, options: readonly ProposalOption[]): string {
-    const fence = (text: string | null | undefined): string[] => ['```yaml', ...(text?.trim() ? text.trimEnd().split('\n') : ['(none)']), '```'];
+/** Each answer: what it does, what it does not, the recommended one with its reason. */
+function optionLines(options: readonly ProposalOption[], recommended: string | undefined, why: string | undefined): string[] {
+    return options.map((o) => `- **${o.label}**${o.id === recommended ? ` (recommended${why ? `: ${why}` : ''})` : ''}: ${o.effect}.${o.not ? ` ${o.not.charAt(0).toUpperCase()}${o.not.slice(1)}.` : ''}`);
+}
+
+/**
+ * The document of a question on text (see the module comment): the short version, both versions rendered, the
+ * differences, why it changed, the provider's state, each answer explained, the raw fragments in a collapsed appendix.
+ */
+export function interfaceDocument(release: string, p: DependencyProposal, facts: ProposalEntryFacts, options: readonly ProposalOption[], context?: ProposalContext, recommended?: string, why?: string): string {
+    const sides = proposalSides(p.kind);
+    const raw = (label: string, text: string | null | undefined): string[] => [`**${label}:**`, '', '```yaml', ...(text?.trim() ? text.trimEnd().split('\n') : ['(none)']), '```', ''];
     return [
         `# ${release} ${p.entry}: ${facts.title ?? 'a dependency change'}`,
         '',
-        KIND_TEXT[p.kind](p),
+        shortVersion(release, p, facts, context, options, recommended, why),
         '',
-        `- **Interface section:** \`${facts.interface ?? '(not named)'}\``,
-        `- **Provider:** ${facts.provider ?? '(not named)'}`,
         `- **Needed by:** ${[...facts.features, ...facts.changeItems].join(', ') || '(not named)'}`,
         ...(p.detail ? [`- **The check says:** ${p.detail}`] : []),
         '',
-        '## Ours',
+        `## ${sides.beforeLabel}`,
         '',
-        ...fence(p.ours),
+        ...versionLines(context?.before),
         '',
-        '## Theirs',
+        `## ${sides.afterLabel}`,
         '',
-        ...fence(p.theirs),
+        ...versionLines(context?.after),
+        '',
+        '## The differences',
+        '',
+        ...differenceLines(context, sides),
+        '',
+        '## Why it changed',
+        '',
+        ...reasonLines(context?.reasons),
+        '',
+        '## The provider\'s state',
+        '',
+        ...providerLines(context?.provider),
         '',
         '## What each answer does',
         '',
-        ...options.map((o) => `- **${o.label}:** ${o.effect}.`),
+        ...optionLines(options, recommended, why),
+        '',
+        '<details>',
+        '<summary>The raw fragments (the interface extracts as filed and as now)</summary>',
+        '',
+        ...raw(sides.beforeLabel, p[sides.before]),
+        ...raw(sides.afterLabel, p[sides.after]),
+        '</details>',
         '',
     ].join('\n');
 }
 
-/** The question for proposal `p` of `release` (see the module comment). */
-export function proposalQuestion(release: string, p: DependencyProposal, facts: ProposalEntryFacts): ProposalQuestion {
-    const options = (p.options.length ? p.options : ['keep']).map((id) => ({ id, label: OPTION_TEXT[id]?.label ?? id, effect: OPTION_TEXT[id]?.effect ?? `the update applies \`${id}\`` }));
+/** The question for proposal `p` of `release` (see the module comment); `context` what is known beyond the plan. */
+export function proposalQuestion(release: string, p: DependencyProposal, facts: ProposalEntryFacts, context?: ProposalContext): ProposalQuestion {
+    const options: ProposalOption[] = (p.options.length ? p.options : ['keep']).map((id) => ({
+        id, label: OPTION_TEXT[id]?.label ?? id, effect: OPTION_TEXT[id]?.effect ?? `the update applies \`${id}\``, ...(OPTION_TEXT[id]?.not ? { not: OPTION_TEXT[id].not } : {}),
+    }));
     const recommended = options.some((o) => o.id === RECOMMENDED[p.kind]) ? RECOMMENDED[p.kind] : undefined;
+    const why = recommended ? recommendedWhy(p.kind, context) : undefined;
     const subject = `${release} ${p.entry}${facts.title ? ` (${facts.title})` : ''}`;
+    const differences = context?.differences;
     const text = [
-        `**${subject}: ${p.kind === 'memberAdded' || p.kind === 'todoDeleted' ? 'a todo of the dependency change' : 'the interface'}.** ${KIND_TEXT[p.kind](p)}`,
+        shortVersion(release, p, facts, context, options, recommended, why),
         '',
         `The dependency change: provider ${facts.provider ?? '(not named)'}, interface section \`${facts.interface ?? '(not named)'}\`, needed by ${[...facts.features, ...facts.changeItems].join(', ') || '(not named)'}.`,
         ...(p.detail ? ['', `The check says: ${p.detail}`] : []),
+        ...(p.concerns === 'text' && differences?.length
+            ? ['', `What changed (${differences.length} field${differences.length === 1 ? '' : 's'}):`, ...differences.slice(0, 8).map((d) => `- ${cell(d.field)}: ${cell(d.old)} → ${cell(d.new)}`), ...(differences.length > 8 ? [`- … and ${differences.length - 8} more`] : [])]
+            : []),
+        ...(context?.provider ? ['', 'The provider\'s state:', ...providerLines(context.provider)] : []),
         '',
         'The options:',
-        ...options.map((o) => `- **${o.label}**${o.id === recommended ? ' (recommended)' : ''}: ${o.effect}.`),
+        ...optionLines(options, recommended, why),
     ].join('\n');
     const number = /^DEP-(\d+)$/.exec(p.entry)?.[1] ?? p.entry;
     return {
@@ -178,7 +403,8 @@ export function proposalQuestion(release: string, p: DependencyProposal, facts: 
         text,
         options,
         ...(recommended ? { recommended } : {}),
-        ...(p.concerns === 'text' ? { document: interfaceDocument(release, p, facts, options) } : {}),
+        ...(why ? { recommendedWhy: why } : {}),
+        ...(p.concerns === 'text' ? { document: interfaceDocument(release, p, facts, options, context, recommended, why) } : {}),
     };
 }
 
@@ -217,7 +443,7 @@ export function membersQuestion(release: string, ps: readonly DependencyProposal
         ...members.map((m, i) => `${i + 1}. \`${m.todo}\`${m.title ? ` — ${m.title}` : ''}`),
         '',
         'The options, for all of them at once or for each todo on its own (a choice for a todo wins over the one for all):',
-        ...single.options.map((o) => `- **${o.label}**${o.id === single.recommended ? ' (recommended)' : ''}: ${o.effect}.`),
+        ...optionLines(single.options, single.recommended, single.recommendedWhy),
     ].join('\n');
     const number = /^DEP-(\d+)$/.exec(first.entry)?.[1] ?? first.entry;
     return {
@@ -273,6 +499,8 @@ export interface AskOutcome {
 export interface ProposalPorts {
     /** What the entry says (the PRM's dependency change). */
     facts(entry: string): ProposalEntryFacts;
+    /** What is known of `p` beyond the plan (the versions rendered, their differences, why, the provider's state). */
+    context?(p: DependencyProposal, facts: ProposalEntryFacts): ProposalContext | undefined;
     /** Whether the release's process runs (its release run is open). */
     processRuns(): boolean;
     nightMode(): boolean;
@@ -337,9 +565,18 @@ async function written(ports: ProposalPorts, p: DependencyProposal, q: ProposalQ
         : { ...base, outcome: 'failed', why, error: `the question could not be written: ${w.error ?? 'unknown error'}` };
 }
 
+/** The context of `p`, or none when the port has none or fails (the question then says what it lacks). */
+function contextOf(ports: ProposalPorts, p: DependencyProposal, facts: ProposalEntryFacts): ProposalContext | undefined {
+    try { return ports.context?.(p, facts); } catch (e) {
+        ports.log?.(`[dependencies] ${p.entry} ${p.kind}: the question's context was not read: ${(e as Error).message}`);
+        return undefined;
+    }
+}
+
 /** One proposal: asked and applied, or written (see the module comment). */
 export async function resolveProposal(release: string, p: DependencyProposal, ports: ProposalPorts): Promise<ProposalOutcome> {
-    const q = proposalQuestion(release, p, ports.facts(p.entry));
+    const facts = ports.facts(p.entry);
+    const q = proposalQuestion(release, p, facts, contextOf(ports, p, facts));
     const how = askTimeout(ports);
     const base: ProposalOutcome = { kind: p.kind, entry: p.entry, todo: p.todo ?? null, question: q.id, outcome: 'failed', asked: how.ask, ...(how.timeoutMinutes !== undefined ? { timeoutMinutes: how.timeoutMinutes } : {}) };
     if (!how.ask) { return written(ports, p, q, base, how.why ?? 'not asked'); }
@@ -369,7 +606,7 @@ export async function resolveMembers(release: string, ps: readonly DependencyPro
     const mq = membersQuestion(release, ps, facts, ports.titles?.(todos) ?? {});
     const how = askTimeout(ports);
     const bases = ps.map((p): [DependencyProposal, ProposalQuestion, ProposalOutcome] => {
-        const q = proposalQuestion(release, p, facts);
+        const q = proposalQuestion(release, p, facts, contextOf(ports, p, facts));
         return [p, q, { kind: p.kind, entry: p.entry, todo: p.todo ?? null, question: mq.id, outcome: 'failed', asked: how.ask, ...(how.timeoutMinutes !== undefined ? { timeoutMinutes: how.timeoutMinutes } : {}) }];
     });
     const writeAll = async (why: string): Promise<ProposalOutcome[]> => {

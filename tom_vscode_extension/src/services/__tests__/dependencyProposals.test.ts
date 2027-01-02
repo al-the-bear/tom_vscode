@@ -17,12 +17,18 @@
  *         in one plan
  *   DPQ-10 one unattributable member: one question of its own (the members ask only for several); the members
  *         question stands on its own; the reply of a members ask read per member
+ *   DPQ-11 (depq1) every kind, with a context: the short version first (the change, the section by heading and id
+ *          chain, the decision, the recommendation with its reason), both versions rendered, the difference table,
+ *          why it changed (or that nothing was found), the provider's state, each answer with what it does not do,
+ *          and YAML only in the collapsed appendix; a proposal on a todo has the short version, the provider's state
+ *          and the answers explained, no document; the port's context reaches the asked question
  */
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+    type ProposalContext,
     DEFAULT_NIGHT_ASK_MINUTES, memberOptionsOfAskReply, membersQuestion, nightAskMinutesOf, optionOfAskReply, parseProposal,
     proposalKey, proposalQuestion, resolveProposals,
     type AskOutcome, type DependencyProposal, type MembersQuestion, type ProposalPorts, type ProposalQuestion,
@@ -85,11 +91,13 @@ describe('the proposals of a dependency update', () => {
         for (const part of ['tom_uam@1.2.0 DEP-3', 'The audit export endpoint', 'PRV-PROV-1', FACTS.interface, 'FPE-ITEM-1', 'CHI-ITEM-2', 'the provider edited the body']) {
             assert.ok(q.text.includes(part), `the question names ${part}`);
         }
-        assert.match(q.text, /\*\*Adopt their version\*\* \(recommended\): their interface is written into our integration specification/);
+        assert.match(q.text, /\*\*Adopt their version\*\* \(recommended: [^\n]*\): their interface is written into our integration specification/);
         assert.match(q.text, /\*\*Keep ours\*\*: nothing is written/);
         assert.equal(q.recommended, 'adopt');
         assert.ok(q.document, 'a document for a question on text');
-        assert.match(q.document!, /## Ours\n\n```yaml\nfragment:[\s\S]*ours: 1\n```\n\n## Theirs\n\n```yaml\nfragment:[\s\S]*theirs: 2\n```/);
+        // Without a context the document says what it lacks; the raw extracts only in the collapsed appendix.
+        assert.match(q.document!, /## Our section \(as filed\)\n\n\(not rendered\)\n\n## The provider's version\n\n\(not rendered\)/);
+        assert.match(q.document!, /<details>\n<summary>The raw fragments[^\n]*<\/summary>\n\n\*\*Our section \(as filed\):\*\*\n\n```yaml\nfragment:[\s\S]*ours: 1\n```\n\n\*\*The provider's version:\*\*\n\n```yaml\nfragment:[\s\S]*theirs: 2\n```\n\n<\/details>/);
         const t = proposalQuestion('tom_uam@1.2.0', TODO, FACTS);
         assert.equal(t.document, undefined, 'a question on a todo has none');
         assert.deepEqual(t.options.map((x) => x.id), ['newEntry', 'addToEntry', 'ignore']);
@@ -216,11 +224,57 @@ describe('the proposals of a dependency update', () => {
         assert.deepEqual([calls.asked.length, calls.askedMembers.length], [1, 0], 'one member: its own question');
         const q = membersQuestion('tom_uam@1.2.0', five, FACTS, { 'core/m2': 'Windows keychain run' });
         assert.equal(q.id, 'DEPQ-3-memberAdded-members');
-        for (const part of ['tom_uam@1.2.0 DEP-3', 'The audit export endpoint', 'added 5 todos to the group `core/grp`', '2. `core/m2` — Windows keychain run', 'PRV-PROV-1', FACTS.interface, '**Add it to this entry** (recommended)', 'a choice for a todo wins']) {
+        for (const part of ['tom_uam@1.2.0 DEP-3', 'The audit export endpoint', 'added 5 todos to the group `core/grp`', '2. `core/m2` — Windows keychain run', 'PRV-PROV-1', FACTS.interface, '**Add it to this entry** (recommended: ', 'It does not change the todo', 'a choice for a todo wins']) {
             assert.ok(q.text.includes(part), `the question names ${part}`);
         }
         const reply = 'The answers, numbered like the questions:\n1. chose "All: Ignore it" (id dep-all-ignore)\n2. (no answer)\n3. chose "Add it to this entry" (id dep-m2-addToEntry)';
         assert.deepEqual(memberOptionsOfAskReply(reply, ['core/m1', 'core/m2', 'core/m3'], ['newEntry', 'addToEntry', 'ignore']), { 'core/m1': 'ignore', 'core/m2': 'addToEntry', 'core/m3': 'ignore' });
         assert.deepEqual(memberOptionsOfAskReply('The user didn\'t answer.', ['core/m1'], ['ignore']), {});
+    });
+
+    test('DPQ-11: every kind explains itself', async () => {
+        const context: ProposalContext = {
+            section: { heading: 'The audit export endpoint', idChain: 'IIS.EXIN.EIE-INTE-4' },
+            before: { label: 'x', markdown: '###### <!--[EIE-INTE-4]--> The audit export endpoint\n\nThe export answers within 2 s.' },
+            after: { label: 'y', markdown: '###### <!--[EIE-INTE-4]--> The audit export endpoint\n\nThe export answers within 5 s.' },
+            differences: [{ field: '(the section) — content', old: 'The export answers within 2 s.', new: 'The export answers within 5 s.' }],
+            reasons: { since: 'abc1234', revisions: [], questions: [{ id: 'DQ-7', topic: 'latency', answer: '(b) 5 s' }], commits: [{ sha: 'def5678', subject: 'DQ-7 answered' }] },
+            provider: { todo: 'core/dep1', title: 'The audit export in tom_core', status: 'in-progress', flows: ['dependency-tracking: accepted'], completed: false },
+        };
+        const kinds: Array<[DependencyProposal['kind'], string[]]> = [
+            ['bodyRefresh', ['send', 'keep']], ['interfaceChanged', ['adopt', 'keep']], ['negotiationOutcome', ['adopt', 'keep']],
+        ];
+        for (const [kind, options] of kinds) {
+            const q = proposalQuestion('tom_uam@1.2.0', { ...TEXT, kind, options }, FACTS, context);
+            const doc = q.document!;
+            const [body, appendix] = doc.split('<details>');
+            assert.match(body, /^# tom_uam@1\.2\.0 DEP-3: The audit export endpoint\n\n\*\*In short\.\*\* /, `${kind}: the short version first`);
+            assert.match(body, /\*The audit export endpoint\* \(`IIS\.EXIN\.EIE-INTE-4`\) at `IIS\/externalInterfaces\/EIE-INTE-LST-4`\. Decide /, `${kind}: the section and the decision`);
+            assert.match(body, /Recommended: \*\*[^*]+\*\* — /, `${kind}: the recommendation with its reason`);
+            assert.match(body, /The export answers within 2 s\.[\s\S]*The export answers within 5 s\./, `${kind}: both versions rendered`);
+            assert.match(body, /## The differences\n\n\| Field or passage \| [^|]+ \| [^|]+ \|\n\| --- \| --- \| --- \|\n\| \(the section\) — content \| The export answers within 2 s\. \| The export answers within 5 s\. \|/, `${kind}: the table`);
+            assert.match(body, /## Why it changed[\s\S]*\*\*DQ-7\*\* — latency: \(b\) 5 s[\s\S]*`def5678` DQ-7 answered/, `${kind}: the reason`);
+            assert.match(body, /## The provider's state\n\n- \*\*Todo:\*\* `core\/dep1` — The audit export in tom_core\n- \*\*Status:\*\* in-progress/, `${kind}: the provider`);
+            for (const o of q.options) { assert.match(body, new RegExp(`- \\*\\*${o.label}\\*\\*[^\\n]*\\. It does not `), `${kind}: ${o.id} says what it does not do`); }
+            assert.doesNotMatch(body, /```yaml|^fragment:$/m, `${kind}: no YAML outside the appendix`);
+            assert.match(appendix, /```yaml/);
+        }
+        const none = proposalQuestion('tom_uam@1.2.0', TEXT, FACTS, { ...context, reasons: { since: 'abc1234', revisions: [], questions: [], commits: [] } });
+        assert.match(none.document!, /No revision entry, answered question or commit was found for this section since the extract's commit `abc1234`/);
+        const same = proposalQuestion('tom_uam@1.2.0', TEXT, FACTS, { ...context, differences: [] });
+        assert.match(same.document!, /The versions differ in review marks only/);
+        const deleted: DependencyProposal = { ...TODO, kind: 'todoDeleted', ours: 'core/dep9', theirs: null, options: ['refile', 'markRefused'] };
+        const onTodos: Array<[DependencyProposal['kind'], DependencyProposal]> = [['memberAdded', TODO], ['todoDeleted', deleted]];
+        for (const [kind, p] of onTodos) {
+            const q = proposalQuestion('tom_uam@1.2.0', p, FACTS, { provider: { todo: 'core/dep9', status: kind === 'todoDeleted' ? undefined : 'not-started', flows: [], completed: false, ...(kind === 'todoDeleted' ? { missing: 'it was deleted' } : {}) } });
+            assert.equal(q.document, undefined, `${kind}: no document`);
+            assert.match(q.text, /^\*\*In short\.\*\* tom_uam@1\.2\.0 DEP-3 \(The audit export endpoint\), provider PRV-PROV-1: [^\n]*Decide [^\n]*Recommended: \*\*/, `${kind}: the short version`);
+            assert.match(q.text, kind === 'todoDeleted' ? /`core\/dep9` could not be read: it was deleted/ : /- \*\*Status:\*\* not-started/, `${kind}: the provider`);
+            for (const o of q.options) { assert.ok(q.text.includes(`**${o.label}**`) && /\. It does not /.test(q.text), `${kind}: ${o.id} explained`); }
+        }
+        // The port's context reaches the question that is asked.
+        const { p, calls } = ports();
+        await resolveProposals('tom_uam@1.2.0', [TEXT], { ...p, context: () => context });
+        assert.match(calls.asked[0].q.document ?? '', /The export answers within 5 s\./);
     });
 });
