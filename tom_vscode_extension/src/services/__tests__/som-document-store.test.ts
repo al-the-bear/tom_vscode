@@ -100,7 +100,12 @@ describe('SomDocumentStore', () => {
         assert.match(md, /\]\(acme\.rsp\.tomspecs\.md#FRE-REQU-ORDER-CAPTURE\)/);
         const files = new Set([...md.matchAll(/\]\(([^)#\s]+)#/g)].map((m) => m[1]));
         assert.deepEqual([...files], ['acme.rsp.tomspecs.md'], 'the other document by its file name, no path');
-        assert.ok(md.includes('RSP FRE-REQU-SYNC-PRICING') && !md.includes('[RSP FRE-REQU-SYNC-PRICING]'), 'a requirement the RSP lacks stays plain text');
+        // A requirement the RSP lacks is held here only (SOM §11.11, since 1.31.1): its note says so and names no copy there.
+        const lines = md.split('\n');
+        const heading = lines.findIndex((l) => /^#+ <!--\[FRE-REQU-SYNC-PRICING\]/.test(l));
+        assert.ok(heading >= 0, 'the requirement the RSP lacks is rendered');
+        assert.equal(lines.slice(heading + 1).find((l) => l.trim() !== ''), '[Held only here, not in RSP]{.linked}', 'a requirement the RSP lacks: held only here');
+        assert.ok(!md.includes('RSP FRE-REQU-SYNC-PRICING'), 'no note names a copy in the RSP');
         const alone = store().renderInSet(loaded.document, loaded.root, path.join(tmp, 'alone', 'x.tomspecs.md'));
         assert.doesNotMatch(alone, /\]\([^)#\s]+#/, 'alone: no link outside itself');
     });

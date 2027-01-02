@@ -200,10 +200,12 @@ describe('TomSpecs validate, render and convert', () => {
     });
 
     test('SV-5: different roots and an unreadable file are decode findings', async () => {
-        await store.create(path.join(ws, 'other.tomspecs.yaml'), 'CLA');
-        const roots = await run(specValidateImpl, { files: ['meridian.tomspecs.yaml', 'other.tomspecs.yaml'] });
+        // In a folder of their own: a document beside meridian.tomspecs.yaml is in its set, and since SOM 1.31.1 a set
+        // rendition notes every shared element a sibling lacks (`Held only here, not in CLA`), which SV-6 would then see.
+        await store.create(path.join(ws, 'roots', 'other.tomspecs.yaml'), 'CLA');
+        const roots = await run(specValidateImpl, { files: ['meridian.tomspecs.yaml', 'roots/other.tomspecs.yaml'] });
         assert.equal(roots.violations[0].code, 'rootMismatch');
-        const broken = put('broken-file.tomspecs.yaml', 'version: 2\ndocument:\n  NOPE Nothing:\n    x: 1\n');
+        const broken = put('roots/broken-file.tomspecs.yaml', 'version: 2\ndocument:\n  NOPE Nothing:\n    x: 1\n');
         const r = await run(specValidateImpl, { file: broken });
         assert.equal(r.violations[0].tier, 'decode');
         assert.equal(r.violations[0].code, 'unknownRoot');
