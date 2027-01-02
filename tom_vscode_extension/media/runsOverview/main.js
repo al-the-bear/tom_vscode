@@ -35,6 +35,8 @@
         document.head.appendChild(link);
     }
     var root = document.getElementById('root');
+    /** The quest without a window picked with Go to quest: its row is shown and marked. */
+    var pickedQuest = '';
     /** Details opened, by `windowId run`, kept across refreshes. */
     var open = {};
     var last = [];
@@ -177,7 +179,7 @@
             + questsWithout.map(function (q) {
                 var counts = (q.decisions ? q.decisions + ' decision' + (q.decisions === 1 ? '' : 's') : '')
                     + (q.decisions && q.suggested ? ', ' : '') + (q.suggested ? q.suggested + ' suggested' : '');
-                return '<div class="quest-row" data-quest="' + esc(q.quest) + '"><span class="name">' + esc(q.quest) + '</span>'
+                return '<div class="quest-row' + (q.quest === pickedQuest ? ' picked' : '') + '" data-quest="' + esc(q.quest) + '"><span class="name">' + esc(q.quest) + '</span>'
                     + '<span class="quest-counts">' + esc(counts || 'nothing waiting') + '</span>'
                     + (remote ? ' <a class="quest-link" href="' + esc(q.qaUrl) + '">Q&amp;A</a> <a class="quest-link" href="' + esc(q.todosUrl) + '">Todos</a>' : '')
                     + '</div>';
@@ -272,11 +274,55 @@
         return html;
     }
 
+    /** Whether every window's tile is collapsed now (Collapse all then offers Expand all). */
+    function allCollapsed() {
+        return last.length > 0 && last.every(function (w) { return !isExpanded(w); });
+    }
+
+    /**
+     * The page's header row (phonenav1): Collapse all / Expand all (every tile at once, kept as a hand's choice, so a
+     * refresh keeps it) and Go to quest (the host's picker: the quests with a window first, then the others).
+     */
+    function toolbarHtml() {
+        var collapsed = allCollapsed();
+        return '<div class="runs-toolbar">'
+            + (last.length ? '<button type="button" class="icon-btn fold-all" data-fold-all="' + (collapsed ? 'expand' : 'collapse') + '" title="' + (collapsed ? 'Expand every window' : 'Collapse every window') + '" aria-label="' + (collapsed ? 'Expand all' : 'Collapse all') + '">'
+                + '<span class="codicon codicon-' + (collapsed ? 'expand-all' : 'collapse-all') + '"></span></button>' : '')
+            + '<button type="button" class="icon-btn go-to-quest" title="Go to a quest: pick it from the list of quests, the ones with an open window first" aria-label="Go to quest">'
+            + '<span class="codicon codicon-search"></span></button>'
+            + '</div>';
+    }
+
+    /** Collapse (or expand) every window's tile, as a hand's choice for each (kept across refreshes). */
+    function foldAll(expand) {
+        last.forEach(function (w) { folded[w.windowId] = { expanded: expand, needsUser: (w.runs || []).some(needsUser) }; });
+        keepState();
+        render(last);
+    }
+
+    /** Follow a page URL of the remote (the tests put their own in `window.tomRunsNavigate`). */
+    function navigate(url) {
+        if (typeof window.tomRunsNavigate === 'function') { window.tomRunsNavigate(url); return; }
+        window.location.assign(url);
+    }
+
+    /** On the remote the header row sticks below the remote's own sticky header bar (media/remote/nav.js). */
+    function placeToolbar() {
+        var bar = root.querySelector('.runs-toolbar');
+        var nav = remote ? document.querySelector('.tom-nav') : null;
+        if (bar) { bar.style.top = nav ? nav.offsetHeight + 'px' : '0'; }
+    }
+
     function render(windows) {
+        renderPage(windows);
+        placeToolbar();
+    }
+
+    function renderPage(windows) {
         last = windows || [];
         document.body.classList.toggle('remote', remote);
-        if (!last.length) { root.innerHTML = reloadHtml() + silenceHtml() + summaryHtml() + '<div class="muted">No window of this machine has written its runs yet.</div>' + questsWithoutHtml(); return; }
-        root.innerHTML = reloadHtml() + silenceHtml() + summaryHtml() + last.map(function (w) {
+        if (!last.length) { root.innerHTML = reloadHtml() + toolbarHtml() + silenceHtml() + summaryHtml() + '<div class="muted">No window of this machine has written its runs yet.</div>' + questsWithoutHtml(); return; }
+        root.innerHTML = reloadHtml() + toolbarHtml() + silenceHtml() + summaryHtml() + last.map(function (w) {
             var tag = w.isThisWindow ? 'this window' : (w.alive ? (w.reachable === false && w.unreachable ? w.unreachable : '') : 'gone, ' + age(w.heartbeatAgeSeconds) + ' ago');
             var waiting = w.waiting || {};
             var expanded = isExpanded(w);
@@ -323,6 +369,9 @@
         if (head && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); toggleWindow(head); }
     });
     root.addEventListener('click', function (ev) {
+        var foldAllBtn = ev.target.closest('[data-fold-all]');
+        if (foldAllBtn) { foldAll(foldAllBtn.getAttribute('data-fold-all') === 'expand'); return; }
+        if (ev.target.closest('.go-to-quest')) { vscode.postMessage({ type: 'goToQuest' }); return; }
         if (ev.target.closest('.lift-silence')) { vscode.postMessage({ type: 'liftSilence' }); return; }
         if (ev.target.closest('.silence-workspace')) { vscode.postMessage({ type: 'silence' }); return; }
         // A link (remote: a window's tabs, a quest's pages): the browser follows it; the tile does not fold.
@@ -400,6 +449,24 @@
             questsWithout = Array.isArray(msg.quests) ? msg.quests : [];
             (Array.isArray(msg.openDetails) ? msg.openDetails : []).forEach(function (k) { open[k] = true; });
             render(msg.windows);
+        }
+        // Go to quest picked a window (phonenav1): on the remote its tabs open as a click on its name opens them.
+        if (msg.type === 'navigate' && typeof msg.url === 'string' && msg.url.charAt(0) === '/') { navigate(msg.url); }
+        // It picked a quest without a window: its row in the section of those quests, shown and marked.
+        if (msg.type === 'showQuest' && typeof msg.quest === 'string') {
+            pickedQuest = msg.quest;
+            saved.questsOpen = true;
+            keepState();
+            render(last);
+            var row = root.querySelector('.quest-row.picked');
+            if (row && row.scrollIntoView) { row.scrollIntoView({ block: 'center' }); }
+        }
+        // It picked this window at the desk: its tile expanded and in view.
+        if (msg.type === 'showWindow' && typeof msg.windowId === 'string') {
+            var w = last.filter(function (x) { return x.windowId === msg.windowId; })[0];
+            if (w) { folded[w.windowId] = { expanded: true, needsUser: (w.runs || []).some(needsUser) }; keepState(); render(last); }
+            var tile = root.querySelector('.window[data-window-id="' + String(msg.windowId).replace(/"/g, '') + '"]');
+            if (tile && tile.scrollIntoView) { tile.scrollIntoView({ block: 'start' }); }
         }
     });
     vscode.postMessage({ type: 'ready' });

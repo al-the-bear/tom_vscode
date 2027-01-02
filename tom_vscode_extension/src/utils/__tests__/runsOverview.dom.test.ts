@@ -248,4 +248,37 @@ describe('@TOM › RUNS: the window tiles fold', () => {
             assert.ok(w.document.querySelector('.silence-banner .lift-silence'), 'the banner with Lift silence');
         }
     });
+
+    test('RUOV-9: the header row', () => {
+        for (const remote of [false, true]) {
+            const { w, posted, state } = setup();
+            const go: string[] = [];
+            w.tomRunsNavigate = (url: string) => { go.push(url); };
+            const send2 = (data: Record<string, unknown>): void => { w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'runs', remote, windows: WINDOWS(true), quests: [{ quest: 'q9', decisions: 0, suggested: 0, total: 0, new: 0 }], ...data } })); };
+            send2({});
+            const fold = (): Win => w.document.querySelector('.runs-toolbar [data-fold-all]');
+            assert.equal(fold().getAttribute('data-fold-all'), 'collapse', 'a tile is expanded: Collapse all');
+            assert.ok(w.document.querySelector('.runs-toolbar .codicon-collapse-all'));
+            fold().click();
+            assert.deepEqual([...w.document.querySelectorAll('.window')].map((t: Win) => t.classList.contains('collapsed')), [true, true], 'every tile collapsed');
+            assert.equal(fold().getAttribute('data-fold-all'), 'expand', 'now Expand all');
+            assert.ok(w.document.querySelector('.runs-toolbar .codicon-expand-all'));
+            send2({});
+            assert.ok(tile(w, 'me').classList.contains('collapsed'), 'a refresh keeps it');
+            assert.equal((state().folded as Record<string, { expanded: boolean }>).me.expanded, false, 'in the view\'s state');
+            fold().click();
+            assert.deepEqual([...w.document.querySelectorAll('.window')].map((t: Win) => t.classList.contains('expanded')), [true, true], 'Expand all');
+            posted.length = 0;
+            w.document.querySelector('.runs-toolbar .go-to-quest').click();
+            assert.deepEqual(posted, [{ type: 'goToQuest' }]);
+            w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'navigate', url: '/w/other/qaPanel' } }));
+            assert.deepEqual(go, ['/w/other/qaPanel'], 'followed like the tile\'s link');
+            w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'showQuest', quest: 'q9' } }));
+            assert.ok(w.document.querySelector('details.quests-without').open, 'the section opens');
+            assert.ok(w.document.querySelector('.quest-row.picked[data-quest="q9"]'), 'its row marked');
+            fold().click();
+            w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'showWindow', windowId: 'other' } }));
+            assert.ok(tile(w, 'other').classList.contains('expanded'), 'this window\'s tile shown');
+        }
+    });
 });

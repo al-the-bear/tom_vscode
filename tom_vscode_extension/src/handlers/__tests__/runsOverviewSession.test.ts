@@ -13,6 +13,10 @@
  *         on the remote and go to the desk's handler at the desk
  *   ROS-5 the registration: panel runsOverview, scope machine, the allow-list (`silence` in it), openRun answered with navigation to the
  *         tab its state points at (no window request), the desk-only types refused, the page served at `GET /`
+ *   ROS-7 Go to quest (phonenav1): the page host's picker lists the quests with an open window first, each with its
+ *         runs' states, then the quests without a window, marked; on the phone a window picked posts `navigate` with the
+ *         URL its tile links to; at the desk another window goes to the front (the desk's bringToFront), this window's
+ *         tile is shown; a quest without a window is shown in its section with a note, nothing opened; cancelled, nothing
  *   ROS-6 Silence (silencecmd2): the command's three questions asked through the page host's picker, on the phone as
  *         at the desk — the silence set `by: command` with the answers (hold or cancel the turns, the run left working);
  *         Escape at any question sets nothing; an outcome is told through the page host and the page posted again
@@ -28,12 +32,15 @@ installVscodeStub({});
 import { runSilenceCommand, type SilenceCommandPorts } from '../queueControlHost.js';
 import { COMMAND_SILENCE_ID } from '../../services/workspaceSilence.js';
 import {
+    goToQuestItems, runStatesLine,
     LIFT_SILENCE_CONFIRM, RUNS_OVERVIEW_REMOTE_MESSAGES, RunsOverviewSession, liveRunsOverviewEnv, registerRunsOverviewRemote, type RunsOverviewEnv,
 } from '../runsOverview-handler.js';
 import { remotePageRegistration } from '../remoteBridge-handler.js';
 import { buildStartPageModel } from '../../utils/startPageModel.js';
 import type { PageHost } from '../../utils/pageHost.js';
 import type { RunsOverviewWindow } from '../../utils/runActivity.js';
+
+type Json = any;
 
 const WINDOWS: RunsOverviewWindow[] = [
     { windowId: 'me', quest: 'q1', workspace: 'ws', alive: true, isThisWindow: true, runs: [{ run: 'default', state: 'paused', pending: 1 } as any] },
@@ -183,7 +190,7 @@ describe('the RUNS page session', () => {
         const reg = remotePageRegistration('runsOverview')!;
         assert.equal(reg.scope, 'machine');
         assert.deepEqual([...reg.messages], [...RUNS_OVERVIEW_REMOTE_MESSAGES]);
-        assert.deepEqual([...reg.messages], ['ready', 'silence', 'liftSilence', 'resumeRun', 'runDetail', 'reloadBannerAction']);
+        assert.deepEqual([...reg.messages], ['ready', 'goToQuest', 'silence', 'liftSilence', 'resumeRun', 'runDetail', 'reloadBannerAction']);
         assert.equal(reg.navigate!.openRun({ type: 'openRun', windowId: 'w2', run: 'r1', state: 'waiting for user' }), '/w/w2/qaPanel?run=r1');
         assert.equal(reg.navigate!.openRun({ type: 'openRun', windowId: 'w2', run: 'r1', state: 'paused' }), '/w/w2/queueEditor?run=r1');
         for (const t of ['reloadWindow', 'selectRun', 'toggleRunHidden', 'pickWorkType', 'bringToFront']) {
@@ -219,5 +226,49 @@ describe('the RUNS page session', () => {
             assert.equal(esc.picks.length, escapeAt + 1, 'no question after Escape');
             assert.deepEqual(c.calls.filter((x) => x[0] === 'start'), [], `Escape at question ${escapeAt + 1}: nothing set`);
         }
+    });
+
+    test('ROS-7: Go to quest', async () => {
+        const model = fakeEnv().env.startPage(WINDOWS, false);
+        const items = goToQuestItems(model);
+        assert.deepEqual(items.map((i) => [i.label, i.separator ? 'sep' : i.description]), [
+            ['q1', '1 paused'], ['q2', 'no runs'], ['Quests without a window', 'sep'], ['q3', 'no open window'],
+        ], 'the window quests first, with their runs\' states, then the others');
+        assert.equal(runStatesLine([{ state: 'running' }, { state: 'running' }, { state: 'waiting for user' }]), '2 running · 1 waiting for user');
+        const pickOf = (h: ReturnType<typeof fakeHost>, label: string | undefined): Json[] => {
+            const asked: Json[] = [];
+            h.host.pick = async (r: Json) => { asked.push(r); return label === undefined ? undefined : r.items.find((i: Json) => i.label === label && !i.separator); };
+            return asked;
+        };
+        // The phone: the window's tabs, at the URL its tile links to.
+        const phone = fakeHost(true);
+        const asked = pickOf(phone, 'q2');
+        const session = new RunsOverviewSession(phone.host, fakeEnv().env);
+        await session.onMessage({ type: 'ready' });
+        const tileUrl = phone.posts[0].windows.find((w: Json) => w.windowId === 'w2').url;
+        await session.onMessage({ type: 'goToQuest' });
+        assert.equal(asked[0].title, 'Go to quest');
+        assert.deepEqual(phone.posts.pop(), { type: 'navigate', url: tileUrl }, 'as a click on its name');
+        // A quest without a window: shown in its section, with a note; nothing opened.
+        const p2 = fakeHost(true);
+        pickOf(p2, 'q3');
+        await new RunsOverviewSession(p2.host, fakeEnv().env).onMessage({ type: 'goToQuest' });
+        assert.deepEqual(p2.posts, [{ type: 'showQuest', quest: 'q3' }]);
+        assert.match(p2.notes[0][1], /No window of quest q3 is open/);
+        // The desk: another window to the front; this window's tile shown.
+        const desk = fakeHost(false);
+        pickOf(desk, 'q2');
+        const d = fakeEnv();
+        await new RunsOverviewSession(desk.host, d.env).onMessage({ type: 'goToQuest' });
+        assert.deepEqual(d.calls.filter((c) => c[0] === 'desk'), [['desk', 'bringToFront']]);
+        const desk2 = fakeHost(false);
+        pickOf(desk2, 'q1');
+        await new RunsOverviewSession(desk2.host, fakeEnv().env).onMessage({ type: 'goToQuest' });
+        assert.deepEqual(desk2.posts, [{ type: 'showWindow', windowId: 'me' }]);
+        // Cancelled: nothing.
+        const none = fakeHost(true);
+        pickOf(none, undefined);
+        await new RunsOverviewSession(none.host, fakeEnv().env).onMessage({ type: 'goToQuest' });
+        assert.deepEqual([none.posts, none.notes], [[], []]);
     });
 });

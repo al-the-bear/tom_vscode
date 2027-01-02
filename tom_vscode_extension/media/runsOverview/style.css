@@ -84,6 +84,13 @@ button.chip:hover, button.chip:focus-visible { background: var(--vscode-toolbar-
     body.remote .run-line { flex-wrap: wrap; }
     body.remote .run-sub { white-space: normal; }
     body.remote .run-line .subject { white-space: normal; flex-basis: 100%; }
-    body.remote button.chip, body.remote .resume-run, body.remote .lift-silence, body.remote .silence-workspace { min-height: 36px; padding: 0 10px; }
+    body.remote button.chip, body.remote .resume-run, body.remote .lift-silence, body.remote .silence-workspace, body.remote .runs-toolbar .icon-btn { min-height: 36px; padding: 0 10px; }
     body.remote .quest-row { flex-wrap: wrap; padding: 8px 0 8px 8px; }
 }
+
+/* The header row (phonenav1): Collapse all / Expand all and Go to quest, in view while the page scrolls. */
+.runs-toolbar { position: sticky; top: 0; z-index: 2; display: flex; justify-content: flex-end; gap: 4px; padding: 2px 0; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); }
+.runs-toolbar .icon-btn { background: transparent; color: var(--vscode-foreground); border: 1px solid transparent; border-radius: 4px; padding: 2px 4px; cursor: pointer; }
+.runs-toolbar .icon-btn:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2)); }
+/* A quest picked with Go to quest that has no window: its row marked. */
+.quest-row.picked { outline: 1px solid var(--vscode-focusBorder); border-radius: 3px; }

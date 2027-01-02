@@ -50,7 +50,7 @@ import { registerRemotePage, setRemoteStartPage, type RemotePageContext } from '
 import { buildStartPageModel, type StartPageModel } from '../utils/startPageModel';
 import { machineUrl, runStateUrl, tabUrl } from '../utils/remoteNav';
 import { WsPaths } from '../utils/workspacePaths';
-import type { PageHost } from '../utils/pageHost';
+import type { PageHost, PagePickItem } from '../utils/pageHost';
 
 export const RUNS_OVERVIEW_VIEW_ID = 'tomAi.runsOverview';
 /** The page's panel id (its folder under `media/`), also its remote panel. */
@@ -64,7 +64,7 @@ export const LIFT_SILENCE_CONFIRM = {
 };
 
 /** The messages the remote page may send (the section's allow-list); `openRun` and the desk-only ones are navigation. */
-export const RUNS_OVERVIEW_REMOTE_MESSAGES: readonly string[] = ['ready', 'silence', 'liftSilence', 'resumeRun', 'runDetail', 'reloadBannerAction'];
+export const RUNS_OVERVIEW_REMOTE_MESSAGES: readonly string[] = ['ready', 'goToQuest', 'silence', 'liftSilence', 'resumeRun', 'runDetail', 'reloadBannerAction'];
 /** The messages that only work at the desk: answered "only at the desk" on the remote. */
 export const RUNS_OVERVIEW_DESK_ONLY: readonly string[] = ['reloadWindow', 'selectRun', 'toggleRunHidden', 'pickWorkType', 'setWorkType', 'bringToFront'];
 
@@ -187,6 +187,36 @@ export interface RunsOverviewMessage {
     [key: string]: unknown;
 }
 
+/** What a Go to quest row picks: a window of the quest, or a quest without an open window. */
+export type GoToQuestTarget =
+    | { kind: 'window'; windowId: string; quest: string; isThisWindow: boolean; reachable: boolean }
+    | { kind: 'quest'; quest: string };
+
+/** A window's runs as a short badge line: `2 running · 1 waiting for user`, or `no runs`. */
+export function runStatesLine(runs: ReadonlyArray<{ state?: string }>): string {
+    const counts = new Map<string, number>();
+    for (const r of runs) { const st = r.state || 'idle'; counts.set(st, (counts.get(st) ?? 0) + 1); }
+    return counts.size ? [...counts].map(([st, n]) => `${n} ${st}`).join(' · ') : 'no runs';
+}
+
+/**
+ * The rows of Go to quest (phonenav1): every open window's quest first, with its runs' states, then a separator and
+ * the quests without an open window, marked as such. Gone windows are left out (their quests are in the second part
+ * when the model lists them there).
+ */
+export function goToQuestItems(model: StartPageModel): Array<PagePickItem<GoToQuestTarget>> {
+    const open = model.windows.filter((w) => w.alive).map((w): PagePickItem<GoToQuestTarget> => ({
+        label: w.quest || w.workspace || w.windowId,
+        description: runStatesLine(w.runs ?? []),
+        detail: w.isThisWindow ? 'this window' : w.reachable === false ? (w.unreachable || 'not reachable from here') : w.workspace,
+        value: { kind: 'window', windowId: w.windowId, quest: w.quest || w.workspace || w.windowId, isThisWindow: w.isThisWindow, reachable: w.reachable !== false },
+    }));
+    const without = model.quests.map((q): PagePickItem<GoToQuestTarget> => ({
+        label: q.quest, description: 'no open window', value: { kind: 'quest', quest: q.quest },
+    }));
+    return [...open, ...(without.length ? [{ label: 'Quests without a window', separator: true }, ...without] : [])];
+}
+
 /** The RUNS page's session on a page host (see the module comment). */
 export class RunsOverviewSession {
     readonly remote: boolean;
@@ -239,6 +269,29 @@ export class RunsOverviewSession {
                 case 'ready':
                     this.post();
                     return;
+                case 'goToQuest': {
+                    // Go to quest (phonenav1): the quests in the page host's picker; a window reached as a click on it reaches it.
+                    const model = this.env.startPage(this.env.windows(this.remote), this.remote);
+                    const picked = (await this.host.pick({ title: 'Go to quest', placeholder: 'Type to filter the quests', items: goToQuestItems(model), matchOnDescription: true }))?.value;
+                    if (!picked) { return; }
+                    if (picked.kind === 'quest') {
+                        void this.host.post({ type: 'showQuest', quest: picked.quest });
+                        this.host.notify('info', this.remote
+                            ? `No window of quest ${picked.quest} is open: its Q&A and Todos are in the list; a window is opened at the desk.`
+                            : `No window of quest ${picked.quest} is open.`);
+                        return;
+                    }
+                    if (this.remote) {
+                        // The tile's own link: its tabs.
+                        if (!picked.reachable) { this.host.notify('warning', `The window of ${picked.quest} cannot be reached from here.`); return; }
+                        void this.host.post({ type: 'navigate', url: tabUrl(picked.windowId, 'qaPanel') });
+                        return;
+                    }
+                    // At the desk: that window to the front, as its icon does; this window's tile shown.
+                    if (picked.isThisWindow) { void this.host.post({ type: 'showWindow', windowId: picked.windowId }); return; }
+                    await this.env.deskMessage?.({ type: 'bringToFront', windowId: picked.windowId }, () => this.post());
+                    return;
+                }
                 case 'silence': {
                     // The page's Silence button (silencecmd2), desk and remote: the command's three questions through
                     // the page host's picker; Escape at any of them changes nothing.
