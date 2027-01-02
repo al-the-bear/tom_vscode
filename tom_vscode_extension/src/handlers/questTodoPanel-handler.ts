@@ -12,7 +12,9 @@
  * All YAML operations use the CST-preserving `questTodoManager`.
  */
 
-import { confirmManualQueue, manualQueueConfirmerOf, type ManualQueueConfirmer } from '../services/manualQueueGuard';
+import { confirmManualQueue, confirmQueueWarning, manualQueueConfirmerOf, type ManualQueueConfirmer } from '../services/manualQueueGuard';
+import { liveCrossQuestMarkers, liveCrossQuestWarning } from '../services/crossQuestTodosLive';
+import { crossQuestMarkerText, queueRequestOf, type QueueRequest } from '../utils/crossQuestTodos';
 import type { PageHost, PageNotifyLevel, PickerPort } from '../utils/pageHost';
 import { windowSelection } from '../services/windowSelection';
 import { liveMoveToProductDeps } from '../tools/chat-enhancement-tools';
@@ -680,11 +682,42 @@ interface TodoQueueEntry {
  * the target quest's inbox (its window queues them with run, session and position, as TODO / GROUP / plain
  * items). A todo already queued here is offered to be queued again.
  */
+/**
+ * Whether to queue or send `requests` in quest `quest` although another quest's item already covers one of them
+ * (xqref1, services/crossQuestTodosLive.ts): no such item, or the user chose Queue anyway — asked through `confirm`
+ * (a page host's) or the registered confirmer (VS Code's modal).
+ */
+async function _confirmCrossQuest(quest: string, run: string, requests: ReadonlyArray<QueueRequest | undefined>, todos: string[], confirm?: ManualQueueConfirmer): Promise<boolean> {
+    let message: string | undefined;
+    try { message = liveCrossQuestWarning(quest, requests); } catch { message = undefined; }
+    if (!message) { return true; }
+    return confirmQueueWarning({ code: 'crossQuestQueued', message }, { quest, run, origin: 'manual', todos }, confirm);
+}
+
+/** A todo's cross-quest marker as the panel shows it (xqref1): who names it, where it is queued, one line. */
+type TodoCrossQuest = NonNullable<TodoListItem['cross_quest']>;
+
+/** The cross-quest markers of quest `quest`'s todos, with their lines; none when they cannot be read. */
+function _crossQuestOf(quest: string): Map<string, TodoCrossQuest> {
+    const out = new Map<string, TodoCrossQuest>();
+    try {
+        for (const [id, m] of liveCrossQuestMarkers(quest).markers) {
+            if (m.from.length || m.queued.length) { out.set(id, { from: m.from, queued: m.queued, text: crossQuestMarkerText(m) }); }
+        }
+    } catch { /* unreadable: no markers */ }
+    return out;
+}
+
 async function deliverTodoQueueEntries(target: TodoQueueTarget, entries: TodoQueueEntry[], again = false, confirm?: ManualQueueConfirmer): Promise<{ added: number; error?: string; held?: string; lastItemId?: string }> {
     // The warnings on manual queuing (02_cex2): Queue anyway / Cancel once for the whole batch; a group of a running
     // release phase todo among the entries is warned about too (10_cex3).
     if (entries.length && !(await confirmManualQueue({ quest: target.quest, run: target.run || 'default', origin: 'manual', todos: entries.map((e) => e.todoId).filter(Boolean) }, confirm))) {
         return { added: 0, error: 'Not queued: cancelled at the warning.' };
+    }
+    // Another quest's item already covering one of them (xqref1): Queue anyway / Cancel, asked the same way.
+    const requests = entries.map((e) => queueRequestOf(e.repeatCount, e.todoIdPattern, target.quest));
+    if (!(await _confirmCrossQuest(target.quest, target.run || 'default', requests, entries.map((e) => e.todoId).filter(Boolean), confirm))) {
+        return { added: 0, error: 'Not queued: cancelled at the warning (another quest already has it queued).' };
     }
     // Fresh: each item in a one-prompt session based on the session picked; a new named session is fresh as it is.
     const fresh = _todoFresh() && !target.newSession;
@@ -3714,6 +3747,11 @@ function _sendTodoDetail(questId: string, todoId: string, post: (m: any) => void
                 payload.move_members = _moveMembersOf(resolvedQuestId, payload.id, payload.group_members);
             }
         }
+        // Named from other quests, and where they queue it (xqref1): derived, never stored.
+        if (!payload.ref) {
+            const xq = _crossQuestOf(resolvedQuestId).get(payload.id);
+            if (xq) { payload.cross_quest = xq; }
+        }
     }
     post({ type: 'qtTodoDetail', todo: payload, questId, todoId });
     // blocked_until's ✓ / ✗ with the version and the time of the last check (verblock1): pub.dev's latest versions,
@@ -3743,11 +3781,20 @@ function _withTodoGroups(list: TodoListItem[], questId: string): TodoListItem[] 
         const rows = withDoNext(withTodoGroups(resolved, questOf, groupListInfo(root)), questOf,
             (quest) => questTodo.readAllTodos(quest).map((t) => ({ id: t.id, status: t.status })));
         // A group row's movable members (rmcfollow22): the list's Move to top buttons.
-        return rows.map((row) => {
+        const moved = rows.map((row) => {
             const quest = questOf(row);
             if (!quest || !row.group_members?.length) { return row; }
             const move = _moveMembersOf(quest, row.id, row.group_members);
             return move.length ? { ...row, move_members: move } : row;
+        });
+        // Named from other quests, and where they queue it (xqref1): the markers read once per quest shown.
+        const markersOf = new Map<string, Map<string, TodoCrossQuest>>();
+        return moved.map((row) => {
+            const quest = questOf(row);
+            if (!quest || row.ref) { return row; }
+            if (!markersOf.has(quest)) { markersOf.set(quest, _crossQuestOf(quest)); }
+            const xq = markersOf.get(quest)!.get(row.id);
+            return xq ? { ...row, cross_quest: xq } : row;
         });
     } catch {
         return list;
@@ -4517,6 +4564,8 @@ async function _sendTodoPromptToChat(todoPrompt: string, selectedTemplate: strin
     // In a free session of this window's runs, asked for (vscimpb139).
     const sendTarget = await pickTodoSendTarget(instance);
     if (!sendTarget) { return; }
+    // Another quest already has one of them queued (xqref1): Send anyway / Cancel.
+    if (todoIds.length && !(await _confirmCrossQuest(_windowQuest(), sendTarget.run || 'default', [queueRequestOf(undefined, todoIds.join(','), _windowQuest())], todoIds))) { return; }
     // "Run default": the default template of the run it is sent in, looked up now.
     const template = isRunDefaultChoice(selectedTemplate) ? (await _runDefaultTemplate(sendTarget.run)) : selectedTemplate;
     const tplBody = (template && template !== '__none__')

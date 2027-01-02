@@ -325,6 +325,11 @@ export interface PromptQueueAccess {
      */
     todoQueueItem?(kind: 'todo' | 'group', id: string): { spec: TodoQueueItemSpec; text: string };
     /**
+     * The warning before queueing twice (xqref1): another quest's live queue item already covering what an item with
+     * this walk value and todo pattern queues in the window's quest; undefined when none does.
+     */
+    crossQuestWarning?(repeatCount: number | string | undefined, todoIdPattern: string | undefined): string | undefined;
+    /**
      * A work type pin checked against the item it goes on (05_cex3, services/workTypeStart.ts checkWorkTypePin): the
      * value to store, or why not; an agent's pin of a TODO / GROUP item that differs from the effective one goes to the
      * user's picker. Unset: `workType` is refused.
@@ -808,6 +813,9 @@ export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueu
             if (!pin.ok) { return err(pin.error, { code: pin.code, ...(pin.fitting ? { fitting: pin.fitting } : {}) }); }
             workType = { value: pin.value, ...(pin.asked ? { proposal: pin.proposal } : {}) };
         }
+        // Another quest's item already covering it (xqref1): queued all the same (decision (a)), the answer warns.
+        let crossQuestWarning: string | undefined;
+        try { crossQuestWarning = access.crossQuestWarning?.(input.repeatCount, input.todoIdPattern); } catch { crossQuestWarning = undefined; }
         const item = await access.enqueue({
             ...(workType ? { workType: workType.value } : {}),
             ...(processChoice ? { processChoice } : {}),
@@ -856,6 +864,7 @@ export async function addQueueItemImpl(access: PromptQueueAccess, input: AddQueu
             ...(processChoice ? { processChoice } : {}),
             ...queuedItemWarning(access, item),
             ...itemGuidelineWarnings(access, input.guidelines ? item.id : undefined),
+            ...(crossQuestWarning ? { crossQuestWarning } : {}),
         });
     } catch (e) {
         return err((e as Error).message);

@@ -772,6 +772,18 @@ describe('missing API key warning', () => {
         }
     });
 
+    test('QK-3 (xqref1): another quest already queueing it is warned about, and the item is queued all the same', async () => {
+        const access = makeAccess();
+        const asked: Array<[unknown, unknown]> = [];
+        access.crossQuestWarning = (repeatCount, pattern) => { asked.push([repeatCount, pattern]); return repeatCount === 'gx*' ? 'Another quest already has it queued: qb/default item i1 (SENDING).' : undefined; };
+        const warned = JSON.parse(await addQueueItemImpl(access, { text: 'walk', repeatCount: 'gx*' }));
+        assert.equal(warned.ok, true, 'queued all the same (decision (a)): ' + JSON.stringify(warned));
+        assert.equal(warned.crossQuestWarning, 'Another quest already has it queued: qb/default item i1 (SENDING).');
+        assert.deepEqual(asked.at(-1), ['gx*', undefined], 'asked with the walk (and the todo pattern given)');
+        const quiet = JSON.parse(await addQueueItemImpl(access, { text: 'plain' }));
+        assert.equal(quiet.crossQuestWarning, undefined);
+    });
+
     test('QK-2: no warning when nothing is missing, or the queue cannot tell', async () => {
         const access = makeAccess();
         access.missingApiKeyWarnings = () => [];

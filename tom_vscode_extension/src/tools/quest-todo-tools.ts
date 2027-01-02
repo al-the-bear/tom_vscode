@@ -51,6 +51,7 @@
  */
 
 /* eslint-disable @typescript-eslint/naming-convention -- field names are the todo schema's YAML keys (snake_case) */
+import { crossQuestMarkerText, type CrossQuestMarker } from '../utils/crossQuestTodos';
 import { groupCompletionWarning, memberDone } from '../utils/groupOpenMembers';
 import { retiredScopeProjectError, scopeProjectNames, scopeProjectsWarning, type TodoScopeProjects } from '../utils/todoScopeProjects';
 import type { WorkspaceProject } from '../services/workspaceProjects';
@@ -200,6 +201,8 @@ export interface QuestTodoToolsDeps {
     onMutate?(): void;
     /** The groups todo `todoId` of `questId` is a member of (`part_of`, derived; vscimpb125). */
     partOf?(questId: string, todoId: string): string[];
+    /** The quest's todos named from other quests and where they are queued there (`cross_quest`, derived; xqref1). */
+    crossQuest?(questId: string): ReadonlyMap<string, CrossQuestMarker>;
     /** Today's local date (YYYY-MM-DD), against which `overdue` is computed; a test seam. */
     today?(): string;
     /** Why `id` is no todo id by the todo schema's id pattern, or undefined (a dry-run check; the writer checks it again). */
@@ -589,6 +592,9 @@ export async function listQuestTodosImpl(deps: QuestTodoToolsDeps, input: ListQu
         if (input.overdue !== undefined) {
             items = items.filter((t) => !!t.overdue === input.overdue);
         }
+        // Named from other quests, and where they are queued there (xqref1): derived, never stored.
+        const markers = deps.crossQuest?.(input.questId);
+        if (markers?.size) { items = items.map((t) => withCrossQuest(t, markers.get(t.id))); }
         return JSON.stringify({ ok: true, questId: input.questId, count: items.length, items }, null, 2);
     } catch (err) {
         return JSON.stringify({ ok: false, error: (err as Error).message });
@@ -607,7 +613,7 @@ export const LIST_QUEST_TODOS_DESCRIPTION =
     'and **`tags`** (any-match) filter the result; **`overdue: true`** keeps the ' +
     'overdue todos (`due` before today, not completed / cancelled). Response is the **summary** ' +
     'shape (`id`, `title`, `description`, `status`, `priority`, `tags`, `due` and ' +
-    '`overdue: true` when it is, `profile`, `chat_variables`, `product` and `group_kind` when set, `sourceFile`); a reference entry is listed through its record (`ref`, `recordQuest`, `refFindings`) — call `tomAi_getQuestTodo` for the full record including ' +
+    '`overdue: true` when it is, `profile`, `chat_variables`, `product` and `group_kind` when set, `cross_quest` when another quest names or queues it, `sourceFile`); a reference entry is listed through its record (`ref`, `recordQuest`, `refFindings`) — call `tomAi_getQuestTodo` for the full record including ' +
     '`scope`, `references`, `dependencies`, `blocked_by`, `notes`, timestamps.';
 
 export const LIST_QUEST_TODOS_TOOL: SharedToolDefinition<ListQuestTodosInput> = {
@@ -639,6 +645,13 @@ export interface GetQuestTodoInput {
     todoId: string;
 }
 
+/** `todo` with its cross-quest marker (xqref1): who names it from another quest and where it is queued there. */
+function withCrossQuest<T extends object>(todo: T, marker: CrossQuestMarker | undefined): T {
+    if (!marker || (!marker.from.length && !marker.queued.length)) { return todo; }
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- a derived key beside `part_of`
+    return { ...todo, cross_quest: { from: marker.from, queued: marker.queued, text: crossQuestMarkerText(marker) } };
+}
+
 export async function getQuestTodoImpl(deps: QuestTodoToolsDeps, input: GetQuestTodoInput): Promise<string> {
     try {
         if (!input.questId || !input.todoId) {
@@ -656,8 +669,9 @@ export async function getQuestTodoImpl(deps: QuestTodoToolsDeps, input: GetQuest
         const resolved = throughPointer(deps, input.questId, todo) ?? todo;
         // A todo with a date says whether it is overdue (derived, TD-21).
         const dated = resolved.due ? { ...resolved, overdue: isTodoOverdue(resolved, todayOf(deps)) } : resolved;
+        const marked = withCrossQuest(dated, deps.crossQuest?.(input.questId).get(input.todoId));
         // eslint-disable-next-line @typescript-eslint/naming-convention -- the todo schema's key
-        return JSON.stringify({ ok: true, todo: partOf.length ? { ...dated, part_of: partOf } : dated }, null, 2);
+        return JSON.stringify({ ok: true, todo: partOf.length ? { ...marked, part_of: partOf } : marked }, null, 2);
     } catch (err) {
         return JSON.stringify({ ok: false, error: (err as Error).message });
     }
@@ -667,12 +681,11 @@ export const GET_QUEST_TODO_DESCRIPTION =
     'Get a single quest todo by id, returning every field on disk — ' +
     '`id`, `title`, `description`, `status`, `priority`, `tags`, `scope` ' +
     '(`project`/`projects`/`module`/`area`/`files`), `references[]`, ' +
-    '`dependencies`/`blocked_by`, `blocking` (the todos this one blocks, derived), `comprised_of` (a group todo\'s members, status `group`) and `part_of` (the groups it is a member of, derived), `decisions[]` (the open questions behind a ' +
+    '`dependencies`/`blocked_by`, `blocking` (the todos this one blocks, derived), `comprised_of` (a group todo\'s members, status `group`) and `part_of` (the groups it is a member of, derived), `cross_quest` (derived: other quests naming or queueing it), `decisions[]` (the open questions behind a ' +
     '`decision-needed` status), `on_done` (what happens when it is completed) and `filed_by` (who filed it), `notes`, `created`/`updated`/`completed_date`/' +
     '`completed_by` timestamps, `due` (the target date) with `overdue` (derived: passed and still open) and `due_reminded` (when its one reminder went out), and `sourceFile` (which YAML file holds the ' +
-    'item), the release model\'s keys (`processes`, `product`, `release`, `release_phase`, `change_item`, `phases`, `on_event`, `spec`, ...); a reference entry answers its record\'s fields with `ref`, `recordQuest` (the record\'s quest) and `refFindings`. Use this when you need the full record; `tomAi_listQuestTodos` ' +
-    'returns only the summary fields. Missing id surfaces structured ' +
-    '`{ok: false, error: "..."}` with a pointer to `tomAi_listQuestTodos`.';
+    'item), the release model\'s keys (`processes`, `product`, `release`, `release_phase`, `change_item`, `phases`, `on_event`, `spec`, ...); a reference entry answers its record\'s fields with `ref`, `recordQuest` (the record\'s quest) and `refFindings`. Use this for the full record; `tomAi_listQuestTodos` ' +
+    'returns only the summary fields. A missing id answers `{ok: false, error}`.';
 
 export const GET_QUEST_TODO_TOOL: SharedToolDefinition<GetQuestTodoInput> = {
     name: 'tomAi_getQuestTodo',

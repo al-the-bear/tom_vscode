@@ -358,6 +358,8 @@ export const liveQuestTodoDeps: QuestTodoToolsDeps = {
     store: liveQuestTodoStore,
     onMutate: () => toolPort('refreshSessionTodoPanel')(),  // shared panel updates both session + quest views
     partOf: (questId, todoId) => questTodo.todoPartOf(questId, todoId),
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- the window states and every quest's files, read on use
+    crossQuest: (questId) => (require('../services/crossQuestTodosLive') as typeof import('../services/crossQuestTodosLive')).liveCrossQuestMarkers(questId).markers,
     idRefusal: (id) => questTodo.todoIdRefusal(id),
     rolesDir: () => WsPaths.ai('roles'),
     aspectSections: liveSectionsReader,
@@ -867,6 +869,15 @@ export const livePromptQueueAccess: PromptQueueAccess = {
     },
     currentQuest() {
         return WsPaths.getWorkspaceQuestId() || 'default';
+    },
+    crossQuestWarning(repeatCount, todoIdPattern) {
+        // Another quest's live item already covering what this item queues here (xqref1).
+        const quest = WsPaths.getWorkspaceQuestId() || 'default';
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- read on use
+        const { queueRequestOf } = require('../utils/crossQuestTodos') as typeof import('../utils/crossQuestTodos');
+        const request = queueRequestOf(repeatCount, todoIdPattern, quest);
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- the window states and every quest's files, read on use
+        return request ? (require('../services/crossQuestTodosLive') as typeof import('../services/crossQuestTodosLive')).liveCrossQuestConflicts(quest, request).warning : undefined;
     },
     todoQueueItem(kind, id) {
         // A TODO / GROUP item of the window's quest (vscimpb127); its default text is the walk prompt.

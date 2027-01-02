@@ -22,6 +22,7 @@
  * workspace config; an id the config no longer holds is `unknownProfile: true`.
  */
 
+import type { CoveredQueueItem } from './crossQuestTodos';
 import type { SessionRecord } from './agentSdkSessions';
 import type { BuildStatus } from './buildStamp';
 import type { DartBinariesSummary } from '../services/dartBinariesStatus';
@@ -92,6 +93,8 @@ export interface WindowActivity {
     queue?: WindowQueueSummary;
     /** Every process run of the window's quest with its state and subject (src/utils/runActivity.ts). */
     runs?: RunActivityEntry[];
+    /** The todos its unfinished queue items name (xqref1, src/utils/crossQuestTodos.ts): the other quests' markers. */
+    queueTodos?: CoveredQueueItem[];
 }
 
 /** A window-state file as this module reads it. */

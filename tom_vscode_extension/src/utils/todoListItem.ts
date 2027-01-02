@@ -14,6 +14,7 @@
 // which the webview reads as they are.
 /* eslint-disable @typescript-eslint/naming-convention */
 
+import type { CrossQuestQueued, CrossQuestReference } from './crossQuestTodos';
 import { describeRepeat, repeatRuleError, type TodoRepeat } from './todoRepeat';
 import { describeRemind, describeReminderEntry, remindRuleError, type TodoReminderEntry } from './todoRemind';
 import { isTodoOverdue, localDate } from './todoDue';
@@ -93,6 +94,8 @@ export interface TodoListItem {
     group_members?: GroupMemberRow[];
     /** The groups this todo is a member of (derived; the row's chips). */
     part_of?: string[];
+    /** Named from other quests, and where they queue it (xqref1, utils/crossQuestTodos.ts): derived, never stored. */
+    cross_quest?: { from: CrossQuestReference[]; queued: CrossQuestQueued[]; text: string };
     /** The role it runs in, when it names one (the row's guideline indicator resolves its role levels). */
     role?: string;
     /** Its own guideline choices, when it has any (the row's guideline indicator, gsel5). */

@@ -55,7 +55,8 @@ export interface QueueWarningHooks {
 
 /** A warning: its code and the sentence the panels and tools show. */
 export interface QueueWarning {
-    code: 'planningRun' | 'releaseRunBusy' | 'otherProcessRun' | 'releasePhaseRunning';
+    /** `crossQuestQueued` (xqref1): another quest's item already covers it — services/crossQuestTodosLive.ts, not this module's rule. */
+    code: 'planningRun' | 'releaseRunBusy' | 'otherProcessRun' | 'releasePhaseRunning' | 'crossQuestQueued';
     message: string;
 }
 

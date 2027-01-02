@@ -967,6 +967,36 @@ function qtGoToTodoRef(ref, ownQuest) {
     vscode.postMessage({ type: 'qtGetTodo', questId: row ? qtCurrentQuestId : targetQuestId, todoId: targetTodoId, sourceFile: row ? qtSourceFileForId(key) : undefined });
 }
 
+/**
+ * The chip of a todo named from other quests (xqref1, `cross_quest`, derived by the host): the quests naming it — a
+ * reference entry, a group, blocked_by, a placement, a member through its group — and, with ⏵, that one of them has
+ * it queued; the title says how and where (quest, run, the item's state and what it waits for).
+ */
+function qtCrossQuestChip(t) {
+    var x = t && t.cross_quest;
+    if (!x || (!(x.from || []).length && !(x.queued || []).length)) { return ''; }
+    var quests = [];
+    (x.from || []).concat(x.queued || []).forEach(function(r) { if (quests.indexOf(r.quest) < 0) { quests.push(r.quest); } });
+    var queued = (x.queued || []).length > 0;
+    return '<span class="qt-xquest-chip' + (queued ? ' qt-xquest-queued' : '') + '" title="' + qtEsc(x.text || '') + '">\u2197 ' + qtEsc(quests.join(', ')) + (queued ? ' \u23f5' : '') + '</span>';
+}
+
+/** The detail's lines of a todo named from other quests (xqref1): one per quest naming it, one per item queueing it. */
+function qtCrossQuestDetail(todo) {
+    var x = todo && todo.cross_quest;
+    if (!x || (!(x.from || []).length && !(x.queued || []).length)) { return ''; }
+    var how = { ref: 'reference entry', comprised_of: 'in its group', blocked_by: 'blocks its', dependencies: 'a dependency of its', placement: 'partner placement', member: 'member of' };
+    var lines = (x.from || []).map(function(r) {
+        var what = r.how === 'member' ? how.member + ' ' + r.via + ' (' + r.todo + ')' : how[r.how] + ' ' + r.todo;
+        return '<div class="qt-xquest-line">\u2197 <b>' + qtEsc(r.quest) + '</b>: ' + qtEsc(what) + '</div>';
+    });
+    (x.queued || []).forEach(function(q) {
+        lines.push('<div class="qt-xquest-line qt-xquest-queued">\u23f5 queued in <b>' + qtEsc(q.quest + '/' + q.run) + '</b>: item ' + qtEsc(q.item) + ' ' + qtEsc(String(q.status).toUpperCase())
+            + (q.running ? ', running it now' : '') + (q.waits ? ' (' + qtEsc(q.waits) + ')' : '') + '</div>');
+    });
+    return qtFormRow('Other quests', '<div id="qt-d-xquest" title="Named from other quests, and where they queue it: queueing it here asks first">' + lines.join('') + '</div>');
+}
+
 /** The chips of the groups a todo belongs to (`part_of`); a click goes to the group. */
 function qtPartOfChips(t) {
     if (!t || !Array.isArray(t.part_of) || !t.part_of.length) return '';
@@ -1344,6 +1374,7 @@ function qtRenderTodoRow(t, doNext) {
         qtProcessBadges(t) +
         qtDecisionChip(t) +
         qtPartOfChips(t) +
+        qtCrossQuestChip(t) +
         qtTodoAspectIndicator(t) +
         qtProfileChip(t) +
         priorityBadge + (retired ? '' : qtDoNextButton(t, doNext && doNext.ref ? doNext.ref : String(t.id), doNext)) + queueItemBtn + moveBtn + moveWsBtn + releaseBtn + trashBtn + reopenBtn + restoreBtn + '</div>' +
@@ -2616,6 +2647,7 @@ function qtRenderGroupRows(todo) {
         html += qtFormRow('Part of', '<div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;" id="qt-d-partof-wrap" title="The groups whose members include this todo; edit Members on the group to change it">' +
             qtRenderTodoBadges(todo.part_of, 'part-of') + '</div>');
     }
+    html += qtCrossQuestDetail(todo);
     return html;
 }
 

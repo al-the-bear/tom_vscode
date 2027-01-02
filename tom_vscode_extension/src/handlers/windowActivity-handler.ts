@@ -2,7 +2,8 @@
  * What this window writes about itself into its state file, with every
  * heartbeat and when it changes (tomAi_getQuestWindowStatus reads it): the
  * host, the role, the quest's process position, the ANTHROPIC panel's profile
- * and session, the queue summary (src/utils/windowActivity.ts), and every
+ * and session, the queue summary (src/utils/windowActivity.ts), the todos its
+ * unfinished queue items name (src/utils/crossQuestTodos.ts, xqref1), and every
  * process run of the quest with its state and subject (src/utils/runActivity.ts).
  *
  * Every part is read best-effort: a store that is not initialised (yet) is
@@ -17,6 +18,7 @@ import { ACTIVE_ANTHROPIC_PROFILE_KEY } from '../tools/scripting-tools-bridge';
 import { WsPaths } from '../utils/workspacePaths';
 import type { WindowActivity } from '../utils/questWindowStatus';
 import { summarizeQueue } from '../utils/windowActivity';
+import { queueCoverageOf, type CoverageSourceItem } from '../utils/crossQuestTodos';
 import { runActivityEntries, type RunActivityExtras, type RunActivityItem } from '../utils/runActivity';
 import { silenceBanner } from '../services/workspaceSilence';
 import { ownInteractions, userInteractions } from '../services/userInteractions';
@@ -70,6 +72,9 @@ export function collectWindowActivity(context: vscode.ExtensionContext): WindowA
             defaultProfileId: qm.defaultAnthropicProfileId,
             defaultSession: qm.defaultAgentSdkSession,
         });
+        // The todos its unfinished items name (xqref1): what the other quests' windows mark as queued here.
+        // Always written, an empty list too: the state file merges the activity over the one before.
+        activity.queueTodos = queueCoverageOf(qm.items as unknown as readonly CoverageSourceItem[], quest);
     } catch { /* the queue is not initialised */ }
     try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports

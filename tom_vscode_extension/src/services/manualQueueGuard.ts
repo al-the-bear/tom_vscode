@@ -51,6 +51,15 @@ export function manualQueueConfirmerOf(confirm: (request: PageConfirmRequest) =>
 }
 
 /**
+ * Whether to queue despite `warning`, a warning of another rule (the cross-quest check, xqref1): asked like
+ * {@link confirmManualQueue} — through `confirm` when given, else the registered confirmer; without either it cancels.
+ */
+export async function confirmQueueWarning(warning: QueueWarning, input: QueueWarningInput, confirm?: ManualQueueConfirmer): Promise<boolean> {
+    const ask = confirm ?? confirmer;
+    return ask ? ask(warning, input) : false;
+}
+
+/**
  * Whether to queue `input`: no warning, or the user chose Queue anyway — asked through `confirm` when given (a page
  * host's), else the registered confirmer. Without either a warning cancels.
  */
