@@ -13,8 +13,8 @@
  */
 
 import {
-    deployFilterOptions, filterDeployStatus, parseDeployStatus, validDeployFilters,
-    type DeployFilterOptions, type DeployFilters, type DeployProductView, type DeployStatus,
+    deployFilterOptions, filterDeployStatus, parseDeployPlan, parseDeployStatus, validDeployFilters,
+    type DeployFilterOptions, type DeployPlan, type DeployFilters, type DeployProductView, type DeployStatus,
 } from '../utils/deployStatus';
 import { deployStatusFixture } from '../utils/deployStatusFixture';
 import type { ToolLookup } from './buildTools';
@@ -94,6 +94,79 @@ export async function readDeployStatus(o: { quest: string; tool: ToolLookup; run
     return fixture(o.quest, `${binary} answered no status (exit ${run.exitCode}: ${said})`);
 }
 
+/** What a plan call asks (model.md § 11.1). */
+export interface DeployPlanRequest { quest: string; product: string; target: string; action: string; environment?: string; release?: string }
+
+/** The arguments of the plan call. */
+export function deployPlanArgs(r: DeployPlanRequest): string[] {
+    return [
+        // A product's action (release-pipeline) names no target: --target is left out (tom_deploy dpfound14 defines it).
+        ':plan', '--json', '--quest', r.quest, '--product', r.product, ...(r.target ? ['--target', r.target] : []), '--action', r.action,
+        ...(r.environment ? ['--environment', r.environment] : []), ...(r.release ? ['--release', r.release] : []),
+    ];
+}
+
+/**
+ * The plan of an action (`deploykit :plan --json`, model.md § 11.4): the plan, or why there is none — no deploykit,
+ * deploykit's own error, an answer this view cannot read. No fixture here: a start is never confirmed on an
+ * example.
+ */
+export async function readDeployPlan(o: { request: DeployPlanRequest; tool: ToolLookup; runner: DeploykitRunner; cwd: string }): Promise<{ plan?: DeployPlan; error?: string }> {
+    if (o.tool.source === 'missing' || !o.tool.path) { return { error: 'deploykit was not found: the plan of this action cannot be shown, so it is not started' }; }
+    let run: { exitCode: number; stdout: string; stderr: string };
+    try {
+        run = await o.runner(o.tool.path, deployPlanArgs(o.request), o.cwd);
+    } catch (e) {
+        return { error: `deploykit :plan did not run: ${(e as Error).message}` };
+    }
+    const parsed = parseDeployPlan(run.stdout.trim());
+    if (parsed.error) { return { error: `${parsed.error.code}: ${parsed.error.message}` }; }
+    if (!parsed.plan) { return { error: `deploykit :plan answered no plan (exit ${run.exitCode}: ${firstLine(run.stderr) || firstLine(run.stdout) || parsed.problems[0] || 'nothing'})` }; }
+    if (parsed.problems.length) { return { error: `deploykit :plan answered what this view cannot read: ${parsed.problems.join('; ')}` }; }
+    return { plan: parsed.plan };
+}
+
+/** An open or failed process item of a run todo: what the view shows as a target's or setup's progress. */
+export interface DeployProgressRow { itemId: string; todo: string; process: string; run: string; status: string; prompts: number; hold?: string }
+
+/** The queue items the progress reads (PromptQueueManager's items). */
+export interface DeployQueueItem {
+    id: string;
+    status: string;
+    run?: string;
+    process?: { id: string; todo: string };
+    processProgress?: { status?: string; prompts?: number };
+    processHold?: { kind: string; text: string };
+}
+
+/** The run todos a status answer starts actions on (`start.todo` of every action). */
+export function statusTodos(status: DeployStatus | undefined): Set<string> {
+    const out = new Set<string>();
+    for (const p of status?.products ?? []) {
+        for (const a of [...p.actions, ...p.setup.project.actions, ...p.setup.common.actions, ...p.targets.flatMap((t) => t.actions)]) {
+            if (a.start?.todo) { out.add(a.start.todo); }
+        }
+    }
+    return out;
+}
+
+/** A todo reference without its quest (`<quest>/<id>` or `<id>`). */
+const bareTodo = (todo: string): string => todo.slice(todo.lastIndexOf('/') + 1);
+
+/**
+ * The process items on the answer's run todos that are still open (not sent, not finished or aborted) or failed
+ * (`error`), in queue order: the view shows them as the progress of the target or setup whose actions start on that
+ * todo.
+ */
+export function deployProgressRows(items: readonly DeployQueueItem[], todos: ReadonlySet<string>): DeployProgressRow[] {
+    return items.filter((i) => i.process && todos.has(bareTodo(i.process.todo)) && i.status !== 'sent'
+        && i.processProgress?.status !== 'finished' && i.processProgress?.status !== 'aborted')
+        .map((i) => ({
+            itemId: i.id, todo: bareTodo(i.process!.todo), process: i.process!.id, run: i.run ?? 'default', status: i.status,
+            prompts: i.processProgress?.prompts ?? 0, ...(i.processHold ? { hold: `${i.processHold.kind}: ${i.processHold.text}` } : {}),
+        }));
+}
+
 /** What the DEPLOY AND PUBLISH page shows. */
 export interface DeployPublishState {
     quest?: string;
@@ -108,22 +181,28 @@ export interface DeployPublishState {
     products: DeployProductView[];
     /** Products the answer has before the product filter (the page says when there are none at all). */
     productCount: number;
+    /** The open or failed process items of the answer's run todos. */
+    progress: DeployProgressRow[];
+    /** The last action's line, or why it did not start. */
+    message?: string;
+    actionError?: string;
 }
 
 /** The page's state from a status read and the stored filters (a filter naming nothing of the answer is dropped). */
-export function deployPublishState(quest: string | undefined, read: DeployStatusRead | undefined, filters: DeployFilters): DeployPublishState {
+export function deployPublishState(quest: string | undefined, read: DeployStatusRead | undefined, filters: DeployFilters, progress: readonly DeployProgressRow[] = []): DeployPublishState {
     const empty: DeployFilterOptions = { products: [], environments: [], kinds: [] };
-    if (!quest) { return { problems: [], filters: {}, options: empty, products: [], productCount: 0, error: 'This window has no quest: DEPLOY AND PUBLISH shows the products of the window\'s quest.' }; }
-    if (!read) { return { quest, problems: [], filters: {}, options: empty, products: [], productCount: 0 }; }
+    if (!quest) { return { problems: [], filters: {}, options: empty, products: [], productCount: 0, progress: [], error: 'This window has no quest: DEPLOY AND PUBLISH shows the products of the window\'s quest.' }; }
+    if (!read) { return { quest, problems: [], filters: {}, options: empty, products: [], productCount: 0, progress: [] }; }
     const base = {
         quest, source: read.source, problems: read.problems,
         ...(read.note ? { note: read.note } : {}), ...(read.binary ? { binary: read.binary } : {}), ...(read.error ? { error: read.error } : {}),
     };
-    if (!read.status) { return { ...base, filters: {}, options: empty, products: [], productCount: 0 }; }
+    if (!read.status) { return { ...base, filters: {}, options: empty, products: [], productCount: 0, progress: [] }; }
     const options = deployFilterOptions(read.status);
     const valid = validDeployFilters(filters, options);
     return {
         ...base, ...(read.status.generated ? { generated: read.status.generated } : {}),
         filters: valid, options, products: filterDeployStatus(read.status, valid), productCount: read.status.products.length,
+        progress: [...progress],
     };
 }

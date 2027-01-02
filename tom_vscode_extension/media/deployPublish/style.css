@@ -33,3 +33,7 @@ select { color: var(--vscode-dropdown-foreground); background: var(--vscode-drop
 .target:first-of-type { border-top: none; }
 .area { margin-top: 4px; }
 .hidden-count { font-size: 0.85em; opacity: 0.7; }
+.actions { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0 2px; }
+.actions button { font-size: 0.9em; }
+.progress { font-size: 0.9em; margin: 1px 0; }
+.progress.error { color: var(--vscode-errorForeground); }

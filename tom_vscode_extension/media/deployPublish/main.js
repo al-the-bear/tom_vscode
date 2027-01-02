@@ -4,8 +4,10 @@
 // src/services/deployStatusSource.ts: quest, source 'deploykit' | 'fixture', note, binary, generated, error, problems,
 // filters {product, environment, kind}, options {products [{id, title}], environments, kinds}, productCount,
 // products [DeployProductView: product, title, configuration, setup {project, common}, groups [{area, targets}],
-// hiddenTargets, environments, releases]) after each read, and {type: 'loading'} while one runs. The page sends:
-// ready, refresh, filter {product, environment, kind}. It shows what deploykit answered and decides nothing.
+// hiddenTargets, environments, releases], progress [{itemId, todo, process, run, status, prompts, hold}], message,
+// actionError) after each read and queue change, and {type: 'loading'} while one runs. The page sends: ready, refresh,
+// filter {product, environment, kind}, action {product, scope product|project|common|target, target, action} — one
+// button per action the answer lists, nothing else. It shows what deploykit answered and decides nothing.
 /* global acquireVsCodeApi */
 (function () {
     var vscode = acquireVsCodeApi();
@@ -20,6 +22,7 @@
     var questEl = document.getElementById('quest');
     var sourceEl = document.getElementById('source');
     var messageEl = document.getElementById('message');
+    var noticeEl = document.getElementById('notice');
     var problemsEl = document.getElementById('problems');
     var filtersEl = document.getElementById('filters');
     var selects = {
@@ -47,9 +50,34 @@
         }).join('') + '</ul>';
     }
 
-    function renderSetup(label, entry) {
+    /** The buttons of the actions the answer lists, each naming where it is listed. */
+    function actionButtons(actions, product, scope, target) {
+        if (!actions || !actions.length) { return ''; }
+        return '<div class="actions" data-scope="' + esc(scope) + '">' + actions.map(function (a) {
+            var title = a.open ? 'Open ' + a.open.file : (a.start ? a.start.process + ' on ' + a.start.todo + ' in ' + a.start.run : '');
+            return '<button data-action="act" data-product="' + esc(product) + '" data-scope="' + esc(scope) + '"' +
+                (target ? ' data-target="' + esc(target) + '"' : '') + ' data-id="' + esc(a.id) + '" title="' + esc(title) + '">' + esc(a.label || a.id) + '</button>';
+        }).join('') + '</div>';
+    }
+
+    /** The open or failed process items on the todos these actions start on. */
+    function progressRows(actions) {
+        var todos = {};
+        (actions || []).forEach(function (a) { if (a.start) { todos[a.start.todo] = true; } });
+        var rows = ((state && state.progress) || []).filter(function (r) { return todos[r.todo]; });
+        return rows.map(function (r) {
+            var what = r.status === 'error' ? 'failed' : r.status === 'sending' ? 'running' : r.status;
+            return '<div class="progress' + (r.status === 'error' ? ' error' : '') + '" data-item="' + esc(r.itemId) + '">' +
+                (r.status === 'error' ? '✗ ' : '⏳ ') + esc(r.process) + ' — ' + esc(what) +
+                (r.prompts ? ' · ' + r.prompts + ' prompt' + (r.prompts === 1 ? '' : 's') : '') +
+                (r.hold ? ' · ' + esc(r.hold) : '') + (r.status === 'error' ? ' — see the Prompt Queue' : '') + '</div>';
+        }).join('');
+    }
+
+    function renderSetup(label, entry, product, scope) {
         var when = entry.completed ? '<span class="row-detail">' + esc(entry.completed) + '</span>' : '';
-        return '<div class="row setup"><span class="row-title">' + esc(label) + '</span>' + when + badge(entry.state) + '</div>' + reasons(entry.reasons);
+        return '<div class="row setup" data-scope="' + esc(scope) + '"><span class="row-title">' + esc(label) + '</span>' + when + badge(entry.state) + '</div>' +
+            reasons(entry.reasons) + progressRows(entry.actions) + actionButtons(entry.actions, product, scope);
     }
 
     function renderLast(last) {
@@ -61,7 +89,7 @@
         return 'last: ' + esc(bits.join(' · '));
     }
 
-    function renderTarget(t) {
+    function renderTarget(t, product) {
         var details = [t.kind];
         if (t.units && t.units.length) { details.push('units ' + t.units.join(', ')); }
         if (t.dependsOn && t.dependsOn.length) { details.push('depends on ' + t.dependsOn.join(', ')); }
@@ -71,7 +99,7 @@
             badge(t.state) + '</div>' +
             '<div class="row-detail">' + esc(details.join(' · ')) + '</div>' +
             '<div class="row-detail">' + renderLast(t.last) + '</div>' +
-            reasons(t.reasons) + '</div>';
+            reasons(t.reasons) + progressRows(t.actions) + actionButtons(t.actions, product, 'target', t.target) + '</div>';
     }
 
     function renderEnvironments(list) {
@@ -90,13 +118,14 @@
         var config = p.configuration.available ? '' : '<div class="row-detail">The configuration is not available on this host.</div>';
         var groups = p.groups.map(function (g) {
             return '<div class="area" data-area="' + esc(g.area) + '"><div class="section-title">' + esc(AREA_TITLES[g.area] || g.area) + '</div>' +
-                g.targets.map(renderTarget).join('') + '</div>';
+                g.targets.map(function (t) { return renderTarget(t, p.product); }).join('') + '</div>';
         }).join('');
         var none = p.groups.length ? '' : '<div class="muted">No target' + (p.hiddenTargets ? ' fits the filters.' : ' yet.') + '</div>';
         var hidden = p.hiddenTargets && p.groups.length ? '<div class="hidden-count">' + p.hiddenTargets + ' more left out by the filters</div>' : '';
         return '<details class="product" open data-product="' + esc(p.product) + '"><summary>' + esc(p.title || p.product) +
             (p.title && p.title !== p.product ? ' <span class="product-id">' + esc(p.product) + '</span>' : '') + '</summary>' + config +
-            '<div class="section-title">Setup</div>' + renderSetup('Project setup', p.setup.project) + renderSetup('Common setup', p.setup.common) +
+            progressRows(p.actions) + actionButtons(p.actions, p.product, 'product') +
+            '<div class="section-title">Setup</div>' + renderSetup('Project setup', p.setup.project, p.product, 'project') + renderSetup('Common setup', p.setup.common, p.product, 'common') +
             '<div class="section-title">Targets</div>' + groups + none + hidden +
             renderEnvironments(p.environments) + '</details>';
     }
@@ -129,6 +158,13 @@
         } else {
             messageEl.hidden = true;
         }
+        if (state.message || state.actionError) {
+            noticeEl.hidden = false;
+            noticeEl.className = 'message' + (state.actionError ? ' error' : '');
+            noticeEl.textContent = state.actionError || state.message;
+        } else {
+            noticeEl.hidden = true;
+        }
         problemsEl.hidden = !(state.problems && state.problems.length);
         problemsEl.innerHTML = problemsEl.hidden ? '' : '<details><summary>' + state.problems.length + ' problem' + (state.problems.length === 1 ? '' : 's') +
             ' in the answer</summary><ul>' + state.problems.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul></details>';
@@ -152,6 +188,12 @@
     document.addEventListener('click', function (ev) {
         var el = ev.target.closest('button[data-action]');
         if (!el || el.disabled) { return; }
+        if (el.dataset.action === 'act') {
+            var msg = { type: 'action', product: el.dataset.product, scope: el.dataset.scope, action: el.dataset.id };
+            if (el.dataset.target) { msg.target = el.dataset.target; }
+            vscode.postMessage(msg);
+            return;
+        }
         vscode.postMessage({ type: el.dataset.action });
     });
 

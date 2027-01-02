@@ -337,3 +337,101 @@ export function filterDeployStatus(status: DeployStatus, filters: DeployFilters)
         };
     });
 }
+
+// ---- actions ----------------------------------------------------------------------------------------------------------
+
+/** Where an action is listed: on a product, its project or common setup, or a target. */
+export type DeployActionScope = 'product' | 'project' | 'common' | 'target';
+
+/** An action the page asks for, by where it is listed and its id; the host looks it up in the answer it holds. */
+export interface DeployActionRef { product: string; scope: DeployActionScope; target?: string; action: string }
+
+/**
+ * The action `ref` names, as the answer lists it — undefined when the answer lists no such action there. The view
+ * starts only what this finds: an action deploykit does not list is never offered, and a page message naming one is
+ * refused.
+ */
+export function findDeployAction(status: DeployStatus | undefined, ref: DeployActionRef): DeployAction | undefined {
+    const p = status?.products.find((x) => x.product === ref.product);
+    if (!p) { return undefined; }
+    const list = ref.scope === 'product' ? p.actions
+        : ref.scope === 'project' ? p.setup.project.actions
+            : ref.scope === 'common' ? p.setup.common.actions
+                : p.targets.find((t) => t.target === ref.target)?.actions;
+    return list?.find((a) => a.id === ref.action);
+}
+
+/**
+ * The chat variables an action's process item gets (model.md § 11.3): the start's own, the action's, then
+ * `deploy-action` and, when picked, `deploy-environment` and `deploy-release`.
+ */
+export function deployActionVariables(action: DeployAction, picked: { environment?: string; release?: string }): Record<string, string> {
+    /* eslint-disable @typescript-eslint/naming-convention -- the chat variables' names */
+    return {
+        ...(action.start?.variables ?? {}), ...(action.variables ?? {}),
+        'deploy-action': action.id,
+        ...(picked.environment ? { 'deploy-environment': picked.environment } : {}),
+        ...(picked.release ? { 'deploy-release': picked.release } : {}),
+    };
+    /* eslint-enable @typescript-eslint/naming-convention */
+}
+
+/** The run todos of a target or setup: the todos its actions start on (what its open process items run on). */
+export function actionTodos(actions: readonly DeployAction[]): string[] {
+    return [...new Set(actions.map((a) => a.start?.todo).filter((t): t is string => !!t))];
+}
+
+// ---- the plan answer (model.md § 11.4) ------------------------------------------------------------------------------
+
+export interface DeployPlanStep { target: string; action: string; why: string; detail: string }
+
+export interface DeployPlan {
+    product: string;
+    target: string;
+    action: string;
+    environment?: string;
+    release?: string;
+    allowed: boolean;
+    reasons: DeployReason[];
+    steps: DeployPlanStep[];
+    confirmations: Array<{ id: string; text: string }>;
+}
+
+/** Read a plan answer like {@link parseDeployStatus}: the plan, deploykit's own error, the problems. */
+export function parseDeployPlan(input: unknown): { plan?: DeployPlan; error?: { code: string; message: string }; problems: string[] } {
+    let json = input;
+    if (typeof input === 'string') {
+        try { json = JSON.parse(input); } catch (e) { return { problems: [`the answer is no JSON: ${(e as Error).message}`] }; }
+    }
+    if (!isObj(json)) { return { problems: ['the answer is no JSON object'] }; }
+    const version = json.formatVersion;
+    if (typeof version !== 'number') { return { problems: ['formatVersion: required'] }; }
+    if (version > DEPLOY_STATUS_FORMAT_VERSION) {
+        return { problems: [`formatVersion ${version} is newer than this view reads (${DEPLOY_STATUS_FORMAT_VERSION}): update the Tom AI extension`] };
+    }
+    const r = new Reader();
+    if (isObj(json.error)) {
+        return { error: { code: r.text(json.error, 'code', 'error') ?? 'failed', message: r.text(json.error, 'message', 'error') ?? '' }, problems: r.problems };
+    }
+    if (typeof json.allowed !== 'boolean') { return { problems: ['allowed: required (true or false)'] }; }
+    const environment = r.text(json, 'environment', '', { optional: true });
+    const release = r.text(json, 'release', '', { optional: true });
+    const plan: DeployPlan = {
+        product: r.text(json, 'product', '') ?? '', target: r.text(json, 'target', '') ?? '', action: r.text(json, 'action', '') ?? '',
+        ...(environment ? { environment } : {}), ...(release ? { release } : {}),
+        allowed: json.allowed, reasons: readReasons(r, json, ''),
+        steps: r.list(json, 'steps', '').map((s, i) => {
+            const at = `steps[${i}]`;
+            return { target: r.text(s, 'target', at) ?? '', action: r.text(s, 'action', at) ?? '', why: r.text(s, 'why', at) ?? '', detail: r.text(s, 'detail', at, { optional: true }) ?? '' };
+        }),
+        confirmations: r.list(json, 'confirmations', '').map((c, i) => ({ id: r.text(c, 'id', `confirmations[${i}]`) ?? '', text: r.text(c, 'text', `confirmations[${i}]`) ?? '' })),
+    };
+    return { plan, problems: r.problems.map((p) => p.replace(/^\./, '')) };
+}
+
+/** The plan as the confirmation shows it: the steps in order, then what starting confirms. */
+export function deployPlanText(plan: DeployPlan): string {
+    const lines = plan.steps.map((s, i) => `${i + 1}. ${s.target} — ${s.action}${s.why === 'stale' ? ' (stale)' : ''}${s.detail ? `: ${s.detail}` : ''}`);
+    if (plan.confirmations.length) { lines.push('', ...plan.confirmations.map((c) => `• ${c.text}`)); }
+    return lines.join('\n');
+}

@@ -10,10 +10,17 @@
  * - **Environments**: what is deployed where.
  * - **Filters** by product, environment and target kind (utils/deployStatus.ts filterDeployStatus), kept per quest in
  *   the workspace state.
- * - **Refresh:** a watcher on `_ai/quests/<quest>/deploy/` (debounced), the view becoming visible, the Refresh button.
+ * - **Actions** (tom_deploy dpvsx3): exactly the buttons the answer lists, on a product, its setups and its targets;
+ *   pressed, services/deployActions.ts looks the action up in the answer the view holds, picks the environment and
+ *   release, shows `deploykit :plan --json` for confirmation where the action asks for it, and queues the process item
+ *   on the run todo in its hidden lane (`tomAi_addQueueItem`'s path with its checks); Open configuration and Show log
+ *   open their file.
+ * - **Progress:** the open or failed process items of the answer's run todos, beside the target or setup they belong
+ *   to; the last run as deploykit reports it.
+ * - **Refresh:** a watcher on `_ai/quests/<quest>/deploy/` (debounced), a process item of a run todo that ends, the
+ *   view becoming visible, the Refresh button.
  *
- * The view presents the answer and decides nothing (tom_deploy PL-2): deploykit owns states, reasons and actions. The
- * actions (starting a setup or run as a process item) are tom_deploy dpvsx3's.
+ * The view presents the answer and decides nothing (tom_deploy PL-2): deploykit owns states, reasons and actions.
  *
  * Assets: `media/deployPublish/`.
  */
@@ -24,12 +31,13 @@ import { reportException } from './handler_shared.js';
 import { registerGatedWebviewViewProvider } from './webviewViewGate';
 import { loadWebviewHtml } from '../utils/webviewLoader';
 import { WsPaths } from '../utils/workspacePaths';
-import type { DeployFilters } from '../utils/deployStatus';
+import type { DeployActionRef, DeployActionScope, DeployFilters } from '../utils/deployStatus';
+import { runDeployAction, type DeployActionPorts, type DeployActionResult } from '../services/deployActions';
 import { resolveTool } from '../services/buildTools';
 import { currentDartBinariesConfig, runBinaryFile } from '../services/dartBinariesStatus';
 import {
-    DEPLOY_STATUS_TIMEOUT_MS, deployPublishState, readDeployStatus,
-    type DeployPublishState, type DeployStatusRead,
+    DEPLOY_STATUS_TIMEOUT_MS, deployProgressRows, deployPublishState, readDeployPlan, readDeployStatus, statusTodos,
+    type DeployPlanRequest, type DeployPublishState, type DeployQueueItem, type DeployStatusRead,
 } from '../services/deployStatusSource';
 
 export const DEPLOY_PUBLISH_VIEW_ID = 'tomAi.deployPublish';
@@ -44,6 +52,13 @@ export interface DeployPublishDeps {
     readStatus(quest: string): Promise<DeployStatusRead>;
     /** The folder whose changes refresh the view: `_ai/quests/<quest>/deploy`. */
     deployFolder(quest: string): string | undefined;
+    /** The plan of an action (`deploykit :plan --json`). */
+    readPlan: DeployActionPorts['plan'];
+    /** The dialogs, the file opening and the queue the actions use. */
+    actions: Omit<DeployActionPorts, 'plan'>;
+    /** The queue's items (the progress) and its changes. */
+    queueItems(): readonly DeployQueueItem[];
+    onQueueChange(listener: () => void): vscode.Disposable;
 }
 
 /** The live window: the quest of the workspace, deploykit found like the other tools of the binaries layer. */
@@ -59,7 +74,57 @@ export const liveDeployPublishDeps: DeployPublishDeps = {
         });
     },
     deployFolder: (quest) => WsPaths.ai('quests', quest, 'deploy'),
+    readPlan: (request: DeployPlanRequest) => {
+        const config = currentDartBinariesConfig();
+        const root = config.workspaceRoot ?? WsPaths.wsRoot ?? '';
+        return readDeployPlan({
+            request, tool: resolveTool('deploykit', root, config), cwd: WsPaths.wsRoot ?? root,
+            runner: (binary, args, cwd) => runBinaryFile(binary, args, 'deploykit :plan', { cwd, timeoutMs: DEPLOY_STATUS_TIMEOUT_MS }),
+        });
+    },
+    actions: {
+        pick: async (title, items) => vscode.window.showQuickPick([...items], { title, ignoreFocusOut: true }),
+        confirm: async (title, detail) => (await vscode.window.showWarningMessage(title, { modal: true, detail }, 'Start')) === 'Start',
+        openFile: async (file) => {
+            const abs = WsPaths.resolveWorkspaceRelative(file) ?? file;
+            await vscode.window.showTextDocument(vscode.Uri.file(abs), { preview: false });
+        },
+        // As tomAi_addQueueItem queues it, with its checks (processItemRefusal: the lane, the process, the todo).
+        queue: async (item) => {
+            /* eslint-disable @typescript-eslint/no-require-imports -- loaded on use: the tools load the queue */
+            const { addQueueItemImpl } = require('../tools/prompt-queue-tools.js') as typeof import('../tools/prompt-queue-tools');
+            const { livePromptQueueAccess } = require('../tools/chat-enhancement-tools.js') as typeof import('../tools/chat-enhancement-tools');
+            /* eslint-enable @typescript-eslint/no-require-imports */
+            const answer = JSON.parse(await addQueueItemImpl(livePromptQueueAccess, {
+                process: { id: item.process, todo: item.todo, variables: item.variables }, run: item.run, deferSend: false,
+            } as never)) as { ok?: boolean; id?: string; error?: string };
+            return { ok: answer.ok === true, ...(answer.id ? { id: answer.id } : {}), ...(answer.error ? { error: answer.error } : {}) };
+        },
+    },
+    queueItems: () => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { PromptQueueManager } = require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager');
+        try { return PromptQueueManager.instance.items as unknown as readonly DeployQueueItem[]; } catch { return []; }
+    },
+    onQueueChange: (listener) => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { PromptQueueManager } = require('../managers/promptQueueManager.js') as typeof import('../managers/promptQueueManager');
+        try { return PromptQueueManager.instance.onDidChange(listener); } catch { return { dispose: () => undefined }; }
+    },
 };
+
+const ACTION_SCOPES: readonly DeployActionScope[] = ['product', 'project', 'common', 'target'];
+
+/** The action a page message names, or undefined when the message does not name one. */
+export function actionRefFromMessage(msg: { product?: unknown; scope?: unknown; target?: unknown; action?: unknown }): DeployActionRef | undefined {
+    const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+    const product = text(msg.product);
+    const action = text(msg.action);
+    const scope = ACTION_SCOPES.find((s) => s === msg.scope);
+    const target = text(msg.target);
+    if (!product || !action || !scope || (scope === 'target' && !target)) { return undefined; }
+    return { product, scope, action, ...(scope === 'target' ? { target } : {}) };
+}
 
 /** The filters a page message asks for (only texts; an empty one clears it). */
 export function filtersFromMessage(msg: { product?: unknown; environment?: unknown; kind?: unknown }): DeployFilters {
@@ -77,6 +142,10 @@ export class DeployPublishViewProvider implements vscode.WebviewViewProvider {
     private debounce?: ReturnType<typeof setTimeout>;
     private last?: { quest: string; read: DeployStatusRead };
     private reading?: Promise<void>;
+    /** The last action's outcome, shown until the next one. */
+    private notice: DeployActionResult = {};
+    /** The open process items of the answer's run todos at the last look: one that ends reads the status again. */
+    private active = new Set<string>();
 
     constructor(
         private readonly extensionUri: vscode.Uri,
@@ -100,6 +169,25 @@ export class DeployPublishViewProvider implements vscode.WebviewViewProvider {
         view.onDidChangeVisibility(() => { if (view.visible) { void this.refresh(); } });
         view.onDidDispose(() => { for (const w of this.watchers.splice(0)) { w.dispose(); } this.view = undefined; });
         this.watch();
+        this.watchers.push(this.deps.onQueueChange(() => this.onQueueChange()));
+    }
+
+    /** The progress rows of the status the view holds. */
+    private progress(): ReturnType<typeof deployProgressRows> {
+        const status = this.last && this.last.quest === this.quest() ? this.last.read.status : undefined;
+        return status ? deployProgressRows(this.deps.queueItems(), statusTodos(status)) : [];
+    }
+
+    /**
+     * The queue changed: the progress is posted again; a process item of a run todo that was open and is not any more
+     * (sent, failed, finished, removed) reads the status again (model.md § 11.1).
+     */
+    onQueueChange(): void {
+        const rows = this.progress();
+        const open = new Set(rows.filter((r) => r.status !== 'error').map((r) => r.itemId));
+        const ended = [...this.active].some((id) => !open.has(id));
+        this.active = open;
+        if (ended) { void this.refresh(); } else { this.post(); }
     }
 
     private quest(): string | undefined {
@@ -115,7 +203,12 @@ export class DeployPublishViewProvider implements vscode.WebviewViewProvider {
     state(): DeployPublishState {
         const quest = this.quest();
         const read = this.last && this.last.quest === quest ? this.last.read : undefined;
-        return deployPublishState(quest, read, this.filters(quest));
+        const rows = this.progress();
+        this.active = new Set(rows.filter((r) => r.status !== 'error').map((r) => r.itemId));
+        return {
+            ...deployPublishState(quest, read, this.filters(quest), rows),
+            ...(this.notice.message ? { message: this.notice.message } : {}), ...(this.notice.error ? { actionError: this.notice.error } : {}),
+        };
     }
 
     private post(): void {
@@ -162,7 +255,18 @@ export class DeployPublishViewProvider implements vscode.WebviewViewProvider {
         }
     }
 
-    private async onMessage(msg: { type?: string; product?: unknown; environment?: unknown; kind?: unknown }): Promise<void> {
+    /** An action button: looked up in the answer the view holds, then run (services/deployActions.ts). */
+    async act(ref: DeployActionRef): Promise<DeployActionResult> {
+        const quest = this.quest();
+        if (!quest) { return { error: 'This window has no quest.' }; }
+        const status = this.last && this.last.quest === quest ? this.last.read.status : undefined;
+        const result = await runDeployAction({ quest, status, ref }, { ...this.deps.actions, plan: (r) => this.deps.readPlan(r) });
+        if (result.message || result.error) { this.notice = result; }
+        this.post();
+        return result;
+    }
+
+    private async onMessage(msg: { type?: string; product?: unknown; environment?: unknown; kind?: unknown; scope?: unknown; target?: unknown; action?: unknown }): Promise<void> {
         try {
             switch (msg.type) {
                 case 'ready':
@@ -171,6 +275,12 @@ export class DeployPublishViewProvider implements vscode.WebviewViewProvider {
                 case 'refresh':
                     await this.refresh();
                     return;
+                case 'action': {
+                    const ref = actionRefFromMessage(msg);
+                    if (!ref) { this.notice = { error: 'The page named no action.' }; this.post(); return; }
+                    await this.act(ref);
+                    return;
+                }
                 case 'filter': {
                     const quest = this.quest();
                     if (!quest) { return; }

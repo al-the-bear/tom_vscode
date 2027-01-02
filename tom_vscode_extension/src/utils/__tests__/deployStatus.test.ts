@@ -12,6 +12,10 @@
  *   DSP-4 the filters: their options (products, environments of the deployments and of the targets, kinds); product,
  *         kind and environment keep what they name (the setup always stays); a filter naming nothing is dropped;
  *         targets grouped packaging / deployment / publishing, how many the filters left out
+ *   DSP-5 actions and plans (tom_deploy dpvsx3): an action found only where the answer lists it (product, project and
+ *         common setup, target); its chat variables; the run todos of a set of actions; model.md § 11.4's plan example
+ *         read (when the checkout is here), a plan that is not allowed, deploykit's error, a broken plan; the plan's
+ *         text
  */
 
 import test, { describe } from 'node:test';
@@ -20,7 +24,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import {
-    DEPLOY_STATUS_FORMAT_VERSION, deployFilterOptions, filterDeployStatus, parseDeployStatus, targetEnvironments, validDeployFilters,
+    DEPLOY_STATUS_FORMAT_VERSION, actionTodos, deployActionVariables, deployFilterOptions, deployPlanText, filterDeployStatus, findDeployAction,
+    parseDeployPlan, parseDeployStatus, targetEnvironments, validDeployFilters,
     type DeployStatus,
 } from '../deployStatus.js';
 import { deployStatusFixture } from '../deployStatusFixture.js';
@@ -147,5 +152,50 @@ describe('the deploykit status answer', () => {
         assert.deepEqual(integration.environments.map((e) => e.environment), ['integration']);
         // Filters that name nothing of the answer are dropped.
         assert.deepEqual(validDeployFilters({ product: 'gone', environment: 'integration', kind: 'nothing' }, options), { environment: 'integration' });
+    });
+
+    test('DSP-5: actions and plans', (t) => {
+        const s = fixture();
+        const p = s.products[0];
+        assert.equal(findDeployAction(s, { product: 'advanced_sample', scope: 'project', action: 'setup-project' })?.start?.process, 'deploy_project_setup');
+        assert.equal(findDeployAction(s, { product: 'advanced_sample', scope: 'common', action: 'setup-common' })?.start?.process, 'deploy_common_setup');
+        assert.equal(findDeployAction(s, { product: 'advanced_sample', scope: 'product', action: 'create-release' })?.start?.process, 'deploy_release');
+        assert.equal(findDeployAction(s, { product: 'advanced_sample', scope: 'target', target: 'compose', action: 'rollback' })?.label, 'Rollback');
+        for (const ref of [
+            { product: 'advanced_sample', scope: 'target' as const, target: 'play', action: 'run-release' },
+            { product: 'advanced_sample', scope: 'project' as const, action: 'setup-common' },
+            { product: 'advanced_sample', scope: 'target' as const, target: 'gone', action: 'reconfigure' },
+            { product: 'gone', scope: 'product' as const, action: 'create-release' },
+        ]) { assert.equal(findDeployAction(s, ref), undefined, JSON.stringify(ref)); }
+        assert.equal(findDeployAction(undefined, { product: 'advanced_sample', scope: 'product', action: 'create-release' }), undefined);
+        const rotate = findDeployAction(s, { product: 'advanced_sample', scope: 'target', target: 'play', action: 'rotate-credentials' })!;
+        /* eslint-disable @typescript-eslint/naming-convention -- the chat variables' names */
+        assert.deepEqual(deployActionVariables(rotate, {}), { 'deploy-setup-scope': 'credentials', 'deploy-action': 'rotate-credentials' });
+        assert.deepEqual(deployActionVariables(p.targets[0].actions[1], { environment: 'integration', release: '1.4.0' }), { 'deploy-action': 'run-release', 'deploy-environment': 'integration', 'deploy-release': '1.4.0' });
+        /* eslint-enable @typescript-eslint/naming-convention */
+        assert.deepEqual(actionTodos(p.targets[0].actions), ['advanced_sample_compose']);
+        assert.deepEqual(actionTodos([...p.actions, ...p.setup.project.actions]), ['advanced_sample_setup']);
+        // The plan answer.
+        const plan = { formatVersion: 1, product: 'advanced_sample', target: 'compose', action: 'run-release', environment: 'integration', release: '1.4.0', allowed: true, reasons: [],
+            steps: [{ target: 'app-image', action: 'run-release', why: 'stale', detail: 'the image of release 1.4.0 is not built yet' }, { target: 'compose', action: 'run-release', why: 'requested', detail: 'backup, pull-images, readiness-switch' }],
+            confirmations: [{ id: 'backup', text: 'A backup of app-db is taken before the deployment (about 2 minutes).' }] };
+        const read = parseDeployPlan(JSON.stringify(plan));
+        assert.deepEqual(read.problems, []);
+        assert.deepEqual([read.plan?.allowed, read.plan?.steps.length, read.plan?.confirmations[0].id], [true, 2, 'backup']);
+        assert.equal(deployPlanText(read.plan!), '1. app-image — run-release (stale): the image of release 1.4.0 is not built yet\n2. compose — run-release: backup, pull-images, readiness-switch\n\n• A backup of app-db is taken before the deployment (about 2 minutes).');
+        const refused = parseDeployPlan({ ...plan, allowed: false, steps: [], confirmations: [], reasons: [{ code: 'releaseMissing', message: 'No release 9.9.9.' }] });
+        assert.deepEqual([refused.plan?.allowed, refused.plan?.reasons], [false, [{ code: 'releaseMissing', message: 'No release 9.9.9.' }]]);
+        assert.deepEqual(parseDeployPlan({ formatVersion: 1, error: { code: 'unknownTarget', message: 'No target x.' } }).error, { code: 'unknownTarget', message: 'No target x.' });
+        assert.deepEqual(parseDeployPlan({ formatVersion: 1, product: 'p' }).problems, ['allowed: required (true or false)']);
+        assert.match(parseDeployPlan({ formatVersion: 3, allowed: true }).problems[0], /newer than this view reads/);
+        // model.md's own example reads the same.
+        if (!fs.existsSync(MODEL_MD)) { t.diagnostic(`no tom_deploy checkout at ${MODEL_MD}`); return; }
+        const md = fs.readFileSync(MODEL_MD, 'utf8');
+        const section = md.slice(md.indexOf('### 11.4 The plan answer'), md.indexOf('### 11.5'));
+        const example = /```json\n([\s\S]*?)\n```/.exec(section);
+        assert.ok(example, 'model.md § 11.4 holds a JSON example');
+        const fromDoc = parseDeployPlan(example![1]);
+        assert.deepEqual(fromDoc.problems, []);
+        assert.deepEqual(fromDoc.plan, read.plan, 'the plan above is the example of model.md');
     });
 });
